@@ -5,7 +5,7 @@
  * Designed for timeline UI, not export quality - uses smaller dimensions for performance.
  */
 
-import { toLoadUrl } from "@core/shared/utils";
+import { toLoadUrl, toVideoElementSrc } from "@core/shared/utils";
 
 interface CachedThumbnail {
 	dataUrl: string;
@@ -134,6 +134,8 @@ export class ThumbnailGenerator {
 			return cached;
 		}
 
+		const elementSrc = await toVideoElementSrc(toLoadUrl(src));
+
 		// Load new video
 		return new Promise(resolve => {
 			const video = document.createElement("video");
@@ -183,7 +185,7 @@ export class ThumbnailGenerator {
 
 			video.addEventListener("loadeddata", onLoaded);
 			video.addEventListener("error", onError);
-			video.src = toLoadUrl(src);
+			video.src = elementSrc;
 			video.load();
 		});
 	}

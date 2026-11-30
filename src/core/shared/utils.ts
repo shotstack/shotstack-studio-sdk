@@ -225,6 +225,47 @@ export function toLoadUrl(src: string): string {
 	return `${src}?x-cors=1`;
 }
 
+const webkitVideoSrcs = new Map<string, Promise<string>>();
+
+function isCrossOriginWebmInWebKit(url: string): boolean {
+	if (navigator.vendor !== "Apple Computer, Inc.") return false;
+	try {
+		const { protocol, origin, pathname } = new URL(url, window.location.href);
+		return protocol.startsWith("http") && origin !== window.location.origin && pathname.toLowerCase().endsWith(".webm");
+	} catch {
+		return false;
+	}
+}
+
+async function fetchAsBlobUrl(url: string): Promise<string> {
+	try {
+		const response = await fetch(url, { mode: "cors" });
+		if (response.ok) return URL.createObjectURL(await response.blob());
+	} catch {
+		// No CORS or unreachable: the element loads the original URL and reports its own failure.
+	}
+	webkitVideoSrcs.delete(url);
+	return url;
+}
+
+/**
+ * WebKit's WebM player skips the CORS check, so frames from a cross-origin WebM
+ * taint canvas and WebGL even when the server sends CORS headers
+ * (https://bugs.webkit.org/show_bug.cgi?id=242869). A blob: URL is same-origin,
+ * so the check never runs.
+ * @internal
+ */
+export function toVideoElementSrc(url: string): Promise<string> {
+	if (!isCrossOriginWebmInWebKit(url)) return Promise.resolve(url);
+	let src = webkitVideoSrcs.get(url);
+	if (!src) {
+		// ponytail: each WebM stays in memory for the page's lifetime; stream through MediaSource if long WebM sources appear.
+		src = fetchAsBlobUrl(url);
+		webkitVideoSrcs.set(url, src);
+	}
+	return src;
+}
+
 /**
  * After a media load failure, detect whether the URL is reachable but blocked
  * by missing CORS headers, and warn with the fix. Distinguishes a CORS
