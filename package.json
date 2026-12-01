@@ -67,6 +67,7 @@
 		"verify:ci": "npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run test:package",
 		"release:check": "npm run verify:ci && npm run test:extended && npm pack --dry-run --json",
 		"prepublishOnly": "node scripts/publish-guard.cjs",
+		"prepack": "npm run build",
 		"generate:fonts": "npx tsx scripts/fetch-google-fonts.ts"
 	},
 	"devDependencies": {
