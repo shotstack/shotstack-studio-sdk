@@ -73,6 +73,22 @@ export function getNestedValue(obj: unknown, path: string): unknown {
 }
 
 /**
+ * RFC 4122 v4 id. `crypto.randomUUID` exists only in secure contexts, so a host on plain http would throw;
+ * `getRandomValues` is available everywhere.
+ * @internal
+ */
+export function generateUuid(): string {
+	if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+
+	const bytes = crypto.getRandomValues(new Uint8Array(16));
+	// RFC 4122 section 4.4: version nibble 4, variant bits 10.
+	bytes[6] = (bytes[6] % 16) + 0x40;
+	bytes[8] = (bytes[8] % 64) + 0x80;
+	const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
  * Creates a throttled version of a function that limits how often it can be called.
  * The function will be called at most once per interval, with the most recent arguments.
  *

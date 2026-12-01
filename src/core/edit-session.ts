@@ -36,7 +36,7 @@ import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@
 import { SelectionManager } from "@core/selection-manager";
 import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
 import { findEligibleSourceClips, ensureClipAlias } from "@core/shared/source-clip-finder";
-import { deepMerge, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
+import { deepMerge, generateUuid, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
 import { calculateTimelineEnd, resolveAutoLength, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type ResolutionContext, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
@@ -468,7 +468,7 @@ export class Edit {
 
 	private async loadSoundtrack(soundtrack: Soundtrack): Promise<void> {
 		const clip: ResolvedClip = {
-			id: crypto.randomUUID(),
+			id: generateUuid(),
 			asset: {
 				type: "audio",
 				src: soundtrack.src,

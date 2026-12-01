@@ -1,4 +1,5 @@
 import { EditEvent } from "@core/events/edit-events";
+import { generateUuid } from "@core/shared/utils";
 import type { Clip, Track } from "@schemas";
 
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "./types";
@@ -23,7 +24,7 @@ export class AddTrackCommand implements EditCommand {
 				...track,
 				clips: track.clips.map(clip => {
 					const cloned = structuredClone(clip) as InternalClip;
-					if (!cloned.id) cloned.id = crypto.randomUUID();
+					if (!cloned.id) cloned.id = generateUuid();
 					return cloned;
 				})
 			};
