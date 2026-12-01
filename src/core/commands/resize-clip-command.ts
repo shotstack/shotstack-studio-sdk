@@ -6,19 +6,21 @@ import type { Clip } from "@schemas";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
 
 /**
- * Document-only command to resize a clip's length.
+ * Document-only command to resize a clip's length, optionally setting its asset's trim.
  */
 export class ResizeClipCommand implements EditCommand {
 	readonly name = "resizeClip";
 
 	/** Document-layer value for undo (may be "auto", "end", or numeric) */
 	private originalLength?: Clip["length"];
+	private originalAsset?: Clip["asset"];
 	private clipId?: string;
 
 	constructor(
 		private trackIndex: number,
 		private clipIndex: number,
-		private newLength: Seconds
+		private newLength: Seconds,
+		private newTrim?: number
 	) {}
 
 	execute(context?: CommandContext): CommandResult {
@@ -46,9 +48,16 @@ export class ResizeClipCommand implements EditCommand {
 
 		// Capture document clip BEFORE mutation
 		const previousDocClip = structuredClone(docClip);
+		this.originalAsset = previousDocClip.asset;
 
 		// Document-only mutation
-		doc.updateClip(this.trackIndex, this.clipIndex, { length: this.newLength });
+		doc.updateClip(
+			this.trackIndex,
+			this.clipIndex,
+			this.newTrim === undefined
+				? { length: this.newLength }
+				: { length: this.newLength, asset: { ...docClip.asset, trim: this.newTrim } as Clip["asset"] }
+		);
 
 		// Single-clip resolution (O(1) instead of O(n) full resolve)
 		if (this.clipId) {
@@ -88,7 +97,11 @@ export class ResizeClipCommand implements EditCommand {
 		const currentDocClip = structuredClone(context.getDocumentClip(this.trackIndex, this.clipIndex));
 
 		// Document-only mutation - restore original length (may be "auto", "end", or numeric)
-		doc.updateClip(this.trackIndex, this.clipIndex, { length: this.originalLength });
+		doc.updateClip(
+			this.trackIndex,
+			this.clipIndex,
+			this.newTrim === undefined ? { length: this.originalLength } : { length: this.originalLength, asset: this.originalAsset }
+		);
 
 		// Single-clip resolution (O(1) instead of O(n) full resolve)
 		if (this.clipId) {

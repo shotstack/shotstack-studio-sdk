@@ -6,6 +6,7 @@ import { type Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { calculateContainerScale, calculateFitScale, calculateSpriteTransform, type FitMode } from "@core/layout/fit-system";
 import { type PlaybackReadiness } from "@core/pending-captures";
+import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import {
 	type AliasReference,
 	type ResolvedTiming,
@@ -25,6 +26,9 @@ import { Entity } from "../../../core/shared/entity";
 
 import { type BuiltClipFilter, buildClipFilters, CLIP_BLUR_STRENGTH } from "./clip-filters";
 import { COLOR_FILTERS, ColorFilter } from "./color-filter";
+
+/** Asset types whose schema has a `trim` in-point; a luma has one only when its source is a video. */
+const IN_POINT_ASSET_TYPES = new Set(["video", "audio", "caption", "text-to-speech"]);
 
 /**
  * Tracks a merge field binding for a specific property path.
@@ -579,6 +583,19 @@ export abstract class Player extends Entity {
 
 		const { trim = 0 } = this.clipConfiguration.asset as { trim?: number };
 		return Math.max(0.1, duration / speed - trim);
+	}
+
+	/**
+	 * Moving the start by `delta` seconds with the end fixed: the delta clamped to the source before the in-point,
+	 * and the trim that keeps every remaining frame where it was. Null when the asset has no in-point.
+	 */
+	public getStartTrim(delta: number): { delta: number; trim: number } | null {
+		const { type, src = "", trim = 0 } = this.clipConfiguration.asset as { type: string; src?: string; trim?: number };
+		if (!IN_POINT_ASSET_TYPES.has(type) && !(type === "luma" && inferAssetTypeFromUrl(src) === "video")) return null;
+
+		// A constant speed scales trim as well as playback, so trim moves 1:1 with the start
+		const clamped = Math.max(delta, -trim);
+		return { delta: clamped, trim: trim + clamped };
 	}
 
 	public abstract getSize(): Size;

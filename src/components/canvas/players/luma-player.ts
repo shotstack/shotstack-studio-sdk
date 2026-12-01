@@ -62,13 +62,14 @@ export class LumaPlayer extends Player {
 			return;
 		}
 
-		const playbackTime = this.getPlaybackTime();
+		// The matte's trim is its in-point, as for the render
+		const sourceTime = this.getSourceTime();
 		const shouldClipPlay = this.edit.isPlaying && this.isActive();
 
 		if (shouldClipPlay) {
 			if (!this.isPlaying) {
 				this.isPlaying = true;
-				this.texture.source.resource.currentTime = playbackTime;
+				this.texture.source.resource.currentTime = sourceTime;
 				this.texture.source.resource.play().catch(console.error);
 			}
 
@@ -77,10 +78,10 @@ export class LumaPlayer extends Player {
 			}
 
 			const desyncThreshold = 0.1;
-			const shouldSync = Math.abs(this.texture.source.resource.currentTime - playbackTime) > desyncThreshold;
+			const shouldSync = Math.abs(this.texture.source.resource.currentTime - sourceTime) > desyncThreshold;
 
 			if (shouldSync) {
-				this.texture.source.resource.currentTime = playbackTime;
+				this.texture.source.resource.currentTime = sourceTime;
 			}
 		}
 
@@ -90,7 +91,7 @@ export class LumaPlayer extends Player {
 		}
 
 		if (!this.edit.isPlaying && this.isActive()) {
-			this.texture.source.resource.currentTime = playbackTime;
+			this.texture.source.resource.currentTime = sourceTime;
 		}
 	}
 
