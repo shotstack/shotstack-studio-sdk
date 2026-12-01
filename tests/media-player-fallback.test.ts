@@ -331,6 +331,56 @@ describe("media player fallbacks", () => {
 		expect(player.getContentContainer().children).toHaveLength(outcome === "error" ? 1 : 0);
 	});
 
+	// iOS stops at metadata and decodes a first frame only once playback starts.
+	it.each([
+		["decodes on play", "decode"],
+		["refuses play", "refuse"],
+		["interrupts play with the pause", "interrupt"]
+	])("loads a video that waits for playback to decode when the browser %s", async (_, browser) => {
+		const edit = createEdit();
+		const video = document.createElement("video");
+		let readyState = 1;
+		let mutedDuringPlay: boolean | undefined;
+		const play = jest.fn(() => {
+			mutedDuringPlay = video.muted;
+			if (browser === "refuse") return Promise.reject(new DOMException("", "NotAllowedError"));
+			return new Promise<void>((resolve, reject) => {
+				setTimeout(() => {
+					readyState = 2;
+					video.dispatchEvent(new Event("loadeddata"));
+					if (browser === "interrupt") reject(new DOMException("", "AbortError"));
+					else resolve();
+				}, 0);
+			});
+		});
+		const pause = jest.fn();
+		Object.defineProperties(video, {
+			readyState: { get: () => readyState },
+			currentTime: { value: 0, writable: true },
+			seeking: { value: false },
+			play: { value: play },
+			pause: { value: pause }
+		});
+		const texture = new pixi.Texture({ source: new pixi.VideoSource({ resource: video }), width: 1280, height: 720 } as ConstructorParameters<
+			typeof pixi.Texture
+		>[0]);
+		edit.assetLoader.loadVideoUnique.mockResolvedValueOnce(texture);
+		const player = new VideoPlayer(edit as never, createVideoClip());
+
+		const loaded = await Promise.race([
+			player.load().then(() => true),
+			new Promise<boolean>(resolve => {
+				setTimeout(() => resolve(false), 20);
+			})
+		]);
+
+		expect(loaded).toBe(true);
+		expect(mutedDuringPlay).toBe(true);
+		expect(video.muted).toBe(false);
+		expect(pause).toHaveBeenCalledTimes(1);
+		expect(player.getContentContainer().children).toHaveLength(1);
+	});
+
 	// 101 ms lets the tick's scrub sync start the seek; 16 ms leaves it to the capture.
 	it.each([101, 16])("holds a still capture until the video lands on the playhead (tick %i ms)", async elapsed => {
 		const edit = createEdit();
