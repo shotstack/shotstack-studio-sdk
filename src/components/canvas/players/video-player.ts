@@ -279,12 +279,20 @@ export class VideoPlayer extends Player {
 		const video = (this.texture.source as pixi.VideoSource).resource;
 		if (video instanceof HTMLVideoElement && video.readyState < 2) {
 			await new Promise<void>(resolve => {
-				const onReady = () => {
-					video.removeEventListener("loadeddata", onReady);
+				const { muted } = video;
+				let settled = false;
+				const settle = () => {
+					if (settled) return;
+					settled = true;
+					video.removeEventListener("loadeddata", settle);
+					video.pause();
+					video.muted = muted;
 					resolve();
 				};
-				video.addEventListener("loadeddata", onReady);
-				if (video.readyState >= 2) resolve();
+				video.addEventListener("loadeddata", settle);
+				// iOS decodes no frame before playback starts; muted inline playback needs no user gesture.
+				video.muted = true;
+				video.play().catch(settle);
 			});
 		}
 
