@@ -190,6 +190,8 @@ export class AssetLoader {
 	}
 
 	private async shouldUseSafariVideoLoader(loadOptions: pixi.UnresolvedAsset): Promise<boolean> {
+		// A named parser (audio read from a video file) has chosen its own loader.
+		if (typeof loadOptions === "object" && loadOptions.parser) return false;
 		const isSafariBrowser = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 		const url = this.extractUrl(loadOptions);
 		return isSafariBrowser && url !== undefined && (await this.isPlayableVideo(url));
