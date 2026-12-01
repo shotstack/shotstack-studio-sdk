@@ -70,6 +70,8 @@ export interface ResizingState {
 	readonly edge: "left" | "right";
 	readonly originalStart: Seconds;
 	readonly originalLength: Seconds;
+	/** Pointer time minus edge time at pointerdown */
+	readonly grabOffset: Seconds;
 }
 
 // ─── Constants ─────────────────────────────────────────────────────────────
@@ -115,9 +117,10 @@ export function createResizingState(
 	clipElement: HTMLElement,
 	edge: "left" | "right",
 	originalStart: Seconds,
-	originalLength: Seconds
+	originalLength: Seconds,
+	grabOffset: Seconds
 ): ResizingState {
-	return { type: "resizing", clipRef, clipElement, edge, originalStart, originalLength };
+	return { type: "resizing", clipRef, clipElement, edge, originalStart, originalLength, grabOffset };
 }
 
 // ─── State Update Functions ────────────────────────────────────────────────

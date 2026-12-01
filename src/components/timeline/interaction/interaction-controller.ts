@@ -198,8 +198,11 @@ export class InteractionController implements TimelineInteractionRegistration {
 		) as HTMLElement | null;
 		if (!clipElement) return;
 
+		// A handle is grabbed a few px inside the edge; keeping that offset moves the edge by the pointer's displacement
+		const edgeTime = edge === "left" ? clip.config.start : clip.config.start + clip.config.length;
+
 		this.beginPointerInteraction(e);
-		this.state = createResizingState(clipRef, clipElement, edge, clip.config.start, clip.config.length);
+		this.state = createResizingState(clipRef, clipElement, edge, clip.config.start, clip.config.length, sec(this.pointerTime(e) - edgeTime));
 
 		this.buildSnapPointsForClip(clipRef);
 
@@ -279,9 +282,9 @@ export class InteractionController implements TimelineInteractionRegistration {
 		// Get clip element's current screen position
 		const clipRect = clipElement.getBoundingClientRect();
 
-		// Calculate drag offsets - distance from mouse to clip's top-left corner
-		const dragOffsetX = e.clientX - clipRect.left;
-		const dragOffsetY = e.clientY - clipRect.top;
+		// Grab point at pointerdown; the threshold-crossing event is already displaced from it
+		const dragOffsetX = state.startPoint.x - clipRect.left;
+		const dragOffsetY = state.startPoint.y - clipRect.top;
 
 		// Make clip element follow mouse with position: fixed
 		clipElement.style.position = "fixed";
@@ -301,14 +304,12 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.feedbackElements.container.appendChild(ghost);
 
 		this.beginPointerInteraction(e);
-		this.state = createDraggingState(state, clipElement, ghost, dragOffsetX, dragOffsetY, originalStyles, clip.config.length, e.altKey);
-
-		// Position ghost at current clip position initially
-		const tracksOffset = getTracksOffsetInFeedbackLayer(this.feedbackElements.container, this.tracksContainer);
-		ghost.style.left = `${timeToViewX(sec(clip.config.start), pps)}px`;
-		ghost.style.top = `${this.getTrackYPosition(clipRef.trackIndex) + 4 + tracksOffset}px`;
+		const dragging = createDraggingState(state, clipElement, ghost, dragOffsetX, dragOffsetY, originalStyles, clip.config.length, e.altKey);
+		this.state = dragging;
 
 		this.buildSnapPointsForClip(clipRef);
+		// Positions the clip, ghost and feedback for the threshold-crossing event
+		this.handleDragMove(e, dragging);
 	}
 
 	private handleDragMove(e: PointerEvent, state: DraggingState): void {
@@ -477,8 +478,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const tracksOffset = getTracksOffsetInFeedbackLayer(this.feedbackElements.container, this.tracksContainer);
 		const feedbackConfig = { pixelsPerSecond: pps, scrollLeft: scrollX, tracksOffset };
 
-		const x = e.clientX - rect.left + scrollX;
-		let time: Seconds = viewXToTime(x, pps);
+		let time = sec(this.pointerTime(e) - state.grabOffset);
 
 		// Apply snapping
 		const snappedTime = this.applySnap(time);
@@ -764,12 +764,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private completeResize(e: PointerEvent, state: ResizingState): void {
 		const { clipRef, edge, originalStart, originalLength } = state;
 
-		const rect = this.tracksContainer.getBoundingClientRect();
-		const scrollX = this.tracksContainer.scrollLeft;
-		const pps = this.stateManager.getViewport().pixelsPerSecond;
-
-		const x = e.clientX - rect.left + scrollX;
-		let time: Seconds = viewXToTime(x, pps);
+		let time = sec(this.pointerTime(e) - state.grabOffset);
 
 		// Apply snapping
 		const snappedTime = this.applySnap(time);
@@ -848,6 +843,12 @@ export class InteractionController implements TimelineInteractionRegistration {
 		if (!lumaIndices) return;
 		const cmd = new MoveClipCommand(lumaIndices.trackIndex, lumaIndices.clipIndex, targetTrack, sec(newTime));
 		this.edit.executeEditCommand(cmd);
+	}
+
+	/** Timeline time under the pointer */
+	private pointerTime(e: PointerEvent): Seconds {
+		const rect = this.tracksContainer.getBoundingClientRect();
+		return viewXToTime(e.clientX - rect.left + this.tracksContainer.scrollLeft, this.stateManager.getViewport().pixelsPerSecond);
 	}
 
 	/**
