@@ -3,6 +3,7 @@ import type { ResolvedClip } from "@schemas";
 
 import { AI_ICON_LINE_PATHS } from "../../../canvas/players/generation/icons";
 import { formatClipErrorMessage } from "../../error-messages";
+import { isTouchPointer } from "../../interaction/interaction-calculations";
 import type { ClipState, ClipRenderer } from "../../timeline.types";
 
 /** Reference to an attached luma clip */
@@ -185,9 +186,18 @@ export class ClipComponent {
 
 			if (!this.currentState) return;
 
+			// Touch selects on tap, so a pan that scrolls the timeline leaves the selection alone
+			if (isTouchPointer(e)) return;
+
 			// Select clip
 			const addToSelection = e.shiftKey || e.ctrlKey || e.metaKey;
 			this.options.onSelect(this.currentState.trackIndex, this.currentState.clipIndex, addToSelection);
+		});
+
+		// Once the browser takes a touch as a pan it sends pointercancel, so pointerup means a tap
+		this.element.addEventListener("pointerup", e => {
+			if (!isTouchPointer(e) || !this.currentState) return;
+			this.options.onSelect(this.currentState.trackIndex, this.currentState.clipIndex, false);
 		});
 	}
 

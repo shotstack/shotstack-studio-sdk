@@ -1,3 +1,8 @@
+/* Double-tap zoom and the tap delay get in the way of the toolbars by touch */
+[data-shotstack-studio] {
+	touch-action: manipulation;
+}
+
 .ss-canvas-panning,
 .ss-canvas-panning * {
 	cursor: grabbing !important;

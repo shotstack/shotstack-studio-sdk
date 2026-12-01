@@ -1,6 +1,6 @@
 import { type Seconds, sec } from "@core/timing/types";
 
-import { viewXToTime } from "../../interaction/interaction-calculations";
+import { isTouchPointer, viewXToTime } from "../../interaction/interaction-calculations";
 
 interface RulerOptions {
 	onSeek?: (time: Seconds) => void;
@@ -27,6 +27,15 @@ export class RulerComponent {
 
 	private setupClickHandler(): void {
 		this.element.addEventListener("click", this.handleClick.bind(this));
+		// A touch drag never ends in a click, so a touch scrubs: seek where it lands and follow it
+		this.element.addEventListener("pointerdown", e => {
+			if (!isTouchPointer(e)) return;
+			this.element.setPointerCapture(e.pointerId);
+			this.handleClick(e);
+		});
+		this.element.addEventListener("pointermove", e => {
+			if (isTouchPointer(e) && this.element.hasPointerCapture(e.pointerId)) this.handleClick(e);
+		});
 		this.element.addEventListener(
 			"wheel",
 			e => {

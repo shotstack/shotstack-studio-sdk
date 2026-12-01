@@ -27,6 +27,7 @@ import {
 	findNearestSnapPoint,
 	getDragTargetAtY,
 	getTrackYPosition,
+	isTouchPointer,
 	resolveClipCollision,
 	timeToViewX,
 	viewXToTime
@@ -111,6 +112,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private readonly handlePointerMove: (e: PointerEvent) => void;
 	private readonly handlePointerUp: (e: PointerEvent) => void;
 	private readonly handlePointerCancel: (e: PointerEvent) => void;
+	private readonly handleTouchTap: (e: PointerEvent) => void;
 
 	constructor(
 		private readonly edit: Edit,
@@ -128,6 +130,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.handlePointerMove = this.onPointerMove.bind(this);
 		this.handlePointerUp = this.onPointerUp.bind(this);
 		this.handlePointerCancel = this.onPointerCancel.bind(this);
+		this.handleTouchTap = this.onTouchTap.bind(this);
 	}
 
 	// ═══════════════════════════════════════════════════════════════════════════
@@ -136,6 +139,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 	public mount(): void {
 		this.tracksContainer.addEventListener("pointerdown", this.handlePointerDown);
+		this.tracksContainer.addEventListener("pointerup", this.handleTouchTap);
 		document.addEventListener("pointermove", this.handlePointerMove);
 		document.addEventListener("pointerup", this.handlePointerUp);
 		document.addEventListener("pointercancel", this.handlePointerCancel);
@@ -159,10 +163,16 @@ export class InteractionController implements TimelineInteractionRegistration {
 		// Find clip element
 		const clipEl = target.closest(".ss-clip") as HTMLElement;
 		if (!clipEl) {
+			// A touch deselects on tap (onTouchTap), so a pan across empty track keeps the selection
+			if (isTouchPointer(e)) return;
+
 			// Click on empty space - clear selection
 			this.stateManager.clearSelection();
 			return;
 		}
+
+		// Only the selected clip has touch-action: none; a touch anywhere else is the browser's to scroll
+		if (isTouchPointer(e) && !clipEl.classList.contains("selected")) return;
 
 		const trackIndex = parseInt(clipEl.dataset["trackIndex"] || "0", 10);
 		const clipIndex = parseInt(clipEl.dataset["clipIndex"] || "0", 10);
@@ -533,6 +543,13 @@ export class InteractionController implements TimelineInteractionRegistration {
 			default:
 				break;
 		}
+	}
+
+	/** Once the browser takes a touch as a pan it sends pointercancel, so a pointerup here is a tap */
+	private onTouchTap(e: PointerEvent): void {
+		// A drag or resize of the selected clip also ends here, on the container that captured it
+		if (!isTouchPointer(e) || this.state.type !== "idle" || (e.target as HTMLElement).closest(".ss-clip")) return;
+		this.stateManager.clearSelection();
 	}
 
 	private onPointerCancel(e: PointerEvent): void {
@@ -931,6 +948,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.cancelInteraction();
 
 		this.tracksContainer.removeEventListener("pointerdown", this.handlePointerDown);
+		this.tracksContainer.removeEventListener("pointerup", this.handleTouchTap);
 		document.removeEventListener("pointermove", this.handlePointerMove);
 		document.removeEventListener("pointerup", this.handlePointerUp);
 		document.removeEventListener("pointercancel", this.handlePointerCancel);

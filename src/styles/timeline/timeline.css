@@ -13,6 +13,12 @@
 	-webkit-user-select: none;
 }
 
+/* Double-tap zoom and the tap delay get in the way of editing by touch */
+.ss-html-timeline,
+.ss-clip-context-menu {
+	touch-action: manipulation;
+}
+
 /* Toolbar */
 .ss-timeline-toolbar {
 	display: flex;
@@ -147,8 +153,9 @@
 	overflow: hidden;
 }
 
-/* Ruler */
+/* Ruler: a horizontal touch drag scrubs, a vertical one still scrolls the page */
 .ss-timeline-ruler {
+	touch-action: pan-y pinch-zoom;
 	position: relative;
 	height: 32px;
 	background: #ffffff;
@@ -201,6 +208,13 @@
 	overflow: auto;
 	outline: none;
 	background: #ffffff;
+}
+
+/* On phones and tablets a pan stops at the timeline's edge: no pull-to-refresh, no page scroll */
+@media (pointer: coarse) {
+	.ss-timeline-tracks {
+		overscroll-behavior: contain;
+	}
 }
 
 .ss-tracks-content {
@@ -300,7 +314,9 @@
 	border-radius: 4px;
 	cursor: grab;
 	overflow: hidden;
-	touch-action: none;
+	-webkit-touch-callout: none;
+	user-select: none;
+	-webkit-user-select: none;
 	transition:
 		box-shadow 0.15s ease,
 		transform 0.1s ease;
@@ -308,6 +324,12 @@
 
 .ss-clip:hover {
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* Only the selected clip takes a touch drag. Each child declares it: WebKit doesn't pass it to children rendered before selection. */
+.ss-clip.selected,
+.ss-clip.selected * {
+	touch-action: none;
 }
 
 .ss-clip.selected {
@@ -469,6 +491,8 @@
 	opacity: 0.7;
 	flex-shrink: 0;
 	font-weight: 600;
+	/* iOS Safari cancels a touch drag that starts on the icon, so touches go to the clip */
+	pointer-events: none;
 }
 
 .ss-clip-icon svg {
@@ -670,6 +694,8 @@
 	border-radius: 2px 2px 50% 50%;
 	cursor: grab;
 	pointer-events: auto;
+	/* A browser pan would cancel the drag partway */
+	touch-action: none;
 }
 
 .ss-playhead-handle:hover {
