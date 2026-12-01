@@ -24,6 +24,7 @@
 	border-bottom: 1px solid #e5e7eb;
 	flex-shrink: 0;
 	position: relative;
+	container: ss-toolbar / inline-size;
 }
 
 .ss-toolbar-section {
@@ -136,6 +137,25 @@
 	background: #3b82f6;
 	border-radius: 50%;
 	cursor: grab;
+}
+
+/* Centred playback controls meet the zoom controls below ~600px, so they move to the left edge. */
+@container ss-toolbar (max-width: 576px) {
+	.ss-playback-controls {
+		position: absolute;
+		left: 12px;
+	}
+
+	.ss-time-display {
+		min-width: 0;
+	}
+}
+
+/* Below ~400px the slider no longer fits beside them; the zoom buttons stay. */
+@container ss-toolbar (max-width: 380px) {
+	.ss-zoom-slider {
+		display: none;
+	}
 }
 
 /* Ruler + Tracks Wrapper (for playhead to span both) */
