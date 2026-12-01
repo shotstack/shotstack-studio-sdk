@@ -31,3 +31,6 @@
 /* Timeline Styles */
 @import "./timeline/timeline-resize-handle.css";
 @import "./timeline/timeline.css";
+
+/* Touch Styles: after every component, so these win ties */
+@import "./ui/touch-fields.css";
