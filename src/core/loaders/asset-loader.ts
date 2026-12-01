@@ -1,4 +1,4 @@
-import { warnIfCorsBlocked } from "@core/shared/utils";
+import { toVideoElementSrc, warnIfCorsBlocked } from "@core/shared/utils";
 import * as pixi from "pixi.js";
 
 import { AssetLoadTracker, type AssetLoadInfoStatus } from "../events/asset-load-tracker";
@@ -127,7 +127,9 @@ export class AssetLoader {
 				video.addEventListener("error", () => reject(new Error("Video loading failed")), { once: true });
 
 				this.updateAssetLoadMetadata(identifier, "loading", 0.5);
-				video.src = url;
+				toVideoElementSrc(url).then(src => {
+					video.src = src;
+				});
 			});
 
 			this.updateAssetLoadMetadata(identifier, "success", 1);
@@ -230,7 +232,9 @@ export class AssetLoader {
 			video.addEventListener("error", () => reject(new Error("Video loading failed")), { once: true });
 
 			this.updateAssetLoadMetadata(identifier, "loading", 0.5);
-			video.src = url;
+			toVideoElementSrc(url).then(src => {
+				video.src = src;
+			});
 		});
 
 		this.updateAssetLoadMetadata(identifier, "success", 1);
