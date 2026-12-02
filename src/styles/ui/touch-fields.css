@@ -1,0 +1,20 @@
+/* iOS zooms the page when a text field under 16px takes focus. Imported last: it wins ties with each field's own font-size. */
+@media (pointer: coarse) {
+	.ss-canvas-toolbar-custom-input,
+	.ss-dynamic-input,
+	.ss-font-picker-search-input,
+	.ss-ai-prompt-input,
+	.ss-media-toolbar-slider-value,
+	.ss-text-input-proxy,
+	.ss-timing-value,
+	.ss-toolbar-number-input,
+	.ss-toolbar-popup-value,
+	.ss-toolbar-size-input,
+	.ss-toolbar-text-area,
+	.ss-tti-prompt-textarea,
+	.ss-tts-textarea,
+	.ss-variable-value,
+	.ss-variables-add-input {
+		font-size: 16px;
+	}
+}

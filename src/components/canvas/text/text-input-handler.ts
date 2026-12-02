@@ -129,6 +129,7 @@ export class TextInputHandler {
 
 	private createHiddenTextarea(): void {
 		this.hiddenInput = document.createElement("textarea");
+		this.hiddenInput.className = "ss-text-input-proxy";
 
 		const styles = {
 			position: "absolute",
