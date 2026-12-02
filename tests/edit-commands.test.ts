@@ -9,7 +9,7 @@
  * before imports/declarations. To share mock classes between mocks (e.g., MockImageSource for instanceof
  * checks), we must use require() at runtime inside the factory. This is the standard Jest pattern. */
 import { Edit } from "@core/edit-session";
-import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "@core/commands/types";
+import { type EditCommand, type CommandContext, type CommandResult, CommandNoop, CommandSuccess } from "@core/commands/types";
 import type { EventEmitter } from "@core/events/event-emitter";
 import { InternalEvent } from "@core/events/edit-events";
 import { sec } from "@core/timing/types";
@@ -1894,7 +1894,6 @@ describe("Keyboard movement keyframe safety", () => {
 	});
 });
 
-
 describe("commitClipUpdate validation", () => {
 	let edit: Edit;
 	let warnSpy: jest.SpyInstance;
@@ -1938,10 +1937,7 @@ describe("commitClipUpdate validation", () => {
 		const { history, index } = getCommandState(edit);
 		expect(history).toHaveLength(0);
 		expect(index).toBe(-1);
-		expect(warnSpy).toHaveBeenCalledWith(
-			expect.stringContaining("skipping invalid clip"),
-			expect.anything()
-		);
+		expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("skipping invalid clip"), expect.anything());
 	});
 
 	it("commits valid fit updates to history", () => {
@@ -1957,5 +1953,114 @@ describe("commitClipUpdate validation", () => {
 		const { history, index } = getCommandState(edit);
 		expect(history).toHaveLength(1);
 		expect(index).toBe(0);
+	});
+});
+
+describe("TrimClipStartCommand", () => {
+	let edit: Edit;
+
+	beforeEach(async () => {
+		edit = new Edit({
+			timeline: {
+				tracks: [
+					{
+						clips: [
+							{ asset: { type: "video", src: "https://example.com/video.mp4", trim: 0.5 }, start: 1, length: 4 },
+							{ asset: { type: "luma", src: "https://example.com/luma.mp4" }, start: 1, length: 4 }
+						]
+					},
+					{ clips: [{ asset: { type: "image", src: "https://example.com/image.jpg" }, start: 1, length: 4 }] }
+				]
+			},
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await edit.load();
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		edit.dispose();
+	});
+
+	// Equal starts leave the content/luma order on the track unspecified
+	const clipOfType = (type: string) => [0, 1].map(i => edit.getClip(0, i)).find(clip => clip?.asset?.type === type);
+
+	it("cuts the clip and its luma as one undo step", async () => {
+		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+		const historyBefore = getCommandState(edit).history.length;
+
+		await edit.executeEditCommand(
+			new TrimClipStartCommand(
+				[
+					{ trackIndex: 0, clipIndex: 0, trim: 1.5 },
+					{ trackIndex: 0, clipIndex: 1, trim: 1 }
+				],
+				sec(2),
+				sec(3)
+			)
+		);
+
+		expect(getCommandState(edit).history).toHaveLength(historyBefore + 1);
+		expect(clipOfType("video")).toMatchObject({ start: 2, length: 3, asset: { trim: 1.5 } });
+		expect(clipOfType("luma")).toMatchObject({ start: 2, length: 3, asset: { trim: 1 } });
+
+		await edit.undo();
+		expect(clipOfType("video")).toMatchObject({ start: 1, length: 4, asset: { trim: 0.5 } });
+		expect(clipOfType("luma")).toMatchObject({ start: 1, length: 4 });
+		expect(clipOfType("luma")?.asset).not.toHaveProperty("trim");
+
+		await edit.redo();
+		expect(clipOfType("video")).toMatchObject({ start: 2, length: 3, asset: { trim: 1.5 } });
+		expect(clipOfType("luma")).toMatchObject({ start: 2, length: 3, asset: { trim: 1 } });
+	});
+
+	it("leaves an image without a trim", async () => {
+		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+		expect(edit.getPlayerClip(1, 0)?.getStartTrim(1)).toBeNull();
+
+		await edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 1, clipIndex: 0 }], sec(2), sec(3)));
+
+		expect(edit.getClip(1, 0)).toMatchObject({ start: 2, length: 3 });
+		expect(edit.getClip(1, 0)?.asset).not.toHaveProperty("trim");
+	});
+
+	it("reports both errors when a failed trim can't be rolled back", async () => {
+		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+		const { MoveClipCommand } = await import("@core/commands/move-clip-command");
+		const { ResizeClipCommand } = await import("@core/commands/resize-clip-command");
+		jest.spyOn(ResizeClipCommand.prototype, "execute").mockImplementation(() => {
+			throw new Error("resize failed");
+		});
+		jest.spyOn(MoveClipCommand.prototype, "undo").mockRejectedValue(new Error("undo failed"));
+
+		const trim = edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 1, clipIndex: 0 }], sec(2), sec(3)));
+
+		await expect(trim).rejects.toThrow(/resize failed.*undo failed/);
+	});
+
+	it("records nothing when no step applies", async () => {
+		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+		const { MoveClipCommand } = await import("@core/commands/move-clip-command");
+		const { ResizeClipCommand } = await import("@core/commands/resize-clip-command");
+		jest.spyOn(MoveClipCommand.prototype, "execute").mockReturnValue(CommandNoop("unchanged"));
+		jest.spyOn(ResizeClipCommand.prototype, "execute").mockReturnValue(CommandNoop("unchanged"));
+		const historyBefore = getCommandState(edit).history.length;
+
+		const result = await edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 1, clipIndex: 0 }], sec(2), sec(3)));
+
+		expect(result.status).toBe("noop");
+		expect(getCommandState(edit).history).toHaveLength(historyBefore);
+	});
+
+	it("disposes its steps", async () => {
+		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+		const { MoveClipCommand } = await import("@core/commands/move-clip-command");
+		const dispose = jest.spyOn(MoveClipCommand.prototype, "dispose");
+		const command = new TrimClipStartCommand([{ trackIndex: 1, clipIndex: 0 }], sec(2), sec(3));
+		await edit.executeEditCommand(command);
+
+		command.dispose();
+
+		expect(dispose).toHaveBeenCalled();
 	});
 });

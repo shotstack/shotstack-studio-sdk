@@ -55,6 +55,14 @@ export function createAnimatedSpeed(tweens: VideoAsset["speed"], length: number)
 	return { curve, sourceOffsets };
 }
 
+/** Source seconds the speed curve covers over the first `time` seconds of the clip. */
+function sourceOffsetAt({ sourceOffsets }: AnimatedSpeed, time: number): number {
+	const position = Math.min(time / SPEED_STEP_SECONDS, sourceOffsets.length - 1);
+	const index = Math.floor(position);
+	const next = Math.min(index + 1, sourceOffsets.length - 1);
+	return sourceOffsets[index] + (sourceOffsets[next] - sourceOffsets[index]) * (position - index);
+}
+
 export class VideoPlayer extends Player {
 	private texture: pixi.Texture<pixi.VideoSource> | null;
 	private sprite: pixi.Sprite | null;
@@ -352,11 +360,18 @@ export class VideoPlayer extends Player {
 	public override getSourceTime(): number {
 		if (!this.animatedSpeed) return super.getSourceTime();
 		const { trim = 0 } = this.clipConfiguration.asset as VideoAsset;
-		const { sourceOffsets } = this.animatedSpeed;
-		const position = Math.min(this.getPlaybackTime() / SPEED_STEP_SECONDS, sourceOffsets.length - 1);
-		const index = Math.floor(position);
-		const next = Math.min(index + 1, sourceOffsets.length - 1);
-		return trim + sourceOffsets[index] + (sourceOffsets[next] - sourceOffsets[index]) * (position - index);
+		return trim + sourceOffsetAt(this.animatedSpeed, this.getPlaybackTime());
+	}
+
+	public override getStartTrim(delta: number): { delta: number; trim: number } | null {
+		if (!this.animatedSpeed) return super.getStartTrim(delta);
+		const { trim = 0 } = this.clipConfiguration.asset as VideoAsset;
+		if (delta >= 0) return { delta, trim: Math.max(0, trim + sourceOffsetAt(this.animatedSpeed, delta)) };
+
+		// Before the clip the curve holds its first speed
+		const speed = this.animatedSpeed.curve.getValue(0);
+		const clamped = speed > 0 ? Math.max(delta, -trim / speed) : delta;
+		return { delta: clamped, trim: Math.max(0, trim + clamped * speed) };
 	}
 
 	public override getMaxLength(): number | null {

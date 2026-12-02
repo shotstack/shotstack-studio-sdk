@@ -67,6 +67,15 @@ jest.mock("../src/core/commands/resize-clip-command", () => ({
 	}))
 }));
 
+jest.mock("../src/core/commands/trim-clip-start-command", () => ({
+	TrimClipStartCommand: jest.fn().mockImplementation((targets, newStart, newLength) => ({
+		type: "TrimClipStartCommand",
+		targets,
+		newStart,
+		newLength
+	}))
+}));
+
 // ─── Mock Types ──────────────────────────────────────────────────────────────
 
 interface MockClipConfig {
@@ -140,7 +149,7 @@ function createMockEdit() {
 		executeEditCommand: jest.fn((cmd: unknown) => {
 			executedCommands.push(cmd);
 		}),
-		getPlayerClip: jest.fn(() => ({ id: "player-1", getMaxLength: () => null })),
+		getPlayerClip: jest.fn(() => ({ id: "player-1", getMaxLength: () => null, getStartTrim: (): unknown => null })),
 		findClipIndices: jest.fn((player: unknown) => {
 			if (!player) return null;
 			return { trackIndex: 0, clipIndex: 0 };
@@ -687,7 +696,7 @@ describe("InteractionController", () => {
 			expect(mockEdit.executeEditCommand).toHaveBeenCalled();
 		});
 
-		it("executes both MoveClipCommand and ResizeClipCommand when resizing left edge", () => {
+		it("executes a start trim when resizing left edge", () => {
 			controller = new InteractionController(
 				mockEdit as never,
 				mockStateManager as never,
@@ -1079,7 +1088,7 @@ describe("InteractionController", () => {
 		const clipElement = () => mockDOM.tracksContainer.querySelector(".ss-clip") as HTMLElement;
 		const lastCommand = (type: string) =>
 			mockEdit.executeEditCommand.mock.calls
-				.map(([cmd]) => cmd as Record<string, number> & { type: string })
+				.map(([cmd]) => cmd as Record<string, unknown> & { type: string })
 				.filter(cmd => cmd.type === type)
 				.pop();
 
@@ -1111,7 +1120,7 @@ describe("InteractionController", () => {
 			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 350, clientY: 20 }));
 			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 350, clientY: 20 }));
 
-			expect(lastCommand("MoveClipCommand")?.["newTime"]).toBeCloseTo(3);
+			expect(lastCommand("MoveClipCommand")?.["newTime"] as number).toBeCloseTo(3);
 		});
 
 		it("moves a right edge grabbed inside the clip by the pointer's displacement", () => {
@@ -1122,7 +1131,7 @@ describe("InteractionController", () => {
 			expect(Number(clipElement().style.getPropertyValue("--clip-length"))).toBeCloseTo(3);
 
 			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 411, clientY: 20 }));
-			expect(lastCommand("ResizeClipCommand")?.["length"]).toBeCloseTo(3);
+			expect(lastCommand("ResizeClipCommand")?.["length"] as number).toBeCloseTo(3);
 		});
 
 		it("measures the grab offset in the scrolled timeline", () => {
@@ -1162,8 +1171,80 @@ describe("InteractionController", () => {
 			expect(Number(clipElement().style.getPropertyValue("--clip-start"))).toBeCloseTo(1.5);
 
 			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 171, clientY: 20 }));
-			expect(lastCommand("MoveClipCommand")?.["newTime"]).toBeCloseTo(1.5);
-			expect(lastCommand("ResizeClipCommand")?.["length"]).toBeCloseTo(1.5);
+			expect(lastCommand("TrimClipStartCommand")?.["newStart"] as number).toBeCloseTo(1.5);
+			expect(lastCommand("TrimClipStartCommand")?.["newLength"] as number).toBeCloseTo(1.5);
+		});
+
+		describe("start trim", () => {
+			// Trim 0.5 at speed 1: the start can move 0.5 s left before the source runs out
+			const videoPlayer = {
+				getMaxLength: () => null,
+				getStartTrim: (delta: number) => ({ delta: Math.max(delta, -0.5), trim: Math.max(0, 0.5 + delta) })
+			};
+			const dragLeftEdge = (toX: number) => {
+				const handle = clipElement().querySelector(".ss-clip-resize-handle.left") as HTMLElement;
+				handle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 116, clientY: 20 }));
+				document.dispatchEvent(createPointerEvent("pointermove", { clientX: toX, clientY: 20 }));
+				document.dispatchEvent(createPointerEvent("pointerup", { clientX: toX, clientY: 20 }));
+			};
+
+			beforeEach(() => {
+				mockEdit.getPlayerClip.mockReturnValue(videoPlayer as never);
+			});
+
+			it("cuts the source with the start as a single command", () => {
+				dragLeftEdge(216);
+
+				expect(mockEdit.executeEditCommand).toHaveBeenCalledTimes(1);
+				expect(lastCommand("TrimClipStartCommand")).toEqual({
+					type: "TrimClipStartCommand",
+					targets: [{ trackIndex: 0, clipIndex: 0, trim: 1.5 }],
+					newStart: 2,
+					newLength: 1
+				});
+			});
+
+			it("stops the start edge where the source runs out", () => {
+				const handle = clipElement().querySelector(".ss-clip-resize-handle.left") as HTMLElement;
+				handle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 116, clientY: 20 }));
+				document.dispatchEvent(createPointerEvent("pointermove", { clientX: 16, clientY: 20 }));
+				expect(Number(clipElement().style.getPropertyValue("--clip-start"))).toBeCloseTo(0.5);
+				document.dispatchEvent(createPointerEvent("pointerup", { clientX: 16, clientY: 20 }));
+
+				expect(lastCommand("TrimClipStartCommand")).toMatchObject({
+					targets: [{ trackIndex: 0, clipIndex: 0, trim: 0 }],
+					newStart: 0.5,
+					newLength: 2.5
+				});
+			});
+
+			it("gives an attached luma the same in-point change", () => {
+				const lumaPlayer = { getStartTrim: (delta: number) => ({ delta, trim: delta }) };
+				mockStateManager.getAttachedLumaPlayer.mockReturnValue(lumaPlayer as never);
+				mockEdit.findClipIndices.mockReturnValue({ trackIndex: 0, clipIndex: 1 });
+
+				dragLeftEdge(216);
+
+				expect(mockEdit.executeEditCommand).toHaveBeenCalledTimes(1);
+				expect(lastCommand("TrimClipStartCommand")?.["targets"]).toEqual([
+					{ trackIndex: 0, clipIndex: 0, trim: 1.5 },
+					{ trackIndex: 0, clipIndex: 1, trim: 1 }
+				]);
+			});
+
+			it("keeps an unclamped start exactly where it snapped", () => {
+				// Left edge at view x 86; the playhead at 0.1 s is a snap point
+				mockStateManager.setTestTracks([createMockTrack(0, [{ start: 0.7, length: 2 }])] as MockTrack[]);
+				mockStateManager.getPlayback.mockReturnValue({ time: 0.1, isPlaying: false });
+				mockEdit.getPlayerClip.mockReturnValue({ getMaxLength: () => null, getStartTrim: (delta: number) => ({ delta, trim: 1 + delta }) } as never);
+				const handle = clipElement().querySelector(".ss-clip-resize-handle.left") as HTMLElement;
+
+				handle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 86, clientY: 20 }));
+				document.dispatchEvent(createPointerEvent("pointermove", { clientX: 28, clientY: 20 }));
+				document.dispatchEvent(createPointerEvent("pointerup", { clientX: 28, clientY: 20 }));
+
+				expect(lastCommand("TrimClipStartCommand")?.["newStart"]).toBe(0.1);
+			});
 		});
 	});
 

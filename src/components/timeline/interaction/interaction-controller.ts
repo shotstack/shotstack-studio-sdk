@@ -4,6 +4,7 @@ import { MoveAndAttachLumaCommand } from "@core/commands/move-and-attach-luma-co
 import { MoveClipCommand } from "@core/commands/move-clip-command";
 import { MoveClipWithPushCommand } from "@core/commands/move-clip-with-push-command";
 import { ResizeClipCommand } from "@core/commands/resize-clip-command";
+import { type StartTrimTarget, TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import type { Edit } from "@core/edit-session";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
@@ -491,20 +492,18 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 		// Calculate new dimensions based on edge
 		const { edge, originalStart, originalLength, clipElement } = state;
-		const maxLength = this.getResizeMaxLength(state.clipRef, originalLength);
 
 		if (edge === "left") {
 			// Resize from left edge (keep end fixed, change start and length)
-			const originalEnd = originalStart + originalLength;
-			const minStart = maxLength !== null ? Math.max(0, originalEnd - maxLength) : 0;
-			const newStart = sec(Math.max(minStart, Math.min(time, originalEnd - 0.1)));
-			const newLength = sec(originalEnd - newStart);
+			const { start: newStart } = this.resolveStartEdge(state.clipRef, originalStart, originalLength, time);
+			const newLength = sec(originalStart + originalLength - newStart);
 
 			clipElement.style.setProperty("--clip-start", String(newStart));
 			clipElement.style.setProperty("--clip-length", String(newLength));
 			this.feedbackElements.dragTimeTooltip = showDragTimeTooltip(this.feedbackElements, newStart, e.clientX - rect.left, e.clientY - rect.top);
 		} else {
 			// Resize from right edge
+			const maxLength = this.getResizeMaxLength(state.clipRef, originalLength);
 			const newLength = sec(Math.max(0.1, Math.min(time - originalStart, maxLength ?? Infinity)));
 
 			clipElement.style.setProperty("--clip-length", String(newLength));
@@ -775,45 +774,22 @@ export class InteractionController implements TimelineInteractionRegistration {
 		// Get attached luma Player reference BEFORE changes (stable across index changes)
 		const lumaPlayer = this.stateManager.getAttachedLumaPlayer(clipRef.trackIndex, clipRef.clipIndex);
 
-		const maxLength = this.getResizeMaxLength(clipRef, originalLength);
-
 		if (edge === "left") {
 			// Resize from left edge (keep end fixed, change start and length)
-			const originalEnd = originalStart + originalLength;
-			const minStart = maxLength !== null ? Math.max(0, originalEnd - maxLength) : 0;
-			const newStart = Math.max(minStart, Math.min(time, originalEnd - 0.1));
-			const newLength = originalEnd - newStart;
+			const { start: newStart, trim } = this.resolveStartEdge(clipRef, originalStart, originalLength, time);
 
-			if (newStart !== originalStart || newLength !== originalLength) {
-				// Move clip to new start position
-				if (newStart !== originalStart) {
-					const moveCommand = new MoveClipCommand(clipRef.trackIndex, clipRef.clipIndex, clipRef.trackIndex, sec(newStart));
-					this.edit.executeEditCommand(moveCommand);
-				}
+			if (newStart !== originalStart) {
+				const targets: StartTrimTarget[] = [{ ...clipRef, trim }];
 
-				// Resize clip to new length
-				if (newLength !== originalLength) {
-					const resizeCommand = new ResizeClipCommand(clipRef.trackIndex, clipRef.clipIndex, sec(newLength));
-					this.edit.executeEditCommand(resizeCommand);
-				}
+				// Also trim attached luma clip
+				const lumaIndices = lumaPlayer ? this.edit.findClipIndices(lumaPlayer) : null;
+				if (lumaPlayer && lumaIndices) targets.push({ ...lumaIndices, trim: lumaPlayer.getStartTrim(newStart - originalStart)?.trim });
 
-				// Also update attached luma clip
-				if (lumaPlayer) {
-					const lumaIndices = this.edit.findClipIndices(lumaPlayer);
-					if (lumaIndices) {
-						if (newStart !== originalStart) {
-							const lumaMoveCommand = new MoveClipCommand(lumaIndices.trackIndex, lumaIndices.clipIndex, lumaIndices.trackIndex, sec(newStart));
-							this.edit.executeEditCommand(lumaMoveCommand);
-						}
-						if (newLength !== originalLength) {
-							const lumaResizeCommand = new ResizeClipCommand(lumaIndices.trackIndex, lumaIndices.clipIndex, sec(newLength));
-							this.edit.executeEditCommand(lumaResizeCommand);
-						}
-					}
-				}
+				this.edit.executeEditCommand(new TrimClipStartCommand(targets, newStart, sec(originalStart + originalLength - newStart)));
 			}
 		} else {
 			// Resize from right edge (keep start fixed, change length)
+			const maxLength = this.getResizeMaxLength(clipRef, originalLength);
 			const newLength = Math.max(0.1, Math.min(time - originalStart, maxLength ?? Infinity));
 
 			if (newLength !== originalLength) {
@@ -849,6 +825,20 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private pointerTime(e: PointerEvent): Seconds {
 		const rect = this.tracksContainer.getBoundingClientRect();
 		return viewXToTime(e.clientX - rect.left + this.tracksContainer.scrollLeft, this.stateManager.getViewport().pixelsPerSecond);
+	}
+
+	/**
+	 * Start edge for a left resize, clamped to the minimum length and to the source before the asset's in-point,
+	 * with the trim that cuts the footage to match. No trim when the asset has no in-point.
+	 */
+	private resolveStartEdge(clipRef: ClipRef, originalStart: number, originalLength: number, time: number): { start: Seconds; trim?: number } {
+		const start = Math.max(0, Math.min(time, originalStart + originalLength - 0.1));
+		const delta = start - originalStart;
+		const startTrim = this.edit.getPlayerClip(clipRef.trackIndex, clipRef.clipIndex)?.getStartTrim(delta);
+		if (!startTrim) return { start: sec(start) };
+
+		// Rebuilding an unclamped start from its delta would add float error to a snapped time
+		return { start: sec(startTrim.delta === delta ? start : originalStart + startTrim.delta), trim: startTrim.trim };
 	}
 
 	/**

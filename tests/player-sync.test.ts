@@ -14,6 +14,7 @@ import { VideoPlayer } from "@canvas/players/video-player";
 import { AudioPlayer } from "@canvas/players/audio-player";
 import { LumaPlayer } from "@canvas/players/luma-player";
 import { CaptionPlayer } from "@canvas/players/caption-player";
+import { Player } from "@canvas/players/player";
 import type { Edit } from "@core/edit-session";
 import { sec, type Seconds } from "@core/timing/types";
 import type { ResolvedClip, VideoAsset, AudioAsset, LumaAsset, CaptionAsset, Tween } from "@schemas";
@@ -502,6 +503,37 @@ describe("AudioPlayer", () => {
 	});
 });
 
+describe("getStartTrim", () => {
+	it("keeps the frame under the new start at a constant speed", () => {
+		// At 2×, a 1 s start trim moves the source in-point 2 s: trim is scaled by speed
+		const before = new VideoPlayer(createMockEdit(1), createVideoClipConfig(0.5, 0, 2));
+		const result = before.getStartTrim(1);
+		expect(result).toEqual({ delta: 1, trim: 1.5 });
+
+		const after = new VideoPlayer(createMockEdit(1), createVideoClipConfig(result?.trim, 1, 2));
+		expect(after.getSourceTime()).toBeCloseTo(before.getSourceTime());
+		expect(new AudioPlayer(createMockEdit(0), createAudioClipConfig(0)).getStartTrim(1)).toEqual({ delta: 1, trim: 1 });
+	});
+
+	it("keeps the frame under the new start through a speed curve", () => {
+		const before = new VideoPlayer(createMockEdit(1), createAnimatedSpeedClipConfig([{ from: 1, to: 3, start: 0, length: 2 }], 1));
+		expect(before.getStartTrim(1)?.trim).toBeCloseTo(before.getSourceTime(), 3);
+	});
+
+	it("stops the start where the trim reaches 0", () => {
+		expect(new VideoPlayer(createMockEdit(0), createVideoClipConfig(0.5)).getStartTrim(-1)).toEqual({ delta: -0.5, trim: 0 });
+		// The curve holds 2× before the clip, so 1 s of source covers 0.5 s of timeline
+		const animated = new VideoPlayer(createMockEdit(0), createAnimatedSpeedClipConfig([{ from: 2, to: 2, start: 0, length: 2 }], 1));
+		expect(animated.getStartTrim(-1)).toEqual({ delta: -0.5, trim: 0 });
+	});
+
+	it("trims video lumas and leaves image lumas without an in-point", () => {
+		expect(new LumaPlayer(createMockEdit(0), createLumaClipConfig()).getStartTrim(1)).toEqual({ delta: 1, trim: 1 });
+		const imageLuma = { asset: { type: "luma", src: "luma.png" }, start: 0, length: 10 } as ResolvedClip;
+		expect(new LumaPlayer(createMockEdit(0), imageLuma).getStartTrim(1)).toBeNull();
+	});
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // LumaPlayer Tests
 // ─────────────────────────────────────────────────────────────────────────────
@@ -515,6 +547,20 @@ describe("LumaPlayer", () => {
 
 			expect(player.getPlaybackTime()).toBe(6);
 		});
+	});
+
+	it("plays a video matte from its trim", () => {
+		const player = new LumaPlayer(createMockEdit(3), { asset: { type: "luma", src: "luma.mp4", trim: 2 }, start: 0, length: 10 } as ResolvedClip);
+		const video = createMockVideoElement();
+		// @ts-expect-error - accessing private property for testing
+		player.texture = { source: new pixi.VideoSource({ resource: video }) };
+		// The base update needs a loaded scene; only the matte's seek is under test
+		const baseUpdate = jest.spyOn(Player.prototype, "update").mockImplementation(() => {});
+
+		player.update(0, 0);
+		baseUpdate.mockRestore();
+
+		expect(video.currentTime).toBe(5);
 	});
 });
 
