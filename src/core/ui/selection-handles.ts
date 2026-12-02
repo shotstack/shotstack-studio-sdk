@@ -109,6 +109,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	private onSelectionClearedBound: () => void;
 	private onClipFocusedBound: (payload: { trackIndex: number; clipIndex: number }) => void;
 	private onClipBlurredBound: () => void;
+	private onGestureStartedBound: () => void;
 	private onPointerDownBound: (event: pixi.FederatedPointerEvent) => void;
 	private onPointerMoveBound: (event: pixi.FederatedPointerEvent) => void;
 	private onPointerUpBound: () => void;
@@ -150,6 +151,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.onSelectionClearedBound = this.onSelectionCleared.bind(this);
 		this.onClipFocusedBound = this.onClipFocused.bind(this);
 		this.onClipBlurredBound = this.onClipBlurred.bind(this);
+		this.onGestureStartedBound = this.cancelInteraction.bind(this);
 		this.onPointerDownBound = this.onPointerDown.bind(this);
 		this.onPointerMoveBound = this.onPointerMove.bind(this);
 		this.onPointerUpBound = this.onPointerUp.bind(this);
@@ -162,6 +164,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const internal = this.edit.getInternalEvents();
 		internal.on(InternalEvent.ClipFocused, this.onClipFocusedBound);
 		internal.on(InternalEvent.ClipBlurred, this.onClipBlurredBound);
+		internal.on(InternalEvent.CanvasGestureStarted, this.onGestureStartedBound);
 	}
 
 	mount(parent: pixi.Container, app: pixi.Application): void {
@@ -232,6 +235,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const internal = this.edit.getInternalEvents();
 		internal.off(InternalEvent.ClipFocused, this.onClipFocusedBound);
 		internal.off(InternalEvent.ClipBlurred, this.onClipBlurredBound);
+		internal.off(InternalEvent.CanvasGestureStarted, this.onGestureStartedBound);
 
 		if (this.app) {
 			this.app.stage.off("pointerdown", this.onPointerDownBound);
@@ -574,6 +578,28 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		}
 
 		this.finalDragState = null; // Clear final state
+		this.resetDragState();
+		this.edit.clearAlignmentGuides();
+	}
+
+	/** A second pointer means a pinch: put back what the drag has moved so far, and drop it without committing. */
+	private cancelInteraction(): void {
+		if (!(this.isDragging || this.scaleDirection || this.edgeDragDirection || this.isRotating)) return;
+
+		const moved = this.finalDragState;
+		if (moved && this.selectedClipId && this.initialClipConfiguration) {
+			const { offset, width, height, transform } = this.initialClipConfiguration;
+			const restore: Partial<ResolvedClip> = {};
+			if (moved.offset) restore.offset = offset;
+			if (moved.width !== undefined) restore.width = width;
+			if (moved.height !== undefined) restore.height = height;
+			if (moved.transform) restore.transform = transform;
+
+			this.edit.updateClipInDocument(this.selectedClipId, restore);
+			this.edit.resolveClip(this.selectedClipId);
+		}
+
+		this.finalDragState = null;
 		this.resetDragState();
 		this.edit.clearAlignmentGuides();
 	}

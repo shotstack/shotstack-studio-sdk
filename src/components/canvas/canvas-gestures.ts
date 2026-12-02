@@ -15,6 +15,8 @@ export interface ZoomLimits {
 	max: number;
 }
 
+type Pair = [Point, Point];
+
 const clamp = (value: number, { min, max }: ZoomLimits): number => Math.min(Math.max(value, min), max);
 
 /** Zooms to `zoom`, within the limits, so the point under `anchor` stays under it. */
@@ -22,4 +24,90 @@ export function zoomAbout(view: View, anchor: Point, zoom: number, limits: ZoomL
 	const next = clamp(zoom, limits);
 	const ratio = next / view.zoom;
 	return { zoom: next, x: anchor.x - (anchor.x - view.x) * ratio, y: anchor.y - (anchor.y - view.y) * ratio };
+}
+
+const midpoint = ([a, b]: Pair): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const distance = ([a, b]: Pair): number => Math.hypot(b.x - a.x, b.y - a.y);
+
+/** The view after two pointers move from `from` to `to`: zoomed by their spread, then carried by their midpoint. */
+export function pinch(view: View, from: Pair, to: Pair, limits: ZoomLimits): View {
+	const start = distance(from);
+	const before = midpoint(from);
+	const after = midpoint(to);
+	const zoomed = zoomAbout(view, before, start > 0 ? view.zoom * (distance(to) / start) : view.zoom, limits);
+	return { ...zoomed, x: zoomed.x + after.x - before.x, y: zoomed.y + after.y - before.y };
+}
+
+export interface CanvasGesturesOptions {
+	getView: () => View;
+	setView: (view: View) => void;
+	limits: ZoomLimits;
+	/** The second pointer has landed: whatever one pointer was doing has to stop. */
+	onStart: () => void;
+}
+
+/** Two touches on the canvas pinch and pan it. One touch, a mouse, or anything that starts off the canvas is left alone. */
+export class CanvasGestures {
+	private readonly pointers = new Map<number, Point>();
+
+	constructor(
+		private readonly root: HTMLElement,
+		private readonly canvas: HTMLElement,
+		private readonly options: CanvasGesturesOptions
+	) {
+		// Capture, so a second finger is claimed before the canvas can start a drag with it.
+		root.addEventListener("pointerdown", this.onDown, true);
+		root.addEventListener("pointermove", this.onMove);
+		root.addEventListener("pointerup", this.onEnd);
+		root.addEventListener("pointercancel", this.onEnd);
+		// Safari's own page pinch, which touch-action does not always stop.
+		root.addEventListener("gesturestart", this.blockPageZoom);
+		root.addEventListener("gesturechange", this.blockPageZoom);
+	}
+
+	dispose(): void {
+		this.root.removeEventListener("pointerdown", this.onDown, true);
+		this.root.removeEventListener("pointermove", this.onMove);
+		this.root.removeEventListener("pointerup", this.onEnd);
+		this.root.removeEventListener("pointercancel", this.onEnd);
+		this.root.removeEventListener("gesturestart", this.blockPageZoom);
+		this.root.removeEventListener("gesturechange", this.blockPageZoom);
+		this.pointers.clear();
+	}
+
+	private onDown = (e: PointerEvent): void => {
+		// A new touch sequence has begun, so whatever is still tracked lost its pointerup somewhere.
+		if (e.pointerType === "touch" && e.isPrimary) this.pointers.clear();
+		if (e.pointerType !== "touch" || e.target !== this.canvas) return;
+
+		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (this.pointers.size < 2) return;
+
+		e.stopPropagation();
+		if (this.pointers.size === 2) this.options.onStart();
+	};
+
+	private onMove = (e: PointerEvent): void => {
+		const before = this.pointers.get(e.pointerId);
+		if (!before) return;
+
+		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (this.pointers.size !== 2) return;
+
+		const { left, top } = this.canvas.getBoundingClientRect();
+		const local = (point: Point): Point => ({ x: point.x - left, y: point.y - top });
+		const entries = [...this.pointers.entries()];
+		const from = entries.map(([id, point]) => local(id === e.pointerId ? before : point)) as Pair;
+		const to = entries.map(([, point]) => local(point)) as Pair;
+		this.options.setView(pinch(this.options.getView(), from, to, this.options.limits));
+	};
+
+	private onEnd = (e: PointerEvent): void => {
+		this.pointers.delete(e.pointerId);
+	};
+
+	// Only a pinch of ours: a trackpad pinch on desktop Safari is the user's page zoom.
+	private blockPageZoom = (e: Event): void => {
+		if (e.target === this.canvas && this.pointers.size > 0) e.preventDefault();
+	};
 }
