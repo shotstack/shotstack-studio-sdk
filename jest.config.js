@@ -22,6 +22,7 @@ export default {
 		"^@styles/(.*)$": "<rootDir>/src/styles/$1",
 		"^@templates/(.*)$": "<rootDir>/src/templates/$1"
 	},
+	setupFiles: ["<rootDir>/tests/setup-browser-apis.js"],
 	testPathIgnorePatterns: ["/node_modules/", "/dist/"],
 	transform: {
 		"^.+\\.tsx?$": [

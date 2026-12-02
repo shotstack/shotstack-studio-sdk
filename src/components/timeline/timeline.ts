@@ -4,6 +4,7 @@ import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { computeAiAssetNumber, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
+import { LayoutTierObserver } from "@core/ui/layout-tier";
 import { injectShotstackStyles } from "@styles/inject";
 import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 
@@ -51,6 +52,7 @@ export class Timeline {
 	private pinch: TimelinePinch | null = null;
 	private clipContextMenu: ClipContextMenu | null = null;
 	private resizeHandle: TimelineResizeHandle | null = null;
+	private layoutTier: LayoutTierObserver | null = null;
 
 	// Hybrid render loop state
 	private animationFrameId: number | null = null;
@@ -147,6 +149,7 @@ export class Timeline {
 
 		// Mount to container first so we can measure
 		this.container.appendChild(this.element);
+		this.layoutTier = new LayoutTierObserver(this.element, this.container);
 
 		// Get actual size from container
 		const rect = this.container.getBoundingClientRect();
@@ -208,6 +211,8 @@ export class Timeline {
 
 		// Dispose components
 		this.disposeComponents();
+		this.layoutTier?.dispose();
+		this.layoutTier = null;
 
 		// Clean up thumbnail generator
 		this.thumbnailGenerator.dispose();
