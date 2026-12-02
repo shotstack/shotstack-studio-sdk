@@ -133,6 +133,7 @@ function createMockStateManager(tracks: MockTrack[] = []) {
 		getViewport: jest.fn(() => ({ scrollX: 0, scrollY: 0, pixelsPerSecond: 100 })),
 		getPlayback: jest.fn(() => ({ time: 0, isPlaying: false })),
 		clearSelection: jest.fn(),
+		selectClip: jest.fn(),
 		getAttachedLumaPlayer: jest.fn(() => null),
 		setInteractionQuery: jest.fn(),
 		// Allow tests to update tracks
@@ -1311,6 +1312,213 @@ describe("InteractionController", () => {
 			firstClip().classList.toggle("selected", selected);
 			press(firstClip(), "mouse");
 			expect(controller.isDragging(0, 0)).toBe(true);
+		});
+
+		describe("long-press lift", () => {
+			beforeEach(() => {
+				jest.useFakeTimers();
+			});
+
+			afterEach(() => {
+				jest.useRealTimers();
+			});
+
+			const touch = (type: string, clientX: number, options: { target?: EventTarget; pointerId?: number } = {}) =>
+				(options.target ?? document).dispatchEvent(
+					createPointerEvent(type, { clientX, clientY: 20, pointerType: "touch", pointerId: options.pointerId })
+				);
+			const touchmove = () => {
+				const event = new Event("touchmove", { bubbles: true, cancelable: true });
+				firstClip().dispatchEvent(event);
+				return event.defaultPrevented;
+			};
+
+			it("lifts a still touch on an unselected clip at 450 ms and not before", () => {
+				touch("pointerdown", 50, { target: firstClip() });
+				jest.advanceTimersByTime(449);
+				expect(controller.isDragging(0, 0)).toBe(false);
+				expect(mockStateManager.selectClip).not.toHaveBeenCalled();
+
+				jest.advanceTimersByTime(1);
+				expect(controller.isDragging(0, 0)).toBe(true);
+				expect(mockStateManager.selectClip).toHaveBeenCalledWith(0, 0, false);
+			});
+
+			it("lifts the selected clip too", () => {
+				firstClip().classList.add("selected");
+				touch("pointerdown", 50, { target: firstClip() });
+				jest.advanceTimersByTime(450);
+				expect(controller.isDragging(0, 0)).toBe(true);
+			});
+
+			it("cancels the lift after 9 px of movement, leaving the pan to the browser", () => {
+				touch("pointerdown", 50, { target: firstClip() });
+				jest.advanceTimersByTime(200);
+				touch("pointermove", 59);
+				jest.advanceTimersByTime(300);
+				expect(controller.isDragging(0, 0)).toBe(false);
+				expect(mockStateManager.selectClip).not.toHaveBeenCalled();
+			});
+
+			it("cancels the lift when a second pointer goes down, without starting one for it", () => {
+				const secondClip = mockDOM.tracksContainer.querySelectorAll(".ss-clip")[1] as HTMLElement;
+				touch("pointerdown", 50, { target: firstClip() });
+				touch("pointerdown", 300, { target: secondClip, pointerId: 2 });
+				jest.advanceTimersByTime(500);
+				expect(controller.isDragging(0, 0)).toBe(false);
+				expect(controller.isDragging(0, 1)).toBe(false);
+			});
+
+			it("leaves a release before 450 ms as a tap", () => {
+				touch("pointerdown", 50, { target: firstClip() });
+				jest.advanceTimersByTime(200);
+				touch("pointerup", 50);
+				jest.advanceTimersByTime(300);
+				expect(controller.isDragging(0, 0)).toBe(false);
+				expect(mockStateManager.selectClip).not.toHaveBeenCalled();
+				expect(mockEdit.executeEditCommand).not.toHaveBeenCalled();
+			});
+
+			it("registers its touchmove listener before any touch starts, since browsers fix a touch's blocking regions then", () => {
+				controller.dispose();
+				const addListener = jest.spyOn(mockDOM.tracksContainer, "addEventListener");
+				controller = new InteractionController(
+					mockEdit as never,
+					mockStateManager as never,
+					mockTrackList as never,
+					mockDOM.tracksContainer,
+					mockDOM.feedbackLayer
+				);
+				controller.mount();
+
+				expect(addListener).toHaveBeenCalledWith("touchmove", expect.any(Function), { passive: false });
+			});
+
+			it("prevents a touchmove only while a clip is lifted", () => {
+				touch("pointerdown", 50, { target: firstClip() });
+				expect(touchmove()).toBe(false);
+
+				jest.advanceTimersByTime(450);
+				expect(touchmove()).toBe(true);
+
+				touch("pointerup", 50);
+				expect(touchmove()).toBe(false);
+			});
+
+			it.each(["video", "luma"])("drops nothing when a lifted %s clip is released without moving", assetType => {
+				// A fractional start the quantised clip rect can't reproduce exactly
+				mockStateManager.setTestTracks([createMockTrack(0, [{ start: 1.234, length: 2, assetType }])] as MockTrack[]);
+				Object.assign(mockEdit, { getClip: jest.fn(() => ({ asset: { type: assetType, src: "luma.mp4" } })) });
+				firstClip().getBoundingClientRect = () => ({
+					left: 139,
+					top: 0,
+					width: 200,
+					height: 40,
+					right: 339,
+					bottom: 40,
+					x: 139,
+					y: 0,
+					toJSON: () => ({})
+				});
+
+				touch("pointerdown", 150, { target: firstClip() });
+				jest.advanceTimersByTime(450);
+				touch("pointerup", 152);
+
+				expect(mockEdit.executeEditCommand).not.toHaveBeenCalled();
+				expect(controller.isDragging(0, 0)).toBe(false);
+			});
+
+			it("drops the lift when the held clip changes during the hold", () => {
+				touch("pointerdown", 50, { target: firstClip() });
+				const held = mockStateManager.getClipAt(0, 0) as ClipState;
+				mockStateManager.getClipAt.mockImplementation(() => ({ ...held, id: "another-clip" }));
+				jest.advanceTimersByTime(450);
+
+				expect(controller.isDragging(0, 0)).toBe(false);
+				expect(mockStateManager.selectClip).not.toHaveBeenCalled();
+			});
+
+			it("lets a resting palm leave a pen drag alone", () => {
+				firstClip().classList.add("selected");
+				firstClip().dispatchEvent(createPointerEvent("pointerdown", { clientX: 50, clientY: 20, pointerType: "pen" }));
+				document.dispatchEvent(createPointerEvent("pointermove", { clientX: 100, clientY: 20, pointerType: "pen" }));
+				touch("pointerdown", 300, { target: mockDOM.tracksContainer, pointerId: 2 });
+
+				expect(controller.isDragging(0, 0)).toBe(true);
+			});
+
+			it("still lifts after 8 px of movement", () => {
+				touch("pointerdown", 50, { target: firstClip() });
+				touch("pointermove", 58);
+				jest.advanceTimersByTime(450);
+				expect(controller.isDragging(0, 0)).toBe(true);
+			});
+
+			it("picks the clip up where the finger last rested", () => {
+				touch("pointerdown", 50, { target: firstClip() });
+				jest.advanceTimersByTime(200);
+				touch("pointermove", 56);
+				jest.advanceTimersByTime(250);
+				// The clip's rect starts at 0, so its left follows the finger's 6 px
+				expect(firstClip().style.left).toBe("6px");
+			});
+
+			it("clears the lift timer on pointercancel and on dispose", () => {
+				touch("pointerdown", 50, { target: firstClip() });
+				touch("pointercancel", 50);
+				expect(jest.getTimerCount()).toBe(0);
+
+				touch("pointerdown", 50, { target: firstClip() });
+				controller.dispose();
+				expect(jest.getTimerCount()).toBe(0);
+			});
+
+			it("leaves no command when a lifted drag is cancelled", () => {
+				// Alone on its track, so the drag would land as a move
+				mockStateManager.setTestTracks([createMockTrack(0, [{ start: 0, length: 2 }])] as MockTrack[]);
+				touch("pointerdown", 50, { target: firstClip() });
+				jest.advanceTimersByTime(450);
+				touch("pointermove", 150);
+				touch("pointercancel", 150);
+
+				expect(mockEdit.executeEditCommand).not.toHaveBeenCalled();
+				expect(firstClip().style.position).toBe("");
+			});
+
+			it("moves a lifted clip 2 s for a 100 px drag at 50 px/s, keeping its length", () => {
+				// Clip at 1 s for 2 s starts at view x 66 (16px padding)
+				mockStateManager.setTestTracks([createMockTrack(0, [{ start: 1, length: 2 }])] as MockTrack[]);
+				mockStateManager.getViewport.mockReturnValue({ scrollX: 0, scrollY: 0, pixelsPerSecond: 50 });
+				firstClip().getBoundingClientRect = () => ({
+					left: 66,
+					top: 0,
+					width: 100,
+					height: 40,
+					right: 166,
+					bottom: 40,
+					x: 66,
+					y: 0,
+					toJSON: () => ({})
+				});
+
+				touch("pointerdown", 80, { target: firstClip() });
+				jest.advanceTimersByTime(450);
+				touch("pointermove", 130);
+				touch("pointermove", 180);
+				touch("pointerup", 180);
+
+				const commands = mockEdit.executeEditCommand.mock.calls.map(([cmd]) => cmd as { type: string; newTime?: number });
+				expect(commands.map(cmd => cmd.type)).toEqual(["MoveClipCommand"]);
+				expect(commands[0]?.newTime).toBeCloseTo(3);
+			});
+
+			it.each(["mouse", "pen"])("doesn't lift for a %s held on the selected clip", pointerType => {
+				firstClip().classList.add("selected");
+				firstClip().dispatchEvent(createPointerEvent("pointerdown", { clientX: 50, clientY: 20, pointerType }));
+				jest.advanceTimersByTime(500);
+				expect(controller.isDragging(0, 0)).toBe(false);
+			});
 		});
 	});
 
