@@ -196,7 +196,8 @@ export class ClipComponent {
 
 		// Once the browser takes a touch as a pan it sends pointercancel, so pointerup means a tap
 		this.element.addEventListener("pointerup", e => {
-			if (!isTouchPointer(e) || !this.currentState) return;
+			// A pinch cancels its fingers' lifts
+			if (!isTouchPointer(e) || e.defaultPrevented || !this.currentState) return;
 			this.options.onSelect(this.currentState.trackIndex, this.currentState.clipIndex, false);
 		});
 	}

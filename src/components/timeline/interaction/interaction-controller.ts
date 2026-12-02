@@ -613,7 +613,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 	/** Once the browser takes a touch as a pan it sends pointercancel, so a pointerup here is a tap */
 	private onTouchTap(e: PointerEvent): void {
 		// A drag or resize of the selected clip also ends here, on the container that captured it
-		if (!isTouchPointer(e) || this.state.type !== "idle" || (e.target as HTMLElement).closest(".ss-clip")) return;
+		// A pinch cancels its fingers' lifts
+		if (!isTouchPointer(e) || e.defaultPrevented || this.state.type !== "idle" || (e.target as HTMLElement).closest(".ss-clip")) return;
 		this.stateManager.clearSelection();
 	}
 
@@ -623,7 +624,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	/** Abandon the current interaction without executing any command */
-	private cancelInteraction(): void {
+	public cancelInteraction(): void {
 		if (this.state.type === "dragging") this.cancelDrag(this.state);
 		else if (this.state.type === "resizing") this.cancelResize(this.state);
 		this.setIdle();

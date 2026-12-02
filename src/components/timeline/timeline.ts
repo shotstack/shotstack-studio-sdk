@@ -13,6 +13,7 @@ import { RulerComponent } from "./components/ruler/ruler-component";
 import { ToolbarComponent } from "./components/toolbar/toolbar-component";
 import { TrackListComponent } from "./components/track/track-list";
 import { InteractionController } from "./interaction/interaction-controller";
+import { TimelinePinch } from "./interaction/timeline-pinch";
 import { MediaThumbnailRenderer } from "./media-thumbnail-renderer";
 import { ThumbnailGenerator } from "./thumbnail-generator";
 import { createTimelineResizeHandle, type TimelineResizeHandle } from "./timeline-resize-handle";
@@ -47,6 +48,7 @@ export class Timeline {
 	private playheadGhost: HTMLElement | null = null;
 	private feedbackLayer: HTMLElement | null = null;
 	private interactionController: InteractionController | null = null;
+	private pinch: TimelinePinch | null = null;
 	private clipContextMenu: ClipContextMenu | null = null;
 	private resizeHandle: TimelineResizeHandle | null = null;
 
@@ -493,6 +495,18 @@ export class Timeline {
 		});
 		this.interactionController.mount();
 
+		this.pinch = new TimelinePinch(this.element, {
+			scroller: this.trackList.element,
+			getPixelsPerSecond: () => this.stateManager.getViewport().pixelsPerSecond,
+			setZoom: pps => {
+				this.setZoom(pps);
+				// Playback defers rendering a frame, which would hold the pinch's scroll to the pre-zoom width
+				this.draw();
+			},
+			onPinchStart: () => this.interactionController?.cancelInteraction()
+		});
+		this.pinch.mount();
+
 		this.clipContextMenu = new ClipContextMenu(this.edit, this.trackList.element);
 		this.clipContextMenu.mount();
 
@@ -508,6 +522,9 @@ export class Timeline {
 
 		this.interactionController?.dispose();
 		this.interactionController = null;
+
+		this.pinch?.dispose();
+		this.pinch = null;
 
 		this.clipContextMenu?.dispose();
 		this.clipContextMenu = null;
