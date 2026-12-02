@@ -8,6 +8,7 @@ import type * as pixi from "pixi.js";
 
 import { AssetToolbar } from "./asset-toolbar";
 import { CanvasToolbar } from "./canvas-toolbar";
+import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
 import { MediaToolbar } from "./media-toolbar";
@@ -177,7 +178,7 @@ export class UIController {
 		const ui = new UIController(edit, canvas, options);
 		ui.subscribeToEvents();
 		canvas.setUIController(ui);
-		ui.registerStandardToolbars();
+		ui.registerStandardToolbars(canvas);
 
 		// Auto-mount if canvas is already loaded (element exists in DOM)
 		// This handles the case where UIController is created after canvas.load()
@@ -238,7 +239,7 @@ export class UIController {
 	/**
 	 * Register all standard toolbars. Called by create() factory.
 	 */
-	private registerStandardToolbars(): void {
+	private registerStandardToolbars(canvas: Canvas): void {
 		// Selection handles
 		if (this.selectionHandlesEnabled) {
 			this.registerCanvasOverlay(new SelectionHandles(this.edit));
@@ -263,6 +264,7 @@ export class UIController {
 			maxPixels: this.maxPixels
 		});
 		this.registerUtility(this.canvasToolbar);
+		this.registerUtility(new CanvasZoomControls(canvas));
 
 		// Wire up toolbar callbacks to Edit methods
 		this.canvasToolbar.onResolutionChange((w, h) => this.edit.setOutputSize(w, h));

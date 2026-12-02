@@ -1,4 +1,5 @@
 import { BufferingNotice, visibleBounds } from "@canvas/buffering-notice";
+import { zoomAbout, type View } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
@@ -156,6 +157,28 @@ export class Canvas {
 		root.addEventListener("pointerdown", this.onPanPointerDown);
 	}
 
+	private getView(): View {
+		const { x, y } = this.viewportContainer?.position ?? { x: 0, y: 0 };
+		return { x, y, zoom: this.currentZoom };
+	}
+
+	private setView({ x, y, zoom }: View): void {
+		if (!this.viewportContainer) return;
+
+		this.currentZoom = zoom;
+		this.viewportContainer.position.set(x, y);
+		this.viewportContainer.scale.set(zoom);
+		this.syncContentTransforms();
+	}
+
+	private get viewportCentre(): { x: number; y: number } {
+		return { x: this.viewportSize.width / 2, y: this.viewportSize.height / 2 };
+	}
+
+	private get zoomLimits(): { min: number; max: number } {
+		return { min: this.minZoom, max: this.maxZoom };
+	}
+
 	private onWheel(e: WheelEvent): void {
 		// Allow native scrolling inside toolbar popups (font picker, TTS voice list, etc.).
 		const target = e.target as HTMLElement;
@@ -169,29 +192,11 @@ export class Canvas {
 		if (!this.viewportContainer) return;
 
 		if (e.ctrlKey) {
-			const scaleFactor = Math.exp(-e.deltaY / 100);
-			const newZoom = this.currentZoom * scaleFactor;
-			const oldZoom = this.currentZoom;
-			this.currentZoom = Math.min(Math.max(newZoom, this.minZoom), this.maxZoom);
+			this.zoomBy(Math.exp(-e.deltaY / 100));
+			return;
+		}
 
-			const stageCenter = {
-				x: this.viewportSize.width / 2,
-				y: this.viewportSize.height / 2
-			};
-
-			const distanceFromCenter = {
-				x: this.viewportContainer.position.x - stageCenter.x,
-				y: this.viewportContainer.position.y - stageCenter.y
-			};
-
-			const zoomRatio = this.currentZoom / oldZoom;
-
-			this.viewportContainer.position.x = stageCenter.x + distanceFromCenter.x * zoomRatio;
-			this.viewportContainer.position.y = stageCenter.y + distanceFromCenter.y * zoomRatio;
-
-			this.viewportContainer.scale.x = this.currentZoom;
-			this.viewportContainer.scale.y = this.currentZoom;
-		} else if (e.shiftKey) {
+		if (e.shiftKey) {
 			this.viewportContainer.position.x -= e.deltaY || e.deltaX;
 		} else {
 			this.viewportContainer.position.y -= e.deltaY;
@@ -313,6 +318,14 @@ export class Canvas {
 
 	public getZoom(): number {
 		return this.currentZoom;
+	}
+
+	/**
+	 * Multiply the zoom by `factor`, within the limits, about the centre of the viewport.
+	 * @internal
+	 */
+	public zoomBy(factor: number): void {
+		this.setView(zoomAbout(this.getView(), this.viewportCentre, this.currentZoom * factor, this.zoomLimits));
 	}
 
 	/**

@@ -18,6 +18,7 @@
 @import "./ui/text-to-speech-toolbar.css";
 @import "./ui/clip-toolbar.css";
 @import "./ui/canvas-toolbar.css";
+@import "./ui/canvas-zoom.css";
 @import "./ui/asset-toolbar.css";
 @import "./ui/font-color-picker.css";
 @import "./ui/background-color-picker.css";
