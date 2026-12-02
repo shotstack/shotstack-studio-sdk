@@ -1060,6 +1060,113 @@ describe("InteractionController", () => {
 		});
 	});
 
+	// ─── Pointer Offset Tests ────────────────────────────────────────────────
+
+	describe("pointer offsets", () => {
+		// Clip at 1s for 2s: left edge at view x 116, right edge at 316 (16px padding, 100px/s)
+		beforeEach(() => {
+			mockStateManager.setTestTracks([createMockTrack(0, [{ start: 1, length: 2 }])] as MockTrack[]);
+			controller = new InteractionController(
+				mockEdit as never,
+				mockStateManager as never,
+				mockTrackList as never,
+				mockDOM.tracksContainer,
+				mockDOM.feedbackLayer
+			);
+			controller.mount();
+		});
+
+		const clipElement = () => mockDOM.tracksContainer.querySelector(".ss-clip") as HTMLElement;
+		const lastCommand = (type: string) =>
+			mockEdit.executeEditCommand.mock.calls
+				.map(([cmd]) => cmd as Record<string, number> & { type: string })
+				.filter(cmd => cmd.type === type)
+				.pop();
+
+		const placedClip = () => {
+			const clip = clipElement();
+			clip.getBoundingClientRect = () => ({ left: 116, top: 0, width: 200, height: 40, right: 316, bottom: 40, x: 116, y: 0, toJSON: () => ({}) });
+			return clip;
+		};
+
+		it("moves a dragged clip by the pointer's displacement since pointerdown", () => {
+			const clip = placedClip();
+
+			clip.dispatchEvent(createPointerEvent("pointerdown", { clientX: 150, clientY: 20 }));
+			// The first move lands 20px right and 10px down from the pointerdown, well beyond the 3px threshold
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 170, clientY: 30 }));
+			expect(clip.style.left).toBe("136px");
+			expect(clip.style.top).toBe("10px");
+
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 350, clientY: 30 }));
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 350, clientY: 30 }));
+
+			expect(lastCommand("MoveClipCommand")?.["newTime"]).toBeCloseTo(3);
+		});
+
+		it("drops a clip where the threshold-crossing move left it", () => {
+			const clip = placedClip();
+
+			clip.dispatchEvent(createPointerEvent("pointerdown", { clientX: 150, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 350, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 350, clientY: 20 }));
+
+			expect(lastCommand("MoveClipCommand")?.["newTime"]).toBeCloseTo(3);
+		});
+
+		it("moves a right edge grabbed inside the clip by the pointer's displacement", () => {
+			const handle = clipElement().querySelector(".ss-clip-resize-handle.right") as HTMLElement;
+
+			handle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 311, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 411, clientY: 20 }));
+			expect(Number(clipElement().style.getPropertyValue("--clip-length"))).toBeCloseTo(3);
+
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 411, clientY: 20 }));
+			expect(lastCommand("ResizeClipCommand")?.["length"]).toBeCloseTo(3);
+		});
+
+		it("measures the grab offset in the scrolled timeline", () => {
+			mockDOM.tracksContainer.scrollLeft = 200;
+			const handle = clipElement().querySelector(".ss-clip-resize-handle.right") as HTMLElement;
+
+			// Right edge at view x 316 sits at client x 116 when scrolled 200px
+			handle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 111, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 211, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 211, clientY: 20 }));
+
+			expect(lastCommand("ResizeClipCommand")?.["length"]).toBeCloseTo(3);
+		});
+
+		it("snaps the displaced edge, not the pointer, to a neighbouring clip", () => {
+			mockStateManager.setTestTracks([
+				createMockTrack(0, [
+					{ start: 1, length: 2 },
+					{ start: 3.5, length: 2 }
+				])
+			] as MockTrack[]);
+			const handle = clipElement().querySelector(".ss-clip-resize-handle.right") as HTMLElement;
+
+			// Grabbed 8px inside: the edge reaches 3.41s, within the 10px snap of 3.5s, while the pointer is at 3.33s
+			handle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 308, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 349, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 349, clientY: 20 }));
+
+			expect(lastCommand("ResizeClipCommand")?.["length"]).toBeCloseTo(2.5);
+		});
+
+		it("moves a left edge grabbed inside the clip by the pointer's displacement", () => {
+			const handle = clipElement().querySelector(".ss-clip-resize-handle.left") as HTMLElement;
+
+			handle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 121, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 171, clientY: 20 }));
+			expect(Number(clipElement().style.getPropertyValue("--clip-start"))).toBeCloseTo(1.5);
+
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 171, clientY: 20 }));
+			expect(lastCommand("MoveClipCommand")?.["newTime"]).toBeCloseTo(1.5);
+			expect(lastCommand("ResizeClipCommand")?.["length"]).toBeCloseTo(1.5);
+		});
+	});
+
 	// ─── Interrupted Interaction Tests ───────────────────────────────────────
 
 	describe("interrupted interactions", () => {
