@@ -18,6 +18,7 @@
 import type { EditDocument } from "./edit-document";
 import type { MergeFieldService } from "./merge/merge-field-service";
 import type { Clip, ResolvedClip, ResolvedEdit, ResolvedTrack } from "./schemas";
+import { generateUuid } from "./shared/utils";
 import { type Seconds, sec, isAliasReference, parseAliasName } from "./timing/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -283,7 +284,7 @@ function resolveClipWithAliases(clip: InternalClip, previousClipEnd: Seconds, re
 
 	return {
 		...clip,
-		id: clip.id ?? crypto.randomUUID(),
+		id: clip.id ?? generateUuid(),
 		start,
 		length,
 		pendingEndLength: pendingEndLength || undefined

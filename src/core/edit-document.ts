@@ -12,7 +12,7 @@ import type { Size } from "@layouts/geometry";
 
 import { resolveGoogleFontUrl } from "./fonts/font-config";
 import type { Clip, Track, Edit, Soundtrack } from "./schemas";
-import { setNestedValue } from "./shared/utils";
+import { generateUuid, setNestedValue } from "./shared/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -65,12 +65,12 @@ export class EditDocument {
 
 				if (seenClips.has(clip)) {
 					const cloned = structuredClone(clip) as InternalClip;
-					cloned.id = crypto.randomUUID();
+					cloned.id = generateUuid();
 					track.clips[i] = cloned;
 				} else {
 					seenClips.add(clip);
 					if (!clip.id) {
-						clip.id = crypto.randomUUID();
+						clip.id = generateUuid();
 					}
 				}
 			}
@@ -302,7 +302,7 @@ export class EditDocument {
 
 		const owned = ingest(clip) as InternalClip;
 		if (!owned.id) {
-			owned.id = crypto.randomUUID();
+			owned.id = generateUuid();
 		}
 
 		const insertIndex = clipIndex ?? track.clips.length;

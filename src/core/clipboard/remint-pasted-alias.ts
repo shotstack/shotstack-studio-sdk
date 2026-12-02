@@ -3,6 +3,7 @@
  */
 
 import { generateAlias } from "@core/shared/source-clip-finder";
+import { generateUuid } from "@core/shared/utils";
 
 /**
  * Prepare a clip for paste/insert-from-clipboard: drop the source id and, when
@@ -14,7 +15,7 @@ export function remintPastedClipIdentity(clip: { id?: string; alias?: string }):
 	delete clip.id;
 	if (!clip.alias) return;
 
-	const newId = crypto.randomUUID();
+	const newId = generateUuid();
 	// eslint-disable-next-line no-param-reassign -- intentional in-place paste identity remint
 	clip.id = newId;
 	// eslint-disable-next-line no-param-reassign -- intentional in-place paste identity remint
