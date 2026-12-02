@@ -427,4 +427,18 @@ describe("API-accepted templates parse at load", () => {
 		});
 		expect(result.success).toBe(true);
 	});
+
+	it("accepts an edit that sends to YouTube", () => {
+		const result = EditSchema.safeParse({
+			timeline: {
+				tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 3 }] }]
+			},
+			output: {
+				format: "mp4",
+				resolution: "hd",
+				destinations: [{ provider: "youtube", options: { title: "Launch", privacy: "unlisted", tags: ["launch"] } }]
+			}
+		});
+		expect(result.success).toBe(true);
+	});
 });
