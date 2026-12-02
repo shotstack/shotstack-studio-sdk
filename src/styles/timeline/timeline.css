@@ -581,17 +581,20 @@
 	border-radius: 0 4px 4px 0;
 }
 
-.ss-clip-resize-handle:hover {
-	background: rgba(0, 0, 0, 0.08);
-}
-
 /* Visible resize handles when selected */
 .ss-clip.selected .ss-clip-resize-handle {
 	background: rgba(0, 0, 0, 0.06);
 }
 
-.ss-clip.selected .ss-clip-resize-handle:hover {
-	background: rgba(0, 0, 0, 0.12);
+/* Chrome pulls a nearby touch onto an element with hover styles, so only a hovering pointer gets them */
+@media (hover: hover) {
+	.ss-clip-resize-handle:hover {
+		background-color: rgba(0, 0, 0, 0.08);
+	}
+
+	.ss-clip.selected .ss-clip-resize-handle:hover {
+		background-color: rgba(0, 0, 0, 0.12);
+	}
 }
 
 /*
@@ -660,6 +663,50 @@
 @container (max-width: 90px) {
 	.ss-clip-menu-trigger {
 		display: none;
+	}
+}
+
+/* Touch targets need a coarse primary pointer, so a mouse-first machine with a touchscreen keeps the desktop handles */
+@media (pointer: coarse) {
+	.ss-clip {
+		/* A handle's hit area grows inward, to at most 35% of the clip so a short clip keeps a body to drag;
+		   background-clip keeps its fill on the outer edge. */
+		--ss-touch-edge: min(clamp(24px, 30cqw, 44px), 35cqw);
+	}
+
+	.ss-clip.selected .ss-clip-resize-handle {
+		box-sizing: content-box;
+		background-clip: content-box;
+	}
+
+	.ss-clip.selected .ss-clip-resize-handle.left {
+		padding-right: calc(var(--ss-touch-edge) - 12px);
+	}
+
+	.ss-clip.selected .ss-clip-resize-handle.right {
+		padding-left: calc(var(--ss-touch-edge) - 12px);
+	}
+
+	.ss-clip.selected .ss-clip-menu-trigger::before {
+		content: "";
+		position: absolute;
+		inset: -4px 0 -4px -8px;
+	}
+
+	.ss-clip:not(.selected) .ss-clip-resize-handle {
+		display: none;
+	}
+
+	.ss-clip:not(.selected) .ss-clip-menu-trigger {
+		display: none;
+	}
+
+	.ss-clip-menu-trigger {
+		right: var(--ss-touch-edge);
+	}
+
+	.ss-clip.selected .ss-clip-content {
+		padding-right: calc(var(--ss-touch-edge) + 24px);
 	}
 }
 
