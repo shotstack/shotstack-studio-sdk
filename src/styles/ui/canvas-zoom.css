@@ -1,0 +1,47 @@
+.ss-canvas-zoom {
+	display: none;
+}
+
+/* Pinching is no use to anyone who can't use two fingers, so touch gets buttons too. A mouse has the wheel. */
+@media (pointer: coarse) {
+	.ss-canvas-zoom {
+		position: absolute;
+		right: 24px;
+		bottom: 24px;
+		z-index: 9;
+		display: flex;
+		gap: 2px;
+		padding: 6px;
+		background: rgba(255, 255, 255, 0.98);
+		border: 1px solid rgba(0, 0, 0, 0.06);
+		border-radius: 14px;
+		box-shadow:
+			0 2px 8px rgba(0, 0, 0, 0.06),
+			0 8px 24px rgba(0, 0, 0, 0.08);
+		backdrop-filter: blur(20px);
+		-webkit-backdrop-filter: blur(20px);
+	}
+
+	.ss-canvas-zoom-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		background: transparent;
+		border: none;
+		border-radius: 8px;
+		color: rgba(0, 0, 0, 0.65);
+		cursor: pointer;
+	}
+
+	.ss-canvas-zoom-btn:active {
+		background: rgba(0, 0, 0, 0.1);
+	}
+
+	.ss-canvas-zoom-btn svg {
+		width: 20px;
+		height: 20px;
+	}
+}
