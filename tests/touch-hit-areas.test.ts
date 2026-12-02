@@ -144,3 +144,27 @@ describe("touch hit areas", () => {
 		expect(declared(primaryCoarse, ".ss-clip-menu-trigger")["right"]).toBe("var(--ss-touch-edge)");
 	});
 });
+
+describe("lifted clip look", () => {
+	const lifted = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-clip--lifted"));
+
+	it("styles a lifted clip only where the primary pointer is coarse", () => {
+		expect(lifted(primaryCoarse).length).toBeGreaterThan(0);
+		expect(lifted(rulesIn([styles]))).toEqual(lifted(primaryCoarse));
+	});
+
+	it("animates only its scale, and not for reduced motion", () => {
+		const reduced = lifted(rulesIn(mediaBlocks(styles, "@media (pointer: coarse) and (prefers-reduced-motion: reduce)")));
+
+		expect(lifted(primaryCoarse)[0].declarations["transition"]).toMatch(/^transform [^,]+$/);
+		expect(reduced.map(rule => rule.declarations["transition"])).toEqual(["none"]);
+	});
+
+	it("comes after the selected and dragging rules, which share its specificity", () => {
+		const order = rulesIn([styles]).map(rule => rule.selector);
+
+		expect(order.indexOf(".ss-clip.ss-clip--lifted")).toBeGreaterThan(
+			Math.max(order.lastIndexOf(".ss-clip.selected"), order.lastIndexOf(".ss-clip.dragging"))
+		);
+	});
+});

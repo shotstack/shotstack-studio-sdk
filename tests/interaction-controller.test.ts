@@ -1519,6 +1519,67 @@ describe("InteractionController", () => {
 				jest.advanceTimersByTime(500);
 				expect(controller.isDragging(0, 0)).toBe(false);
 			});
+
+			describe("lifted look", () => {
+				const raised = (clip: Element) => clip.classList.contains("ss-clip--lifted");
+				const lift = () => {
+					touch("pointerdown", 50, { target: firstClip() });
+					jest.advanceTimersByTime(450);
+				};
+
+				it("raises the clip at 450 ms of a still touch, not at 449", () => {
+					touch("pointerdown", 50, { target: firstClip() });
+					jest.advanceTimersByTime(449);
+					expect(raised(firstClip())).toBe(false);
+
+					jest.advanceTimersByTime(1);
+					expect(raised(firstClip())).toBe(true);
+				});
+
+				it.each([
+					["a release", () => touch("pointerup", 50)],
+					["pointercancel", () => touch("pointercancel", 50)],
+					["a second pointer", () => touch("pointerdown", 300, { target: mockDOM.tracksContainer, pointerId: 2 })],
+					["dispose", () => controller.dispose()]
+				])("lowers it on %s", (_, end) => {
+					lift();
+					end();
+					expect(raised(firstClip())).toBe(false);
+				});
+
+				it("keeps it raised while dragged and lowers it when the drag commits", () => {
+					// Alone on its track, so the drag lands as a move
+					mockStateManager.setTestTracks([createMockTrack(0, [{ start: 0, length: 2 }])] as MockTrack[]);
+					lift();
+					touch("pointermove", 150);
+					expect(raised(firstClip())).toBe(true);
+
+					touch("pointerup", 150);
+					expect(mockEdit.executeEditCommand).toHaveBeenCalled();
+					expect(raised(firstClip())).toBe(false);
+				});
+
+				it("lowers the element it raised after a re-render hands its place to another clip", () => {
+					lift();
+					const [lifted, neighbour] = mockDOM.tracksContainer.querySelectorAll<HTMLElement>(".ss-clip");
+					lifted.dataset["clipIndex"] = "1";
+					neighbour.dataset["clipIndex"] = "0";
+					touch("pointerup", 50);
+
+					expect([lifted, neighbour].filter(raised)).toEqual([]);
+				});
+
+				it.each(["mouse", "pen"])("never raises a clip for a %s, held 600 ms or dragged", pointerType => {
+					firstClip().classList.add("selected");
+					firstClip().dispatchEvent(createPointerEvent("pointerdown", { clientX: 50, clientY: 20, pointerType }));
+					jest.advanceTimersByTime(600);
+					expect(raised(firstClip())).toBe(false);
+
+					document.dispatchEvent(createPointerEvent("pointermove", { clientX: 100, clientY: 20, pointerType }));
+					expect(controller.isDragging(0, 0)).toBe(true);
+					expect(raised(firstClip())).toBe(false);
+				});
+			});
 		});
 	});
 

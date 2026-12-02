@@ -734,6 +734,22 @@
 	.ss-clip.selected .ss-clip-content {
 		padding-right: calc(var(--ss-touch-edge) + 24px);
 	}
+
+	/* Same specificity as .selected and .dragging, so it must stay after them to win */
+	.ss-clip.ss-clip--lifted {
+		transform: scale(1.04);
+		outline: 2px solid var(--clip-border, #3b82f6);
+		box-shadow:
+			0 10px 24px rgba(0, 0, 0, 0.28),
+			0 2px 6px rgba(0, 0, 0, 0.2);
+		transition: transform 0.15s ease-out;
+	}
+}
+
+@media (pointer: coarse) and (prefers-reduced-motion: reduce) {
+	.ss-clip.ss-clip--lifted {
+		transition: none;
+	}
 }
 
 /* Playhead */
