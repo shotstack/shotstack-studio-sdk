@@ -14,9 +14,13 @@
 }
 
 /* Double-tap zoom and the tap delay get in the way of editing by touch */
-.ss-html-timeline,
 .ss-clip-context-menu {
 	touch-action: manipulation;
+}
+
+/* A pinch zooms the timeline, never the page; this also rules out double-tap zoom */
+.ss-html-timeline {
+	touch-action: pan-x pan-y;
 }
 
 /* Toolbar */
@@ -185,6 +189,8 @@
 }
 
 .ss-ruler-content {
+	/* A zoom rebuilds the ticks, and a finger whose target is rebuilt away never delivers its touchend */
+	pointer-events: none;
 	position: relative;
 	height: 100%;
 	margin-left: var(--ss-timeline-padding);
