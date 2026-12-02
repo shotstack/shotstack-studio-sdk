@@ -72,8 +72,10 @@ function setup(canDelete = true) {
 	};
 }
 
-function rightClick(target: HTMLElement, clientX = 50, clientY = 50): MouseEvent {
+function rightClick(target: HTMLElement, clientX = 50, clientY = 50, pointerType?: string): MouseEvent {
 	const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX, clientY, button: 2 });
+	// jsdom has no PointerEvent; browsers deliver contextmenu as one
+	if (pointerType) Object.defineProperty(event, "pointerType", { value: pointerType });
 	target.dispatchEvent(event);
 	return event;
 }
@@ -129,6 +131,29 @@ describe("ClipContextMenu", () => {
 			rightClick(malformed);
 
 			expect(getMenuEl()).toBeNull();
+		});
+	});
+
+	describe("touch long-press", () => {
+		it("ignores a touch contextmenu and suppresses the native one", () => {
+			const { tracksContainer, getMenuEl } = setup();
+			const clip = createClipEl(0, 0);
+			tracksContainer.appendChild(clip);
+
+			const event = rightClick(clip, 50, 50, "touch");
+
+			expect(event.defaultPrevented).toBe(true);
+			expect(getMenuEl()).toBeNull();
+		});
+
+		it.each(["mouse", "pen"])("still opens the menu for a %s contextmenu", pointerType => {
+			const { tracksContainer, getMenuEl } = setup();
+			const clip = createClipEl(0, 0);
+			tracksContainer.appendChild(clip);
+
+			rightClick(clip, 50, 50, pointerType);
+
+			expect(getMenuEl()).toBeTruthy();
 		});
 	});
 

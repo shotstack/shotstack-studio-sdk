@@ -360,6 +360,14 @@ export function exceedsDragThreshold(dx: number, dy: number, threshold: number):
 	return distance(dx, dy) >= threshold;
 }
 
+// ─── Pointer Type ──────────────────────────────────────────────────────────
+
+/** Touch and pen are subject to `touch-action`, so the browser can take their gestures as a pan */
+export function isTouchPointer(e: MouseEvent): boolean {
+	const { pointerType } = e as Partial<PointerEvent>;
+	return pointerType === "touch" || pointerType === "pen";
+}
+
 // ─── Drop Action ────────────────────────────────────────────────────────────
 
 export type DropAction =
@@ -443,8 +451,7 @@ export interface ClipTimeRange {
 }
 
 export type PasteAction =
-	| { readonly type: "place"; readonly trackIndex: number }
-	| { readonly type: "insert-track"; readonly insertionIndex: number };
+	{ readonly type: "place"; readonly trackIndex: number } | { readonly type: "insert-track"; readonly insertionIndex: number };
 
 export interface ResolvePastePlacementInput {
 	readonly preferredTrackIndex: number;

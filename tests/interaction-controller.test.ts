@@ -233,6 +233,7 @@ function createPointerEvent(
 		button?: number;
 		buttons?: number;
 		pointerId?: number;
+		pointerType?: string;
 	} = {}
 ): Event {
 	// Create a custom event with pointer event properties
@@ -253,7 +254,8 @@ function createPointerEvent(
 		metaKey: { value: options.metaKey ?? false, writable: false },
 		button: { value: options.button ?? 0, writable: false },
 		buttons: { value: options.buttons ?? defaultButtons, writable: false },
-		pointerId: { value: options.pointerId ?? 1, writable: false }
+		pointerId: { value: options.pointerId ?? 1, writable: false },
+		pointerType: { value: options.pointerType, writable: false }
 	});
 
 	// Override target if provided
@@ -1245,6 +1247,70 @@ describe("InteractionController", () => {
 
 				expect(lastCommand("TrimClipStartCommand")?.["newStart"]).toBe(0.1);
 			});
+		});
+	});
+
+	// ─── Touch Input Tests ───────────────────────────────────────────────────
+
+	describe("touch input", () => {
+		beforeEach(() => {
+			controller = new InteractionController(
+				mockEdit as never,
+				mockStateManager as never,
+				mockTrackList as never,
+				mockDOM.tracksContainer,
+				mockDOM.feedbackLayer
+			);
+			controller.mount();
+			mockDOM.tracksContainer.setPointerCapture = jest.fn();
+		});
+
+		const firstClip = () => mockDOM.tracksContainer.querySelector(".ss-clip") as HTMLElement;
+		const press = (target: HTMLElement, pointerType: string) => {
+			target.dispatchEvent(createPointerEvent("pointerdown", { clientX: 50, clientY: 20, pointerType }));
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 100, clientY: 20, pointerType }));
+		};
+
+		it.each(["touch", "pen"])("leaves a %s pan on an unselected clip to the browser", pointerType => {
+			press(firstClip(), pointerType);
+			expect(controller.isDragging(0, 0)).toBe(false);
+
+			press(firstClip().querySelector(".ss-clip-resize-handle.right") as HTMLElement, pointerType);
+			expect(controller.isResizing(0, 0)).toBe(false);
+			expect(mockDOM.tracksContainer.setPointerCapture).not.toHaveBeenCalled();
+		});
+
+		it("drags the selected clip by touch", () => {
+			firstClip().classList.add("selected");
+			press(firstClip(), "touch");
+			expect(controller.isDragging(0, 0)).toBe(true);
+		});
+
+		it("deselects on a touch tap on empty track, not on a pan", () => {
+			mockDOM.tracksContainer.dispatchEvent(createPointerEvent("pointerdown", { pointerType: "touch" }));
+			document.dispatchEvent(createPointerEvent("pointercancel", { pointerType: "touch" }));
+			expect(mockStateManager.clearSelection).not.toHaveBeenCalled();
+
+			mockDOM.tracksContainer.dispatchEvent(createPointerEvent("pointerdown", { pointerType: "touch" }));
+			mockDOM.tracksContainer.dispatchEvent(createPointerEvent("pointerup", { pointerType: "touch" }));
+			expect(mockStateManager.clearSelection).toHaveBeenCalledTimes(1);
+		});
+
+		it("keeps the selection when a touch drag of the selected clip ends on the captured container", () => {
+			document.body.appendChild(mockDOM.tracksContainer);
+			firstClip().classList.add("selected");
+			press(firstClip(), "touch");
+			mockDOM.tracksContainer.dispatchEvent(createPointerEvent("pointerup", { clientX: 100, clientY: 20, pointerType: "touch" }));
+
+			expect(controller.isDragging(0, 0)).toBe(false);
+			expect(mockStateManager.clearSelection).not.toHaveBeenCalled();
+			mockDOM.tracksContainer.remove();
+		});
+
+		it.each([false, true])("drags with a mouse whether or not the clip is selected (selected: %s)", selected => {
+			firstClip().classList.toggle("selected", selected);
+			press(firstClip(), "mouse");
+			expect(controller.isDragging(0, 0)).toBe(true);
 		});
 	});
 

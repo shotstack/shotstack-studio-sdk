@@ -50,6 +50,12 @@ export class ClipContextMenu {
 	}
 
 	private onContextMenu(e: MouseEvent): void {
+		// Android fires contextmenu on a touch long-press, mid-gesture. A pen's barrel button is a right-click.
+		if ((e as Partial<PointerEvent>).pointerType === "touch") {
+			e.preventDefault();
+			return;
+		}
+
 		const target = e.target as HTMLElement;
 		const clipEl = target.closest<HTMLElement>(".ss-clip");
 		if (!clipEl) return;
