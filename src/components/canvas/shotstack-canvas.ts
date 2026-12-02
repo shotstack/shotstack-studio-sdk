@@ -1,5 +1,5 @@
 import { BufferingNotice, visibleBounds } from "@canvas/buffering-notice";
-import { zoomAbout, type View } from "@canvas/canvas-gestures";
+import { CanvasGestures, zoomAbout, type View } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
@@ -63,6 +63,7 @@ export class Canvas {
 	private onBackgroundClickBound: (event: pixi.FederatedPointerEvent) => void;
 	private onWheelBound: (e: WheelEvent) => void;
 	private canvasRoot: HTMLDivElement | null = null;
+	private gestures: CanvasGestures | null = null;
 	private readonly bufferingNotice = new BufferingNotice();
 
 	constructor(edit: Edit) {
@@ -155,6 +156,13 @@ export class Canvas {
 		this.canvasRoot = root;
 		root.addEventListener("wheel", this.onWheelBound, { passive: false, capture: true });
 		root.addEventListener("pointerdown", this.onPanPointerDown);
+		this.gestures?.dispose();
+		this.gestures = new CanvasGestures(root, this.application.canvas, {
+			getView: () => this.getView(),
+			setView: view => this.setView(view),
+			limits: this.zoomLimits,
+			onStart: () => this.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted)
+		});
 	}
 
 	private getView(): View {
@@ -740,6 +748,8 @@ export class Canvas {
 		// Remove canvas root listeners
 		this.canvasRoot?.removeEventListener("wheel", this.onWheelBound, { capture: true });
 		this.canvasRoot?.removeEventListener("pointerdown", this.onPanPointerDown);
+		this.gestures?.dispose();
+		this.gestures = null;
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
 		this.canvasRoot = null;

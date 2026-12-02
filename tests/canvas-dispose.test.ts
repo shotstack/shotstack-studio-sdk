@@ -8,6 +8,7 @@
 
 import { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
+import { InternalEvent } from "@core/events/edit-events";
 import * as pixi from "pixi.js";
 
 // earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
@@ -52,8 +53,8 @@ const makeClip = (index: number): { getContainer: () => pixi.Container } => {
 	return { getContainer: () => sprite };
 };
 
-const makeEdit = (clips: number): Edit => {
-	const events = { on: () => {}, off: () => {}, emit: () => {} };
+const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}): Edit => {
+	const events = { on: () => {}, off: () => {}, emit };
 	return {
 		setCanvas: () => {},
 		size: { width: 1280, height: 720 },
@@ -114,5 +115,62 @@ describe("Canvas dispose", () => {
 		expect(lostContexts).toContain(firstView);
 		expect(lostContexts).not.toContain(survivorView);
 		survivor.dispose();
+	});
+
+	describe("touch gestures", () => {
+		const touch = (type: string, target: EventTarget, id: number, x: number, y: number): void => {
+			// jsdom has no PointerEvent, so an Event carries the fields the gesture handler reads.
+			const event = new Event(type, { bubbles: true, cancelable: true });
+			Object.defineProperties(event, {
+				pointerId: { value: id },
+				pointerType: { value: "touch" },
+				isPrimary: { value: id === 1 },
+				clientX: { value: x },
+				clientY: { value: y }
+			});
+			target.dispatchEvent(event);
+		};
+		const pinchOut = (target: EventTarget): void => {
+			touch("pointerdown", target, 1, 100, 100);
+			touch("pointerdown", target, 2, 200, 100);
+			touch("pointermove", target, 1, 50, 100);
+			touch("pointermove", target, 2, 250, 100);
+		};
+		const started = (emit: jest.Mock): number => emit.mock.calls.filter(([name]) => name === InternalEvent.CanvasGestureStarted).length;
+
+		it("pinches the canvas it loaded, and lets go of the root once disposed", async () => {
+			const emit = jest.fn();
+			const canvas = new Canvas(makeEdit(0, emit));
+			await canvas.load();
+			canvas.application.stop();
+			const view = canvas.application.canvas;
+			const before = canvas.getZoom();
+
+			pinchOut(view);
+
+			expect(started(emit)).toBe(1);
+			expect(canvas.getZoom()).toBeCloseTo(before * 2);
+
+			const root = view.parentElement as HTMLElement;
+			canvas.dispose();
+			root.append(view);
+			pinchOut(view);
+
+			expect(started(emit)).toBe(1);
+		});
+
+		it("tracks pointers once, however many times the root is set up", async () => {
+			const emit = jest.fn();
+			const canvas = new Canvas(makeEdit(0, emit));
+			await canvas.load();
+			canvas.application.stop();
+			const view = canvas.application.canvas;
+
+			(canvas as unknown as { setupTouchHandling(root: HTMLElement): void }).setupTouchHandling(view.parentElement as HTMLElement);
+			pinchOut(view);
+
+			expect(started(emit)).toBe(1);
+			canvas.dispose();
+		});
 	});
 });
