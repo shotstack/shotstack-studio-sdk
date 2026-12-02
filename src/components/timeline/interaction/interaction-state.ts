@@ -44,6 +44,8 @@ export interface PendingState {
 	readonly startPoint: Point;
 	readonly clipRef: ClipRef;
 	readonly originalTime: Seconds;
+	/** A touch on an unselected clip: the browser owns its pan, so only a still hold lifts it into a drag */
+	readonly liftOnly: boolean;
 }
 
 export interface DraggingState {
@@ -80,8 +82,8 @@ export const IDLE_STATE: IdleState = { type: "idle" };
 
 // ─── State Factory Functions ───────────────────────────────────────────────
 
-export function createPendingState(startPoint: Point, clipRef: ClipRef, originalTime: Seconds): PendingState {
-	return { type: "pending", startPoint, clipRef, originalTime };
+export function createPendingState(startPoint: Point, clipRef: ClipRef, originalTime: Seconds, liftOnly = false): PendingState {
+	return { type: "pending", startPoint, clipRef, originalTime, liftOnly };
 }
 
 export function createDraggingState(
