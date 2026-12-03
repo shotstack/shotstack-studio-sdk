@@ -216,6 +216,287 @@ describe("TimingControl merge field bound state", () => {
 });
 
 // ============================================================================
+// TimingControl scrub
+// ============================================================================
+
+interface Gesture {
+	clientX?: number;
+	shiftKey?: boolean;
+	altKey?: boolean;
+}
+
+// jsdom has no PointerEvent, so a MouseEvent carries the pointer fields the handlers read.
+function fire(target: Element, type: string, init: Gesture = {}, pointerType = "mouse"): MouseEvent {
+	const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+	if (type.startsWith("pointer")) Object.assign(event, { pointerType, pointerId: 1 });
+	// A MouseEvent floors clientX to a whole number; a PointerEvent keeps the fraction.
+	if (type.startsWith("pointer") && init.clientX !== undefined) Object.defineProperty(event, "clientX", { value: init.clientX });
+	target.dispatchEvent(event);
+	return event;
+}
+
+describe("TimingControl scrub and steppers", () => {
+	let container: HTMLDivElement;
+	let control: TimingControl;
+	let input: HTMLInputElement;
+	let onChange: jest.Mock;
+	let capture: jest.Mock;
+
+	beforeEach(() => {
+		container = createTestContainer();
+		control = new TimingControl("start");
+		control.mount(container);
+		control.setFromClip(1000);
+		input = container.querySelector(".ss-timing-value") as HTMLInputElement;
+		capture = jest.fn();
+		input.setPointerCapture = capture;
+		onChange = jest.fn();
+		control.onChange(onChange);
+	});
+
+	afterEach(() => {
+		control.dispose();
+		cleanupTestContainer(container);
+	});
+
+	function scrub(dx: number, mods: Gesture = {}, pointerType = "mouse"): void {
+		fire(input, "pointerdown", { clientX: 100, ...mods }, pointerType);
+		fire(input, "pointermove", { clientX: 100 + dx, ...mods }, pointerType);
+		fire(input, "pointerup", { clientX: 100 + dx, ...mods }, pointerType);
+	}
+
+	it("moves 100 ms per pixel and emits once on release", () => {
+		scrub(10);
+
+		expect(control.getState().value).toBe(2000);
+		expect(onChange).toHaveBeenCalledTimes(1);
+		expect(input.value).toBe("2.0s");
+	});
+
+	it("moves 1000 ms per pixel with Shift and 10 ms with Alt", () => {
+		scrub(10, { shiftKey: true });
+		expect(control.getState().value).toBe(11000);
+
+		control.setFromClip(1000);
+		scrub(10, { altKey: true });
+		expect(control.getState().value).toBe(1100);
+	});
+
+	it("clamps at zero", () => {
+		scrub(-50);
+
+		expect(control.getState().value).toBe(0);
+	});
+
+	it("floors fractional pointer coordinates so scrubbed values stay on the grid", () => {
+		fire(input, "pointerdown", { clientX: 100.5 });
+		fire(input, "pointermove", { clientX: 110.9 });
+		fire(input, "pointerup", { clientX: 110.9 });
+
+		expect(control.getState().value).toBe(2000);
+	});
+
+	it("floors a coordinate left of the window like a MouseEvent did", () => {
+		control.setFromClip(100000);
+		fire(input, "pointerdown", { clientX: 100 });
+		fire(input, "pointermove", { clientX: -10.5 });
+		fire(input, "pointerup", { clientX: -10.5 });
+
+		expect(control.getState().value).toBe(88900);
+	});
+
+	it("emits on release even when the pointer did not move", () => {
+		scrub(0);
+
+		expect(control.getState().value).toBe(1000);
+		expect(onChange).toHaveBeenCalledTimes(1);
+	});
+
+	it("stops tracking after release", () => {
+		scrub(10);
+		fire(input, "pointermove", { clientX: 300 });
+
+		expect(control.getState().value).toBe(2000);
+		expect(onChange).toHaveBeenCalledTimes(1);
+	});
+
+	it("prevents the default press action so the readonly input takes no focus", () => {
+		fire(input, "pointerdown", { clientX: 100 });
+		const press = fire(input, "mousedown", { clientX: 100 });
+
+		expect(press.defaultPrevented).toBe(true);
+	});
+
+	it("captures the pointer on press", () => {
+		fire(input, "pointerdown", { clientX: 100 });
+
+		expect(capture).toHaveBeenCalledWith(1);
+	});
+
+	it("does not scrub in auto mode or when merge-bound", () => {
+		control.setFromClip("auto");
+		scrub(10);
+		control.setFromClip(1000);
+		control.setMergeFieldBound("START");
+		scrub(10);
+
+		expect(onChange).not.toHaveBeenCalled();
+		expect(control.getState().value).toBe(1000);
+	});
+
+	function touch(...xs: number[]): void {
+		fire(input, "pointerdown", { clientX: 100 }, "touch");
+		xs.forEach(x => fire(input, "pointermove", { clientX: x }, "touch"));
+		fire(input, "pointerup", { clientX: xs.at(-1) ?? 100 }, "touch");
+	}
+
+	const stepper = (dir: -1 | 1): HTMLButtonElement => container.querySelector(`.ss-step-btn[data-step="${dir}"]`) as HTMLButtonElement;
+
+	it("enters edit mode on a touch tap", () => {
+		touch();
+		fire(input, "click");
+
+		expect(input.readOnly).toBe(false);
+		expect(onChange).not.toHaveBeenCalled();
+	});
+
+	it("prevents the compatibility mousedown after a touch tap so the click can focus the input", () => {
+		touch();
+		const press = fire(input, "mousedown");
+
+		expect(press.defaultPrevented).toBe(true);
+	});
+
+	it("treats a touch move under 6 px as a tap and emits nothing", () => {
+		touch(103, 105);
+		fire(input, "click");
+
+		expect(control.getState().value).toBe(1000);
+		expect(onChange).not.toHaveBeenCalled();
+		expect(input.readOnly).toBe(false);
+	});
+
+	it("scrubs from the point the touch leaves the 6 px slop, then does not edit on release", () => {
+		touch(107, 117);
+		fire(input, "click");
+
+		expect(control.getState().value).toBe(2000);
+		expect(onChange).toHaveBeenCalledTimes(1);
+		expect(input.readOnly).toBe(true);
+	});
+
+	it("ignores a touch tap in auto mode and when merge-bound", () => {
+		control.setFromClip("auto");
+		touch();
+		fire(input, "click");
+		control.setFromClip(1000);
+		control.setMergeFieldBound("START");
+		touch();
+		fire(input, "click");
+
+		expect(input.readOnly).toBe(true);
+	});
+
+	it("forgets a touch tap that never clicked, so a later mouse click does not edit a bound field", () => {
+		touch();
+		control.setMergeFieldBound("START");
+		fire(input, "pointerdown", { clientX: 100 });
+		fire(input, "pointerup", { clientX: 100 });
+		fire(input, "click");
+
+		expect(input.readOnly).toBe(true);
+	});
+
+	it("keeps double-click for a pen: it scrubs like a mouse and a bare click does not edit", () => {
+		fire(input, "pointerdown", { clientX: 100 }, "pen");
+		fire(input, "pointermove", { clientX: 110 }, "pen");
+		fire(input, "pointerup", { clientX: 110 }, "pen");
+		fire(input, "click");
+		expect(control.getState().value).toBe(2000);
+		expect(input.readOnly).toBe(true);
+
+		fire(input, "dblclick");
+		expect(input.readOnly).toBe(false);
+	});
+
+	it("steps 0.1 s per tap and emits once", () => {
+		stepper(1).click();
+		expect(control.getState().value).toBe(1100);
+		expect(onChange).toHaveBeenCalledTimes(1);
+
+		stepper(-1).click();
+		expect(control.getState().value).toBe(1000);
+		expect(onChange).toHaveBeenCalledTimes(2);
+	});
+
+	it("disables − at zero and both steppers in auto mode or when merge-bound", () => {
+		control.setFromClip(0);
+		expect(stepper(-1).disabled).toBe(true);
+		expect(stepper(1).disabled).toBe(false);
+
+		control.setFromClip("auto");
+		expect(stepper(1).disabled).toBe(true);
+
+		control.setFromClip(1000);
+		control.setMergeFieldBound("START");
+		expect(stepper(1).disabled).toBe(true);
+		expect(stepper(-1).disabled).toBe(true);
+	});
+
+	it("disables − on a length when one more step would take it under 0.1 s", () => {
+		const length = new TimingControl("length");
+		const mount = container.appendChild(document.createElement("div"));
+		length.mount(mount);
+		const minus = mount.querySelector('.ss-step-btn[data-step="-1"]') as HTMLButtonElement;
+
+		length.setFromClip(200);
+		expect(minus.disabled).toBe(false);
+		minus.click();
+		expect(length.getState().value).toBe(100);
+		expect(minus.disabled).toBe(true);
+
+		length.setFromClip(150);
+		expect(minus.disabled).toBe(true);
+		length.dispose();
+	});
+
+	it("disables both steppers on a linked value and says why", () => {
+		control.setFromClip("alias://a" as never);
+
+		[stepper(-1), stepper(1)].forEach(button => {
+			expect(button.disabled).toBe(true);
+			expect(button.title).toBe("This clip's timing is linked, so it can't be stepped");
+		});
+
+		control.setFromClip(1000);
+		expect(stepper(1).disabled).toBe(false);
+		expect(stepper(1).title).toBe("");
+	});
+
+	it("sends only the field that changed, so a linked length is left alone", () => {
+		const edit = {
+			events: { on: jest.fn(), off: jest.fn(), emit: jest.fn() },
+			size: { width: 1920, height: 1080 },
+			getInternalEvents: jest.fn(),
+			getClipId: jest.fn(() => "clip"),
+			getDocumentClip: jest.fn(() => ({ start: 1, length: "alias://a" })),
+			getResolvedClipById: jest.fn(() => ({ start: 1, length: 4 })),
+			updateClipTiming: jest.fn(),
+			canDeleteClip: jest.fn(() => true)
+		};
+		const toolbar = new ClipToolbar(edit as never);
+		toolbar.mount(container);
+		toolbar.show(0, 0);
+
+		(container.querySelector('[data-start-mount] .ss-step-btn[data-step="1"]') as HTMLButtonElement).click();
+
+		expect(edit.updateClipTiming).toHaveBeenCalledTimes(1);
+		expect(edit.updateClipTiming).toHaveBeenCalledWith(0, 0, { start: expect.closeTo(1.1) });
+		toolbar.dispose();
+	});
+});
+
+// ============================================================================
 // ClipToolbar merge field integration
 // ============================================================================
 
