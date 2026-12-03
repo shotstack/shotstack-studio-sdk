@@ -1,3 +1,4 @@
+import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { type CommandResult, CommandSuccess } from "@core/commands/types";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
@@ -10,7 +11,7 @@ export type ActionBarPlacement = "bottom" | "toolbar" | "hidden";
 const ANNOUNCE_MS = 4000;
 const PLAYING_REFRESH_MS = 250;
 
-/** Every button the bar can show, so where it fits doesn't change with the selection */
+/** The most buttons the bar shows at once, so where it fits doesn't change with the selection */
 export const ACTION_BAR_BUTTON_COUNT = 7;
 
 /** Mirrors timeline.css: the controls move left at a 576px toolbar container query (600px with its padding), and the left section caps at calc(50% - 160px) */
@@ -67,15 +68,18 @@ const DUPLICATE: ClipAction = {
 	run: (edit, clip) => edit.duplicateClip(clip.trackIndex, clip.clipIndex).then(CommandSuccess)
 };
 const MORE_ACTIONS = [DUPLICATE];
+const MORE_ITEMS = [DUPLICATE, { name: "paste", label: "Paste" }];
 
 /** Touch-sized editing buttons for the timeline, with a line for saying what a tap did */
 export class ActionBar {
 	public readonly element: HTMLElement;
 	private readonly undoButton: HTMLButtonElement;
 	private readonly redoButton: HTMLButtonElement;
+	private readonly pasteButton: HTMLButtonElement;
 	private readonly clipButtons = new Map<ClipAction, HTMLButtonElement>();
 	private readonly moreButton: HTMLButtonElement;
 	private readonly menu: MoreMenu;
+	private pasting: Promise<void> | null = null;
 	private readonly row: HTMLElement;
 	private readonly status: HTMLElement;
 	private announceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -90,6 +94,8 @@ export class ActionBar {
 
 		this.undoButton = this.createButton("undo", "Undo", "undo", () => this.stepHistory(this.undoButton, "undo", () => this.edit.undo()));
 		this.redoButton = this.createButton("redo", "Redo", "redo", () => this.stepHistory(this.redoButton, "redo", () => this.edit.redo()));
+		// Shown by refresh() until a clip is selected, when Paste moves into More
+		this.pasteButton = this.createButton("paste", "Paste", "paste", () => this.paste());
 		for (const action of CLIP_ACTIONS) {
 			const button = this.createButton(action.name, action.label, action.icon, () => this.tap(action));
 			// Shown by refresh() while a clip is selected
@@ -99,7 +105,7 @@ export class ActionBar {
 
 		this.moreButton = this.createButton("more", "More", "more", () => this.menu.toggle());
 		this.moreButton.hidden = true;
-		this.menu = new MoreMenu(this.moreButton, MORE_ACTIONS, name => this.choose(name));
+		this.menu = new MoreMenu(this.moreButton, MORE_ITEMS, name => this.choose(name));
 
 		this.status = document.createElement("span");
 		this.status.className = "ss-action-status";
@@ -108,7 +114,7 @@ export class ActionBar {
 
 		this.row = document.createElement("div");
 		this.row.className = "ss-action-buttons";
-		this.row.append(this.undoButton, this.redoButton, ...this.clipButtons.values(), this.moreButton);
+		this.row.append(this.undoButton, this.redoButton, this.pasteButton, ...this.clipButtons.values(), this.moreButton);
 		this.element.append(this.row, this.status);
 		this.edit.events.on(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.on(EditEvent.EditChanged, this.schedule);
@@ -205,6 +211,7 @@ export class ActionBar {
 			if (selected) button.setAttribute("aria-disabled", String(action.refusal(this.edit, selected, at) !== null));
 		}
 		this.moreButton.hidden = !selected;
+		this.pasteButton.hidden = selected !== null;
 		if (!selected) this.menu.close();
 		// A button that hides while focused would leave focus on the page
 		if (focused instanceof HTMLElement && focused.hidden && this.element.contains(focused)) this.undoButton.focus();
@@ -213,8 +220,25 @@ export class ActionBar {
 	private readonly closeMenu = (): void => this.menu.close();
 
 	private choose(name: string): void {
+		if (name === "paste") {
+			this.paste();
+			return;
+		}
 		const action = MORE_ACTIONS.find(candidate => candidate.name === name);
 		if (action) this.tap(action);
+	}
+
+	private paste(): void {
+		if (this.pasting) return;
+		// Started inside the tap: a browser only lets a gesture read the clipboard
+		this.pasting = pasteFromClipboard(this.edit, () => this.disposed)
+			.then(pasted => {
+				if (!pasted) this.announce("Nothing to paste");
+			})
+			.catch(err => console.warn("[shotstack-studio:action-bar] paste failed", err))
+			.finally(() => {
+				this.pasting = null;
+			});
 	}
 
 	/** Acts on the clip and playhead as they are at the tap, even for a button that looks dimmed */
