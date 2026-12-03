@@ -47,28 +47,30 @@
 
 /* ─── Timing Control (Unified Field) ───────────────────────────────────────── */
 
-.ss-timing-control {
+.ss-timing-control,
+.ss-value-field {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
 	height: 26px;
-	padding: 0 6px 0 5px;
 	background: rgba(255, 255, 255, 0.04);
 	border: 1px solid rgba(255, 255, 255, 0.06);
 	border-radius: 6px;
-	gap: 4px;
-	cursor: ew-resize;
 	transition: all 0.15s ease;
 	flex-shrink: 0;
+}
+
+.ss-timing-control {
+	padding: 0 6px 0 5px;
+	gap: 4px;
+	cursor: ew-resize;
 	width: fit-content;
 }
 
 /* ─── Micro-Labels (IN / DUR) ──────────────────────────────────────────────── */
 
-.ss-timing-label {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
+.ss-timing-label,
+.ss-value-field__label {
 	padding: 2px 3px;
 	background: rgba(255, 255, 255, 0.06);
 	border-radius: 3px;
@@ -76,8 +78,14 @@
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.3px;
-	flex-shrink: 0;
 	user-select: none;
+}
+
+.ss-timing-label {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
 	cursor: pointer;
 	transition:
 		color 0.15s ease,
@@ -145,8 +153,8 @@
 
 /* ─── Value Display (Inline, no background) ─────────────────────────────────── */
 
-.ss-timing-value {
-	width: 6ch;
+.ss-timing-value,
+.ss-value-field__input {
 	height: 100%;
 	padding: 0;
 	background: transparent;
@@ -155,6 +163,10 @@
 	font-size: 11px;
 	font-family: "SF Mono", Monaco, Consolas, monospace;
 	font-weight: 500;
+}
+
+.ss-timing-value {
+	width: 6ch;
 	text-align: left;
 	cursor: inherit;
 	user-select: none;
@@ -230,7 +242,8 @@
 
 /* ─── Tooltip (refined) ─────────────────────────────────────────────────────── */
 
-.ss-timing-tooltip {
+.ss-timing-tooltip,
+.ss-value-field__reason {
 	position: absolute;
 	top: calc(100% + 8px);
 	left: 0;
@@ -240,6 +253,11 @@
 	color: rgba(255, 255, 255, 0.9);
 	font-size: 10px;
 	font-weight: 500;
+	pointer-events: none;
+	z-index: 14;
+}
+
+.ss-timing-tooltip {
 	letter-spacing: 0.2px;
 	white-space: nowrap;
 	opacity: 0;
@@ -247,8 +265,6 @@
 	transition:
 		opacity 0.15s ease,
 		visibility 0.15s ease;
-	pointer-events: none;
-	z-index: 14;
 }
 
 .ss-timing-tooltip.visible {
@@ -340,6 +356,91 @@
 .ss-timing-control[data-merge-bound] .ss-timing-value {
 	color: rgba(255, 255, 255, 0.45);
 	cursor: default;
+}
+
+/* ─── Value Field (stepped number input) ───────────────────────────────────── */
+
+.ss-value-field {
+	padding: 0 4px 0 5px;
+	gap: 2px;
+}
+
+.ss-value-field:focus-within {
+	background: rgba(0, 0, 0, 0.3);
+	border-color: rgba(99, 102, 241, 0.4);
+}
+
+.ss-value-field__label {
+	margin-right: 2px;
+	color: rgba(255, 255, 255, 0.55);
+}
+
+.ss-value-field__input {
+	width: 5ch;
+	text-align: center;
+}
+
+.ss-value-field__input:focus {
+	outline: none;
+	color: rgba(255, 255, 255, 0.95);
+}
+
+.ss-value-field__range {
+	flex: none;
+	width: 72px;
+	margin: 0 2px 0 4px;
+}
+
+/* The reason a refused field is read-only, drawn like the timing tooltip. */
+.ss-value-field__reason {
+	display: none;
+	box-sizing: border-box;
+	width: max-content;
+	max-width: 100%;
+}
+
+.ss-value-field.is-disabled .ss-value-field__reason {
+	display: block;
+}
+
+.ss-value-field.is-disabled .ss-value-field__input,
+.ss-value-field.is-disabled .ss-value-field__label {
+	color: rgba(255, 255, 255, 0.4);
+}
+
+@media (hover: hover) {
+	.ss-value-field:not(.is-disabled):hover {
+		background: rgba(255, 255, 255, 0.08);
+		border-color: rgba(255, 255, 255, 0.1);
+	}
+}
+
+@media (pointer: coarse) {
+	.ss-value-field {
+		flex-wrap: wrap;
+		height: auto;
+		min-height: 44px;
+	}
+
+	.ss-value-field__input {
+		width: 6ch;
+		height: 44px;
+	}
+
+	.ss-value-field__range {
+		width: 96px;
+		height: 44px;
+	}
+
+	/* A touch has no hover, and an overlay would cover the next field, so the reason takes a row. `contain` stops its text widening the field past the pill. */
+	.ss-value-field__reason {
+		position: static;
+		contain: inline-size;
+		flex: 1 0 100%;
+		width: auto;
+		max-width: none;
+		margin: 0 0 4px;
+	}
 }
 
 /* ─── Integrated Mode Toggle (Inside Toolbar) ──────────────────────────────── */

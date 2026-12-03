@@ -96,7 +96,8 @@ const CONTRACT = {
 		"export declare class ClipToolbar",
 		"export declare class CanvasToolbar",
 		"export declare class AssetToolbar",
-		"export declare class ActionBar"
+		"export declare class ActionBar",
+		"export declare class ValueField"
 	],
 	dtsForbiddenRootExports: [
 		"export declare const EditEvent:",
