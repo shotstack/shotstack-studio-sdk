@@ -11,9 +11,10 @@
 import { Edit } from "@core/edit-session";
 import { type EditCommand, type CommandContext, type CommandResult, CommandNoop, CommandSuccess } from "@core/commands/types";
 import type { EventEmitter } from "@core/events/event-emitter";
-import { InternalEvent } from "@core/events/edit-events";
+import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import * as resolver from "@core/timing/resolver";
 import { sec } from "@core/timing/types";
+import type { Clip, ResolvedClip } from "@schemas";
 
 // Mock pixi-filters (must be before pixi.js since it extends pixi classes)
 jest.mock("pixi-filters", () => ({
@@ -1019,6 +1020,105 @@ describe("Edit getPlayerClip regression", () => {
 		expect(edit.getPlayerClip(0, 0)).toBe(playerC);
 		expect(edit.getPlayerClip(0, 1)).toBe(playerB);
 		expect(edit.getPlayerClip(0, 2)).toBe(playerA);
+	});
+});
+
+/** A move sorts its track by start, with ties and "auto" starts last, so a clip and its matte (always tied) can trade places. */
+describe("undoing a move", () => {
+	const src = (name: string) => `https://example.com/${name}.jpg`;
+	const image = (name: string, start: Clip["start"], length = 2) =>
+		({ start, length, fit: "cover", asset: { type: "image", src: src(name) } }) as Clip;
+	const matte = (name: string, start: number, length = 2) => ({ start, length, asset: { type: "luma", src: src(name) } }) as Clip;
+	const tracks: [string, Clip[]][] = [
+		["all-auto starts", [image("a", "auto"), image("b", "auto"), image("c", "auto")]],
+		["tied numeric starts", [image("a", 0), image("b", 5), image("c", 5)]]
+	];
+	const pairs: [string, Clip[]][] = [
+		["content first", [image("a", 2, 4), matte("m", 2, 4)]],
+		["matte first", [matte("m", 2, 4), image("a", 2, 4)]]
+	];
+	let edit: Edit;
+
+	const load = async (clips: Clip[]): Promise<void> => {
+		edit = new Edit({ timeline: { tracks: [{ clips }] }, output: { size: { width: 1920, height: 1080 }, format: "mp4" } });
+		await edit.load();
+	};
+	const snapshot = () => edit.getDocument()!.toJSON({ includeIds: true });
+	const move = async (clipIndex: number, start: number): Promise<void> => {
+		const { MoveClipCommand } = await import("@core/commands/move-clip-command");
+		await edit.executeEditCommand(new MoveClipCommand(0, clipIndex, 0, sec(start)));
+	};
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		edit.dispose();
+	});
+
+	it.each(tracks)("restores a track with %s, and redo moves the clip again", async (_, clips) => {
+		await load(clips);
+		const before = snapshot();
+		await move(1, 30);
+		const moved = snapshot();
+
+		await edit.undo();
+		expect(snapshot()).toEqual(before);
+
+		await edit.redo();
+		expect(snapshot()).toEqual(moved);
+	});
+
+	it.each(tracks)("names the moved clip at its restored index on a track with %s", async (_, clips) => {
+		await load(clips);
+		await move(1, 30);
+		const updated = jest.fn();
+		const selected = jest.fn();
+		edit.events.on(EditEvent.ClipUpdated, updated);
+		edit.events.on(EditEvent.ClipSelected, selected);
+
+		await edit.undo();
+
+		const restored = { trackIndex: 0, clipIndex: 1, clip: { asset: { src: src("b") } } };
+		expect(updated.mock.calls[0][0].current).toMatchObject(restored);
+		expect(selected.mock.calls[0][0]).toMatchObject(restored);
+	});
+
+	it.each(pairs)("restores a clip and its matte, %s, when the first of them moves", async (_, clips) => {
+		await load(clips);
+		const before = snapshot();
+		await move(0, 5);
+
+		await edit.undo();
+
+		expect(snapshot()).toEqual(before);
+	});
+
+	it.each(pairs)("restores a clip and its matte, %s, when a start trim moves both", async (_, clips) => {
+		await load(clips);
+		const before = snapshot();
+		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+		const targets = [0, 1].map(clipIndex => ({ trackIndex: 0, clipIndex }));
+		await edit.executeEditCommand(new TrimClipStartCommand(targets, sec(3), sec(3)));
+
+		await edit.undo();
+
+		expect(snapshot()).toEqual(before);
+	});
+
+	it("leaves an earlier edit to the moved clip undoable", async () => {
+		await load(pairs[0][1]);
+		const before = snapshot();
+		const id = edit.getDocument()!.getClipId(0, 0)!;
+		const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
+		const initial = config();
+		edit.updateClipInDocument(id, { scale: 0.5 });
+		edit.resolveClip(id);
+		edit.commitClipUpdate(id, initial, config());
+		await move(0, 3);
+
+		await edit.undo();
+		await edit.undo();
+
+		expect(snapshot()).toEqual(before);
 	});
 });
 
