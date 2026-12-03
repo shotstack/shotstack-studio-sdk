@@ -147,13 +147,22 @@ function delay(ms: number): Promise<void> {
 	});
 }
 
-function createMockLumaPlayer(options: { isVideo?: boolean; videoTime?: number; hasSprite?: boolean } = {}) {
-	const { isVideo = false, videoTime = 0, hasSprite = true } = options;
+interface MockTiming {
+	clipId?: string | null;
+	start?: number;
+	length?: number;
+}
+
+function createMockLumaPlayer(options: { isVideo?: boolean; videoTime?: number; hasSprite?: boolean } & MockTiming = {}) {
+	const { isVideo = false, videoTime = 0, hasSprite = true, clipId = null, start = 0, length = 3 } = options;
 	const container = createMockContainer();
 	const sprite = hasSprite ? createMockSprite() : null;
 
 	return {
 		playerType: PlayerType.Luma,
+		clipId,
+		getStart: jest.fn(() => start),
+		getEnd: jest.fn(() => start + length),
 		getSprite: jest.fn(() => sprite),
 		getContainer: jest.fn(() => container),
 		isVideoSource: jest.fn(() => isVideo),
@@ -164,13 +173,16 @@ function createMockLumaPlayer(options: { isVideo?: boolean; videoTime?: number; 
 	};
 }
 
-function createMockContentPlayer() {
+function createMockContentPlayer({ clipId = null, start = 0, length = 3 }: MockTiming = {}) {
 	const container = createMockContainer();
 	const contentContainer = createMockContentContainer();
 	const lumaWrapper = createMockContentContainer();
 
 	return {
 		playerType: PlayerType.Video,
+		clipId,
+		getStart: jest.fn(() => start),
+		getEnd: jest.fn(() => start + length),
 		getContainer: jest.fn(() => container),
 		getContentContainer: jest.fn(() => contentContainer),
 		getLumaWrapper: jest.fn(() => lumaWrapper),
@@ -231,6 +243,7 @@ describe("LumaMaskController", () => {
 			expect(events.on).toHaveBeenCalledWith("player:loaded", expect.any(Function));
 			expect(events.on).toHaveBeenCalledWith("clip:updated", expect.any(Function));
 			expect(events.on).toHaveBeenCalledWith("player:movedBetweenTracks", expect.any(Function));
+			expect(events.on).toHaveBeenCalledWith("timeline:updated", expect.any(Function));
 		});
 	});
 
@@ -532,6 +545,7 @@ describe("LumaMaskController", () => {
 			controller.dispose();
 
 			expect(events.off).toHaveBeenCalledWith("player:movedBetweenTracks", expect.any(Function));
+			expect(events.off).toHaveBeenCalledWith("timeline:updated", expect.any(Function));
 		});
 
 		it("handles errors during cleanup gracefully", () => {
@@ -751,6 +765,153 @@ describe("LumaMaskController", () => {
 
 			// The controller should have called removeChild to detach the luma container
 			expect(newParent.removeChild).toHaveBeenCalledWith(lumaContainer);
+		});
+	});
+
+	describe("pairing on tracks with several content clips", () => {
+		const content = (clipId: string, start: number) => createMockContentPlayer({ clipId, start, length: 3 });
+		const luma = (clipId: string, start: number) => createMockLumaPlayer({ clipId, start, length: 3 });
+		const masked = (player: ReturnType<typeof createMockContentPlayer>) => player.getLumaWrapper().mask;
+
+		function setup(tracks: unknown[][], relations: Map<string, string> = new Map()) {
+			const events = createMockEventEmitter();
+			const controller = new LumaMaskController(
+				() => createMockCanvas() as never,
+				() => tracks as never,
+				events as never,
+				lumaId => relations.get(lumaId) ?? null
+			);
+			controller.initialize();
+			return { controller, events };
+		}
+
+		it("masks each clip with its own luma, by relation when the timings are ambiguous", () => {
+			const [a, b] = [content("a", 0), content("b", 3)];
+			// LB spans both clips equally, so only the relation can tell it belongs to B
+			const [la, lb] = [luma("la", 0), createMockLumaPlayer({ clipId: "lb", start: 0, length: 6 })];
+			const { controller, events } = setup(
+				[[a, la, b, lb]],
+				new Map([
+					["la", "a"],
+					["lb", "b"]
+				])
+			);
+
+			events.emit("player:loaded", { player: la, trackIndex: 0, clipIndex: 1 });
+			events.emit("player:loaded", { player: lb, trackIndex: 0, clipIndex: 3 });
+
+			expect(controller.getActiveMaskCount()).toBe(2);
+			expect(masked(a)).toBeTruthy();
+			expect(masked(b)).toBeTruthy();
+			expect(masked(a)).not.toBe(masked(b));
+		});
+
+		it("pairs by time overlap when there are no relations", () => {
+			const [a, b] = [content("a", 0), content("b", 3)];
+			const [la, lb] = [luma("la", 0), luma("lb", 3)];
+			const { controller, events } = setup([[a, la, b, lb]]);
+
+			events.emit("player:loaded", { player: la, trackIndex: 0, clipIndex: 1 });
+			events.emit("player:loaded", { player: lb, trackIndex: 0, clipIndex: 3 });
+
+			expect(controller.getActiveMaskCount()).toBe(2);
+			expect(masked(a)).toBeTruthy();
+			expect(masked(b)).toBeTruthy();
+		});
+
+		it("falls back to overlap when the related clip is not on the track", () => {
+			const [a, b] = [content("a", 0), content("b", 3)];
+			const lb = luma("lb", 3);
+			const { events } = setup([[a, b, lb]], new Map([["lb", "gone"]]));
+
+			events.emit("player:loaded", { player: lb, trackIndex: 0, clipIndex: 2 });
+
+			expect(masked(a)).toBeNull();
+			expect(masked(b)).toBeTruthy();
+		});
+
+		it("masks the only content clip even when the luma does not overlap it", () => {
+			const a = content("a", 0);
+			const la = luma("la", 10);
+			const { events } = setup([[a, la]]);
+
+			events.emit("player:loaded", { player: la, trackIndex: 0, clipIndex: 1 });
+
+			expect(masked(a)).toBeTruthy();
+		});
+
+		it("sets up every luma on the track when clips change", () => {
+			const [a, b] = [content("a", 0), content("b", 3)];
+			const { controller, events } = setup([[a, luma("la", 0), b, luma("lb", 3)]]);
+
+			events.emit("clip:updated");
+
+			expect(controller.getActiveMaskCount()).toBe(2);
+			expect(masked(a)).toBeTruthy();
+			expect(masked(b)).toBeTruthy();
+		});
+
+		it("re-pairs a mask that started on the wrong clip when clips change", () => {
+			const [a, b] = [content("a", 0), content("b", 3)];
+			const la = luma("la", 0);
+			const relations = new Map<string, string>();
+			const { controller, events } = setup([[a, la, b]], relations);
+			events.emit("player:loaded", { player: la, trackIndex: 0, clipIndex: 1 });
+			expect(masked(a)).toBeTruthy();
+
+			relations.set("la", "b");
+			events.emit("clip:updated");
+
+			expect(controller.getActiveMaskCount()).toBe(1);
+			expect(masked(a)).toBeNull();
+			expect(masked(b)).toBeTruthy();
+		});
+
+		it("re-pairs masks built on placeholder timings once the timeline settles", () => {
+			// Auto lengths are placeholders until timing resolves, so each luma first sits on the other pair's clip
+			const [a, b] = [content("a", 0), content("b", 3)];
+			const [la, lb] = [luma("la", 3), luma("lb", 0)];
+			const { controller, events } = setup([[a, la, b, lb]]);
+			events.emit("player:loaded", { player: la, trackIndex: 0, clipIndex: 1 });
+			events.emit("player:loaded", { player: lb, trackIndex: 0, clipIndex: 3 });
+			const [wrongOnA, wrongOnB] = [a.getContainer().children[0], b.getContainer().children[0]];
+
+			la.getStart.mockReturnValue(0);
+			la.getEnd.mockReturnValue(3);
+			lb.getStart.mockReturnValue(3);
+			lb.getEnd.mockReturnValue(6);
+			events.emit("timeline:updated");
+
+			expect(controller.getActiveMaskCount()).toBe(2);
+			expect(a.getContainer().children).toHaveLength(1);
+			expect(b.getContainer().children).toHaveLength(1);
+			expect(a.getContainer().children[0]).not.toBe(wrongOnA);
+			expect(b.getContainer().children[0]).not.toBe(wrongOnB);
+			expect(masked(a)).toBe(a.getContainer().children[0]);
+			expect(masked(b)).toBe(b.getContainer().children[0]);
+		});
+
+		it("tears a luma down without touching a destroyed content wrapper, keeping its sibling registered", () => {
+			const a = content("a", 0);
+			const [la, lb] = [luma("la", 0), luma("lb", 0)];
+			const { controller, events } = setup([[a, la, lb]]);
+			events.emit("player:loaded", { player: la, trackIndex: 0, clipIndex: 1 });
+			events.emit("player:loaded", { player: lb, trackIndex: 0, clipIndex: 2 });
+
+			// Pixi throws when a mask is assigned to a destroyed container
+			const wrapper = a.getLumaWrapper() as { destroyed?: boolean; mask: unknown };
+			let current = wrapper.mask;
+			Object.defineProperty(wrapper, "mask", {
+				get: () => current,
+				set: (value: unknown) => {
+					if (wrapper.destroyed && value) throw new Error("wrapper destroyed");
+					current = value;
+				}
+			});
+			wrapper.destroyed = true;
+
+			expect(() => controller.cleanupForPlayer(lb as never)).not.toThrow();
+			expect(controller.getActiveMaskCount()).toBe(1);
 		});
 	});
 });

@@ -5,6 +5,7 @@ import * as pixi from "pixi.js";
 
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "./events/edit-events";
 import type { EventEmitter } from "./events/event-emitter";
+import { findContentForLuma } from "./luma-pairing";
 
 const LUMA_MASK_RESOLUTION = 0.5;
 
@@ -38,7 +39,8 @@ export class LumaMaskController {
 	constructor(
 		private getCanvas: () => Canvas | null,
 		private getTracks: () => Player[][],
-		private events: EventEmitter<EditEventMap & InternalEventMap>
+		private events: EventEmitter<EditEventMap & InternalEventMap>,
+		private getContentClipIdForLuma: (lumaClipId: string) => string | null = () => null
 	) {
 		this.onClipChangedBound = () => this.rebuildLumaMasksIfNeeded();
 		this.onPlayerLoadedBound = payload => this.onPlayerLoaded(payload);
@@ -104,13 +106,17 @@ export class LumaMaskController {
 
 		const mask = this.activeLumaMasks[maskIndex];
 
-		if (mask.contentClip) {
-			mask.contentClip.getLumaWrapper().mask = null;
+		this.activeLumaMasks.splice(maskIndex, 1);
+
+		const wrapper = mask.contentClip?.getLumaWrapper();
+		if (wrapper && !wrapper.destroyed) {
+			// A clip holds one mask at a time; hand it to another luma still paired with it
+			const sibling = this.activeLumaMasks.find(m => m.contentClip === mask.contentClip);
+			wrapper.mask = sibling?.maskSprite ?? null;
 		}
 
 		mask.maskSprite.parent?.removeChild(mask.maskSprite);
 		mask.tempContainer.destroy({ children: true });
-		this.activeLumaMasks.splice(maskIndex, 1);
 
 		this.pendingMaskCleanup.push({ maskSprite: mask.maskSprite, frameCount: 0 });
 	}
@@ -141,10 +147,9 @@ export class LumaMaskController {
 			return;
 		}
 
-		const trackClips = tracks[trackIndex];
-		const contentClips = trackClips.filter(clip => clip.playerType !== PlayerType.Luma);
+		const contentClip = findContentForLuma(tracks[trackIndex], lumaPlayer, this.getContentClipIdForLuma);
 
-		if (contentClips.length === 0) {
+		if (!contentClip) {
 			return;
 		}
 
@@ -154,7 +159,7 @@ export class LumaMaskController {
 			return;
 		}
 
-		this.setupLumaMask(lumaPlayer, lumaSprite.texture, contentClips[0]);
+		this.setupLumaMask(lumaPlayer, lumaSprite.texture, contentClip);
 
 		// Hide the luma player container (lumas are rendered as masks, not visible clips)
 		lumaPlayer.getContainer().parent?.removeChild(lumaPlayer.getContainer());
@@ -225,6 +230,8 @@ export class LumaMaskController {
 		this.events.on(EditEvent.ClipUpdated, this.onClipChangedBound);
 		// PlayerMovedBetweenTracks re-detaches luma containers after track reparenting
 		this.events.on(InternalEvent.PlayerMovedBetweenTracks, this.onClipChangedBound);
+		// TimelineUpdated fires once timing resolves, when masks built on placeholder lengths can be re-paired
+		this.events.on(EditEvent.TimelineUpdated, this.onClipChangedBound);
 		// Note: ClipAdded and ClipRestored trigger PlayerLoaded, so no need to subscribe separately
 	}
 
@@ -232,6 +239,7 @@ export class LumaMaskController {
 		this.events.off(InternalEvent.PlayerLoaded, this.onPlayerLoadedBound);
 		this.events.off(EditEvent.ClipUpdated, this.onClipChangedBound);
 		this.events.off(InternalEvent.PlayerMovedBetweenTracks, this.onClipChangedBound);
+		this.events.off(EditEvent.TimelineUpdated, this.onClipChangedBound);
 	}
 
 	private processPendingMaskCleanup(): void {
@@ -260,23 +268,26 @@ export class LumaMaskController {
 		if (!canvas) return;
 
 		const tracks = this.getTracks();
-		for (let trackIdx = 0; trackIdx < tracks.length; trackIdx += 1) {
-			const trackClips = tracks[trackIdx];
-			const lumaPlayer = trackClips.find(clip => clip.playerType === PlayerType.Luma) as LumaPlayer | undefined;
-			const contentClips = trackClips.filter(clip => clip.playerType !== PlayerType.Luma);
-
-			if (lumaPlayer) {
+		for (const trackClips of tracks) {
+			for (const lumaPlayer of trackClips.filter((clip): clip is LumaPlayer => clip.playerType === PlayerType.Luma)) {
 				// Hide luma player container (lumas are rendered as masks, not visible clips)
 				lumaPlayer.getContainer().parent?.removeChild(lumaPlayer.getContainer());
-			}
 
-			const existingMask = lumaPlayer && this.activeLumaMasks.find(m => m.lumaPlayer === lumaPlayer);
+				const contentClip = findContentForLuma(trackClips, lumaPlayer, this.getContentClipIdForLuma);
+				let existingMask = this.activeLumaMasks.find(m => m.lumaPlayer === lumaPlayer);
 
-			// Only set up mask if player is already loaded (texture ready)
-			if (lumaPlayer && !existingMask && contentClips.length > 0) {
-				const lumaSprite = lumaPlayer.getSprite();
-				if (lumaSprite?.texture) {
-					this.setupLumaMask(lumaPlayer, lumaSprite.texture, contentClips[0]);
+				// A relation or timing change can move a luma to a different clip
+				if (existingMask && existingMask.contentClip !== contentClip) {
+					this.cleanupForPlayer(lumaPlayer);
+					existingMask = undefined;
+				}
+
+				// Only set up mask if player is already loaded (texture ready)
+				if (!existingMask && contentClip) {
+					const lumaSprite = lumaPlayer.getSprite();
+					if (lumaSprite?.texture) {
+						this.setupLumaMask(lumaPlayer, lumaSprite.texture, contentClip);
+					}
 				}
 			}
 		}
