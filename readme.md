@@ -153,6 +153,8 @@ await edit.addClip(0, {
   length: 5
 });
 await edit.updateClip(0, 0, { length: 6 });
+// Split at 4.2s (the playhead when time is omitted); a refusal resolves noop with a message saying why
+if (edit.canSplitClip(0, 0, 4.2)) await edit.splitClip(0, 0, 4.2);
 await edit.deleteClip(0, 0);
 
 // History

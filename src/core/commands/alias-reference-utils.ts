@@ -210,6 +210,16 @@ export function extractAliasNames(clips: Clip[]): string[] {
 	return aliases;
 }
 
+/** Whether any clip points at `aliasName` through its start, length, asset src or duck. */
+export function isAliasReferenced(document: EditDocument, aliasName: string): boolean {
+	const ref = `alias://${aliasName}`;
+	return document
+		.getTracks()
+		.some(track =>
+			track.clips.some(clip => [clip.start, clip.length, (clip.asset as { src?: unknown }).src, readDuck(clip.asset)?.under].flat().includes(ref))
+		);
+}
+
 /** Names of every alias defined in the document. */
 export function documentAliasNames(document: EditDocument | null): Set<string> {
 	return new Set(document?.getTracks().flatMap(track => extractAliasNames(track.clips)));
