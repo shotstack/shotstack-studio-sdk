@@ -6,6 +6,7 @@
  * context underneath it is a stand-in, because jsdom has none.
  */
 
+import type { CanvasGesture } from "@canvas/canvas-gestures";
 import { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
@@ -157,6 +158,24 @@ describe("Canvas dispose", () => {
 			pinchOut(view);
 
 			expect(started(emit)).toBe(1);
+		});
+
+		it("hands the pinch to a listener that claims it, and leaves the zoom alone", async () => {
+			const pinch = { move: jest.fn(), end: jest.fn(), cancel: jest.fn() };
+			const emit = jest.fn((...args: unknown[]) => {
+				const [name, gesture] = args as [string, CanvasGesture | undefined];
+				if (name === InternalEvent.CanvasGestureStarted) gesture?.claim(pinch);
+			});
+			const canvas = new Canvas(makeEdit(0, emit));
+			await canvas.load();
+			canvas.application.stop();
+			const before = canvas.getZoom();
+
+			pinchOut(canvas.application.canvas);
+
+			expect(pinch.move).toHaveBeenCalled();
+			expect(canvas.getZoom()).toBe(before);
+			canvas.dispose();
 		});
 
 		it("tracks pointers once, however many times the root is set up", async () => {

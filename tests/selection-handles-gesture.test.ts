@@ -55,7 +55,7 @@ describe("SelectionHandles when a second pointer lands", () => {
 	});
 
 	const release = (): void => (state["onPointerUp"] as () => void)();
-	const cancel = (): void => internal.emit(InternalEvent.CanvasGestureStarted);
+	const cancel = (): void => internal.emit(InternalEvent.CanvasGestureStarted, { claim: () => {} });
 
 	it("commits a drag when the pointer lifts, if nothing interrupts it", () => {
 		Object.assign(state, { isDragging: true, finalDragState: { offset: { x: 0.4, y: 0.5 } } });

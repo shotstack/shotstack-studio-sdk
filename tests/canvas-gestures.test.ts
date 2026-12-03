@@ -226,6 +226,55 @@ describe("CanvasGestures", () => {
 		expect(overButton.defaultPrevented).toBe(false);
 	});
 
+	describe("when the start hands the gesture to a target", () => {
+		const target = { move: jest.fn(), end: jest.fn(), cancel: jest.fn() };
+
+		beforeEach(() => {
+			Object.values(target).forEach(fn => fn.mockClear());
+			onStart.mockReturnValue(target);
+		});
+
+		it("gives it where the fingers landed and where they are, and leaves the view alone", () => {
+			twoFingers();
+
+			pointerEvent("pointermove", canvas, { id: 1, x: 60, y: 120 });
+			pointerEvent("pointermove", canvas, { id: 2, x: 260, y: 150 });
+
+			expect(target.move).toHaveBeenLastCalledWith(pair(110, 120, 210, 120), pair(60, 120, 260, 150));
+			expect(view).toEqual({ x: 0, y: 0, zoom: 1 });
+			const zoom = new Event("gesturechange", { bubbles: true, cancelable: true });
+			canvas.dispatchEvent(zoom);
+			expect(zoom.defaultPrevented).toBe(true);
+		});
+
+		it("ends it once, when one of its fingers lifts", () => {
+			twoFingers();
+
+			pointerEvent("pointerup", canvas, { id: 2, x: 210, y: 120 });
+			pointerEvent("pointermove", canvas, { id: 1, x: 400, y: 400 });
+			pointerEvent("pointerup", canvas, { id: 1, x: 400, y: 400 });
+
+			expect(target.end).toHaveBeenCalledTimes(1);
+			expect(target.move).not.toHaveBeenCalled();
+			expect(view).toEqual({ x: 0, y: 0, zoom: 1 });
+		});
+
+		it.each([
+			["the platform cancels one of its fingers", (): unknown => pointerEvent("pointercancel", canvas, { id: 2, x: 210, y: 120 })],
+			[
+				"a new touch sequence starts before its fingers lifted",
+				(): unknown => pointerEvent("pointerdown", canvas, { id: 7, x: 110, y: 120, primary: true })
+			]
+		])("cancels it, rather than ending it, when %s", (_when, interrupt) => {
+			twoFingers();
+
+			interrupt();
+
+			expect(target.cancel).toHaveBeenCalledTimes(1);
+			expect(target.end).not.toHaveBeenCalled();
+		});
+	});
+
 	it("forgets pointers whose end never arrived when a new touch sequence begins", () => {
 		twoFingers();
 		expect(onStart).toHaveBeenCalledTimes(1);

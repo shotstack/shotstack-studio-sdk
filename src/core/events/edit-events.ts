@@ -1,3 +1,4 @@
+import type { CanvasGesture } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
 import type { MergeField } from "@core/merge/types";
 import type { Clip, Destination, Edit as EditConfig, Output, ResolvedEdit } from "@schemas";
@@ -215,7 +216,7 @@ export type InternalEventMap = {
 	[InternalEvent.CanvasClipClicked]: { player: Player };
 	[InternalEvent.CanvasClipDoubleClicked]: { player: Player };
 	[InternalEvent.CanvasBackgroundClicked]: void;
-	[InternalEvent.CanvasGestureStarted]: void;
+	[InternalEvent.CanvasGestureStarted]: CanvasGesture;
 
 	// Font
 	[InternalEvent.FontCapabilitiesChanged]: { supportsBold: boolean };

@@ -1,5 +1,5 @@
 import { BufferingNotice, visibleBounds } from "@canvas/buffering-notice";
-import { CanvasGestures, zoomAbout, type View } from "@canvas/canvas-gestures";
+import { CanvasGestures, zoomAbout, type PinchTarget, type View } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
@@ -161,7 +161,15 @@ export class Canvas {
 			getView: () => this.getView(),
 			setView: view => this.setView(view),
 			limits: this.zoomLimits,
-			onStart: () => this.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted)
+			onStart: () => {
+				let pinch: PinchTarget | undefined;
+				this.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, {
+					claim: target => {
+						pinch = target;
+					}
+				});
+				return pinch;
+			}
 		});
 	}
 
