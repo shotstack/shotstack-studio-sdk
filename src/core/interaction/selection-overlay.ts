@@ -21,6 +21,14 @@ export const SELECTION_CONSTANTS = {
 	EDGE_HIT_ZONE: 8,
 	/** Hit zone for rotation detection outside corners in pixels */
 	ROTATION_HIT_ZONE: 15,
+	/** Touch reach from a corner in pixels, a 44 px target */
+	TOUCH_HANDLE_RADIUS: 22,
+	/** Touch reach either side of an edge in pixels */
+	TOUCH_EDGE_HIT_ZONE: 22,
+	/** Touch rotation band beyond a corner's touch reach in pixels */
+	TOUCH_ROTATION_HIT_ZONE: 24,
+	/** Share of the shorter side touch zones may cover from each side, so a small clip's middle still moves it */
+	TOUCH_ZONE_MAX_SHARE: 0.35,
 	/** Default selection outline color (blue) */
 	DEFAULT_COLOR: 0x0d99ff,
 	/** Active/hover selection color (soft cyan) */

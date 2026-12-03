@@ -11,6 +11,7 @@ import {
 } from "@core/interaction/clip-interaction";
 import {
 	SELECTION_CONSTANTS,
+	CORNER_NAMES,
 	CURSOR_BASE_ANGLES,
 	type CornerName,
 	buildResizeCursor,
@@ -91,6 +92,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	private originalDimensions: { width: number; height: number; offsetX: number; offsetY: number } | null = null;
 
 	private isRotating = false;
+	private activePointerId: number | null = null;
 	private rotationStart: number | null = null;
 	private initialRotation = 0;
 
@@ -111,8 +113,10 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	private onClipBlurredBound: () => void;
 	private onGestureStartedBound: () => void;
 	private onPointerDownBound: (event: pixi.FederatedPointerEvent) => void;
+	private onTouchDownBound: (event: pixi.FederatedPointerEvent) => void;
 	private onPointerMoveBound: (event: pixi.FederatedPointerEvent) => void;
 	private onPointerUpBound: () => void;
+	private onPointerCancelBound: (event: PointerEvent) => void;
 
 	constructor(private edit: Edit) {
 		this.container = new pixi.Container();
@@ -153,8 +157,10 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.onClipBlurredBound = this.onClipBlurred.bind(this);
 		this.onGestureStartedBound = this.cancelInteraction.bind(this);
 		this.onPointerDownBound = this.onPointerDown.bind(this);
+		this.onTouchDownBound = this.onTouchDown.bind(this);
 		this.onPointerMoveBound = this.onPointerMove.bind(this);
 		this.onPointerUpBound = this.onPointerUp.bind(this);
+		this.onPointerCancelBound = this.onPointerCancel.bind(this);
 
 		// Listen to selection events
 		this.edit.events.on(EditEvent.ClipSelected, this.onClipSelectedBound);
@@ -200,9 +206,13 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 		// Setup pointer events on the stage
 		app.stage.on("pointerdown", this.onPointerDownBound);
+		// Capture, so a touch zone reaching past the outline is claimed before the background or a clip under it.
+		app.stage.on("pointerdowncapture", this.onTouchDownBound);
 		app.stage.on("globalpointermove", this.onPointerMoveBound);
 		app.stage.on("pointerup", this.onPointerUpBound);
 		app.stage.on("pointerupoutside", this.onPointerUpBound);
+		// Pixi maps no pointercancel, so a cancelled pointer would never reach pointerup.
+		app.canvas.addEventListener("pointercancel", this.onPointerCancelBound);
 	}
 
 	update(_deltaTime: number, _elapsed: number): void {
@@ -239,9 +249,11 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 		if (this.app) {
 			this.app.stage.off("pointerdown", this.onPointerDownBound);
+			this.app.stage.off("pointerdowncapture", this.onTouchDownBound);
 			this.app.stage.off("globalpointermove", this.onPointerMoveBound);
 			this.app.stage.off("pointerup", this.onPointerUpBound);
 			this.app.stage.off("pointerupoutside", this.onPointerUpBound);
+			this.app.canvas.removeEventListener("pointercancel", this.onPointerCancelBound);
 		}
 
 		this.outline.destroy();
@@ -438,6 +450,8 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	// ─── Pointer Event Handlers ──────────────────────────────────────────────────
 
 	private onPointerDown(event: pixi.FederatedPointerEvent): void {
+		// Pixi still calls the stage's own listeners after a capture claim when the stage is the target.
+		if (event.propagationStopped) return;
 		if (event.button !== Pointer.ButtonLeftClick) return;
 		if (!this.selectedPlayer) return;
 
@@ -483,6 +497,42 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 		if (event.target === this.outline || event.target === this.app?.stage) {
 			this.edit.getInternalEvents().emit(InternalEvent.CanvasBackgroundClicked);
+		}
+	}
+
+	private onTouchDown(event: pixi.FederatedPointerEvent): void {
+		// Only what draw() shows: a clip outside the playhead's time stays selected with no handles.
+		if (event.pointerType !== "touch" || !this.selectedPlayer?.isActive() || this.edit.isInExportMode()) return;
+
+		const localPoint = event.getLocalPosition(this.selectedPlayer.getContainer());
+		const size = this.selectedPlayer.getSize();
+		const uiScale = this.getUIScale();
+		const cap = SELECTION_CONSTANTS.TOUCH_ZONE_MAX_SHARE * Math.min(size.width, size.height);
+		const handleRadius = Math.min(SELECTION_CONSTANTS.TOUCH_HANDLE_RADIUS / uiScale, cap);
+		const corners = [
+			{ x: 0, y: 0 },
+			{ x: size.width, y: 0 },
+			{ x: size.width, y: size.height },
+			{ x: 0, y: size.height }
+		];
+		const inside = localPoint.x >= 0 && localPoint.x <= size.width && localPoint.y >= 0 && localPoint.y <= size.height;
+
+		const corner = CORNER_NAMES.find((_, i) => Math.hypot(localPoint.x - corners[i].x, localPoint.y - corners[i].y) <= handleRadius);
+		const edgeZone = Math.min(SELECTION_CONSTANTS.TOUCH_EDGE_HIT_ZONE / uiScale, cap);
+		const edge = this.selectedPlayer.supportsEdgeResize() ? detectEdgeZone(localPoint, size, edgeZone) : null;
+		// On a small clip the rotation band reaches the edge pills, and a finger aimed at a pill means resize.
+		const rotationCorner =
+			inside || corner || edge ? null : detectCornerZone(localPoint, corners, handleRadius, SELECTION_CONSTANTS.TOUCH_ROTATION_HIT_ZONE / uiScale);
+		if (!rotationCorner && !corner && !edge && !inside) return;
+
+		event.stopPropagation();
+		this.initialClipConfiguration = structuredClone(this.selectedPlayer.clipConfiguration);
+		if (corner) this.startCornerResize(event, corner);
+		else if (edge) this.startEdgeResize(event, edge);
+		else if (rotationCorner) this.startRotation(event, rotationCorner);
+		else {
+			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
+			this.startDrag(event);
 		}
 	}
 
@@ -582,7 +632,11 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.edit.clearAlignmentGuides();
 	}
 
-	/** A second pointer means a pinch: put back what the drag has moved so far, and drop it without committing. */
+	private onPointerCancel(event: PointerEvent): void {
+		if (event.pointerId === this.activePointerId) this.cancelInteraction();
+	}
+
+	/** A second pointer means a pinch, and a cancelled one means the platform took the touch: put back what the drag has moved so far, and drop it without committing. */
 	private cancelInteraction(): void {
 		if (!(this.isDragging || this.scaleDirection || this.edgeDragDirection || this.isRotating)) return;
 
@@ -610,6 +664,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		if (!this.selectedPlayer || this.hasKeyframedOffset()) return;
 
 		this.isDragging = true;
+		this.activePointerId = event.pointerId;
 		const viewportContainer = this.edit.getViewportContainer();
 		const timelinePoint = event.getLocalPosition(viewportContainer);
 		const playerPos = this.selectedPlayer.getContainer().position;
@@ -693,6 +748,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		if (!this.selectedPlayer || this.hasKeyframedOffset()) return;
 
 		this.scaleDirection = corner;
+		this.activePointerId = event.pointerId;
 		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
 		this.edgeDragStart = timelinePoint;
 
@@ -734,6 +790,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		if (!this.selectedPlayer || this.hasKeyframedOffset()) return;
 
 		this.edgeDragDirection = edge;
+		this.activePointerId = event.pointerId;
 		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
 		this.edgeDragStart = timelinePoint;
 
@@ -775,6 +832,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		if (!this.selectedPlayer || this.hasKeyframedRotation()) return;
 
 		this.isRotating = true;
+		this.activePointerId = event.pointerId;
 
 		const center = this.getContentCenter();
 		this.rotationStart = Math.atan2(event.globalY - center.y, event.globalX - center.x);
