@@ -162,6 +162,11 @@ function textAnimationEnd(resolved: ResolvedClip): number {
 	return typeof animation.duration === "number" ? animation.duration : resolved.length * 0.9;
 }
 
+/** Whether `time` is at least a frame inside the clip at both ends. A NaN time is outside. */
+export function isInsideClip(start: number, length: number, time: number, frame: number): boolean {
+	return time - start >= frame - EPSILON && start + length - time >= frame - EPSILON;
+}
+
 function refusal({ clip, resolved, cut, frame, luma, isGenerating, isReferenced, isTimingBound }: SplitInput): string | null {
 	const type = typeOf(resolved);
 	if (UNSPLITTABLE_TYPES.has(type)) return "This clip type can't be split";
@@ -174,10 +179,8 @@ function refusal({ clip, resolved, cut, frame, luma, isGenerating, isReferenced,
 	if (hasOverlappingKeyframes(clip) || hasOverlappingKeyframes(luma?.clip)) return "This clip's keyframes overlap, so it can't be split";
 	if (splitsBezierSpeed(clip, cut - resolved.start)) return "Split before or after the speed change";
 
-	const t = cut - resolved.start;
-	// Negated so a NaN cut fails it too
-	if (!(t >= frame - EPSILON && resolved.start + resolved.length - cut >= frame - EPSILON)) return "Move the playhead inside the clip";
-	if (type === "text" && t < textAnimationEnd(resolved)) return "Split after the text animation finishes";
+	if (!isInsideClip(resolved.start, resolved.length, cut, frame)) return "Move the playhead inside the clip";
+	if (type === "text" && cut - resolved.start < textAnimationEnd(resolved)) return "Split after the text animation finishes";
 	return null;
 }
 
