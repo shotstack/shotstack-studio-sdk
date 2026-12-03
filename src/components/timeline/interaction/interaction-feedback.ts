@@ -107,10 +107,11 @@ export function showLumaConnectionLine(
 	trackYPosition: number,
 	trackHeight: number,
 	tracksOffset: number,
-	pixelsPerSecond: number
+	pixelsPerSecond: number,
+	scrollLeft: number
 ): HTMLElement {
 	const line = getOrCreateElement(elements.container, elements.lumaConnectionLine, "ss-luma-connection-line");
-	const clipX = timeToViewX(sec(targetClip.config.start), pixelsPerSecond);
+	const clipX = timeToViewX(sec(targetClip.config.start), pixelsPerSecond) - scrollLeft;
 	line.style.left = `${clipX}px`;
 	line.style.top = `${trackYPosition + tracksOffset}px`;
 	line.style.height = `${trackHeight}px`;
@@ -168,7 +169,15 @@ export function updateLumaTargetHighlight(
 		}
 
 		// Show connection line from ghost to target
-		const connectionLine = showLumaConnectionLine(elements, targetClip, trackYPosition, trackHeight, tracksOffset, pixelsPerSecond);
+		const connectionLine = showLumaConnectionLine(
+			elements,
+			targetClip,
+			trackYPosition,
+			trackHeight,
+			tracksOffset,
+			pixelsPerSecond,
+			tracksContainer.scrollLeft
+		);
 
 		return { targetClipElement: clipElement, connectionLine };
 	}
@@ -212,7 +221,8 @@ export function getTracksOffsetInFeedbackLayer(feedbackLayer: HTMLElement, track
 
 	const parentRect = feedbackParent.getBoundingClientRect();
 	const tracksRect = tracksContainer.getBoundingClientRect();
-	return tracksRect.top - parentRect.top;
+	// Feedback is placed by track y in the tracks' content, which scrolls; the feedback layer doesn't
+	return tracksRect.top - parentRect.top - tracksContainer.scrollTop;
 }
 
 // ─── Aggregate Render Functions ────────────────────────────────────────────
