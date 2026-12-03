@@ -41,6 +41,19 @@ export function resolveTimingIntent(intent: TimingIntent, context: Readonly<Reso
 	return { start, length };
 }
 
+/** The src whose duration an "auto" length follows, for media assets. */
+export function mediaSrc(asset: Asset): string | undefined {
+	const { type, src } = asset as { type: string; src?: string };
+	return ["video", "audio", "luma"].includes(type) ? src : undefined;
+}
+
+/** An "auto" length: the media's probed duration less its trim, or 3 s while no duration is known. */
+export function autoLength(asset: Asset, durations?: ReadonlyMap<string, number>): Seconds {
+	const src = mediaSrc(asset);
+	const duration = src === undefined ? undefined : durations?.get(src);
+	return duration === undefined ? DEFAULT_AUTO_LENGTH_SEC : sec(duration - ((asset as { trim?: number }).trim ?? 0));
+}
+
 // ─── Legacy Resolution Functions ──────────────────────────────────────────────
 // These still access tracks directly. Prefer resolveTimingIntent with explicit context.
 
@@ -53,20 +66,6 @@ export function probeMediaDuration(src: string): Promise<number | null> {
 		video.onerror = (): void => resolve(null);
 		video.src = toLoadUrl(src);
 	});
-}
-
-export async function resolveAutoLength(asset: Asset): Promise<Seconds> {
-	const assetWithSrc = asset as { type: string; src?: string; trim?: number };
-
-	if (["video", "audio", "luma"].includes(assetWithSrc.type) && assetWithSrc.src) {
-		const duration = await probeMediaDuration(assetWithSrc.src);
-		if (duration !== null && !Number.isNaN(duration)) {
-			const trim = assetWithSrc.trim ?? 0;
-			return sec(duration - trim);
-		}
-	}
-
-	return DEFAULT_AUTO_LENGTH_SEC;
 }
 
 export function resolveAutoStart(trackIndex: number, clipIndex: number, tracks: Player[][]): Seconds {

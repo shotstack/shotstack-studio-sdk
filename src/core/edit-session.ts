@@ -38,7 +38,7 @@ import { SelectionManager } from "@core/selection-manager";
 import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
 import { findEligibleSourceClips, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
-import { calculateTimelineEnd, resolveAutoLength, resolveAutoStart } from "@core/timing/resolver";
+import { calculateTimelineEnd, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type ResolutionContext, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
 import type { Size } from "@layouts/geometry";
@@ -296,10 +296,9 @@ export class Edit {
 		this.lumaMaskController.initialize();
 
 		// 7. Create players
+		this.timingManager.loading = true;
 		await this.playerReconciler.reconcileInitial(resolvedEdit);
-
-		// 7.5 Establish luma→content relationships before timeline renders
-		this.normalizeLumaAttachments();
+		this.timingManager.loading = false;
 
 		// 8. Set up clip bindings for merge field tracking
 		for (const [clipId, bindings] of bindingsPerClip) {
@@ -311,11 +310,13 @@ export class Edit {
 		// 9. Resolve async timing (auto-length for videos, etc.)
 		await this.timingManager.resolveAllTiming();
 
+		// 9.5 Pair each luma with its content once lengths are measured, since the luma copies its content's timing
+		this.normalizeLumaAttachments();
+		this.resolve();
+
 		// 10. Update total duration
 		this.updateTotalDuration();
 
-		// Loading resolves without announcing it, so nothing else would measure this edit's dips.
-		this.duckLevels.refresh(this.getResolvedEdit());
 		// Players built their dips at step 7, before timing resolved, and a Custom or unmeasurable dip never gets a level to rebuild on.
 		this.internalEvents.emit(InternalEvent.DuckLevelsChanged, {});
 
@@ -362,6 +363,7 @@ export class Edit {
 		this.duckLevels.dispose();
 		this.lumaMaskController.dispose();
 		this.playerReconciler.dispose();
+		this.timingManager.dispose();
 
 		for (const cmd of this.commandHistory) cmd.dispose?.();
 		this.commandHistory = [];
@@ -704,7 +706,8 @@ export class Edit {
 	public getResolvedEdit(): ResolvedEdit {
 		if (!this.lastResolved) {
 			this.lastResolved = resolveDocument(this.document, {
-				mergeFields: this.mergeFieldService
+				mergeFields: this.mergeFieldService,
+				mediaDurations: this.timingManager.mediaDurations
 			});
 		}
 		return this.lastResolved;
@@ -766,7 +769,8 @@ export class Edit {
 	 */
 	public resolve(): ResolvedEdit {
 		this.lastResolved = resolveDocument(this.document, {
-			mergeFields: this.mergeFieldService
+			mergeFields: this.mergeFieldService,
+			mediaDurations: this.timingManager.mediaDurations
 		});
 
 		// Emit event for components to react
@@ -814,6 +818,7 @@ export class Edit {
 		// Build single-clip context
 		const context: SingleClipContext = {
 			mergeFields: this.mergeFieldService,
+			mediaDurations: this.timingManager.mediaDurations,
 			previousClipEnd,
 			cachedTimelineEnd: this.timingManager.getTimelineEnd()
 		};
@@ -2166,7 +2171,7 @@ export class Edit {
 			resolvedStart = resolveAutoStart(indices.trackIndex, indices.clipIndex, this.tracks);
 		}
 
-		const newLength = await resolveAutoLength(clip.clipConfiguration.asset);
+		const newLength = await this.timingManager.measureAutoLength(clip.clipConfiguration.asset);
 		clip.setResolvedTiming({
 			start: resolvedStart,
 			length: newLength

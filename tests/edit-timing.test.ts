@@ -9,7 +9,7 @@ import { Edit } from "@core/edit-session";
 import { PlayerType } from "@canvas/players/player";
 import type { EventEmitter } from "@core/events/event-emitter";
 import type { ResolvedClip } from "@schemas";
-import { resolveAutoStart, resolveAutoLength, resolveEndLength, calculateTimelineEnd } from "@core/timing/resolver";
+import { autoLength, resolveAutoStart, resolveEndLength, calculateTimelineEnd } from "@core/timing/resolver";
 import { sec } from "@core/timing/types";
 
 // Mock probeMediaDuration since document.createElement doesn't work in Node
@@ -359,22 +359,19 @@ describe("Timing Resolver Functions", () => {
 		});
 	});
 
-	describe("resolveAutoLength()", () => {
-		it("falls back to 3s for non-media assets", async () => {
-			const asset = { type: "text" as const, text: "Hello" };
+	describe("autoLength()", () => {
+		const durations = new Map([["https://example.com/video.mp4", 20]]);
 
-			const result = await resolveAutoLength(asset);
-
-			expect(result).toBe(3);
+		it("is the media's duration less its trim", () => {
+			expect(autoLength({ type: "video", src: "https://example.com/video.mp4", trim: 2 }, durations)).toBe(18);
 		});
 
-		it("falls back to 3s for assets without src", async () => {
-			// Use video asset without src - cast to Asset for testing
-			const asset = { type: "video" } as unknown as Parameters<typeof resolveAutoLength>[0];
+		it("falls back to 3s for non-media assets", () => {
+			expect(autoLength({ type: "text", text: "Hello" }, durations)).toBe(3);
+		});
 
-			const result = await resolveAutoLength(asset);
-
-			expect(result).toBe(3);
+		it("falls back to 3s for media not yet probed", () => {
+			expect(autoLength({ type: "video", src: "https://example.com/other.mp4" }, durations)).toBe(3);
 		});
 	});
 
