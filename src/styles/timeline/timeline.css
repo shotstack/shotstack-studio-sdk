@@ -168,6 +168,35 @@
 	}
 }
 
+/* Finger-sized buttons; − and + (and a pinch) zoom, as a slider is too fiddly to drag */
+@media (pointer: coarse) {
+	[data-ss-tier="compact"] .ss-timeline-toolbar .ss-toolbar-btn,
+	[data-ss-tier="touch-wide"] .ss-timeline-toolbar .ss-toolbar-btn {
+		width: 44px;
+		height: 44px;
+	}
+
+	[data-ss-tier="compact"] .ss-zoom-slider,
+	[data-ss-tier="touch-wide"] .ss-zoom-slider {
+		display: none;
+	}
+
+	/* On a phone, 44px buttons leave the time no room: it stops 12px short of − and + and truncates. A button's own padding spaces its icon. */
+	@container ss-toolbar (max-width: 380px) {
+		[data-ss-tier="compact"] .ss-playback-controls {
+			right: 120px;
+			gap: 0;
+		}
+
+		[data-ss-tier="compact"] .ss-time-display {
+			flex: 1;
+			overflow: hidden;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
+	}
+}
+
 /* Ruler + Tracks Wrapper (for playhead to span both) */
 .ss-ruler-tracks-wrapper {
 	position: relative;

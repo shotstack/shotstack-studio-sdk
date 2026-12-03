@@ -145,6 +145,33 @@ describe("touch hit areas", () => {
 	});
 });
 
+describe("timeline toolbar in the touch tiers", () => {
+	const tiered = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("data-ss-tier"));
+
+	it("styles only the two touch tiers, only where the primary pointer is coarse", () => {
+		expect(tiered(primaryCoarse).length).toBeGreaterThan(0);
+		expect(tiered(rulesIn([styles]))).toEqual(tiered(primaryCoarse));
+		expect(tiered(primaryCoarse).filter(rule => !/^\[data-ss-tier="(compact|touch-wide)"\] /.test(rule.selector))).toEqual([]);
+	});
+
+	it.each(["compact", "touch-wide"])("gives %s 44px toolbar buttons with their icons as they are, and no zoom slider", tier => {
+		const rules = tiered(primaryCoarse).filter(rule => rule.selector.startsWith(`[data-ss-tier="${tier}"] `));
+
+		expect(declared(rules, `[data-ss-tier="${tier}"] .ss-timeline-toolbar .ss-toolbar-btn`)).toEqual({ width: "44px", height: "44px" });
+		expect(declared(rules, `[data-ss-tier="${tier}"] .ss-zoom-slider`)).toEqual({ display: "none" });
+		expect(rules.filter(rule => rule.selector.includes("svg"))).toEqual([]);
+	});
+
+	it("keeps the time clear of − and + on a phone-width compact toolbar, truncating it instead", () => {
+		const compact = (selector: string) => declared(tiered(primaryCoarse), `[data-ss-tier="compact"] ${selector}`);
+		const button = parseFloat(compact(".ss-timeline-toolbar .ss-toolbar-btn")["width"]);
+
+		// The zoom group is two buttons 8px apart, inset 12px from the toolbar's edge
+		expect(parseFloat(compact(".ss-playback-controls")["right"])).toBeGreaterThanOrEqual(12 + 2 * button + 8);
+		expect(compact(".ss-time-display")).toMatchObject({ overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" });
+	});
+});
+
 describe("lifted clip look", () => {
 	const lifted = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-clip--lifted"));
 
@@ -162,9 +189,9 @@ describe("lifted clip look", () => {
 
 	it("comes after the selected and dragging rules, which share its specificity", () => {
 		const order = rulesIn([styles]).map(rule => rule.selector);
+		const rivals = [order.lastIndexOf(".ss-clip.selected"), order.lastIndexOf(".ss-clip.dragging")];
 
-		expect(order.indexOf(".ss-clip.ss-clip--lifted")).toBeGreaterThan(
-			Math.max(order.lastIndexOf(".ss-clip.selected"), order.lastIndexOf(".ss-clip.dragging"))
-		);
+		expect(Math.min(...rivals)).toBeGreaterThanOrEqual(0);
+		expect(order.indexOf(".ss-clip.ss-clip--lifted")).toBeGreaterThan(Math.max(...rivals));
 	});
 });
