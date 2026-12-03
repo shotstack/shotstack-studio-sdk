@@ -368,6 +368,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 		clipElement.style.height = `${clipRect.height}px`;
 		clipElement.style.zIndex = "18";
 		clipElement.style.pointerEvents = "none";
+		// A finger held still shows nothing else to say the clip was lifted
+		if (this.liftPoint) clipElement.classList.add("ss-clip--lifted");
 
 		// Create ghost as drop preview (shows where clip will land)
 		const pps = this.stateManager.getViewport().pixelsPerSecond;
@@ -645,6 +647,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	private setIdle(): void {
+		if (this.liftPoint && this.state.type === "dragging") this.state.clipElement.classList.remove("ss-clip--lifted");
 		this.state = IDLE_STATE;
 		this.activePointerId = -1;
 		this.activePointerType = "";
