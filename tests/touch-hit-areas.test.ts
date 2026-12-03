@@ -201,8 +201,42 @@ describe("hover", () => {
 	const gated = rulesIn(mediaBlocks(styles, "@media (hover: hover)"));
 	const hovers = (rules: Rule[], scope: RegExp) => rules.filter(rule => scope.test(rule.selector) && rule.selector.includes(":hover"));
 
-	it.each([/^\.ss-toolbar-btn/])("highlights %s only where the primary input can hover, so a tap leaves nothing stuck", scope => {
-		expect(hovers(all, scope).length).toBeGreaterThan(0);
-		expect(hovers(all, scope)).toEqual(hovers(gated, scope));
+	it.each([/^\.ss-toolbar-btn/, /^\.ss-action-bar /])(
+		"highlights %s only where the primary input can hover, so a tap leaves nothing stuck",
+		scope => {
+			expect(hovers(all, scope).length).toBeGreaterThan(0);
+			expect(hovers(all, scope)).toEqual(hovers(gated, scope));
+		}
+	);
+});
+
+describe("action bar", () => {
+	const all = rulesIn([styles]);
+	const button = ".ss-action-bar .ss-toolbar-btn";
+	const sized = (rules: Rule[]) => rules.filter(rule => rule.selector === button && "width" in rule.declarations);
+
+	it("makes its buttons finger-sized only where the primary pointer is coarse", () => {
+		expect(sized(primaryCoarse).map(rule => rule.declarations)).toEqual([{ width: "44px", height: "44px" }]);
+		expect(sized(all)).toEqual(sized(primaryCoarse));
+	});
+
+	it("keeps its buttons their size in a squeezed row", () => {
+		expect(declared(all, button)["flex"]).toBe("none");
+	});
+
+	it("is a 64px row that grows past the home indicator, and takes no height of its own in the toolbar", () => {
+		expect(declared(all, '.ss-action-bar[data-placement="bottom"]')).toMatchObject({
+			"min-height": "64px",
+			"padding-bottom": "env(safe-area-inset-bottom, 0px)",
+			"flex-shrink": "0",
+			"box-sizing": "border-box"
+		});
+		expect(declared(all, '.ss-action-bar[data-placement="toolbar"]')["height"]).toBeUndefined();
+	});
+
+	it("dims a disabled button, and rings a focused one as the timeline rings its other controls", () => {
+		expect(declared(all, `${button}[aria-disabled="true"]`)["opacity"]).toBeDefined();
+		expect(declared(all, ".ss-clip-error-badge:focus-visible")["outline"]).toBeDefined();
+		expect(declared(all, `${button}:focus-visible`)).toEqual(declared(all, ".ss-clip-error-badge:focus-visible"));
 	});
 });

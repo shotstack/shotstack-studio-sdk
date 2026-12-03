@@ -7,6 +7,8 @@ export interface TimelineResizeOptions {
 	container: HTMLElement;
 	onResize: () => void;
 	onResizeEnd?: (height: number) => void;
+	/** Height of chrome below the tracks; the minimum grows by it so a track stays in view */
+	getReservedHeight?: () => number;
 }
 
 export interface TimelineResizeHandle {
@@ -18,7 +20,7 @@ const MIN_HEIGHT = 150;
 const MAX_HEIGHT_RATIO = 0.7;
 
 export function createTimelineResizeHandle(options: TimelineResizeOptions): TimelineResizeHandle {
-	const { container, onResize, onResizeEnd } = options;
+	const { container, onResize, onResizeEnd, getReservedHeight } = options;
 
 	const divider = document.createElement("div");
 	divider.className = "ss-timeline-divider";
@@ -28,7 +30,7 @@ export function createTimelineResizeHandle(options: TimelineResizeOptions): Time
 
 	function clampHeight(h: number): number {
 		const maxHeight = window.innerHeight * MAX_HEIGHT_RATIO;
-		return Math.max(MIN_HEIGHT, Math.min(maxHeight, h));
+		return Math.max(MIN_HEIGHT + (getReservedHeight?.() ?? 0), Math.min(maxHeight, h));
 	}
 
 	function onPointerMove(e: PointerEvent): void {
