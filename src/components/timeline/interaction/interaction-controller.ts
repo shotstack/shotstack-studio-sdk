@@ -525,14 +525,16 @@ export class InteractionController implements TimelineInteractionRegistration {
 			const ghostHeights = this.getHeights();
 			const targetHeight = (ghostHeights[state.dragTarget.trackIndex] ?? getTrackHeight(targetTrack.primaryAssetType)) - 8;
 
-			ghost.style.left = `${timeToViewX(clipTime, feedbackConfig.pixelsPerSecond)}px`; // eslint-disable-line no-param-reassign -- DOM manipulation
+			// The feedback layer doesn't scroll with the tracks
+			const ghostX = timeToViewX(clipTime, feedbackConfig.pixelsPerSecond) - feedbackConfig.scrollLeft;
+			ghost.style.left = `${ghostX}px`; // eslint-disable-line no-param-reassign -- DOM manipulation
 			ghost.style.top = `${targetTrackY + feedbackConfig.tracksOffset}px`; // eslint-disable-line no-param-reassign -- DOM manipulation
 			ghost.style.height = `${targetHeight}px`; // eslint-disable-line no-param-reassign -- DOM manipulation
 
 			this.feedbackElements.dragTimeTooltip = showDragTimeTooltip(
 				this.feedbackElements,
 				clipTime,
-				timeToViewX(clipTime, feedbackConfig.pixelsPerSecond),
+				ghostX,
 				targetTrackY + feedbackConfig.tracksOffset
 			);
 			hideDropZone(this.feedbackElements.dropZone);
