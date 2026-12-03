@@ -71,6 +71,7 @@ const CONTRACT = {
 			"getClipGenerationState(",
 			"getGenerationStatus(",
 			"getSplitRefusal(",
+			"getTrimRefusal(",
 			"trimClipToPlayhead("
 		]
 	},

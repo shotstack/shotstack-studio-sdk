@@ -1247,12 +1247,13 @@ export class Edit {
 	 *
 	 * Resolves with the command outcome: `success` when the clip was trimmed, or `noop` (with a `message`
 	 * saying why) when the playhead isn't inside the clip or its timing is linked to an alias or merge field.
+	 * `time` is the timeline time to trim to, the playhead by default.
 	 */
-	public trimClipToPlayhead(trackIdx: number, clipIdx: number, edge: "start" | "end"): Promise<CommandResult> {
+	public trimClipToPlayhead(trackIdx: number, clipIdx: number, edge: "start" | "end", time: number = this.playbackTime): Promise<CommandResult> {
 		const clipId = this.document.getClipId(trackIdx, clipIdx);
 		if (!clipId) return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
 
-		const playhead = sec(this.playbackTime);
+		const playhead = sec(time);
 		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
 		return this.commandQueue.enqueue(async () => {
 			const plan = this.planTrimToPlayhead(clipId, edge, playhead);
@@ -1262,6 +1263,17 @@ export class Edit {
 			this.handleCommandResult(plan.command, result);
 			return result;
 		});
+	}
+
+	/**
+	 * Why `trimClipToPlayhead` would refuse at `time` (the playhead by default), or null when it wouldn't.
+	 * @internal
+	 */
+	public getTrimRefusal(trackIdx: number, clipIdx: number, edge: "start" | "end", time: number = this.playbackTime): string | null {
+		const clipId = this.document.getClipId(trackIdx, clipIdx);
+		if (!clipId) return `No clip at track ${trackIdx}, index ${clipIdx}`;
+		const plan = this.planTrimToPlayhead(clipId, edge, sec(time));
+		return "refused" in plan ? plan.refused : null;
 	}
 
 	private planTrimToPlayhead(clipId: string, edge: "start" | "end", playhead: Seconds): { command: EditCommand } | { refused: string } {

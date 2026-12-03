@@ -1,5 +1,12 @@
 /* Touch action bar: its buttons are the timeline toolbar's own (.ss-toolbar-btn) */
 .ss-action-bar {
+	position: relative;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.ss-action-buttons {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -11,18 +18,58 @@
 	box-sizing: border-box;
 	flex-shrink: 0;
 	min-height: 64px;
-	padding: 0 12px;
 	padding-bottom: env(safe-area-inset-bottom, 0px);
 	background: #ffffff;
 	border-top: 1px solid #e5e7eb;
+}
+
+/* Scrolls when the buttons don't fit, inside the bar so the status chip isn't clipped. The padding keeps a focus ring in view. */
+.ss-action-bar[data-placement="bottom"] .ss-action-buttons {
+	flex: 1 1 auto;
+	gap: 4px;
+	padding: 5px 12px;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.ss-action-bar[data-placement="bottom"] .ss-action-buttons::-webkit-scrollbar {
+	display: none;
 }
 
 .ss-action-bar .ss-toolbar-btn {
 	flex: none;
 }
 
+/* .ss-toolbar-btn's own display would otherwise win over the hidden attribute */
+.ss-action-bar .ss-toolbar-btn[hidden] {
+	display: none;
+}
+
 .ss-action-bar .ss-toolbar-btn svg {
 	pointer-events: none;
+}
+
+/* Labelled columns share the row, and never go under a finger's width */
+.ss-action-bar[data-placement="bottom"] .ss-toolbar-btn {
+	flex: 1 0 44px;
+	flex-direction: column;
+	gap: 2px;
+	width: auto;
+	min-width: 44px;
+	max-width: 64px;
+	height: 52px;
+	padding: 0 2px;
+}
+
+.ss-action-bar .ss-action-label {
+	display: none;
+}
+
+.ss-action-bar[data-placement="bottom"] .ss-action-label {
+	display: block;
+	font-size: 10px;
+	line-height: 1.15;
+	text-align: center;
 }
 
 .ss-action-bar .ss-toolbar-btn[aria-disabled="true"] {
@@ -35,8 +82,36 @@
 	outline-offset: 3px;
 }
 
-.ss-action-status {
-	flex: 1 1 auto;
+/* Floats beside the buttons so a message never squeezes them. The element stays rendered while empty, for the live region. */
+.ss-action-bar .ss-action-status {
+	position: absolute;
+	z-index: 20;
+	box-sizing: border-box;
+	font-size: 12px;
+	line-height: 1.3;
+	white-space: normal;
+	pointer-events: none;
+}
+
+.ss-action-bar .ss-action-status:not(:empty) {
+	padding: 6px 10px;
+	border-radius: 6px;
+	background: #1f2937;
+	color: #ffffff;
+}
+
+.ss-action-bar[data-placement="bottom"] .ss-action-status {
+	left: 12px;
+	right: 12px;
+	bottom: calc(100% + 8px);
+	text-align: center;
+}
+
+.ss-action-bar[data-placement="toolbar"] .ss-action-status {
+	left: 0;
+	top: calc(100% + 14px);
+	width: max-content;
+	max-width: 320px;
 }
 
 @media (hover: hover) {

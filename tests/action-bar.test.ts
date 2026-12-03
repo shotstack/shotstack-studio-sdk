@@ -9,13 +9,14 @@ import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
+import { DELETE_DISABLED_REASON } from "@core/ui/base-toolbar";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";
 
 type Tier = "compact" | "touch-wide" | "desktop";
 
-const WIDTHS: Record<Tier, number> = { compact: 390, "touch-wide": 900, desktop: 1280 };
+const WIDTHS: Record<Tier, number> = { compact: 390, "touch-wide": 1100, desktop: 1280 };
 
 function createEdit() {
 	const events = new EventEmitter();
@@ -26,6 +27,16 @@ function createEdit() {
 		canRedo: false,
 		undo: jest.fn().mockResolvedValue({ status: "success" }),
 		redo: jest.fn().mockResolvedValue({ status: "success" }),
+		selected: null as { trackIndex: number; clipIndex: number } | null,
+		getSelectedClipInfo() {
+			return this.selected && { ...this.selected, player: {} };
+		},
+		splitClip: jest.fn().mockResolvedValue({ status: "success" }),
+		getSplitRefusal: jest.fn().mockReturnValue(null),
+		trimClipToPlayhead: jest.fn().mockResolvedValue({ status: "success" }),
+		getTrimRefusal: jest.fn().mockReturnValue(null),
+		deleteClip: jest.fn().mockResolvedValue({ status: "success" }),
+		canDeleteClip: jest.fn().mockReturnValue(true),
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
@@ -204,23 +215,414 @@ describe("ActionBar", () => {
 	});
 });
 
+describe("ActionBar clip actions", () => {
+	let edit: ReturnType<typeof createEdit>;
+	let bar: ActionBar;
+	let frames: Map<number, FrameRequestCallback>;
+	let nextFrame: number;
+
+	const flush = () => {
+		const due = [...frames.values()];
+		frames.clear();
+		due.forEach(callback => callback(0));
+	};
+	const select = (trackIndex = 1, clipIndex = 2) => {
+		edit.selected = { trackIndex, clipIndex };
+		edit.events.emit(EditEvent.ClipSelected, { clip: {}, trackIndex, clipIndex });
+		flush();
+	};
+	const clear = () => {
+		edit.selected = null;
+		edit.events.emit(EditEvent.SelectionCleared);
+		flush();
+	};
+	const action = (name: string) => bar.element.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+	const shown = () =>
+		Array.from(bar.element.querySelectorAll<HTMLButtonElement>("button"))
+			.filter(button => !button.hidden)
+			.map(button => button.dataset["action"]);
+	const settle = () =>
+		new Promise<void>(resolve => {
+			setTimeout(resolve, 0);
+		});
+
+	beforeEach(() => {
+		frames = new Map();
+		nextFrame = 1;
+		jest.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
+			frames.set(nextFrame, callback);
+			nextFrame += 1;
+			return nextFrame - 1;
+		});
+		jest.spyOn(window, "cancelAnimationFrame").mockImplementation(id => {
+			frames.delete(id);
+		});
+		edit = createEdit();
+		edit.playbackTime = sec(4.2);
+		bar = new ActionBar(edit as never);
+		document.body.append(bar.element);
+	});
+
+	afterEach(() => {
+		bar.dispose();
+		jest.restoreAllMocks();
+		jest.useRealTimers();
+	});
+
+	it("shows Undo and Redo alone until a clip is selected, and swaps the set as the selection changes", () => {
+		expect(shown()).toEqual(["undo", "redo"]);
+
+		select();
+		expect(shown()).toEqual(["undo", "redo", "split", "trim-start", "trim-end", "delete"]);
+
+		clear();
+		expect(shown()).toEqual(["undo", "redo"]);
+	});
+
+	it("shows the clip actions at once for a bar built over a selection", () => {
+		edit.selected = { trackIndex: 0, clipIndex: 0 };
+		const late = new ActionBar(edit as never);
+
+		expect(Array.from(late.element.querySelectorAll<HTMLButtonElement>("button")).filter(button => !button.hidden)).toHaveLength(6);
+		late.dispose();
+	});
+
+	it("moves focus to Undo when a tapped Delete takes its own button away with the selection", () => {
+		select();
+		action("delete").focus();
+
+		action("delete").click();
+		clear();
+
+		expect(document.activeElement).toBe(action("undo"));
+	});
+
+	it("leaves focus where it is when the button holding it stays", () => {
+		select();
+		action("redo").focus();
+
+		clear();
+
+		expect(document.activeElement).toBe(action("redo"));
+	});
+
+	it("keeps the status chip out of the row of buttons", () => {
+		const row = bar.element.querySelector(".ss-action-buttons")!;
+
+		expect(row.querySelectorAll("button")).toHaveLength(bar.element.querySelectorAll("button").length);
+		expect(status(bar.element).parentElement).toBe(bar.element);
+	});
+
+	it("treats a selected clip that has left its track as no selection", () => {
+		select(1, -1);
+
+		expect(shown()).toEqual(["undo", "redo"]);
+	});
+
+	it.each([
+		["split", "Split"],
+		["trim-start", "Trim start"],
+		["trim-end", "Trim end"],
+		["delete", "Delete"]
+	])("labels %s", (name, label) => {
+		expect(action(name).getAttribute("aria-label")).toBe(label);
+		expect(action(name).querySelector(".ss-action-label")!.textContent).toBe(label);
+		expect(action(name).querySelector("svg")).not.toBeNull();
+	});
+
+	it("labels Undo and Redo too, for the bottom row", () => {
+		expect(action("undo").querySelector(".ss-action-label")!.textContent).toBe("Undo");
+		expect(action("redo").querySelector(".ss-action-label")!.textContent).toBe("Redo");
+	});
+
+	it.each<[string, (target: typeof edit) => jest.Mock, unknown[]]>([
+		["split", target => target.splitClip, [1, 2, 4.2]],
+		["trim-start", target => target.trimClipToPlayhead, [1, 2, "start", 4.2]],
+		["trim-end", target => target.trimClipToPlayhead, [1, 2, "end", 4.2]],
+		["delete", target => target.deleteClip, [1, 2]]
+	])("%s calls the Edit with the selected clip and the playhead", (name, method, args) => {
+		select();
+
+		action(name).click();
+
+		expect(method(edit)).toHaveBeenCalledTimes(1);
+		expect(method(edit)).toHaveBeenCalledWith(...args);
+	});
+
+	it("acts on the clip selected when the tap lands, not the one selected when the bar last refreshed", () => {
+		select(1, 2);
+		edit.selected = { trackIndex: 0, clipIndex: 3 };
+
+		action("split").click();
+
+		expect(edit.splitClip).toHaveBeenCalledWith(0, 3, 4.2);
+	});
+
+	it("reads the playhead once per tap and uses that one time for the check and the action", () => {
+		select();
+		let reads = 0;
+		Object.defineProperty(edit, "playbackTime", {
+			get: () => {
+				reads += 1;
+				return reads;
+			}
+		});
+		reads = 0;
+
+		action("split").click();
+
+		expect(reads).toBe(1);
+		expect(edit.getSplitRefusal).toHaveBeenCalledWith(1, 2, 1);
+		expect(edit.splitClip).toHaveBeenCalledWith(1, 2, 1);
+	});
+
+	it("announces the planner's reason for a refused Split, and leaves the edit alone", () => {
+		edit.getSplitRefusal.mockReturnValue("Split after the text animation finishes");
+		select();
+
+		action("split").click();
+
+		expect(status(bar.element).textContent).toBe("Split after the text animation finishes");
+		expect(edit.getSplitRefusal).toHaveBeenLastCalledWith(1, 2, 4.2);
+		expect(edit.splitClip).not.toHaveBeenCalled();
+	});
+
+	it.each<["trim-start" | "trim-end", "start" | "end"]>([
+		["trim-start", "start"],
+		["trim-end", "end"]
+	])("announces the reason for a refused %s, and leaves the edit alone", (name, edge) => {
+		edit.getTrimRefusal.mockImplementation((_track: number, _clip: number, requested: string) =>
+			requested === edge ? "Move the playhead inside the clip" : null
+		);
+		select();
+
+		action(name).click();
+
+		expect(status(bar.element).textContent).toBe("Move the playhead inside the clip");
+		expect(edit.getTrimRefusal).toHaveBeenLastCalledWith(1, 2, edge, 4.2);
+		expect(edit.trimClipToPlayhead).not.toHaveBeenCalled();
+	});
+
+	it("announces why the last clip can't be deleted, and leaves the edit alone", () => {
+		edit.canDeleteClip.mockReturnValue(false);
+		select();
+
+		action("delete").click();
+
+		expect(status(bar.element).textContent).toBe("Can't delete the only clip on the timeline");
+		expect(status(bar.element).textContent).toBe(DELETE_DISABLED_REASON);
+		expect(edit.deleteClip).not.toHaveBeenCalled();
+	});
+
+	it("announces the message of an action the Edit refused after the check passed, and nothing for one that worked", async () => {
+		edit.deleteClip.mockResolvedValue({ status: "noop", message: "Cannot delete the last clip" });
+		select();
+
+		action("split").click();
+		await settle();
+		expect(status(bar.element).textContent).toBe("");
+
+		action("delete").click();
+		await settle();
+		expect(status(bar.element).textContent).toBe("Cannot delete the last clip");
+	});
+
+	it("warns, rather than throwing, when an action fails", async () => {
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		edit.splitClip.mockRejectedValue(new Error("boom"));
+		select();
+
+		action("split").click();
+		await settle();
+
+		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
+	describe("which actions look available", () => {
+		it("dims what the planners refuse at the next frame, and undims it when they stop", () => {
+			select();
+			expect(action("split").getAttribute("aria-disabled")).toBe("false");
+
+			edit.getSplitRefusal.mockReturnValue("Move the playhead inside the clip");
+			edit.canDeleteClip.mockReturnValue(false);
+			edit.events.emit(EditEvent.EditChanged, { source: "test", timestamp: 0 });
+			expect(action("split").getAttribute("aria-disabled")).toBe("false");
+			flush();
+			expect(["split", "trim-start", "trim-end", "delete"].map(name => action(name).getAttribute("aria-disabled"))).toEqual([
+				"true",
+				"false",
+				"false",
+				"true"
+			]);
+
+			edit.getSplitRefusal.mockReturnValue(null);
+			edit.getTrimRefusal.mockReturnValue("Move the playhead inside the clip");
+			edit.canDeleteClip.mockReturnValue(true);
+			edit.events.emit(EditEvent.EditChanged, { source: "test", timestamp: 0 });
+			flush();
+			expect(["split", "trim-start", "trim-end", "delete"].map(name => action(name).getAttribute("aria-disabled"))).toEqual([
+				"false",
+				"true",
+				"true",
+				"false"
+			]);
+		});
+
+		it("asks the planners about the playhead as it is at that frame", () => {
+			select();
+			edit.getSplitRefusal.mockClear();
+			edit.getTrimRefusal.mockClear();
+			edit.playbackTime = sec(7);
+
+			edit.events.emit(EditEvent.PlaybackPause);
+			flush();
+
+			expect(edit.getSplitRefusal).toHaveBeenCalledWith(1, 2, 7);
+			expect(edit.getTrimRefusal).toHaveBeenCalledWith(1, 2, "start", 7);
+			expect(edit.getTrimRefusal).toHaveBeenCalledWith(1, 2, "end", 7);
+		});
+
+		it("acts on a dimmed button once its action has become valid", () => {
+			edit.getSplitRefusal.mockReturnValue("Move the playhead inside the clip");
+			select();
+			expect(action("split").getAttribute("aria-disabled")).toBe("true");
+
+			edit.getSplitRefusal.mockReturnValue(null);
+			action("split").click();
+
+			expect(edit.splitClip).toHaveBeenCalledWith(1, 2, 4.2);
+			expect(status(bar.element).textContent).toBe("");
+		});
+
+		it("announces the reason as it is at the tap, not as it was when the button was dimmed", () => {
+			edit.getSplitRefusal.mockReturnValue("Move the playhead inside the clip");
+			select();
+
+			edit.getSplitRefusal.mockReturnValue("Another clip is linked to this one");
+			action("split").click();
+
+			expect(status(bar.element).textContent).toBe("Another clip is linked to this one");
+			expect(edit.splitClip).not.toHaveBeenCalled();
+		});
+
+		it.each([EditEvent.ClipSelected, EditEvent.SelectionCleared, EditEvent.EditChanged, EditEvent.PlaybackPause, EditEvent.PlaybackPlay])(
+			"recomputes once, on the next frame, after %s",
+			name => {
+				select();
+				edit.getSplitRefusal.mockClear();
+
+				edit.events.emit(name as never);
+				expect(edit.getSplitRefusal).not.toHaveBeenCalled();
+				expect(frames.size).toBe(1);
+				flush();
+
+				expect(edit.getSplitRefusal).toHaveBeenCalledTimes(1);
+			}
+		);
+
+		it("folds a burst of events, such as a scrub's seeks, into one recompute", () => {
+			select();
+			edit.getSplitRefusal.mockClear();
+
+			for (let i = 0; i < 50; i += 1) edit.events.emit(EditEvent.PlaybackPause);
+			edit.events.emit(EditEvent.EditChanged, { source: "test", timestamp: 0 });
+			expect(frames.size).toBe(1);
+			flush();
+
+			expect(edit.getSplitRefusal).toHaveBeenCalledTimes(1);
+		});
+
+		it("does no planning, and schedules nothing, with no clip selected", () => {
+			jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+			edit.isPlaying = true;
+
+			[EditEvent.EditChanged, EditEvent.PlaybackPause, EditEvent.PlaybackPlay, EditEvent.SelectionCleared].forEach(name =>
+				edit.events.emit(name as never)
+			);
+			flush();
+			frames.clear();
+			jest.advanceTimersByTime(2000);
+
+			expect(frames.size).toBe(0);
+			[edit.getSplitRefusal, edit.getTrimRefusal, edit.canDeleteClip].forEach(planner => expect(planner).not.toHaveBeenCalled());
+		});
+
+		describe("while playing", () => {
+			beforeEach(() => {
+				jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+				select();
+				edit.getSplitRefusal.mockClear();
+			});
+
+			it("recomputes every 250 ms, and stops when playback does", () => {
+				edit.isPlaying = true;
+				edit.events.emit(EditEvent.PlaybackPlay);
+				flush();
+				edit.getSplitRefusal.mockClear();
+
+				jest.advanceTimersByTime(249);
+				expect(frames.size).toBe(0);
+				jest.advanceTimersByTime(1);
+				expect(frames.size).toBe(1);
+				flush();
+				jest.advanceTimersByTime(750);
+				flush();
+				expect(edit.getSplitRefusal).toHaveBeenCalledTimes(2);
+
+				edit.isPlaying = false;
+				edit.events.emit(EditEvent.PlaybackPause);
+				flush();
+				frames.clear();
+				jest.advanceTimersByTime(2000);
+				expect(frames.size).toBe(0);
+				expect(jest.getTimerCount()).toBe(0);
+			});
+
+			it("keeps one timer through a repeated play", () => {
+				edit.events.emit(EditEvent.PlaybackPlay);
+				edit.events.emit(EditEvent.PlaybackPlay);
+
+				expect(jest.getTimerCount()).toBe(1);
+			});
+		});
+	});
+
+	it("leaves no frame, timer or listener behind when disposed mid-playback", () => {
+		jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+		select();
+		edit.events.emit(EditEvent.PlaybackPlay);
+		edit.events.emit(EditEvent.EditChanged, { source: "test", timestamp: 0 });
+		expect(frames.size).toBe(1);
+
+		bar.dispose();
+		expect(frames.size).toBe(0);
+		expect(jest.getTimerCount()).toBe(0);
+
+		[EditEvent.ClipSelected, EditEvent.SelectionCleared, EditEvent.EditChanged, EditEvent.PlaybackPause, EditEvent.PlaybackPlay].forEach(name =>
+			edit.events.emit(name as never)
+		);
+		expect(frames.size).toBe(0);
+	});
+});
+
 describe("fitsToolbar", () => {
-	it.each<[number, boolean, boolean]>([
-		[600, true, false],
-		[601, true, true],
-		[600, false, false],
-		[601, false, true]
-	])("a %d px toolbar with coarse %s fits: %s", (toolbarWidth, coarse, fits) => {
-		expect(fitsToolbar(toolbarWidth, coarse)).toBe(fits);
+	it.each([
+		[true, 44],
+		[false, 28]
+	])("by default needs room for every button the bar can show (coarse %s)", (coarse, size) => {
+		const bar = ACTION_BAR_BUTTON_COUNT * size + (ACTION_BAR_BUTTON_COUNT - 1) * 8;
+
+		expect(fitsToolbar(2 * (bar + 160) - 1, coarse)).toBe(false);
+		expect(fitsToolbar(2 * (bar + 160), coarse)).toBe(true);
 	});
 
 	// The numbers it works from are the stylesheet's: the toolbar's 12px padding, the 576px container query, the
-	// left section's calc(50% - 160px) cap, the bar's 8px gap and its 28px and 44px buttons.
+	// left section's calc(50% - 160px) cap, the buttons' 8px gap and their 28px and 44px sizes.
 	it("works from the stylesheet's own numbers", () => {
 		expect(styles).toMatch(/@container ss-toolbar \(max-width: 576px\)/);
 		expect(styles).toMatch(/\.ss-timeline-toolbar \{[^}]*padding: 12px;/);
 		expect(styles).toMatch(/\.ss-toolbar-section:first-child \{[^}]*max-width: calc\(50% - 160px\);/);
-		expect(styles).toMatch(/\.ss-action-bar \{[^}]*gap: 8px;/);
+		expect(styles).toMatch(/\.ss-action-buttons \{[^}]*gap: 8px;/);
 		expect(styles).toMatch(/\.ss-toolbar-btn \{[^}]*width: 28px;/);
 		expect(styles).toMatch(/@media \(pointer: coarse\) \{\s*\.ss-action-bar \.ss-toolbar-btn \{[^}]*width: 44px;/);
 	});
@@ -354,14 +756,14 @@ describe("Timeline action bar", () => {
 	});
 
 	describe("toolbar fit", () => {
-		it("keeps two buttons in a 640px touch-wide toolbar", async () => {
+		it("puts a 640px touch-wide bar in the bottom row, where all its buttons fit", async () => {
 			const { timeline } = await mount("touch-wide", undefined, 640);
 
-			expect(where(timeline)).toBe("toolbar");
+			expect(where(timeline)).toBe("bottom");
 		});
 
 		it("moves one element as the toolbar crosses the threshold, leaving it be otherwise", async () => {
-			const { timeline, container } = await mount("desktop", { actionBar: "always" }, 640);
+			const { timeline, container } = await mount("desktop", { actionBar: "always" }, 900);
 			const bar = timeline.element.querySelector<HTMLElement>(".ss-action-bar")!;
 			expect(where(timeline)).toBe("toolbar");
 
@@ -370,7 +772,7 @@ describe("Timeline action bar", () => {
 			expect(where(timeline)).toBe("bottom");
 			expect(bar.dataset["placement"]).toBe("bottom");
 
-			width = 640;
+			width = 900;
 			resizeContainer();
 			expect(where(timeline)).toBe("toolbar");
 			expect(timeline.element.querySelector(".ss-action-bar")).toBe(bar);
@@ -382,7 +784,7 @@ describe("Timeline action bar", () => {
 			const { undo } = buttons(timeline.element);
 			undo.focus();
 
-			width = 901;
+			width = 1101;
 			resizeContainer();
 
 			expect(document.activeElement).toBe(undo);

@@ -234,6 +234,50 @@ describe("action bar", () => {
 		expect(declared(all, '.ss-action-bar[data-placement="toolbar"]')["height"]).toBeUndefined();
 	});
 
+	it("labels its buttons in 52px columns in the bottom row, and shows icons alone in the toolbar", () => {
+		const bottomButton = '.ss-action-bar[data-placement="bottom"] .ss-toolbar-btn';
+
+		expect(declared(all, bottomButton)).toMatchObject({ height: "52px", "flex-direction": "column", "min-width": "44px" });
+		expect(declared(all, ".ss-action-bar .ss-action-label")["display"]).toBe("none");
+		expect(declared(all, '.ss-action-bar[data-placement="bottom"] .ss-action-label')["display"]).toBe("block");
+	});
+
+	it("takes a hidden button out of the row, which its own display would otherwise keep", () => {
+		expect(declared(all, `${button}[hidden]`)["display"]).toBe("none");
+	});
+
+	it("floats the status chip clear of the row without catching a tap, and keeps it rendered when empty", () => {
+		expect(declared(all, ".ss-action-bar .ss-action-status")).toMatchObject({ position: "absolute", "pointer-events": "none" });
+		expect(declared(all, '.ss-action-bar[data-placement="bottom"] .ss-action-status')["bottom"]).toMatch(/^calc\(100% \+/);
+		expect(declared(all, '.ss-action-bar[data-placement="toolbar"] .ss-action-status')["top"]).toMatch(/^calc\(100% \+/);
+		expect(all.map(rule => rule.selector)).not.toContain(".ss-action-bar .ss-action-status:empty");
+		expect(Object.values(declared(all, ".ss-action-bar .ss-action-status")).join(" ")).not.toMatch(/display:\s*none/);
+	});
+
+	it("lifts the toolbar over the ruler only while the bar sits in it, and keeps the resize divider above", () => {
+		const lifted = '.ss-timeline-toolbar:has(.ss-action-bar[data-placement="toolbar"])';
+		const raise = Number(declared(all, lifted)["z-index"]);
+
+		expect(declared(all, ".ss-timeline-toolbar")["z-index"]).toBeUndefined();
+		expect(raise).toBeGreaterThan(0);
+		expect(raise).toBeLessThan(Number(declared(all, ".ss-timeline-divider")["z-index"]));
+		expect(all.filter(rule => /^\.ss-timeline-toolbar\b/.test(rule.selector) && "z-index" in rule.declarations).map(rule => rule.selector)).toEqual([
+			lifted
+		]);
+	});
+
+	it("scrolls the bottom row before a button drops under 44px, outside the status chip so the chip isn't clipped", () => {
+		const buttons = '.ss-action-bar[data-placement="bottom"] .ss-action-buttons';
+		const bottomButton = declared(all, '.ss-action-bar[data-placement="bottom"] .ss-toolbar-btn');
+
+		expect(declared(all, buttons)).toMatchObject({ "overflow-x": "auto", "scrollbar-width": "none" });
+		expect(rulesIn([styles]).some(rule => rule.selector === `${buttons}::-webkit-scrollbar` && rule.declarations["display"] === "none")).toBe(true);
+		expect(bottomButton["min-width"]).toBe("44px");
+		expect(bottomButton["flex"]).toMatch(/^1 0 /);
+		expect(declared(all, '.ss-action-bar[data-placement="bottom"]')["overflow"]).toBeUndefined();
+		expect(declared(all, ".ss-action-bar .ss-action-status")["position"]).toBe("absolute");
+	});
+
 	it("dims a disabled button, and rings a focused one as the timeline rings its other controls", () => {
 		expect(declared(all, `${button}[aria-disabled="true"]`)["opacity"]).toBeDefined();
 		expect(declared(all, ".ss-clip-error-badge:focus-visible")["outline"]).toBeDefined();
