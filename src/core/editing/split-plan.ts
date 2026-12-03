@@ -1,5 +1,6 @@
+import { KeyframeBuilder, TIME_EPSILON } from "@animations/keyframe-builder";
 import { type Seconds, sec } from "@core/timing/types";
-import type { Clip, ResolvedClip } from "@schemas";
+import type { Clip, ResolvedClip, Tween } from "@schemas";
 
 type StartTrim = (t: Seconds) => number | null;
 
@@ -48,20 +49,110 @@ const without = (fields: Fields, key: string): Fields => {
 	return next;
 };
 
+const isTween = (item: unknown): boolean => typeof item === "object" && item !== null && ("from" in item || "to" in item);
+
+/** Rebuilds `value` with every array of tweens replaced by `fn`'s result, keeping the reference of anything it leaves alone. */
+function mapTweens(value: unknown, fn: (tweens: Tween[], key: string) => unknown, key = ""): unknown {
+	if (Array.isArray(value)) {
+		if (value.length > 0 && value.every(isTween)) return fn(value as Tween[], key);
+		const items = value.map(item => mapTweens(item, fn, key));
+		return items.some((item, index) => item !== value[index]) ? items : value;
+	}
+	if (typeof value !== "object" || value === null) return value;
+	const entries = Object.entries(value).map(([name, child]) => [name, mapTweens(child, fn, name)] as const);
+	return entries.some(([name, child]) => child !== (value as Fields)[name]) ? Object.fromEntries(entries) : value;
+}
+
+function someTweens(clip: Clip | undefined, test: (tweens: Tween[], key: string) => boolean): boolean {
+	let found = false;
+	mapTweens(clip, (tweens, key) => {
+		found ||= test(tweens, key);
+		return tweens;
+	});
+	return found;
+}
+
 function hasLinkedTiming(clip: Clip): boolean {
 	const { trim } = clip.asset as { trim?: unknown };
 	return (
 		(typeof clip.start === "string" && clip.start !== "auto") ||
 		(typeof clip.length === "string" && clip.length !== "auto" && clip.length !== "end") ||
-		typeof trim === "string"
+		typeof trim === "string" ||
+		someTweens(clip, tweens => tweens.some(({ start, length }) => typeof start === "string" || typeof length === "string"))
 	);
 }
 
-const isTween = (item: unknown): boolean => typeof item === "object" && item !== null && ("from" in item || "to" in item);
+// Numbers are never strings; the two name fields are, unless a merge field stands in
+const isLinkedField = ([field, value]: [string, unknown]): boolean =>
+	typeof value === "string" && (!["interpolation", "easing"].includes(field) || value.includes("{{"));
 
-function hasKeyframes(value: unknown): boolean {
-	if (Array.isArray(value)) return value.some(item => isTween(item) || hasKeyframes(item));
-	return typeof value === "object" && value !== null && Object.values(value).some(hasKeyframes);
+const hasLinkedKeyframes = (clip?: Clip): boolean => someTweens(clip, tweens => tweens.some(tween => Object.entries(tween).some(isLinkedField)));
+
+type Timed = Tween & { start: number; length: number };
+
+// The player skips a tween without a numeric start and length
+const hasTiming = (tween: Tween): tween is Timed => Number.isFinite(tween.start) && Number.isFinite(tween.length);
+
+// The keyframe builder throws on these, so the player never draws them
+const hasOverlappingKeyframes = (clip?: Clip): boolean =>
+	someTweens(clip, tweens => {
+		const timed = tweens.filter(hasTiming).sort((a, b) => a.start - b.start);
+		return timed.some((tween, i) => i > 0 && timed[i - 1].start + timed[i - 1].length - tween.start > TIME_EPSILON);
+	});
+
+// Easing restarts on each side of a cut, which changes the source span a speed ramp covers
+const splitsBezierSpeed = (clip: Clip, at: number): boolean =>
+	someTweens(clip, (tweens, key) =>
+		tweens.some(
+			tween =>
+				key === "speed" &&
+				hasTiming(tween) &&
+				tween.interpolation === "bezier" &&
+				tween.start < at - EPSILON &&
+				tween.start + tween.length > at + EPSILON
+		)
+	);
+
+const numberOr0 = (value: unknown): number => (typeof value === "number" ? value : 0);
+
+// A bezier gap uses "smooth" handles, which no named easing has, so easeInOut stands in
+function gapBetween(previous: Timed, next: Timed, linear: boolean): Timed {
+	const start = previous.start + previous.length;
+	const interpolation = linear ? "linear" : (next.interpolation ?? "linear");
+	const gap: Timed = { from: numberOr0(previous.to), to: numberOr0(next.from), start, length: next.start - start, interpolation };
+	return interpolation === "bezier" ? { ...gap, easing: "easeInOut" } : gap;
+}
+
+/** Cuts keyframes `cut` seconds into their clip; `linearGaps` bridges the gaps between them linearly, as video speed does. */
+export function splitTweens(tweens: Tween[], cut: Seconds, linearGaps = false): [Tween[], Tween[]] {
+	const timed = tweens.filter(hasTiming).sort((a, b) => a.start - b.start);
+	if (timed.length === 0) return [tweens, []];
+
+	const index = timed.findIndex(tween => tween.start >= cut - EPSILON);
+	const split = index === -1 ? timed.length : index;
+	const first: Tween[] = timed.slice(0, split);
+	const second: Tween[] = timed.slice(split).map(tween => ({ ...tween, start: Math.max(0, tween.start - cut) }));
+
+	const last = first[first.length - 1] as Timed | undefined;
+	const crossing = last && last.start + last.length > cut + EPSILON ? (first.pop() as Timed) : undefined;
+	const segment = crossing ?? (last && timed[split] ? gapBetween(last, timed[split], linearGaps) : undefined);
+	// A flat gap holds one value on both halves
+	if (segment && (crossing || segment.from !== segment.to)) {
+		const value = (linearGaps && !crossing ? new KeyframeBuilder([segment]) : new KeyframeBuilder(timed)).getValue(cut);
+		// A constant segment holds `from` through the cut, so both pieces keep their endpoints
+		const lead = { ...segment, length: cut - segment.start, ...(segment.interpolation === "constant" ? {} : { to: value }) };
+		const tail = { ...segment, start: 0, length: segment.start + segment.length - cut, from: value };
+		if (lead.length > EPSILON) first.push(lead);
+		if (tail.length > EPSILON) second.unshift(tail);
+	}
+	return [[...first, ...tweens.filter(tween => !hasTiming(tween))], second];
+}
+
+// A half with no tweens left is the value the whole curve holds there, written as a plain number
+function tweenHalf(tweens: Tween[], cut: Seconds, linearGaps: boolean, side: 0 | 1): Tween[] | number {
+	const half = splitTweens(tweens, cut, linearGaps)[side];
+	if (half.length === 0) return new KeyframeBuilder(tweens).getValue(cut);
+	return half.length === tweens.length && half.every((tween, i) => tween === tweens[i]) ? tweens : half;
 }
 
 function textAnimationEnd(resolved: ResolvedClip): number {
@@ -79,7 +170,9 @@ function refusal({ clip, resolved, cut, frame, luma, isGenerating, isReferenced,
 	if (isGenerating) return "Wait for the clip to finish generating";
 	if (isReferenced) return "Another clip is linked to this one";
 	if (isTimingBound || hasLinkedTiming(clip) || (luma && hasLinkedTiming(luma.clip))) return "This clip's timing is linked, so it can't be split";
-	if (hasKeyframes(clip) || hasKeyframes(luma?.clip)) return "Clips with keyframes can't be split yet";
+	if (hasLinkedKeyframes(clip) || hasLinkedKeyframes(luma?.clip)) return "This clip's keyframes are linked, so it can't be split";
+	if (hasOverlappingKeyframes(clip) || hasOverlappingKeyframes(luma?.clip)) return "This clip's keyframes overlap, so it can't be split";
+	if (splitsBezierSpeed(clip, cut - resolved.start)) return "Split before or after the speed change";
 
 	const t = cut - resolved.start;
 	// Negated so a NaN cut fails it too
@@ -91,14 +184,19 @@ function refusal({ clip, resolved, cut, frame, luma, isGenerating, isReferenced,
 function halves(clip: Clip, resolved: ResolvedClip, cut: Seconds, startTrim: StartTrim): { first: Partial<Clip>; second: Clip } {
 	const type = typeOf(resolved);
 	const t = sec(cut - resolved.start);
+	const keyframed = (side: 0 | 1) => mapTweens(clip, (tweens, key) => tweenHalf(tweens, t, key === "speed", side)) as Fields;
+	const firstClip = keyframed(0);
 	const first: Fields = { length: t };
-	const second: Fields = without(without(structuredClone(clip) as Fields, "id"), "alias");
+	for (const [key, value] of Object.entries(firstClip)) {
+		if (key !== "asset" && value !== (clip as Fields)[key]) first[key] = value;
+	}
+	const second: Fields = without(without(structuredClone(keyframed(1)), "id"), "alias");
 	const keepsLength = clip.length === "end" || (clip.length === "auto" && AUTO_LENGTH_FROM_TRIM.has(type));
 	// An "auto" start follows the first half's end, so the halves stay joined when earlier clips move
 	second["start"] = clip.start === "auto" ? "auto" : cut;
 	second["length"] = keepsLength ? clip.length : resolved.start + resolved.length - cut;
 
-	let firstAsset = clip.asset as Fields;
+	let firstAsset = firstClip["asset"] as Fields;
 	let secondAsset = second["asset"] as Fields;
 	const trim = startTrim(t);
 	if (trim !== null) secondAsset = { ...secondAsset, trim };
