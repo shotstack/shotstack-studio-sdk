@@ -32,10 +32,13 @@ function createEdit() {
 		undo: jest.fn().mockResolvedValue({ status: "success" }),
 		redo: jest.fn().mockResolvedValue({ status: "success" }),
 		selected: null as { trackIndex: number; clipIndex: number } | null,
+		player: {},
 		getSelectedClipInfo() {
-			return this.selected && { ...this.selected, player: {} };
+			return this.selected && { ...this.selected, player: this.player };
 		},
 		duplicateClip: jest.fn().mockResolvedValue(undefined),
+		getMoveRefusal: jest.fn().mockReturnValue(null),
+		moveClipWithMatte: jest.fn().mockResolvedValue({ status: "success" }),
 		splitClip: jest.fn().mockResolvedValue({ status: "success" }),
 		getSplitRefusal: jest.fn().mockReturnValue(null),
 		trimClipToPlayhead: jest.fn().mockResolvedValue({ status: "success" }),
@@ -457,8 +460,15 @@ describe("ActionBar clip actions", () => {
 			select();
 			action("more").click();
 		};
+		const moves: [string, object][] = [
+			["nudge-left", { kind: "nudge", direction: -1 }],
+			["nudge-right", { kind: "nudge", direction: 1 }],
+			["move-up", { kind: "track", direction: -1 }],
+			["move-down", { kind: "track", direction: 1 }]
+		];
 
 		afterEach(() => {
+			mockPaste.mockReset();
 			document.body.innerHTML = "";
 		});
 
@@ -467,7 +477,11 @@ describe("ActionBar clip actions", () => {
 
 			expect(Array.from(menu()!.querySelectorAll("[data-action]")).map(el => [(el as HTMLElement).dataset["action"], el.textContent])).toEqual([
 				["duplicate", "Duplicate"],
-				["paste", "Paste"]
+				["paste", "Paste"],
+				["nudge-left", "Nudge left"],
+				["nudge-right", "Nudge right"],
+				["move-up", "Move up a track"],
+				["move-down", "Move down a track"]
 			]);
 			expect(action("more").getAttribute("aria-expanded")).toBe("true");
 
@@ -484,9 +498,100 @@ describe("ActionBar clip actions", () => {
 			expect(menu()).toBeNull();
 		});
 
-		it("closes when another clip is selected, or none", () => {
+		it.each(moves)("asks the Edit whether %s is possible, then makes the move, for the selected clip", (name, move) => {
+			open();
+
+			item(name).click();
+
+			expect(edit.getMoveRefusal).toHaveBeenLastCalledWith(1, 2, move);
+			expect(edit.moveClipWithMatte).toHaveBeenCalledWith(1, 2, move);
+		});
+
+		it.each(["duplicate", "paste", "move-up", "move-down", "nudge-left", "nudge-right"])(
+			"after choosing %s the menu stays open only for a nudge",
+			name => {
+				mockPaste.mockResolvedValue(true);
+				open();
+
+				item(name).click();
+
+				expect(menu() !== null).toBe(name.startsWith("nudge"));
+			}
+		);
+
+		it("announces why a move can't be made, keeps the menu open for a nudge, and leaves the edit alone", () => {
+			edit.getMoveRefusal.mockReturnValue("This clip is already at the start");
+			open();
+
+			item("nudge-left").click();
+
+			expect(status(bar.element).textContent).toBe("This clip is already at the start");
+			expect(edit.moveClipWithMatte).not.toHaveBeenCalled();
+			expect(menu()).not.toBeNull();
+		});
+
+		it("announces what the Edit refused after the check passed", async () => {
+			edit.moveClipWithMatte.mockResolvedValue({ status: "noop", message: "There's no room to move this clip" });
+			open();
+
+			item("move-up").click();
+			await settle();
+
+			expect(status(bar.element).textContent).toBe("There's no room to move this clip");
+		});
+
+		it("dims the moves the Edit refuses as it opens, and follows them while it is open", () => {
+			edit.getMoveRefusal.mockImplementation((_t: number, _c: number, move: { kind: string; direction: number }) =>
+				move.kind === "nudge" && move.direction < 0 ? "This clip is already at the start" : null
+			);
+			open();
+			const dimmed = () => ["duplicate", "paste", ...moves.map(([name]) => name)].filter(name => item(name).getAttribute("aria-disabled") === "true");
+			expect(dimmed()).toEqual(["nudge-left"]);
+
+			edit.getMoveRefusal.mockReturnValue("There's no room to move this clip");
+			edit.events.emit(EditEvent.EditChanged, { source: "test", timestamp: 0 });
+			flush();
+			expect(dimmed()).toEqual(moves.map(([name]) => name));
+		});
+
+		it("acts on a dimmed item once its move has become possible", () => {
+			edit.getMoveRefusal.mockReturnValue("There's no room to move this clip");
+			open();
+			edit.getMoveRefusal.mockReturnValue(null);
+
+			item("move-down").click();
+
+			expect(edit.moveClipWithMatte).toHaveBeenCalledTimes(1);
+		});
+
+		it("stays open across two nudges with a matte selected, as each move reselects the matte", async () => {
+			edit.player = { playerType: "luma" };
+			edit.moveClipWithMatte.mockImplementation(async () => {
+				edit.events.emit(EditEvent.ClipSelected, { clip: {}, trackIndex: 1, clipIndex: 2 });
+				return { status: "success" };
+			});
+			open();
+
+			item("nudge-right").click();
+			await settle();
+			flush();
+			item("nudge-right").click();
+			await settle();
+			flush();
+
+			expect(edit.moveClipWithMatte).toHaveBeenCalledTimes(2);
+			expect(menu()).not.toBeNull();
+		});
+
+		it("stays open while the clip it was opened for is reselected, as a move does, and closes for another clip or none", () => {
 			open();
 			edit.events.emit(EditEvent.ClipSelected, { clip: {}, trackIndex: 1, clipIndex: 0 });
+			flush();
+			expect(menu()).not.toBeNull();
+
+			edit.player = {};
+			edit.events.emit(EditEvent.ClipSelected, { clip: {}, trackIndex: 1, clipIndex: 0 });
+			flush();
 			expect(menu()).toBeNull();
 
 			open();
