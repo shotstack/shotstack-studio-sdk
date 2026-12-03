@@ -54,9 +54,11 @@
 	transition: all 0.15s ease;
 	position: relative;
 }
-.ss-toolbar-btn:hover {
-	background: rgba(255, 255, 255, 0.1);
-	color: rgba(255, 255, 255, 0.95);
+@media (hover: hover) {
+	.ss-toolbar-btn:hover {
+		background: rgba(255, 255, 255, 0.1);
+		color: rgba(255, 255, 255, 0.95);
+	}
 }
 .ss-toolbar-btn.active {
 	background: rgba(255, 255, 255, 0.15);
@@ -472,9 +474,11 @@
 	color: rgba(255, 255, 255, 0.95);
 	background: rgba(255, 255, 255, 0.08);
 }
-.ss-toolbar-btn.ss-toolbar-btn--primary:hover {
-	background: rgba(255, 255, 255, 0.16);
-	color: #fff;
+@media (hover: hover) {
+	.ss-toolbar-btn.ss-toolbar-btn--primary:hover {
+		background: rgba(255, 255, 255, 0.16);
+		color: #fff;
+	}
 }
 .ss-toolbar-btn.ss-toolbar-btn--primary.active {
 	background: rgba(255, 255, 255, 0.22);

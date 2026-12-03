@@ -195,3 +195,14 @@ describe("lifted clip look", () => {
 		expect(order.indexOf(".ss-clip.ss-clip--lifted")).toBeGreaterThan(Math.max(...rivals));
 	});
 });
+
+describe("hover", () => {
+	const all = rulesIn([styles]);
+	const gated = rulesIn(mediaBlocks(styles, "@media (hover: hover)"));
+	const hovers = (rules: Rule[], scope: RegExp) => rules.filter(rule => scope.test(rule.selector) && rule.selector.includes(":hover"));
+
+	it.each([/^\.ss-toolbar-btn/])("highlights %s only where the primary input can hover, so a tap leaves nothing stuck", scope => {
+		expect(hovers(all, scope).length).toBeGreaterThan(0);
+		expect(hovers(all, scope)).toEqual(hovers(gated, scope));
+	});
+});
