@@ -1080,7 +1080,7 @@ describe("Timeline action bar", () => {
 		expect(withAuto.timeline.element.querySelector("[class*='ss-action']")).toBeNull();
 	});
 
-	it("builds no bar and listens to no history for never", async () => {
+	it("builds no bar and adds no history listener of its own for never", async () => {
 		const edit = createEdit();
 		const subscribe = jest.spyOn(edit.events, "on");
 		const container = document.createElement("div");
@@ -1091,7 +1091,8 @@ describe("Timeline action bar", () => {
 		setTier("touch-wide");
 
 		expect(container.querySelector("[class*='ss-action']")).toBeNull();
-		expect(subscribe.mock.calls.filter(([name]) => name === EditEvent.EditChanged)).toEqual([]);
+		// The timeline's own undo reveal listens once; a bar would add two more
+		expect(subscribe.mock.calls.filter(([name]) => name === EditEvent.EditChanged)).toHaveLength(1);
 	});
 
 	it("follows the history through the timeline's own edit", async () => {
