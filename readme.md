@@ -344,6 +344,8 @@ timeline.dispose();
 
 Pass `{ resizable: false }` to hide the drag handle. When enabled (default), a `timeline:resized` event fires with `{ height }` after the user finishes dragging or double-clicks to reset.
 
+On phones and tablets the timeline shows an action bar of 44 px Undo and Redo buttons. It sits in the toolbar row when the toolbar is over 600 px wide and has room beside the centred playback controls. Otherwise, and always on narrow or short touch screens, it takes a 64 px row under the tracks. Set `actionBar` to `"never"` if your page has its own buttons, or `"always"` to show the bar on desktop too. The default is `"auto"`. The bottom row takes 64 px from the tracks, so give the container a little more `height` there.
+
 ### Controls
 
 `Controls` enables keyboard playback/edit shortcuts.

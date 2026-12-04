@@ -204,7 +204,7 @@ describe("LayoutTierObserver", () => {
 		await timeline.load();
 
 		expect(timeline.element.dataset["ssTier"]).toBe("touch-wide");
-		expect(observe.mock.calls).toEqual([[container]]);
+		expect(observe).toHaveBeenCalledWith(container);
 
 		timeline.dispose();
 		expect(disconnect).toHaveBeenCalled();

@@ -15,6 +15,8 @@ export interface ToolbarOptions {
 /** Timeline toolbar with playback controls and zoom */
 export class ToolbarComponent {
 	public readonly element: HTMLElement;
+	/** The section left of the playback controls, where the capture status shows */
+	public readonly leftSection: HTMLElement = document.createElement("div");
 	private readonly options: ToolbarOptions;
 	private timeDisplayElement: HTMLElement | null = null;
 	private playButton: HTMLButtonElement | null = null;
@@ -53,7 +55,7 @@ export class ToolbarComponent {
 	}
 
 	private buildElement(initialZoom: number): void {
-		const leftSection = document.createElement("div");
+		const { leftSection } = this;
 		leftSection.className = "ss-toolbar-section";
 		this.statusElement = document.createElement("span");
 		this.statusElement.className = "ss-toolbar-status";

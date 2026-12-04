@@ -91,7 +91,8 @@ const CONTRACT = {
 		"export declare class MediaToolbar",
 		"export declare class ClipToolbar",
 		"export declare class CanvasToolbar",
-		"export declare class AssetToolbar"
+		"export declare class AssetToolbar",
+		"export declare class ActionBar"
 	],
 	dtsForbiddenRootExports: [
 		"export declare const EditEvent:",
@@ -166,6 +167,7 @@ const CONTRACT = {
 		{ className: "UIController", tokens: ["registerButton(config: ToolbarButtonConfig): this;"] },
 		{ className: "Timeline", tokens: ["load(): Promise<void>;"] }
 	],
+	dtsRootAnchors: ["export declare interface TimelineOptions", 'actionBar?: "auto" | "always" | "never";'],
 	bundleSizeLimits: {
 		"dist/shotstack-studio.umd.js": 3.5 * 1024 * 1024,
 		"dist/shotstack-studio.es.js": 4.25 * 1024 * 1024,
@@ -238,6 +240,12 @@ const checkDeclarationSurface = () => {
 	for (const token of CONTRACT.dtsForbiddenRootExports) {
 		if (dtsContent.includes(token)) {
 			errors.push(`Forbidden root export found: ${token}`);
+		}
+	}
+
+	for (const token of CONTRACT.dtsRootAnchors) {
+		if (!dtsContent.includes(token)) {
+			errors.push(`Required root declaration missing: ${token}`);
 		}
 	}
 

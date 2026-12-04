@@ -118,7 +118,8 @@
 	height: 16px;
 }
 
-.ss-toolbar-status {
+.ss-toolbar-status,
+.ss-action-status {
 	font-size: 11px;
 	color: #6b7280;
 	white-space: nowrap;

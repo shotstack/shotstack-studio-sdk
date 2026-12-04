@@ -4,10 +4,11 @@ import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { computeAiAssetNumber, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
-import { LayoutTierObserver } from "@core/ui/layout-tier";
+import { type LayoutTier, LayoutTierObserver } from "@core/ui/layout-tier";
 import { injectShotstackStyles } from "@styles/inject";
 import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 
+import { ActionBar, type ActionBarPlacement, fitsToolbar } from "./components/action-bar/action-bar";
 import { ClipContextMenu } from "./components/clip/clip-context-menu";
 import { PlayheadComponent } from "./components/playhead/playhead-component";
 import { RulerComponent } from "./components/ruler/ruler-component";
@@ -22,9 +23,17 @@ import { TimelineStateManager } from "./timeline-state";
 
 const DEFAULT_SNAP_THRESHOLD = 10;
 
+function actionBarPlacement(tier: LayoutTier | undefined, option: TimelineOptions["actionBar"], toolbarWidth: number): ActionBarPlacement {
+	if (tier === "compact") return "bottom";
+	if (tier === "touch-wide" || option === "always") return fitsToolbar(toolbarWidth, tier !== "desktop") ? "toolbar" : "bottom";
+	return "hidden";
+}
+
 export interface TimelineOptions {
 	/** Enable the drag-to-resize handle. Default: true */
 	resizable?: boolean;
+	/** Undo and redo buttons for touch editing: "auto" shows them on touch layouts, "always" on desktop too. Default: "auto" */
+	actionBar?: "auto" | "always" | "never";
 }
 
 export class Timeline {
@@ -53,6 +62,9 @@ export class Timeline {
 	private clipContextMenu: ClipContextMenu | null = null;
 	private resizeHandle: TimelineResizeHandle | null = null;
 	private layoutTier: LayoutTierObserver | null = null;
+	private actionBar: ActionBar | null = null;
+	private unsubscribeTier: (() => void) | null = null;
+	private toolbarObserver: ResizeObserver | null = null;
 
 	// Hybrid render loop state
 	private animationFrameId: number | null = null;
@@ -83,7 +95,7 @@ export class Timeline {
 		this.element = document.createElement("div");
 		this.element.className = "ss-html-timeline";
 		this.container = container;
-		this.options = { resizable: true, ...options };
+		this.options = { resizable: true, actionBar: "auto", ...options };
 
 		// Configure root element to fill container
 		this.element.style.width = "100%";
@@ -379,7 +391,8 @@ export class Timeline {
 				onResize: () => this.resize(),
 				onResizeEnd: height => {
 					this.edit.getInternalEvents().emit(EditEvent.TimelineResized, { height });
-				}
+				},
+				getReservedHeight: () => this.bottomRowHeight()
 			});
 			this.element.appendChild(this.resizeHandle.element);
 		}
@@ -519,9 +532,47 @@ export class Timeline {
 			isDragging: (t, c) => this.interactionController?.isDragging(t, c) ?? false,
 			isResizing: (t, c) => this.interactionController?.isResizing(t, c) ?? false
 		});
+
+		if (this.options.actionBar !== "never") {
+			this.unsubscribeTier = this.layoutTier?.subscribe(() => this.placeActionBar()) ?? null;
+			this.placeActionBar();
+		}
+	}
+
+	/** Idempotent. The bar and its observer are built on first use, so a layout that never shows the bar never pays for them. */
+	private placeActionBar(): void {
+		const toolbarWidth = this.toolbar?.element.getBoundingClientRect().width ?? 0;
+		const placement = actionBarPlacement(this.layoutTier?.tier, this.options.actionBar, toolbarWidth);
+		if (placement === "hidden") {
+			this.actionBar?.setPlacement(placement);
+			return;
+		}
+		if (!this.actionBar) {
+			this.actionBar = new ActionBar(this.edit);
+			// The tier observer fires only at its own thresholds, and whether the bar fits the toolbar changes between them
+			this.toolbarObserver = new ResizeObserver(() => this.placeActionBar());
+			if (this.toolbar) this.toolbarObserver.observe(this.toolbar.element);
+		}
+		const { element } = this.actionBar;
+		this.actionBar.setPlacement(placement);
+		const host = placement === "bottom" ? this.element : this.toolbar?.leftSection;
+		// Re-attaching a bar that is already in place would drop its focus and cancel a tap in progress
+		if (host && element.parentElement !== host) host.insertBefore(element, placement === "bottom" ? null : host.firstChild);
+	}
+
+	private bottomRowHeight(): number {
+		const bar = this.actionBar?.element;
+		return bar?.parentElement === this.element ? bar.getBoundingClientRect().height : 0;
 	}
 
 	private disposeComponents(): void {
+		this.unsubscribeTier?.();
+		this.unsubscribeTier = null;
+		this.toolbarObserver?.disconnect();
+		this.toolbarObserver = null;
+		this.actionBar?.dispose();
+		this.actionBar = null;
+
 		this.resizeHandle?.destroy();
 		this.resizeHandle = null;
 

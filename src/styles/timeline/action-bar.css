@@ -1,0 +1,55 @@
+/* Touch action bar: its buttons are the timeline toolbar's own (.ss-toolbar-btn) */
+.ss-action-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+/* A row under the tracks. min-height, so a home indicator's padding adds to the 64px and the buttons keep their 44px. */
+.ss-action-bar[data-placement="bottom"] {
+	box-sizing: border-box;
+	flex-shrink: 0;
+	min-height: 64px;
+	padding: 0 12px;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+	background: #ffffff;
+	border-top: 1px solid #e5e7eb;
+}
+
+.ss-action-bar .ss-toolbar-btn {
+	flex: none;
+}
+
+.ss-action-bar .ss-toolbar-btn svg {
+	pointer-events: none;
+}
+
+.ss-action-bar .ss-toolbar-btn[aria-disabled="true"] {
+	opacity: 0.3;
+	cursor: not-allowed;
+}
+
+.ss-action-bar .ss-toolbar-btn:focus-visible {
+	outline: 2px solid #374151;
+	outline-offset: 3px;
+}
+
+.ss-action-status {
+	flex: 1 1 auto;
+}
+
+@media (hover: hover) {
+	.ss-action-bar .ss-toolbar-btn[aria-disabled="true"]:hover {
+		background: transparent;
+		color: #6b7280;
+	}
+}
+
+/* Finger-sized, like the toolbar's own buttons in the touch tiers */
+@media (pointer: coarse) {
+	.ss-action-bar .ss-toolbar-btn {
+		width: 44px;
+		height: 44px;
+	}
+}
