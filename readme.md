@@ -302,6 +302,8 @@ canvas.dispose();
 
 `zoomToFit(padding?)` defaults to 40 px around the edit, or 16 px when the primary pointer is touch.
 
+On a touch screen the canvas refits itself when the screen rotates or folds, and keeps the user's zoom when only the height changes. With a mouse, call `resize()` yourself.
+
 ### UIController
 
 `UIController` manages built-in UI wiring and extensible button events.

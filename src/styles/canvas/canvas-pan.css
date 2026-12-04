@@ -3,6 +3,13 @@
 	touch-action: manipulation;
 }
 
+/* An inline canvas leaves a descender gap that a root sized by its canvas grows by on every refit */
+@media (pointer: coarse) {
+	[data-shotstack-studio] > canvas {
+		display: block;
+	}
+}
+
 .ss-canvas-panning,
 .ss-canvas-panning * {
 	cursor: grabbing !important;
