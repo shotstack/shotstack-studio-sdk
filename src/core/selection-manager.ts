@@ -5,10 +5,8 @@
 
 import type { Player } from "@canvas/players/player";
 import { clipToJsonString } from "@core/clipboard/clip-json";
-import { insertClipWithOverlapPolicy } from "@core/clipboard/paste-dispatcher";
-import { remintPastedClipIdentity } from "@core/clipboard/remint-pasted-alias";
+import { pasteClipAt } from "@core/clipboard/paste-dispatcher";
 import { writeSystemClipboardText } from "@core/clipboard/system-clipboard";
-import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/alias-reference-utils";
 import { EditEvent } from "@core/events/edit-events";
 import type { ResolvedClip, Clip } from "@core/schemas";
 import { stripInternalProperties } from "@core/shared/clip-utils";
@@ -150,13 +148,7 @@ export class SelectionManager {
 	pasteClip(start: Seconds): Promise<void> {
 		if (!this.copiedClip) return Promise.resolve();
 
-		const pastedClip = structuredClone(this.copiedClip.clipConfiguration);
-		pastedClip.start = start;
-
-		remintPastedClipIdentity(pastedClip as { id?: string; alias?: string });
-		pruneMissingDuckReferences(pastedClip, documentAliasNames(this.edit.getDocument()));
-
-		return insertClipWithOverlapPolicy(this.edit, this.copiedClip.trackIndex, pastedClip);
+		return pasteClipAt(this.edit, this.copiedClip.trackIndex, this.copiedClip.clipConfiguration, start);
 	}
 
 	/**

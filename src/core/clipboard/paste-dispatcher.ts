@@ -1,6 +1,9 @@
+import { remintPastedClipIdentity } from "@core/clipboard/remint-pasted-alias";
 import { AddTrackCommand } from "@core/commands/add-track-command";
+import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/alias-reference-utils";
 import type { Edit } from "@core/edit-session";
-import { ClipSchema, type Clip, type Track } from "@schemas";
+import type { Seconds } from "@core/timing/types";
+import { ClipSchema, type Clip, type ResolvedClip, type Track } from "@schemas";
 import { resolvePastePlacement } from "@timeline/interaction/interaction-calculations";
 
 /**
@@ -28,4 +31,18 @@ export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx:
 	}
 
 	await edit.addClip(action.trackIndex, clip);
+}
+
+/**
+ * Insert a copy of `source` as a new clip starting at `start`, on `preferredTrackIdx` or a new top track when it would overlap there.
+ * @internal
+ */
+export function pasteClipAt(edit: Edit, preferredTrackIdx: number, source: ResolvedClip, start: Seconds): Promise<void> {
+	const pasted = structuredClone(source);
+	pasted.start = start;
+
+	remintPastedClipIdentity(pasted as { id?: string; alias?: string });
+	pruneMissingDuckReferences(pasted, documentAliasNames(edit.getDocument()));
+
+	return insertClipWithOverlapPolicy(edit, preferredTrackIdx, pasted);
 }
