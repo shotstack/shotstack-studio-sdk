@@ -4,19 +4,21 @@ import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
 import type { Edit } from "@core/edit-session";
 import type { Seconds } from "@core/timing/types";
 
-async function tryAddSvgClip(edit: Edit, svg: string): Promise<void> {
+async function tryAddSvgClip(edit: Edit, svg: string, start: Seconds): Promise<void> {
 	try {
-		await edit.addSvgClip(svg);
+		await edit.addSvgClip(svg, { start });
 	} catch (err) {
 		console.warn("[shotstack-studio:controls] SVG paste failed", err);
 	}
 }
 
 export async function pasteFromClipboard(edit: Edit, isCancelled: () => boolean): Promise<void> {
+	// Reading the clipboard can wait on the system Paste prompt while playback runs on
+	const start = edit.playbackTime as Seconds;
 	const svgFromMime = await readSvgFromClipboardItems();
 	if (isCancelled()) return;
 	if (svgFromMime) {
-		await tryAddSvgClip(edit, svgFromMime);
+		await tryAddSvgClip(edit, svgFromMime, start);
 		return;
 	}
 
@@ -26,7 +28,7 @@ export async function pasteFromClipboard(edit: Edit, isCancelled: () => boolean)
 		const clip = tryParseClipJson(text);
 		if (clip) {
 			try {
-				await edit.addClipFromJson(clip, { start: edit.playbackTime as Seconds });
+				await edit.addClipFromJson(clip, { start });
 			} catch (err) {
 				console.warn("[shotstack-studio:controls] clip JSON paste failed", err);
 			}
@@ -36,7 +38,7 @@ export async function pasteFromClipboard(edit: Edit, isCancelled: () => boolean)
 		const tracks = tryParseTracksJson(text);
 		if (tracks) {
 			try {
-				await edit.addTracksFromJson(tracks, { start: edit.playbackTime as Seconds });
+				await edit.addTracksFromJson(tracks, { start });
 			} catch (err) {
 				console.warn("[shotstack-studio:controls] tracks JSON paste failed", err);
 			}
@@ -44,10 +46,10 @@ export async function pasteFromClipboard(edit: Edit, isCancelled: () => boolean)
 		}
 
 		if (looksLikeSvg(text)) {
-			await tryAddSvgClip(edit, text);
+			await tryAddSvgClip(edit, text, start);
 			return;
 		}
 	}
 
-	edit.pasteClip();
+	edit.pasteClip(start);
 }
