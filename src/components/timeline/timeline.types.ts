@@ -45,6 +45,8 @@ export interface ViewportState {
 	pixelsPerSecond: number;
 	/** Distance (px) from the scroller's left edge to time 0 */
 	origin: number;
+	/** The playhead holds the origin and the content scrolls under it, so scrollLeft is the playback time */
+	stationary: boolean;
 	/** Viewport width */
 	width: number;
 	/** Viewport height */

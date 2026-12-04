@@ -18,6 +18,7 @@ export class PlayheadComponent {
 	private containerRect: DOMRect | null = null;
 	private currentScrollX = 0;
 	private needsUpdate = true;
+	private stationary = false;
 
 	constructor(options: PlayheadOptions) {
 		this.element = document.createElement("div");
@@ -85,7 +86,8 @@ export class PlayheadComponent {
 		if (!this.needsUpdate) return;
 		this.needsUpdate = false;
 
-		const x = timeToViewX(this.currentTime, this.pixelsPerSecond, this.options.getOrigin());
+		const origin = this.options.getOrigin();
+		const x = this.stationary ? origin : timeToViewX(this.currentTime, this.pixelsPerSecond, origin);
 
 		this.element.style.setProperty("--playhead-time", String(this.currentTime));
 		this.element.style.left = `${x}px`;
@@ -120,5 +122,13 @@ export class PlayheadComponent {
 
 	public setScrollX(scrollX: number): void {
 		this.currentScrollX = scrollX;
+		this.element.style.transform = this.stationary ? "" : `translateX(${-scrollX}px)`;
+	}
+
+	/** A stationary playhead holds the origin while the content scrolls under it */
+	public setStationary(stationary: boolean): void {
+		this.stationary = stationary;
+		this.needsUpdate = true;
+		this.setScrollX(this.currentScrollX);
 	}
 }

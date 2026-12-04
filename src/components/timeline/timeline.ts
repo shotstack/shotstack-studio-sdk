@@ -6,7 +6,7 @@ import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
 import { type LayoutTier, LayoutTierObserver } from "@core/ui/layout-tier";
 import { injectShotstackStyles } from "@styles/inject";
-import { DEFAULT_PIXELS_PER_SECOND, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
+import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 
 import { ActionBar, type ActionBarPlacement, fitsToolbar } from "./components/action-bar/action-bar";
 import { ClipContextMenu } from "./components/clip/clip-context-menu";
@@ -14,6 +14,7 @@ import { PlayheadComponent } from "./components/playhead/playhead-component";
 import { RulerComponent } from "./components/ruler/ruler-component";
 import { ToolbarComponent } from "./components/toolbar/toolbar-component";
 import { TrackListComponent } from "./components/track/track-list";
+import { timeToViewX } from "./interaction/interaction-calculations";
 import { InteractionController } from "./interaction/interaction-controller";
 import { TimelinePinch } from "./interaction/timeline-pinch";
 import { MediaThumbnailRenderer } from "./media-thumbnail-renderer";
@@ -22,6 +23,10 @@ import { createTimelineResizeHandle, type TimelineResizeHandle } from "./timelin
 import { TimelineStateManager } from "./timeline-state";
 
 const DEFAULT_SNAP_THRESHOLD = 10;
+/** A fling's scroll events keep coming after its finger lifts, so a hold lasts until they have stopped this long */
+const HOLD_SETTLE_MS = 150;
+/** Phones start a pan once a finger has moved about this far, so a smaller move is still a tap and shows no direction */
+const SCRUB_SLOP_PX = 10;
 
 function actionBarPlacement(tier: LayoutTier | undefined, option: TimelineOptions["actionBar"], toolbarWidth: number): ActionBarPlacement {
 	if (tier === "compact") return "bottom";
@@ -79,7 +84,15 @@ export class Timeline {
 	private actionBar: ActionBar | null = null;
 	private unsubscribeTier: (() => void) | null = null;
 	private toolbarObserver: ResizeObserver | null = null;
+	private scrollerObserver: ResizeObserver | null = null;
 	private step: HistoryStep | null = null;
+	/**
+	 * From a touch or key on the tracks, or a wheel on them or the ruler, until their scroll settles. `scrub` is null until the input
+	 * shows a direction, true once it goes sideways, and false for any other direction, a pinch or a moved origin.
+	 */
+	private hold: { down: boolean; scrub: boolean | null; x: number; y: number } | null = null;
+	private holdTimer: ReturnType<typeof setTimeout> | undefined;
+	private scrubFrame: number | null = null;
 
 	// Hybrid render loop state
 	private animationFrameId: number | null = null;
@@ -223,6 +236,8 @@ export class Timeline {
 		// Update playhead
 		this.playhead?.setTime(playback.time);
 		this.playhead?.draw();
+
+		this.followPlayhead();
 	}
 
 	/** Clean up and unmount the timeline */
@@ -419,14 +434,139 @@ export class Timeline {
 
 		// The step's own render may be a frame behind while playing
 		this.draw();
-		const { pixelsPerSecond, origin } = this.stateManager.getViewport();
+		const { pixelsPerSecond, origin, stationary } = this.stateManager.getViewport();
 		const left = player.getStart() * pixelsPerSecond;
 		const top = list.getTrackYPosition(trackIndex);
 		const { scrollLeft, scrollTop, clientWidth, clientHeight } = list.element;
-		list.setScrollPosition(
-			nearestScroll(scrollLeft, clientWidth, left, left + player.getLength() * pixelsPerSecond + 2 * origin),
-			nearestScroll(scrollTop, clientHeight, top, list.getTrackYPosition(trackIndex + 1))
-		);
+		const y = nearestScroll(scrollTop, clientHeight, top, list.getTrackYPosition(trackIndex + 1));
+		// A stationary timeline's scroll is its playback time, so only the row comes into view
+		if (stationary) list.element.scrollTop = y;
+		else list.setScrollPosition(nearestScroll(scrollLeft, clientWidth, left, left + player.getLength() * pixelsPerSecond + 2 * origin), y);
+	}
+
+	/** Compact holds the playhead at the scroller's centre, and time 0 sits there at scroll 0 */
+	private placeOrigin(): void {
+		const list = this.trackList?.element;
+		if (!list) return;
+		const stationary = this.layoutTier?.tier === "compact";
+		const half = list.clientWidth / 2;
+		const origin = stationary ? half : TIMELINE_PADDING;
+		const { origin: wasOrigin, stationary: wasStationary, pixelsPerSecond } = this.stateManager.getViewport();
+		if (origin === wasOrigin && stationary === wasStationary) return;
+
+		this.stateManager.setViewport({ origin, stationary });
+		// A rotation moves the scroll under a finger that hasn't moved
+		if (this.hold) this.hold.scrub = false;
+		if (stationary !== wasStationary) this.listenForHolds(stationary);
+		this.element.style.setProperty("--ss-timeline-padding", `${origin}px`);
+		this.playhead?.setStationary(stationary);
+		this.draw();
+		// Leaving compact, the time under the playhead stays at the centre
+		if (wasStationary && !stationary) this.writeScrollX(timeToViewX(sec(this.edit.playbackTime), pixelsPerSecond) - half);
+	}
+
+	/** A stationary timeline's scroll is its playback time, so each draw restores it, until a hold shows a direction */
+	private followPlayhead(): void {
+		const list = this.trackList?.element;
+		const { stationary, pixelsPerSecond } = this.stateManager.getViewport();
+		// iOS drops writes while a finger pans, and the ruler would still take each one and slide off the tracks
+		if (!list || !stationary || (this.hold && this.hold.scrub !== null) || this.scrubFrame !== null) return;
+		const x = this.edit.playbackTime * pixelsPerSecond;
+		// Float noise after a scrub mustn't write: on iOS a write ends a fling
+		if (Math.abs(list.scrollLeft - x) > 0.5) this.writeScrollX(x);
+	}
+
+	private writeScrollX(x: number): void {
+		const list = this.trackList?.element;
+		if (!list) return;
+		list.scrollLeft = x;
+		// Its scroll event lands a frame later, and the ruler and playhead would trail the tracks until then
+		this.syncScroll(list.scrollLeft, list.scrollTop);
+	}
+
+	private syncScroll(scrollX: number, scrollY: number): void {
+		this.stateManager.setScroll(scrollX, scrollY);
+		this.ruler?.syncScroll(scrollX);
+		this.playhead?.setScrollX(scrollX);
+	}
+
+	/** Only a stationary timeline scrubs by scrolling, so only it listens for the input that does; a change ends any hold, whose lift may have no listener left */
+	private listenForHolds(on: boolean): void {
+		clearTimeout(this.holdTimer);
+		this.hold = null;
+		const list = this.trackList?.element;
+		const listeners: [EventTarget | null | undefined, string, EventListener][] = [
+			[list, "touchstart", this.startTouch as EventListener],
+			[list, "touchmove", this.moveTouch as EventListener],
+			[list, "touchend", this.endTouch as EventListener],
+			[list, "touchcancel", this.endTouch as EventListener],
+			[list, "keydown", this.onKey as EventListener],
+			// A wheel on the ruler scrolls the tracks too
+			[this.rulerTracksWrapper, "wheel", this.onWheel as EventListener]
+		];
+		listeners.forEach(([target, type, listener]) => {
+			if (on) target?.addEventListener(type, listener, { passive: true });
+			else target?.removeEventListener(type, listener);
+		});
+	}
+
+	private readonly startTouch = (e: TouchEvent): void => {
+		const [touch] = e.changedTouches;
+		// A new gesture, though a fling's hold may not have settled yet
+		if (!this.hold?.down && touch) this.hold = { down: true, scrub: null, x: touch.clientX, y: touch.clientY };
+		// A drag can re-render the touched clip, and a lift on a node outside the document never reaches the tracks
+		e.target?.addEventListener("touchend", this.endTouch as EventListener, { once: true });
+		e.target?.addEventListener("touchcancel", this.endTouch as EventListener, { once: true });
+		this.settleHold();
+	};
+
+	private readonly moveTouch = (e: TouchEvent): void => {
+		const [touch] = e.changedTouches;
+		if (!this.hold || this.hold.scrub !== null || !touch) return;
+		const dx = Math.abs(touch.clientX - this.hold.x);
+		const dy = Math.abs(touch.clientY - this.hold.y);
+		if (Math.max(dx, dy) > SCRUB_SLOP_PX) this.hold.scrub = dx > dy;
+	};
+
+	private readonly endTouch = (e: TouchEvent): void => {
+		const list = this.trackList?.element;
+		if (!this.hold || !list) return;
+		this.hold.down = Array.from(e.touches).some(t => list.contains(t.target as Node));
+		this.settleHold();
+	};
+
+	private readonly onWheel = (e: WheelEvent): void => {
+		if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.holdSideways();
+	};
+
+	private readonly onKey = (e: KeyboardEvent): void => {
+		if (e.key === "ArrowLeft" || e.key === "ArrowRight") this.holdSideways();
+	};
+
+	/** A wheel or a key shows its direction at once */
+	private holdSideways(): void {
+		this.hold ??= { down: false, scrub: null, x: 0, y: 0 };
+		this.hold.scrub ??= true;
+		this.settleHold();
+	}
+
+	private settleHold(): void {
+		clearTimeout(this.holdTimer);
+		if (this.hold?.down) return;
+		this.holdTimer = setTimeout(() => {
+			this.hold = null;
+			this.requestRender();
+		}, HOLD_SETTLE_MS);
+	}
+
+	/** One seek a frame, to wherever the scroll has got to by then */
+	private queueScrub(): void {
+		this.scrubFrame ??= requestAnimationFrame(() => {
+			this.scrubFrame = null;
+			const list = this.trackList?.element;
+			const { stationary, pixelsPerSecond } = this.stateManager.getViewport();
+			if (list && stationary) this.edit.seek(sec(list.scrollLeft / pixelsPerSecond));
+		});
 	}
 
 	/** Start continuous render loop (during playback or interaction) */
@@ -523,7 +663,10 @@ export class Timeline {
 
 		// Build ruler
 		this.ruler = new RulerComponent({
-			onSeek: timeSec => this.edit.seek(sec(timeSec)),
+			// A compact timeline scrubs by scrolling
+			onSeek: timeSec => {
+				if (!this.stateManager.getViewport().stationary) this.edit.seek(sec(timeSec));
+			},
 			getOrigin: () => this.stateManager.getViewport().origin,
 			onWheel: e => {
 				if (this.trackList) {
@@ -579,15 +722,15 @@ export class Timeline {
 			}
 		});
 
-		// Set up scroll sync (also sync playhead)
 		this.trackList.setScrollHandler((scrollX, scrollY) => {
-			this.stateManager.setScroll(scrollX, scrollY);
-			this.ruler?.syncScroll(scrollX);
-			// Sync playhead with track scroll
-			if (this.playhead) {
-				this.playhead.element.style.transform = `translateX(${-scrollX}px)`;
-				this.playhead.setScrollX(scrollX);
-			}
+			// A resize can move the scroll before the scroller's observer moves the origin, so move it first: that ends any scrub
+			if (this.stateManager.getViewport().stationary) this.placeOrigin();
+			this.syncScroll(this.trackList?.element.scrollLeft ?? scrollX, scrollY);
+			if (!this.stateManager.getViewport().stationary) return;
+			if (this.hold) this.settleHold();
+			// iOS reports positions from before a write, and engines adjust them, so only input that went sideways makes a scroll a scrub
+			if (this.hold?.scrub) this.queueScrub();
+			else this.followPlayhead();
 		});
 
 		this.rulerTracksWrapper.appendChild(this.trackList.element);
@@ -623,12 +766,21 @@ export class Timeline {
 			scroller: this.trackList.element,
 			getPixelsPerSecond: () => this.stateManager.getViewport().pixelsPerSecond,
 			getOrigin: () => this.stateManager.getViewport().origin,
+			getAnchor: () => {
+				const { stationary, origin } = this.stateManager.getViewport();
+				return stationary ? { time: sec(this.edit.playbackTime), x: origin } : null;
+			},
 			setZoom: pps => {
 				this.setZoom(pps);
 				// Playback defers rendering a frame, which would hold the pinch's scroll to the pre-zoom width
 				this.draw();
 			},
-			onPinchStart: () => this.interactionController?.cancelInteraction()
+			setScrollLeft: x => this.writeScrollX(x),
+			onPinchStart: () => {
+				this.interactionController?.cancelInteraction();
+				// The pinch writes the playhead's time itself, and iOS reports each write a scroll event late
+				if (this.hold) this.hold.scrub = false;
+			}
 		});
 		this.pinch.mount();
 
@@ -641,9 +793,16 @@ export class Timeline {
 		});
 
 		this.trackList.setTouchRows(this.layoutTier?.tier !== "desktop");
+		this.placeOrigin();
+		// A rotation within compact resizes the scroller without changing the tier
+		this.scrollerObserver = new ResizeObserver(() => {
+			if (this.stateManager.getViewport().stationary) this.placeOrigin();
+		});
+		this.scrollerObserver.observe(this.trackList.element);
 		this.unsubscribeTier =
 			this.layoutTier?.subscribe(tier => {
 				this.trackList?.setTouchRows(tier !== "desktop");
+				this.placeOrigin();
 				this.requestRender();
 				if (this.options.actionBar !== "never") this.placeActionBar();
 			}) ?? null;
@@ -684,6 +843,13 @@ export class Timeline {
 		this.unsubscribeTier = null;
 		this.toolbarObserver?.disconnect();
 		this.toolbarObserver = null;
+		this.scrollerObserver?.disconnect();
+		this.scrollerObserver = null;
+		if (this.scrubFrame !== null) cancelAnimationFrame(this.scrubFrame);
+		this.scrubFrame = null;
+		this.listenForHolds(false);
+		// A reload's playhead and scroller are new, and `placeOrigin()` sets them up only on entering compact
+		this.stateManager.setViewport({ origin: TIMELINE_PADDING, stationary: false });
 		this.actionBar?.dispose();
 		this.actionBar = null;
 		delete this.element.dataset["ssActionBar"];
@@ -743,7 +909,8 @@ export class Timeline {
 
 	/** @internal */
 	public scrollTo(time: Seconds): void {
-		if (!this.trackList) return;
+		// A stationary timeline's scroll is its playback time
+		if (!this.trackList || this.stateManager.getViewport().stationary) return;
 
 		const pps = this.stateManager.getViewport().pixelsPerSecond;
 		this.trackList.setScrollPosition(time * pps, 0);
