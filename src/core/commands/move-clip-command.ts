@@ -148,10 +148,8 @@ export class MoveClipCommand implements EditCommand {
 		if (!clipInfo) return CommandNoop(`Clip ${this.clipId} not found in document`);
 		const currentDocClip = structuredClone(doc.getClip(clipInfo.trackIndex, clipInfo.clipIndex));
 
-		// Document-only mutations: move back to original position (always use moveClip for reordering)
-		doc.moveClip(clipInfo.trackIndex, clipInfo.clipIndex, this.fromTrackIndex, {
-			start: this.originalStart
-		});
+		// Back to its recorded index: sorting by start would put it after clips whose starts tie with its own
+		doc.moveClip(clipInfo.trackIndex, clipInfo.clipIndex, this.fromTrackIndex, { start: this.originalStart }, this.fromClipIndex);
 
 		// Reconciler handles player layer update, container move, timing update
 		context.resolve();
@@ -164,8 +162,10 @@ export class MoveClipCommand implements EditCommand {
 		}
 		context.propagateTimingChanges(this.fromTrackIndex, this.fromClipIndex);
 
-		// Get document clip AFTER undo mutation (restored state)
-		const restoredDocClip = doc.getClip(this.fromTrackIndex, this.fromClipIndex);
+		const restored = doc.getClipById(this.clipId);
+		const restoredDocClip = restored?.clip;
+		const restoredTrackIndex = restored?.trackIndex ?? this.fromTrackIndex;
+		const restoredClipIndex = restored?.clipIndex ?? this.fromClipIndex;
 
 		if (this.previousDocClip) {
 			context.emitEvent(EditEvent.ClipUpdated, {
@@ -176,8 +176,8 @@ export class MoveClipCommand implements EditCommand {
 				},
 				current: {
 					clip: stripInternalProperties(restoredDocClip ?? this.previousDocClip),
-					trackIndex: this.fromTrackIndex,
-					clipIndex: this.fromClipIndex
+					trackIndex: restoredTrackIndex,
+					clipIndex: restoredClipIndex
 				}
 			});
 		}
@@ -188,8 +188,8 @@ export class MoveClipCommand implements EditCommand {
 			context.setSelectedClip(updatedPlayer);
 			context.emitEvent(EditEvent.ClipSelected, {
 				clip: stripInternalProperties(restoredDocClip),
-				trackIndex: this.fromTrackIndex,
-				clipIndex: this.fromClipIndex
+				trackIndex: restoredTrackIndex,
+				clipIndex: restoredClipIndex
 			});
 		}
 

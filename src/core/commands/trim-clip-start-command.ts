@@ -21,7 +21,6 @@ export class TrimClipStartCommand implements EditCommand {
 	readonly name = "trimClipStart";
 
 	private steps: EditCommand[] = [];
-	/** Undo can reorder clips whose starts tie, so a redo finds them by id */
 	private clipIds: (string | null)[] = [];
 
 	constructor(

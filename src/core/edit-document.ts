@@ -367,9 +367,10 @@ export class EditDocument {
 
 	/**
 	 * Move a clip to a different track and/or position, preserving its ID.
+	 * @param atIndex - Index on the destination track, by default after every clip that starts at or before it
 	 * @returns The moved clip, or null if source clip not found
 	 */
-	moveClip(fromTrackIndex: number, fromClipIndex: number, toTrackIndex: number, updates?: Partial<Clip>): Clip | null {
+	moveClip(fromTrackIndex: number, fromClipIndex: number, toTrackIndex: number, updates?: Partial<Clip>, atIndex?: number): Clip | null {
 		// Get the source track and clip
 		const fromTrack = this.data.timeline.tracks[fromTrackIndex];
 		if (!fromTrack || fromClipIndex < 0 || fromClipIndex >= fromTrack.clips.length) {
@@ -404,7 +405,7 @@ export class EditDocument {
 		}
 
 		// Insert at the correct position
-		toTrack.clips.splice(insertIndex, 0, clip);
+		toTrack.clips.splice(atIndex ?? insertIndex, 0, clip);
 
 		return clip;
 	}
