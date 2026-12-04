@@ -1,0 +1,233 @@
+/**
+ * @jest-environment jsdom
+ */
+
+import { MoreMenu, type MoreMenuItem } from "@timeline/components/action-bar/more-menu";
+
+const ITEMS: MoreMenuItem[] = [
+	{ name: "one", label: "One" },
+	{ name: "two", label: "Two", keepOpen: true },
+	{ name: "three", label: "Three" }
+];
+
+describe("MoreMenu", () => {
+	let trigger: HTMLButtonElement;
+	let onSelect: jest.Mock;
+	let menu: MoreMenu;
+
+	const open = () => document.body.querySelector<HTMLElement>('[role="menu"]');
+	const items = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+	const key = (name: string) => items()[0].parentElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+
+	beforeEach(() => {
+		trigger = document.body.appendChild(document.createElement("button"));
+		onSelect = jest.fn();
+		menu = new MoreMenu(trigger, ITEMS, onSelect);
+	});
+
+	afterEach(() => {
+		menu.close();
+		document.body.innerHTML = "";
+	});
+
+	it("opens a menu of its items, focuses the first, and closes on a second tap", () => {
+		expect([trigger.getAttribute("aria-haspopup"), trigger.getAttribute("aria-expanded")]).toEqual(["menu", "false"]);
+
+		menu.toggle();
+
+		expect(open()?.className).toBe("ss-clip-context-menu ss-action-menu");
+		expect(open()?.parentElement).toBe(document.body);
+		expect(items().map(item => [item.textContent, item.type, item.tabIndex])).toEqual([
+			["One", "button", -1],
+			["Two", "button", -1],
+			["Three", "button", -1]
+		]);
+		expect(document.activeElement).toBe(items()[0]);
+		expect(trigger.getAttribute("aria-expanded")).toBe("true");
+		expect(menu.isOpen).toBe(true);
+
+		menu.toggle();
+		expect(open()).toBeNull();
+		expect([trigger.getAttribute("aria-expanded"), menu.isOpen]).toEqual(["false", false]);
+	});
+
+	it("builds one menu per opening", () => {
+		menu.toggle();
+		menu.toggle();
+		menu.toggle();
+
+		expect(document.body.querySelectorAll('[role="menu"]')).toHaveLength(1);
+	});
+
+	it("dims items with aria-disabled, before it opens and while open, leaving them real and focusable", () => {
+		menu.update(new Set(["two"]));
+		menu.toggle();
+		const before = items();
+		expect(before.map(item => item.getAttribute("aria-disabled"))).toEqual(["false", "true", "false"]);
+
+		menu.update(new Set(["one", "three"]));
+
+		expect(items()).toEqual(before);
+		expect(items().map(item => item.getAttribute("aria-disabled"))).toEqual(["true", "false", "true"]);
+		expect(items().map(item => item.disabled)).toEqual([false, false, false]);
+	});
+
+	it("selects a dimmed item all the same, once, and closes", () => {
+		menu.update(new Set(["one"]));
+		menu.toggle();
+
+		items()[0].click();
+
+		expect(onSelect.mock.calls).toEqual([["one"]]);
+		expect(open()).toBeNull();
+		expect(document.activeElement).toBe(trigger);
+	});
+
+	it("stays open after an item that asks to", () => {
+		menu.toggle();
+
+		items()[1].click();
+
+		expect(onSelect.mock.calls).toEqual([["two"]]);
+		expect(open()).not.toBeNull();
+	});
+
+	it("moves focus with the arrow keys, round the ends, and with Home and End", () => {
+		menu.toggle();
+		const focused = () => items().indexOf(document.activeElement as HTMLButtonElement);
+
+		key("ArrowDown");
+		expect(focused()).toBe(1);
+		key("ArrowDown");
+		key("ArrowDown");
+		expect(focused()).toBe(0);
+		key("ArrowUp");
+		expect(focused()).toBe(2);
+		key("Home");
+		expect(focused()).toBe(0);
+		key("End");
+		expect(focused()).toBe(2);
+	});
+
+	it("moves focus without scrolling, as a scroll while it opens would close it", () => {
+		const focus = jest.spyOn(HTMLElement.prototype, "focus");
+
+		menu.toggle();
+		key("ArrowDown");
+		key("Escape");
+
+		expect(focus).toHaveBeenCalledTimes(3);
+		expect(focus.mock.calls).toEqual([[{ preventScroll: true }], [{ preventScroll: true }], [{ preventScroll: true }]]);
+		focus.mockRestore();
+	});
+
+	it("closes on Escape with focus back on its trigger", () => {
+		menu.toggle();
+
+		key("Escape");
+
+		expect(open()).toBeNull();
+		expect(document.activeElement).toBe(trigger);
+	});
+
+	it("closes on Tab, handing focus to its trigger so Tab carries on from there", () => {
+		menu.toggle();
+
+		expect(key("Tab")).toBe(true);
+
+		expect(open()).toBeNull();
+		expect(document.activeElement).toBe(trigger);
+	});
+
+	it("keeps the keys it handles from the editor's own shortcuts, which would move the clip or start playback", () => {
+		const shortcut = jest.fn();
+		document.addEventListener("keydown", shortcut);
+		menu.toggle();
+
+		["ArrowDown", "ArrowLeft", " ", "Escape"].forEach(key);
+
+		expect(shortcut).not.toHaveBeenCalled();
+		document.removeEventListener("keydown", shortcut);
+	});
+
+	it("closes on a press outside, but not on one inside or on its trigger, which toggles it", () => {
+		menu.toggle();
+
+		items()[0].dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		trigger.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		expect(open()).not.toBeNull();
+
+		document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+		expect(open()).toBeNull();
+	});
+
+	it.each<[string, () => void]>([
+		["the window resizing", () => window.dispatchEvent(new Event("resize"))],
+		["anything scrolling", () => document.body.dispatchEvent(new Event("scroll"))],
+		["a new placement", () => menu.setPlacement("toolbar")],
+		["being closed", () => menu.close()]
+	])("closes on %s", (_, close) => {
+		menu.toggle();
+
+		close();
+
+		expect(open()).toBeNull();
+		expect(trigger.getAttribute("aria-expanded")).toBe("false");
+	});
+
+	it("stays open when told the placement it already has", () => {
+		menu.setPlacement("toolbar");
+		menu.toggle();
+
+		menu.setPlacement("toolbar");
+
+		expect(open()).not.toBeNull();
+	});
+
+	it("leaves no listener behind once closed", () => {
+		const added = jest.spyOn(document, "addEventListener");
+		const removed = jest.spyOn(document, "removeEventListener");
+		const windowAdded = jest.spyOn(window, "addEventListener");
+		const windowRemoved = jest.spyOn(window, "removeEventListener");
+
+		menu.toggle();
+		menu.close();
+
+		expect(removed.mock.calls.map(([type]) => type).sort()).toEqual(added.mock.calls.map(([type]) => type).sort());
+		expect(windowRemoved.mock.calls.map(([type]) => type).sort()).toEqual(windowAdded.mock.calls.map(([type]) => type).sort());
+		jest.restoreAllMocks();
+	});
+
+	describe("position", () => {
+		const size = { width: 200, height: 150 };
+
+		beforeAll(() => {
+			Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => size.width });
+			Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => size.height });
+		});
+
+		afterAll(() => {
+			// @ts-expect-error - restores jsdom's own layout-less defaults
+			delete HTMLElement.prototype.offsetWidth;
+			// @ts-expect-error - as above
+			delete HTMLElement.prototype.offsetHeight;
+		});
+
+		it.each<["bottom" | "toolbar", [number, number, number, number], [number, number]]>([
+			// Above the bar, leaving the status line's room between: 500 - 150 - 44
+			["bottom", [400, 500, 44, 52], [322, 306]],
+			["toolbar", [400, 20, 44, 44], [322, 72]],
+			["bottom", [0, 500, 44, 52], [4, 306]],
+			["bottom", [1000, 500, 44, 52], [820, 306]],
+			["bottom", [400, 100, 44, 52], [322, 4]],
+			["toolbar", [400, 700, 44, 44], [322, 614]]
+		])("opens %s a trigger at %j on the screen at %j, kept inside it", (placement, [left, top, width, height], [x, y]) => {
+			trigger.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
+			menu.setPlacement(placement);
+
+			menu.toggle();
+
+			expect([open()!.style.left, open()!.style.top]).toEqual([`${x}px`, `${y}px`]);
+		});
+	});
+});

@@ -1,7 +1,9 @@
-import type { CommandResult } from "@core/commands/types";
+import { type CommandResult, CommandSuccess } from "@core/commands/types";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "@core/ui/base-toolbar";
+
+import { MoreMenu } from "./more-menu";
 
 export type ActionBarPlacement = "bottom" | "toolbar" | "hidden";
 
@@ -9,7 +11,7 @@ const ANNOUNCE_MS = 4000;
 const PLAYING_REFRESH_MS = 250;
 
 /** Every button the bar can show, so where it fits doesn't change with the selection */
-export const ACTION_BAR_BUTTON_COUNT = 6;
+export const ACTION_BAR_BUTTON_COUNT = 7;
 
 /** Mirrors timeline.css: the controls move left at a 576px toolbar container query (600px with its padding), and the left section caps at calc(50% - 160px) */
 export function fitsToolbar(toolbarWidth: number, coarse: boolean): boolean {
@@ -22,13 +24,12 @@ type ClipRef = NonNullable<ReturnType<Edit["getSelectedClipInfo"]>>;
 interface ClipAction {
 	name: string;
 	label: string;
-	icon: keyof typeof TOOLBAR_ICONS;
 	/** Why the action can't run at timeline time `at`, or null */
 	refusal(edit: Edit, clip: ClipRef, at: number): string | null;
 	run(edit: Edit, clip: ClipRef, at: number): Promise<CommandResult>;
 }
 
-const CLIP_ACTIONS: ClipAction[] = [
+const CLIP_ACTIONS: (ClipAction & { icon: keyof typeof TOOLBAR_ICONS })[] = [
 	{
 		name: "split",
 		label: "Split",
@@ -59,12 +60,22 @@ const CLIP_ACTIONS: ClipAction[] = [
 	}
 ];
 
+const DUPLICATE: ClipAction = {
+	name: "duplicate",
+	label: "Duplicate",
+	refusal: () => null,
+	run: (edit, clip) => edit.duplicateClip(clip.trackIndex, clip.clipIndex).then(CommandSuccess)
+};
+const MORE_ACTIONS = [DUPLICATE];
+
 /** Touch-sized editing buttons for the timeline, with a line for saying what a tap did */
 export class ActionBar {
 	public readonly element: HTMLElement;
 	private readonly undoButton: HTMLButtonElement;
 	private readonly redoButton: HTMLButtonElement;
 	private readonly clipButtons = new Map<ClipAction, HTMLButtonElement>();
+	private readonly moreButton: HTMLButtonElement;
+	private readonly menu: MoreMenu;
 	private readonly row: HTMLElement;
 	private readonly status: HTMLElement;
 	private announceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -86,6 +97,10 @@ export class ActionBar {
 			this.clipButtons.set(action, button);
 		}
 
+		this.moreButton = this.createButton("more", "More", "more", () => this.menu.toggle());
+		this.moreButton.hidden = true;
+		this.menu = new MoreMenu(this.moreButton, MORE_ACTIONS, name => this.choose(name));
+
 		this.status = document.createElement("span");
 		this.status.className = "ss-action-status";
 		// Stays rendered and empty when idle: a live region announces text written into it, not one revealed by display.
@@ -93,11 +108,12 @@ export class ActionBar {
 
 		this.row = document.createElement("div");
 		this.row.className = "ss-action-buttons";
-		this.row.append(this.undoButton, this.redoButton, ...this.clipButtons.values());
+		this.row.append(this.undoButton, this.redoButton, ...this.clipButtons.values(), this.moreButton);
 		this.element.append(this.row, this.status);
 		this.edit.events.on(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.on(EditEvent.EditChanged, this.schedule);
 		this.edit.events.on(EditEvent.ClipSelected, this.schedule);
+		this.edit.events.on(EditEvent.ClipSelected, this.closeMenu);
 		this.edit.events.on(EditEvent.SelectionCleared, this.schedule);
 		this.edit.events.on(EditEvent.PlaybackPlay, this.onPlay);
 		this.edit.events.on(EditEvent.PlaybackPause, this.onPause);
@@ -107,6 +123,7 @@ export class ActionBar {
 
 	public setPlacement(placement: ActionBarPlacement): void {
 		this.element.dataset["placement"] = placement;
+		this.menu.setPlacement(placement);
 		if (placement === "hidden") this.element.remove();
 	}
 
@@ -126,12 +143,14 @@ export class ActionBar {
 		this.edit.events.off(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.off(EditEvent.EditChanged, this.schedule);
 		this.edit.events.off(EditEvent.ClipSelected, this.schedule);
+		this.edit.events.off(EditEvent.ClipSelected, this.closeMenu);
 		this.edit.events.off(EditEvent.SelectionCleared, this.schedule);
 		this.edit.events.off(EditEvent.PlaybackPlay, this.onPlay);
 		this.edit.events.off(EditEvent.PlaybackPause, this.onPause);
 		if (this.frame !== null) cancelAnimationFrame(this.frame);
 		this.frame = null;
 		this.stopPlayTimer();
+		this.menu.close();
 		if (this.announceTimer) clearTimeout(this.announceTimer);
 		this.announceTimer = null;
 		this.status.textContent = "";
@@ -185,9 +204,18 @@ export class ActionBar {
 			button.hidden = !selected;
 			if (selected) button.setAttribute("aria-disabled", String(action.refusal(this.edit, selected, at) !== null));
 		}
+		this.moreButton.hidden = !selected;
+		if (!selected) this.menu.close();
 		// A button that hides while focused would leave focus on the page
 		if (focused instanceof HTMLElement && focused.hidden && this.element.contains(focused)) this.undoButton.focus();
 	};
+
+	private readonly closeMenu = (): void => this.menu.close();
+
+	private choose(name: string): void {
+		const action = MORE_ACTIONS.find(candidate => candidate.name === name);
+		if (action) this.tap(action);
+	}
 
 	/** Acts on the clip and playhead as they are at the tap, even for a button that looks dimmed */
 	private tap(action: ClipAction): void {

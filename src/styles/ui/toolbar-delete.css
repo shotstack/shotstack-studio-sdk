@@ -86,21 +86,27 @@
 	transition: background 0.1s ease;
 }
 
-.ss-clip-context-menu-item:hover,
 .ss-clip-context-menu-item:focus-visible {
 	background: #f3f4f6;
 	outline: none;
+}
+
+/* A touch screen keeps a tapped item in its hover state until the next tap */
+@media (hover: hover) {
+	.ss-clip-context-menu-item:hover {
+		background: #f3f4f6;
+	}
+
+	.ss-clip-context-menu-item:disabled:hover,
+	.ss-clip-context-menu-item[disabled]:hover {
+		background: transparent;
+	}
 }
 
 .ss-clip-context-menu-item:disabled,
 .ss-clip-context-menu-item[disabled] {
 	color: #9ca3af;
 	cursor: not-allowed;
-	background: transparent;
-}
-
-.ss-clip-context-menu-item:disabled:hover,
-.ss-clip-context-menu-item[disabled]:hover {
 	background: transparent;
 }
 

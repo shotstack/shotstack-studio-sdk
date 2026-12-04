@@ -201,7 +201,7 @@ describe("hover", () => {
 	const gated = rulesIn(mediaBlocks(styles, "@media (hover: hover)"));
 	const hovers = (rules: Rule[], scope: RegExp) => rules.filter(rule => scope.test(rule.selector) && rule.selector.includes(":hover"));
 
-	it.each([/^\.ss-toolbar-btn/, /^\.ss-action-bar /])(
+	it.each([/^\.ss-toolbar-btn/, /^\.ss-action-bar /, /^\.ss-action-menu/, /^\.ss-clip-context-menu-item/])(
 		"highlights %s only where the primary input can hover, so a tap leaves nothing stuck",
 		scope => {
 			expect(hovers(all, scope).length).toBeGreaterThan(0);
@@ -282,5 +282,19 @@ describe("action bar", () => {
 		expect(declared(all, `${button}[aria-disabled="true"]`)["opacity"]).toBeDefined();
 		expect(declared(all, ".ss-clip-error-badge:focus-visible")["outline"]).toBeDefined();
 		expect(declared(all, `${button}:focus-visible`)).toEqual(declared(all, ".ss-clip-error-badge:focus-visible"));
+	});
+});
+
+describe("action menu", () => {
+	const all = rulesIn([styles]);
+	const item = ".ss-action-menu .ss-clip-context-menu-item";
+
+	it("makes its items finger-sized only where the primary pointer is coarse", () => {
+		expect(declared(primaryCoarse, item)["min-height"]).toBe("44px");
+		expect(declared(all, item)["min-height"]).toBe(declared(primaryCoarse, item)["min-height"]);
+	});
+
+	it("dims an item that can't act, as the clip context menu dims a disabled one", () => {
+		expect(declared(all, `${item}[aria-disabled="true"]`)["color"]).toBe(declared(all, ".ss-clip-context-menu-item:disabled")["color"]);
 	});
 });

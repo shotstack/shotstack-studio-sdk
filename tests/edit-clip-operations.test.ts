@@ -1311,6 +1311,63 @@ describe("Edit Clip Operations", () => {
 			expect(after[0].length).toBe(sourceCountBefore + 1);
 		});
 
+		describe("duplicateClip", () => {
+			const lengths = () => getEditState(edit).tracks.map(track => track.length);
+
+			it("copies the clip to straight after its end, on its own track, as a new clip", async () => {
+				await edit.duplicateClip(0, 1);
+
+				expect(lengths()).toEqual([3]);
+				expect(edit.getClip(0, 2)).toMatchObject({ start: 5, length: 5, asset: { type: "video" } });
+				expect(edit.getDocumentClip(0, 2)).not.toMatchObject({ id: (edit.getDocumentClip(0, 1) as { id?: string }).id });
+			});
+
+			it("lands on a new top track when the copy would overlap, as one undo step", async () => {
+				await edit.duplicateClip(0, 0);
+
+				expect(lengths()).toEqual([1, 2]);
+				expect(edit.getClip(0, 0)).toMatchObject({ start: 1, length: 1, asset: { type: "image" } });
+
+				await edit.undo();
+				expect(lengths()).toEqual([2]);
+			});
+
+			it("leaves the copied clip, and the OS clipboard, alone", async () => {
+				// eslint-disable-next-line @typescript-eslint/no-require-imports, global-require
+				const { writeSystemClipboardText } = require("@core/clipboard/system-clipboard") as { writeSystemClipboardText: jest.Mock };
+				writeSystemClipboardText.mockClear();
+				expect(edit.hasCopiedClip()).toBe(false);
+
+				await edit.duplicateClip(0, 1);
+				expect(edit.hasCopiedClip()).toBe(false);
+
+				edit.copyClip(0, 0);
+				writeSystemClipboardText.mockClear();
+				await edit.duplicateClip(0, 2);
+				expect(writeSystemClipboardText).not.toHaveBeenCalled();
+				edit.playbackTime = sec(20);
+				await edit.pasteClip();
+				expect(edit.getClip(0, 4)).toMatchObject({ start: 20, asset: { type: "image" } });
+			});
+
+			it("does not copy the clip's luma matte", async () => {
+				await edit.addClip(0, { asset: { type: "luma", src: "https://example.com/matte.mp4" }, start: 0, length: 5 });
+
+				await edit.duplicateClip(0, 1);
+
+				const mattes = getEditState(edit)
+					.tracks.flat()
+					.filter(player => (player as { playerType: PlayerType }).playerType === PlayerType.Luma);
+				expect(mattes).toHaveLength(1);
+			});
+
+			it("does nothing for a clip that isn't there", async () => {
+				await expect(edit.duplicateClip(3, 0)).resolves.toBeUndefined();
+
+				expect(lengths()).toEqual([2]);
+			});
+		});
+
 		it("pasteClip remints alias so resolve does not throw Duplicate alias", async () => {
 			// Index 1 = video from inner beforeEach
 			await edit.updateClip(0, 1, { alias: "VOICEOVER" } as Partial<Clip>);

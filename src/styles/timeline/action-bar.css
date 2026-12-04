@@ -128,3 +128,23 @@
 		height: 44px;
 	}
 }
+
+/* The More menu is the clip context menu, opened by touch. An aria-disabled item stays tappable, to say why it can't act. */
+.ss-action-menu .ss-clip-context-menu-item[aria-disabled="true"] {
+	color: #9ca3af;
+	cursor: not-allowed;
+}
+
+@media (hover: hover) {
+	.ss-action-menu .ss-clip-context-menu-item[aria-disabled="true"]:hover {
+		background: transparent;
+	}
+}
+
+@media (pointer: coarse) {
+	.ss-action-menu .ss-clip-context-menu-item {
+		min-height: 44px;
+		padding: 0 14px;
+		font-size: 14px;
+	}
+}
