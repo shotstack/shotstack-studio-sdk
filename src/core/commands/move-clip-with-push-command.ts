@@ -60,6 +60,8 @@ export class MoveClipWithPushCommand implements EditCommand {
 			}
 		}
 
+		// The move places the clip by where the others play, which the pushed starts change
+		context.resolve();
 		// Execute the move (which will call resolve())
 		this.moveCommand.execute(context);
 

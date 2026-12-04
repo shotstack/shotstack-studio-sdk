@@ -1122,6 +1122,131 @@ describe("undoing a move", () => {
 	});
 });
 
+describe("moving a clip among auto starts", () => {
+	const src = (name: string) => `https://example.com/${name}.jpg`;
+	const image = (name: string, start: Clip["start"], length: number) => ({ start, length, asset: { type: "image", src: src(name) } }) as Clip;
+	let edit: Edit;
+
+	const load = async (...tracks: Clip[][]): Promise<void> => {
+		edit = new Edit({ timeline: { tracks: tracks.map(clips => ({ clips })) }, output: { size: { width: 1920, height: 1080 }, format: "mp4" } });
+		await edit.load();
+	};
+	const find = (name: string) => {
+		const doc = edit.getDocument()!;
+		const at = doc
+			.getTracks()
+			.flatMap((track, trackIndex) => track.clips.map((clip, clipIndex) => ({ clip, trackIndex, clipIndex })))
+			.find(({ clip }) => (clip.asset as { src?: string }).src === src(name))!;
+		return { ...at, id: doc.getClipId(at.trackIndex, at.clipIndex)! };
+	};
+	// Each clip on the track in document order, with where it plays
+	const played = (track = 0): [string, number][] =>
+		edit
+			.getDocument()!
+			.getTracks()
+			[track].clips.map((clip, index) => [
+				(clip.asset as { src: string }).src.replace(/^.*\/|\.jpg$/g, ""),
+				Math.round(edit.getPlayerClip(track, index)!.getStart() * 1e6) / 1e6
+			]);
+
+	afterEach(() => {
+		edit.dispose();
+	});
+
+	it("keeps the order when a drag moves a clip a little and passes nothing", async () => {
+		await load([image("a", 1, 2), image("b", "auto", 2), image("c", "auto", 2)]);
+
+		await edit.moveClipById(find("a").id, 0, sec(0.5));
+
+		expect(played()).toEqual([
+			["a", 0.5],
+			["b", 2.5],
+			["c", 4.5]
+		]);
+	});
+
+	it("puts a clip dragged past others where it plays, and the auto starts follow the new order", async () => {
+		await load([image("a", 1, 2), image("b", "auto", 2), image("c", 8, 1)]);
+
+		await edit.moveClipById(find("a").id, 0, sec(9.5));
+
+		expect(played()).toEqual([
+			["b", 0],
+			["c", 8],
+			["a", 9.5]
+		]);
+	});
+
+	it("puts a clip moved from another track where it plays", async () => {
+		await load([image("a", 0, 1), image("b", "auto", 1), image("c", 5, 1)], [image("x", 0, 1)]);
+
+		await edit.moveClipById(find("x").id, 0, sec(3));
+
+		expect(played()).toEqual([
+			["a", 0],
+			["b", 1],
+			["x", 3],
+			["c", 5]
+		]);
+	});
+
+	it("puts a clip moved onto an auto start after it, though the auto start sums to a float above", async () => {
+		// 0.1 + 0.2 resolves to 0.30000000000000004
+		await load([image("a", 0.1, 0.2), image("b", "auto", 1)], [image("x", 0, 1)]);
+
+		await edit.moveClipById(find("x").id, 0, sec(0.3));
+
+		expect(played()).toEqual([
+			["a", 0.1],
+			["b", 0.3],
+			["x", 0.3]
+		]);
+	});
+
+	it("puts a clip moved with a push before the clip it pushed", async () => {
+		await load([image("a", 0, 2), image("p", 2, 2)], [image("x", 0, 1)]);
+		const { MoveClipWithPushCommand } = await import("@core/commands/move-clip-with-push-command");
+
+		await edit.executeEditCommand(new MoveClipWithPushCommand(1, 0, 0, sec(2), sec(1)));
+
+		expect(played()).toEqual([
+			["a", 0],
+			["x", 2],
+			["p", 3]
+		]);
+	});
+
+	it.each<[string, number, number, [string, number][]]>([
+		[
+			"a",
+			2,
+			1,
+			[
+				["a", 2],
+				["b", 3],
+				["c", 5]
+			]
+		],
+		[
+			"b",
+			3.5,
+			1.5,
+			[
+				["a", 1],
+				["b", 3.5],
+				["c", 5]
+			]
+		]
+	])("trims the start of %s without moving its end or reordering the track", async (name, start, length, expected) => {
+		await load([image("a", 1, 2), image("b", "auto", 2), image("c", "auto", 2)]);
+		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+
+		await edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 0, clipIndex: find(name).clipIndex }], sec(start), sec(length)));
+
+		expect(played()).toEqual(expected);
+	});
+});
+
 /**
  * Track Reordering Z-Index Regression Tests
  *
