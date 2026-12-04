@@ -71,9 +71,12 @@
 	color: #ffffff;
 }
 
-.ss-toolbar-btn.ss-play-btn:hover {
-	background: #4b5563;
-	color: #ffffff;
+/* A touch screen keeps a tapped button in its hover state until the next tap, so hover waits for a pointer that can hover */
+@media (hover: hover) {
+	.ss-toolbar-btn.ss-play-btn:hover {
+		background: #4b5563;
+		color: #ffffff;
+	}
 }
 
 .ss-toolbar-btn.ss-play-btn svg {
@@ -98,9 +101,11 @@
 		color 0.1s ease;
 }
 
-.ss-toolbar-btn:hover {
-	background: #e5e7eb;
-	color: #1f2937;
+@media (hover: hover) {
+	.ss-toolbar-btn:hover {
+		background: #e5e7eb;
+		color: #1f2937;
+	}
 }
 
 .ss-toolbar-btn:active,
