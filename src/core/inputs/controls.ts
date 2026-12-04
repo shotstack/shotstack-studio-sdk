@@ -1,8 +1,6 @@
-import { tryParseClipJson, tryParseTracksJson } from "@core/clipboard/clip-json";
-import { readSvgFromClipboardItems, looksLikeSvg } from "@core/clipboard/svg-clipboard";
-import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
+import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { Edit } from "@core/edit-session";
-import { sec, type Seconds } from "@core/timing/types";
+import { sec } from "@core/timing/types";
 
 export class Controls {
 	private edit: Edit;
@@ -206,52 +204,8 @@ export class Controls {
 	}
 
 	/** Resolve Ctrl/Cmd+V across all paste sources. */
-	private async dispatchPaste(): Promise<void> {
-		const svgFromMime = await readSvgFromClipboardItems();
-		if (this.disposed) return;
-		if (svgFromMime) {
-			await this.tryAddSvgClip(svgFromMime);
-			return;
-		}
-
-		const text = await readSystemClipboardText();
-		if (this.disposed) return;
-		if (text) {
-			const clip = tryParseClipJson(text);
-			if (clip) {
-				try {
-					await this.edit.addClipFromJson(clip, { start: this.edit.playbackTime as Seconds });
-				} catch (err) {
-					console.warn("[shotstack-studio:controls] clip JSON paste failed", err);
-				}
-				return;
-			}
-
-			const tracks = tryParseTracksJson(text);
-			if (tracks) {
-				try {
-					await this.edit.addTracksFromJson(tracks, { start: this.edit.playbackTime as Seconds });
-				} catch (err) {
-					console.warn("[shotstack-studio:controls] tracks JSON paste failed", err);
-				}
-				return;
-			}
-
-			if (looksLikeSvg(text)) {
-				await this.tryAddSvgClip(text);
-				return;
-			}
-		}
-
-		this.edit.pasteClip();
-	}
-
-	private async tryAddSvgClip(svg: string): Promise<void> {
-		try {
-			await this.edit.addSvgClip(svg);
-		} catch (err) {
-			console.warn("[shotstack-studio:controls] SVG paste failed", err);
-		}
+	private dispatchPaste(): Promise<void> {
+		return pasteFromClipboard(this.edit, () => this.disposed);
 	}
 
 	private handleKeyUp = (event: KeyboardEvent): void => {
