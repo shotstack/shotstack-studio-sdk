@@ -955,6 +955,11 @@
 	[data-ss-tier="compact"] .ss-playhead-ghost {
 		display: none;
 	}
+
+	/* A fold frees the toolbar's height for the ruler and tracks, and the action bar carries its transport. Only height changes: the scroller keeps its width. */
+	[data-ss-folded] .ss-timeline-toolbar {
+		display: none;
+	}
 }
 
 /* Feedback layer */

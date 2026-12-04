@@ -58,7 +58,9 @@ function createEdit() {
 		getClipCaptureProgress: () => null,
 		playbackTime: sec(0),
 		totalDuration: sec(5),
-		isPlaying: false
+		isPlaying: false,
+		play: jest.fn(),
+		pause: jest.fn()
 	};
 }
 
@@ -222,6 +224,7 @@ describe("ActionBar", () => {
 describe("ActionBar clip actions", () => {
 	let edit: ReturnType<typeof createEdit>;
 	let bar: ActionBar;
+	let onTracks: jest.Mock;
 	let frames: Map<number, FrameRequestCallback>;
 	let nextFrame: number;
 
@@ -263,7 +266,8 @@ describe("ActionBar clip actions", () => {
 		});
 		edit = createEdit();
 		edit.playbackTime = sec(4.2);
-		bar = new ActionBar(edit as never);
+		onTracks = jest.fn();
+		bar = new ActionBar(edit as never, onTracks);
 		document.body.append(bar.element);
 	});
 
@@ -853,6 +857,106 @@ describe("ActionBar clip actions", () => {
 		);
 		expect(frames.size).toBe(0);
 	});
+
+	describe("folded", () => {
+		const time = () => bar.element.querySelector(".ss-action-time")!.textContent;
+		const tracks = () => action("tracks");
+
+		it("shows Play and the time only while folded", () => {
+			expect(shown()).toEqual(["undo", "redo", "paste"]);
+
+			bar.setFolded(true);
+			expect(shown()).toEqual(["undo", "redo", "play", "paste"]);
+			expect(time()).toBe("00:04.2 / 00:05.0");
+
+			bar.setFolded(false);
+			expect(shown()).toEqual(["undo", "redo", "paste"]);
+		});
+
+		it("plays and pauses, and says which the button will do", () => {
+			bar.setFolded(true);
+			expect([action("play").getAttribute("aria-label"), action("play").querySelector(".ss-action-label")!.textContent]).toEqual(["Play", "Play"]);
+
+			action("play").click();
+			expect(edit.play).toHaveBeenCalledTimes(1);
+
+			edit.isPlaying = true;
+			edit.events.emit(EditEvent.PlaybackPlay);
+			flush();
+			expect(action("play").getAttribute("aria-label")).toBe("Pause");
+
+			action("play").click();
+			expect(edit.pause).toHaveBeenCalledTimes(1);
+		});
+
+		it("follows a seek, which pauses, and ticks the time while playing with nothing selected", () => {
+			jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+			bar.setFolded(true);
+
+			edit.playbackTime = sec(1);
+			edit.events.emit(EditEvent.PlaybackPause);
+			flush();
+			expect(time()).toBe("00:01.0 / 00:05.0");
+
+			edit.isPlaying = true;
+			edit.events.emit(EditEvent.PlaybackPlay);
+			edit.playbackTime = sec(2.5);
+			jest.advanceTimersByTime(250);
+			flush();
+			expect(time()).toBe("00:02.5 / 00:05.0");
+		});
+
+		it("does not read the time while unfolded", () => {
+			jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+			edit.events.emit(EditEvent.PlaybackPlay);
+			edit.playbackTime = sec(3);
+			jest.advanceTimersByTime(250);
+			flush();
+
+			expect(frames.size).toBe(0);
+			expect(time()).toBe("");
+		});
+
+		it("moves focus to Undo when it takes away the button that held it", () => {
+			bar.setFolded(true);
+			bar.setTracksToggle("show");
+			action("play").focus();
+			bar.setFolded(false);
+			expect(document.activeElement).toBe(action("undo"));
+
+			tracks().focus();
+			bar.setTracksToggle("hidden");
+			expect(document.activeElement).toBe(action("undo"));
+		});
+
+		it("toggles Tracks between hidden, show and hide, calling its handler", () => {
+			expect(tracks().hidden).toBe(true);
+
+			bar.setTracksToggle("show");
+			expect([tracks().hidden, tracks().getAttribute("aria-label"), tracks().getAttribute("aria-expanded")]).toEqual([false, "Show tracks", "false"]);
+			expect(tracks().querySelector(".ss-action-label")!.textContent).toBe("Tracks");
+
+			bar.setTracksToggle("hide");
+			expect([tracks().hidden, tracks().getAttribute("aria-label"), tracks().getAttribute("aria-expanded")]).toEqual([false, "Hide tracks", "true"]);
+			expect(tracks().querySelector(".ss-action-label")!.textContent).toBe("Hide tracks");
+
+			tracks().click();
+			expect(onTracks).toHaveBeenCalledTimes(1);
+
+			bar.setTracksToggle("hidden");
+			expect(tracks().hidden).toBe(true);
+		});
+
+		it("adds no listener for any of it", () => {
+			const subscribe = jest.spyOn(edit.events, "on");
+
+			bar.setFolded(true);
+			bar.setTracksToggle("show");
+			bar.setFolded(false);
+
+			expect(subscribe).not.toHaveBeenCalled();
+		});
+	});
 });
 
 describe("fitsToolbar", () => {
@@ -882,7 +986,9 @@ describe("Timeline action bar", () => {
 	let coarse: boolean;
 	let width: number;
 	let layoutHeight: number;
+	let containerHeight: number;
 	let pointerListeners: Set<() => void>;
+	let landscapeListeners: Set<() => void>;
 	let observers: { callback: ResizeObserverCallback; observe: jest.Mock; disconnect: jest.Mock }[];
 	let mounted: { timeline: Timeline; container: HTMLElement }[];
 
@@ -892,7 +998,9 @@ describe("Timeline action bar", () => {
 		coarse = true;
 		width = WIDTHS["touch-wide"];
 		layoutHeight = 800;
+		containerHeight = 300;
 		pointerListeners = new Set();
+		landscapeListeners = new Set();
 		observers = [];
 		mounted = [];
 
@@ -908,8 +1016,10 @@ describe("Timeline action bar", () => {
 					get matches() {
 						return media === "(pointer: coarse)" && coarse;
 					},
-					addEventListener: (_: string, listener: () => void) => pointerListeners.add(listener),
-					removeEventListener: (_: string, listener: () => void) => pointerListeners.delete(listener)
+					addEventListener: (_: string, listener: () => void) =>
+						(media === "(orientation: landscape)" ? landscapeListeners : pointerListeners).add(listener),
+					removeEventListener: (_: string, listener: () => void) =>
+						(media === "(orientation: landscape)" ? landscapeListeners : pointerListeners).delete(listener)
 				}) as unknown as MediaQueryList
 		);
 		global.ResizeObserver = class {
@@ -939,7 +1049,8 @@ describe("Timeline action bar", () => {
 		width = toolbarWidth;
 		const edit = createEdit();
 		const container = document.createElement("div");
-		container.getBoundingClientRect = () => ({ width, height: 300 }) as DOMRect;
+		// An inline height is what a host's own style or the timeline wrote, so it wins over the host's layout
+		container.getBoundingClientRect = () => ({ width, height: parseFloat(container.style.height) || containerHeight }) as DOMRect;
 		document.body.append(container);
 		const timeline = new Timeline(edit as never, container, options);
 		await timeline.load();
@@ -1172,6 +1283,259 @@ describe("Timeline action bar", () => {
 
 		expect(container.querySelectorAll(".ss-action-bar")).toHaveLength(1);
 		expect(container.querySelector(".ss-action-bar")).not.toBe(first);
+	});
+
+	describe("fold", () => {
+		const folded = (timeline: Timeline) => timeline.element.hasAttribute("data-ss-folded");
+		const control = (timeline: Timeline, name: string) =>
+			timeline.element.querySelector<HTMLButtonElement>(`.ss-action-bar [data-action="${name}"]`)!;
+		const visible = (timeline: Timeline) => ["play", "tracks"].filter(name => !control(timeline, name).hidden);
+		const flipOrientation = () => landscapeListeners.forEach(listener => listener());
+		const { innerHeight } = window;
+
+		afterEach(() => {
+			window.innerHeight = innerHeight;
+		});
+
+		it.each<[Tier, number, boolean]>([
+			["compact", 105, true],
+			["compact", 211, true],
+			["compact", 212, false],
+			["compact", 300, false],
+			["touch-wide", 105, false],
+			["desktop", 105, false]
+		])("a %s timeline in a %ipx container folds: %s", async (tier, height, expected) => {
+			containerHeight = height;
+
+			expect((await mount(tier)).timeline.element.hasAttribute("data-ss-folded")).toBe(expected);
+		});
+
+		it("does not fold with no bar to carry the transport, or before the container has a height", async () => {
+			containerHeight = 105;
+			expect(folded((await mount("compact", { actionBar: "never" })).timeline)).toBe(false);
+
+			containerHeight = 0;
+			expect(folded((await mount("compact")).timeline)).toBe(false);
+		});
+
+		it("follows the container's height and the tier, and clears with the timeline", async () => {
+			const { timeline } = await mount("compact");
+			expect(folded(timeline)).toBe(false);
+
+			containerHeight = 105;
+			resizeContainer();
+			expect(folded(timeline)).toBe(true);
+
+			setTier("touch-wide");
+			expect(folded(timeline)).toBe(false);
+			setTier("compact");
+			expect(folded(timeline)).toBe(true);
+
+			containerHeight = 300;
+			resizeContainer();
+			expect(folded(timeline)).toBe(false);
+
+			containerHeight = 105;
+			resizeContainer();
+			timeline.dispose();
+			expect(folded(timeline)).toBe(false);
+		});
+
+		it("puts Play and Tracks in the bar while folded, and takes them out when it unfolds", async () => {
+			containerHeight = 105;
+			const { timeline } = await mount("compact");
+			const tracks = control(timeline, "tracks");
+
+			expect(visible(timeline)).toEqual(["play", "tracks"]);
+			expect([tracks.getAttribute("aria-label"), tracks.getAttribute("aria-expanded")]).toEqual(["Show tracks", "false"]);
+
+			containerHeight = 300;
+			resizeContainer();
+			expect(visible(timeline)).toEqual([]);
+		});
+
+		it("keeps one bar element through a fold and an unfold", async () => {
+			const { timeline, container } = await mount("compact");
+			const bar = timeline.element.querySelector(".ss-action-bar");
+
+			containerHeight = 105;
+			resizeContainer();
+			expect(timeline.element.querySelector(".ss-action-bar")).toBe(bar);
+			containerHeight = 300;
+			resizeContainer();
+
+			expect(timeline.element.querySelector(".ss-action-bar")).toBe(bar);
+			expect(container.querySelectorAll(".ss-action-bar")).toHaveLength(1);
+			expect(where(timeline)).toBe("bottom");
+		});
+
+		it("leaves a desktop timeline and a bar-less one with no fold listener", async () => {
+			await mount("desktop");
+			await mount("compact", { actionBar: "never" });
+
+			expect(landscapeListeners.size).toBe(0);
+		});
+
+		describe("Tracks", () => {
+			const open = async (inline: string) => {
+				containerHeight = 105;
+				const result = await mount("compact");
+				result.container.style.height = inline;
+				resizeContainer();
+				return result;
+			};
+
+			it.each(["", "180px"])("writes 250px and stays folded, and Hide restores the inline height %p", async inline => {
+				const { timeline, container } = await open(inline);
+				expect(folded(timeline)).toBe(true);
+
+				control(timeline, "tracks").click();
+				const hide = control(timeline, "tracks");
+				expect(container.style.height).toBe("250px");
+				expect(folded(timeline)).toBe(true);
+				expect([hide.hidden, hide.getAttribute("aria-label"), hide.getAttribute("aria-expanded")]).toEqual([false, "Hide tracks", "true"]);
+
+				hide.click();
+				expect(container.style.height).toBe(inline);
+				expect(folded(timeline)).toBe(true);
+				expect([hide.getAttribute("aria-label"), hide.getAttribute("aria-expanded")]).toEqual(["Show tracks", "false"]);
+			});
+
+			it.each([
+				[900, 250],
+				[320, 224],
+				[280, 212]
+			])("sizes Tracks for a %ipx viewport as %ipx, never under the fold's own height", async (viewport, expected) => {
+				window.innerHeight = viewport;
+				const { timeline, container } = await open("");
+
+				control(timeline, "tracks").click();
+
+				expect(parseFloat(container.style.height)).toBeCloseTo(expected);
+			});
+
+			it("emits timeline:resized with the height it wrote, for Tracks and for Hide", async () => {
+				const { timeline, edit } = await open("");
+				const resized = jest.fn();
+				edit.events.on(EditEvent.TimelineResized, resized);
+
+				control(timeline, "tracks").click();
+				expect(resized).toHaveBeenLastCalledWith({ height: 250 });
+
+				control(timeline, "tracks").click();
+				expect(resized).toHaveBeenLastCalledWith({ height: 105 });
+			});
+
+			it("settles the fold before it emits timeline:resized, so a host's handler reads the new state", async () => {
+				const { timeline, edit } = await open("");
+				const seen: string[] = [];
+				edit.events.on(EditEvent.TimelineResized, () => {
+					seen.push(`${folded(timeline)} ${control(timeline, "tracks").getAttribute("aria-expanded")}`);
+				});
+
+				control(timeline, "tracks").click();
+				control(timeline, "tracks").click();
+				control(timeline, "tracks").click();
+				flipOrientation();
+
+				expect(seen).toEqual(["true true", "true false", "true true", "true false"]);
+			});
+
+			describe("a height written while Tracks is open", () => {
+				const tracksOpen = async (inline = "") => {
+					const result = await open(inline);
+					control(result.timeline, "tracks").click();
+					const resized = jest.fn();
+					result.edit.events.on(EditEvent.TimelineResized, resized);
+					return { ...result, resized };
+				};
+
+				it("stays when the orientation flips, with Tracks closed and nothing announced", async () => {
+					const { timeline, container, resized } = await tracksOpen();
+					container.style.height = "400px";
+
+					flipOrientation();
+
+					expect(container.style.height).toBe("400px");
+					expect(control(timeline, "tracks").hidden).toBe(true);
+					expect(resized).not.toHaveBeenCalled();
+				});
+
+				it("stays when Hide is tapped, which reads Show tracks afterwards", async () => {
+					const { timeline, container, resized } = await tracksOpen();
+					container.style.height = "150px";
+
+					control(timeline, "tracks").click();
+
+					expect(container.style.height).toBe("150px");
+					expect(control(timeline, "tracks").getAttribute("aria-label")).toBe("Show tracks");
+					expect(resized).not.toHaveBeenCalled();
+				});
+
+				it("closes Tracks as it lands, so the next tap opens them", async () => {
+					const { timeline, container } = await tracksOpen();
+					container.style.height = "150px";
+					resizeContainer();
+					expect(control(timeline, "tracks").getAttribute("aria-label")).toBe("Show tracks");
+
+					control(timeline, "tracks").click();
+
+					expect(container.style.height).toBe("250px");
+				});
+			});
+
+			it.each(["", "180px"])("gives back the inline height %p when the orientation flips, and the fold re-evaluates", async inline => {
+				const { timeline, container } = await open(inline);
+				control(timeline, "tracks").click();
+
+				containerHeight = 400;
+				flipOrientation();
+
+				// Back to the host's 400px, or to the 180px that was its own style, which is still too short
+				expect(container.style.height).toBe(inline);
+				expect(folded(timeline)).toBe(inline !== "");
+				expect(control(timeline, "tracks").hidden).toBe(inline === "");
+
+				containerHeight = 105;
+				resizeContainer();
+				expect(folded(timeline)).toBe(true);
+			});
+
+			it.each(["", "180px"])("gives back the inline height %p when the tier leaves compact, announcing once after the fold settles", async inline => {
+				const { timeline, container, edit } = await open(inline);
+				control(timeline, "tracks").click();
+				const seen: boolean[] = [];
+				edit.events.on(EditEvent.TimelineResized, () => seen.push(folded(timeline)));
+
+				setTier("touch-wide");
+
+				expect(container.style.height).toBe(inline);
+				expect(folded(timeline)).toBe(false);
+				expect(seen).toEqual([false]);
+			});
+
+			it("leaves a height it did not write alone when the orientation flips", async () => {
+				const { container } = await open("180px");
+
+				flipOrientation();
+
+				expect(container.style.height).toBe("180px");
+			});
+
+			it("gives the height back silently, and drops its orientation listener, on dispose", async () => {
+				const { timeline, container, edit } = await open("180px");
+				control(timeline, "tracks").click();
+				expect(landscapeListeners.size).toBe(1);
+				const resized = jest.fn();
+				edit.events.on(EditEvent.TimelineResized, resized);
+
+				timeline.dispose();
+
+				expect(container.style.height).toBe("180px");
+				expect(resized).not.toHaveBeenCalled();
+				expect(landscapeListeners.size).toBe(0);
+			});
+		});
 	});
 
 	describe("resize minimum", () => {

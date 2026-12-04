@@ -437,3 +437,48 @@ describe("clip menu button while the action bar shows", () => {
 		).toEqual(marked(primaryCoarse).filter(rule => rule.selector === content));
 	});
 });
+
+describe("folded timeline", () => {
+	const all = rulesIn([styles]);
+	const folded = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("data-ss-folded"));
+	// Everything a fold adds: the attribute's own rules, the transport's time and the Tracks toggle
+	const foldChrome = (rules: Rule[]) => rules.filter(rule => /data-ss-folded|\.ss-action-time|data-action="tracks"/.test(rule.selector));
+	const row = '[data-ss-folded] .ss-action-bar[data-placement="bottom"] .ss-action-buttons';
+	const tracks = '.ss-action-bar[data-placement="bottom"] .ss-toolbar-btn[data-action="tracks"]';
+
+	it("styles a fold only where the primary pointer is coarse, and hides nothing but the toolbar", () => {
+		expect(foldChrome(primaryCoarse).map(rule => rule.selector)).toEqual(
+			expect.arrayContaining([
+				"[data-ss-folded] .ss-timeline-toolbar",
+				".ss-action-time",
+				tracks,
+				'.ss-action-bar .ss-toolbar-btn[data-action="tracks"][aria-expanded="true"]',
+				row
+			])
+		);
+		expect(foldChrome(all)).toEqual(foldChrome(primaryCoarse));
+		expect(declared(primaryCoarse, "[data-ss-folded] .ss-timeline-toolbar")).toEqual({ display: "none" });
+	});
+
+	it("sizes the Tracks toggle to its chevron and label, not to the row's spare width", () => {
+		expect(declared(primaryCoarse, tracks)["flex"]).toBe("0 0 auto");
+	});
+
+	// A compact timeline's scroll is its time, so a fold that narrowed the scroller would seek
+	it("sets nothing horizontal outside the bar's own row, so the scroller keeps its width", () => {
+		const horizontal = /^(width|min-width|max-width|margin(-left|-right)?|padding(-left|-right)?|left|right|inset|border(-.*)?|box-sizing)$/;
+
+		const reaching = folded(primaryCoarse).filter(
+			rule => !rule.selector.includes(".ss-action-buttons") && Object.keys(rule.declarations).some(property => horizontal.test(property))
+		);
+
+		expect(reaching).toEqual([]);
+	});
+
+	it("keeps the row clear of a notch on either side", () => {
+		expect(declared(primaryCoarse, row)).toEqual({
+			"padding-left": "max(12px, env(safe-area-inset-left, 0px))",
+			"padding-right": "max(12px, env(safe-area-inset-right, 0px))"
+		});
+	});
+});

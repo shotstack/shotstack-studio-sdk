@@ -346,6 +346,8 @@ Pass `{ resizable: false }` to hide the drag handle. When enabled (default), a `
 
 On phones and tablets the timeline shows an action bar of touch-sized buttons: Undo and Redo, Paste while no clip is selected, plus Split, Trim start, Trim end and Delete while one is, and a More menu with Duplicate, Paste, Nudge (a frame at a time) and Move up or down a track. A tap on a button that can't act, such as a Split with the playhead outside the clip, says why instead. The bar sits in the toolbar row, icons only, when the toolbar is over 600 px wide and has room beside the centred playback controls. Otherwise, and always on narrow or short touch screens, it takes a 64 px row under the tracks, with a label under each icon. Set `actionBar` to `"never"` if your page has its own buttons, or `"always"` to show the bar on desktop too. The default is `"auto"`. The bottom row takes 64 px from the tracks, so give the container a little more `height` there.
 
+On a narrow or short touch screen, a timeline in a container under 212 px tall drops its toolbar, and the action bar carries Play, the time and a Tracks button. Tracks sets the container's height to 250 px (70% of the window if less, never under 212 px); the added height goes to the tracks while the toolbar stays hidden, and Hide tracks puts back the height it replaced, unless something else has resized the container since; `timeline:resized` fires after each, and after a restore that a change of orientation or layout triggers, whether or not `resizable` is set.
+
 ### Controls
 
 `Controls` enables keyboard playback/edit shortcuts.
