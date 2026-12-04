@@ -2054,6 +2054,60 @@ describe("Mode Toggle (Regression)", () => {
 			cleanupTestContainer(container);
 		});
 
+		describe("click delegation", () => {
+			const frame = (): Promise<void> =>
+				new Promise(resolve => {
+					requestAnimationFrame(() => resolve());
+				});
+
+			const mountWithToggle = (): { ui: UIController; container: HTMLDivElement; toggle: Element } => {
+				const ui = UIController.minimal(createMockEdit() as never);
+				const container = createTestContainer();
+				container.innerHTML = `
+					<div class="ss-toolbar-mode-toggle" data-mode="asset">
+						<button class="ss-toolbar-mode-btn active" data-mode="asset"></button>
+					</div>
+				`;
+				ui.mount(container);
+				return { ui, container, toggle: container.querySelector(".ss-toolbar-mode-toggle") as Element };
+			};
+
+			const addButton = (toggle: Element, mode: string): HTMLButtonElement => {
+				const btn = document.createElement("button");
+				btn.className = "ss-toolbar-mode-btn";
+				btn.dataset["mode"] = mode;
+				toggle.appendChild(btn);
+				return btn;
+			};
+
+			it("switches the mode from a button added after mount", async () => {
+				const { ui, container, toggle } = mountWithToggle();
+				await frame();
+
+				const late = addButton(toggle, "clip");
+				simulateClick(late);
+
+				expect(toggle.getAttribute("data-mode")).toBe("clip");
+				expect(late.classList.contains("active")).toBe(true);
+
+				ui.dispose();
+				cleanupTestContainer(container);
+			});
+
+			it("ignores clicks once disposed", async () => {
+				const { ui, container, toggle } = mountWithToggle();
+				const late = addButton(toggle, "clip");
+
+				ui.dispose();
+				await frame();
+				simulateClick(late);
+
+				expect(toggle.getAttribute("data-mode")).toBe("asset");
+
+				cleanupTestContainer(container);
+			});
+		});
+
 		it("mode toggle buttons have data-mode attribute for click handling", async () => {
 			const mockEdit = createMockEdit();
 			const { MediaToolbar } = await import("../src/core/ui/media-toolbar");

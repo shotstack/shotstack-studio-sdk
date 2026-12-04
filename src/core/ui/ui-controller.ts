@@ -141,8 +141,7 @@ export class UIController {
 	private currentClipIndex = -1;
 	private onKeyDownBound: (e: KeyboardEvent) => void;
 
-	// Track mode button handlers for cleanup (prevents memory leak)
-	private modeButtonHandlers: Array<{ btn: Element; handler: () => void }> = [];
+	private modeClickRoot: HTMLElement | null = null;
 
 	// Button registry
 	private buttonRegistry: ToolbarButtonConfig[] = [];
@@ -367,20 +366,9 @@ export class UIController {
 			}
 		}
 
-		// Wire up mode toggle buttons (after DOM is ready)
-		// Use document.querySelectorAll since toolbars are mounted to canvasContainer, not this.container
-		requestAnimationFrame(() => {
-			document.querySelectorAll(".ss-toolbar-mode-btn").forEach(btn => {
-				const handler = (): void => {
-					const mode = (btn as HTMLElement).dataset["mode"] as ToolbarMode;
-					if (mode) {
-						this.setToolbarMode(mode);
-					}
-				};
-				btn.addEventListener("click", handler);
-				this.modeButtonHandlers.push({ btn, handler });
-			});
-		});
+		// Toolbars mount to canvasContainer, not this.container, so that is where the buttons live.
+		this.modeClickRoot = canvasContainer;
+		canvasContainer.addEventListener("click", this.onModeClick);
 
 		// Backtick key shortcut for mode toggle
 		document.addEventListener("keydown", this.onKeyDownBound);
@@ -490,11 +478,8 @@ export class UIController {
 		// Remove keyboard listener
 		document.removeEventListener("keydown", this.onKeyDownBound);
 
-		// Remove mode button handlers (prevents memory leak)
-		for (const { btn, handler } of this.modeButtonHandlers) {
-			btn.removeEventListener("click", handler);
-		}
-		this.modeButtonHandlers = [];
+		this.modeClickRoot?.removeEventListener("click", this.onModeClick);
+		this.modeClickRoot = null;
 
 		// Dispose toolbars (avoid double-dispose for shared instances)
 		const disposedToolbars = new Set<UIRegistration>();
@@ -755,6 +740,14 @@ export class UIController {
 	}
 
 	// ─── Event Handlers ─────────────────────────────────────────────────────────
+
+	private onModeClick = (event: MouseEvent): void => {
+		const btn = (event.target as Element).closest<HTMLElement>(".ss-toolbar-mode-btn");
+		const mode = btn?.dataset["mode"] as ToolbarMode | undefined;
+		if (mode) {
+			this.setToolbarMode(mode);
+		}
+	};
 
 	private onClipSelected = ({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void => {
 		const clip = this.edit.getResolvedClip(trackIndex, clipIndex);
