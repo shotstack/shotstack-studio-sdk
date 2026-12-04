@@ -198,7 +198,8 @@ describe("LayoutTierObserver", () => {
 			getInternalEvents: () => events,
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
 			getEdit: () => ({ timeline: { tracks: [] } }),
-			getPendingCaptures: () => ({ pending: 0, total: 0, progress: 1 })
+			getPendingCaptures: () => ({ pending: 0, total: 0, progress: 1 }),
+			getSelectedClipInfo: () => null
 		};
 		const timeline = new Timeline(edit as never, container);
 		await timeline.load();

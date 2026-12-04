@@ -37,6 +37,11 @@
 	container: ss-toolbar / inline-size;
 }
 
+/* Above the ruler and playhead so the action bar's status chip shows, below the resize divider that overlaps the toolbar's top edge */
+.ss-timeline-toolbar:has(.ss-action-bar[data-placement="toolbar"]) {
+	z-index: 9;
+}
+
 .ss-toolbar-section {
 	display: flex;
 	align-items: center;
@@ -118,8 +123,7 @@
 	height: 16px;
 }
 
-.ss-toolbar-status,
-.ss-action-status {
+.ss-toolbar-status {
 	font-size: 11px;
 	color: #6b7280;
 	white-space: nowrap;

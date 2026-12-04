@@ -2708,10 +2708,45 @@ describe("Edit.trimClipToPlayhead", () => {
 		const before = snapshot();
 		const history = historyLength();
 
+		expect(edit.getTrimRefusal(trackIdx, clipIdx, edge)).toBe(message);
 		await expect(edit.trimClipToPlayhead(trackIdx, clipIdx, edge)).resolves.toEqual({ status: "noop", message });
 
 		expect(snapshot()).toBe(before);
 		expect(historyLength()).toBe(history);
+	});
+
+	it.each<["start" | "end", number]>([
+		["start", 4],
+		["end", 5]
+	])("reports no refusal for a %s trim that would go through, and changes nothing", (edge, at) => {
+		edit.playbackTime = at;
+		const before = snapshot();
+		const history = historyLength();
+
+		expect(edit.getTrimRefusal(0, 0, edge)).toBeNull();
+
+		expect(snapshot()).toBe(before);
+		expect(historyLength()).toBe(history);
+	});
+
+	it("reports the refusal at the time it is given, not the playhead", () => {
+		edit.playbackTime = 0;
+
+		expect(edit.getTrimRefusal(0, 0, "start")).toBe("Move the playhead inside the clip");
+		expect(edit.getTrimRefusal(0, 0, "start", 4)).toBeNull();
+	});
+
+	it("trims at the time it is given, not the playhead", async () => {
+		edit.playbackTime = 0;
+
+		const result = await edit.trimClipToPlayhead(0, 0, "end", 5);
+
+		expect(result.status).toBe("success");
+		expect(edit.getClip(0, 0)).toMatchObject({ start: 2, length: 3 });
+	});
+
+	it("reports a missing clip's refusal", () => {
+		expect(edit.getTrimRefusal(9, 0, "start")).toBe("No clip at track 9, index 0");
 	});
 
 	it("accepts a playhead exactly one frame inside the clip", async () => {

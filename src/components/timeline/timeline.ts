@@ -32,7 +32,7 @@ function actionBarPlacement(tier: LayoutTier | undefined, option: TimelineOption
 export interface TimelineOptions {
 	/** Enable the drag-to-resize handle. Default: true */
 	resizable?: boolean;
-	/** Undo and redo buttons for touch editing: "auto" shows them on touch layouts, "always" on desktop too. Default: "auto" */
+	/** The touch editing bar: "auto" shows it on touch layouts, "always" on desktop too, "never" not at all. Default: "auto" */
 	actionBar?: "auto" | "always" | "never";
 }
 
