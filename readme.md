@@ -153,7 +153,8 @@ await edit.addClip(0, {
   length: 5
 });
 await edit.updateClip(0, 0, { length: 6 });
-// Split at 4.2s (the playhead when time is omitted); a refusal resolves noop with a message saying why
+// Split at 4.2s (the playhead when time is omitted); a refusal resolves noop with a message saying why.
+// Keyframes are cut too: the value is continuous at the cut, but an eased (bezier) keyframe crossing it restarts its easing on each side
 if (edit.canSplitClip(0, 0, 4.2)) await edit.splitClip(0, 0, 4.2);
 await edit.deleteClip(0, 0);
 

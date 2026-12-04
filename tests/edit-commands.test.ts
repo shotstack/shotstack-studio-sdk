@@ -2304,7 +2304,30 @@ describe("SplitClipCommand", () => {
 							{ asset: { type: "image", src: "https://example.com/after.jpg" }, start: "auto", length: 2 }
 						]
 					},
-					{ clips: [{ asset: { type: "image", src: "{{ IMG }}" }, start: 0, length: 4, alias: "photo" }] }
+					{ clips: [{ asset: { type: "image", src: "{{ IMG }}" }, start: 0, length: 4, alias: "photo" }] },
+					{
+						clips: [
+							{
+								asset: { type: "image", src: "https://example.com/keyframed.jpg" },
+								start: 0,
+								length: 4,
+								offset: { x: [{ start: 0, length: 4, from: 0, to: 0.4 }] },
+								opacity: [
+									{ start: 0, length: 1, from: 0, to: 1 },
+									{ start: 3, length: 1, from: 0, to: 1 }
+								]
+							}
+						]
+					},
+					{
+						clips: [
+							{
+								asset: { type: "video", src: "https://example.com/ramp.mp4", trim: 2, speed: [{ start: 0, length: 6, from: 1, to: 3 }] },
+								start: 0,
+								length: 6
+							}
+						]
+					}
 				]
 			},
 			merge: [{ find: "IMG", replace: "https://example.com/image.jpg" }],
@@ -2522,6 +2545,48 @@ describe("SplitClipCommand", () => {
 		expect(edit.getSplitRefusal(trackIdx, clipIdx, time)).toBe(message);
 		await expect(edit.splitClip(trackIdx, clipIdx, time)).resolves.toEqual({ status: "noop", message });
 		expect(getCommandState(edit).history).toHaveLength(historyBefore);
+	});
+
+	it("splits keyframes into the halves, and undoes and redoes them", async () => {
+		const before = snapshot();
+
+		await edit.splitClip(2, 0, 2);
+		const after = snapshot();
+
+		const [first, second] = edit.getDocument()!.getClipsInTrack(2);
+		expect(first).toMatchObject({
+			length: 2,
+			offset: { x: [{ start: 0, length: 2, from: 0, to: 0.2 }] },
+			opacity: [
+				{ start: 0, length: 1, from: 0, to: 1 },
+				{ start: 1, length: 1, from: 1, to: 0.5, interpolation: "linear" }
+			]
+		});
+		expect(second).toMatchObject({
+			start: 2,
+			length: 2,
+			offset: { x: [{ start: 0, length: 2, from: 0.2, to: 0.4 }] },
+			opacity: [
+				{ start: 0, length: 1, from: 0.5, to: 0, interpolation: "linear" },
+				{ start: 1, length: 1, from: 0, to: 1 }
+			]
+		});
+
+		await edit.undo();
+		expect(snapshot()).toBe(before);
+
+		await edit.redo();
+		expect(snapshot()).toBe(after);
+	});
+
+	it("resumes an animated-speed video at the source frame the ramp reached", async () => {
+		await edit.splitClip(3, 0, 3);
+
+		const [first, second] = edit.getDocument()!.getClipsInTrack(3);
+		expect(first.asset).toMatchObject({ trim: 2, speed: [{ start: 0, length: 3, from: 1, to: 2 }] });
+		// 1 + t/3 integrates to 4.5 source seconds over the first 3 s
+		expect(second.asset).toMatchObject({ speed: [{ start: 0, length: 3, from: 2, to: 3 }] });
+		expect((second.asset as { trim: number }).trim).toBeCloseTo(6.5, 9);
 	});
 
 	it("reports a splittable clip", () => {
