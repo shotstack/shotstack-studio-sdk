@@ -1,6 +1,6 @@
 import { CreateTrackMoveAndDetachLumaCommand } from "@core/commands/create-track-move-and-detach-luma-command";
 import type { Edit } from "@core/edit-session";
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { type ClipLocation, EditEvent, InternalEvent } from "@core/events/edit-events";
 import { computeAiAssetNumber, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
@@ -27,6 +27,20 @@ function actionBarPlacement(tier: LayoutTier | undefined, option: TimelineOption
 	if (tier === "compact") return "bottom";
 	if (tier === "touch-wide" || option === "always") return fitsToolbar(toolbarWidth, tier !== "desktop") ? "toolbar" : "bottom";
 	return "hidden";
+}
+
+/** The clip ids the events of one history step named, in order */
+interface HistoryStep {
+	/** The clip selected at the step's first event, before its commands move the selection */
+	selected: string | null;
+	ids: string[];
+	deleted: boolean;
+}
+
+/** The scroll offset that brings `start..end` into a window of `size` by the shortest move; a span wider than the window lines up its start */
+function nearestScroll(scroll: number, size: number, start: number, end: number): number {
+	if (start < scroll || end - start > size) return start;
+	return end > scroll + size ? end - size : scroll;
 }
 
 export interface TimelineOptions {
@@ -65,6 +79,7 @@ export class Timeline {
 	private actionBar: ActionBar | null = null;
 	private unsubscribeTier: (() => void) | null = null;
 	private toolbarObserver: ResizeObserver | null = null;
+	private step: HistoryStep | null = null;
 
 	// Hybrid render loop state
 	private animationFrameId: number | null = null;
@@ -297,9 +312,27 @@ export class Timeline {
 		const internal = this.edit.getInternalEvents();
 		internal.on(InternalEvent.ClipFocused, this.handleClipFocusChanged);
 		internal.on(InternalEvent.ClipBlurred, this.handleClipFocusChanged);
+
+		// A command's clip events end in edit:changed; an undo or redo's end in edit:undo or edit:redo, just before it
+		this.edit.events.on(EditEvent.ClipUpdated, this.noteUpdate);
+		this.edit.events.on(EditEvent.ClipAdded, this.noteClip);
+		this.edit.events.on(EditEvent.ClipRestored, this.noteClip);
+		this.edit.events.on(EditEvent.ClipDeleted, this.noteDeletion);
+		this.edit.events.on(EditEvent.EditChanged, this.forgetStep);
+		this.edit.events.on(EditEvent.EditUndo, this.revealStep);
+		this.edit.events.on(EditEvent.EditRedo, this.revealStep);
 	}
 
 	private removeEventListeners(): void {
+		this.edit.events.off(EditEvent.ClipUpdated, this.noteUpdate);
+		this.edit.events.off(EditEvent.ClipAdded, this.noteClip);
+		this.edit.events.off(EditEvent.ClipRestored, this.noteClip);
+		this.edit.events.off(EditEvent.ClipDeleted, this.noteDeletion);
+		this.edit.events.off(EditEvent.EditChanged, this.forgetStep);
+		this.edit.events.off(EditEvent.EditUndo, this.revealStep);
+		this.edit.events.off(EditEvent.EditRedo, this.revealStep);
+		this.step = null;
+
 		this.edit.events.off(EditEvent.TimelineUpdated, this.handleTimelineUpdated);
 		this.edit.events.off(EditEvent.ClipAdded, this.handleTimelineUpdated);
 		this.edit.events.off(EditEvent.ClipDeleted, this.handleTimelineUpdated);
@@ -323,6 +356,77 @@ export class Timeline {
 		const internal = this.edit.getInternalEvents();
 		internal.off(InternalEvent.ClipFocused, this.handleClipFocusChanged);
 		internal.off(InternalEvent.ClipBlurred, this.handleClipFocusChanged);
+	}
+
+	private openStep(): HistoryStep {
+		this.step ??= { selected: this.edit.getSelectedClipInfo()?.player.clipId ?? null, ids: [], deleted: false };
+		return this.step;
+	}
+
+	// Events carry positions that later moves shift, so the clip is named by id while its position is right
+	private readonly noteClip = ({ trackIndex, clipIndex }: ClipLocation): void => {
+		const id = this.edit.getClipId(trackIndex, clipIndex);
+		if (!id) return;
+		const step = this.openStep();
+		step.ids.push(id);
+		step.deleted = false;
+	};
+
+	private readonly noteUpdate = ({ current }: { current: ClipLocation }): void => this.noteClip(current);
+
+	private readonly noteDeletion = (): void => {
+		this.openStep().deleted = true;
+	};
+
+	private readonly forgetStep = (): void => {
+		this.step = null;
+	};
+
+	/** On a touch layout an undo or redo has no pointer to show what it did, so it selects that clip and scrolls to it */
+	private readonly revealStep = (): void => {
+		const { step } = this;
+		this.step = null;
+		const tier = this.layoutTier?.tier;
+		if (!step || !tier || tier === "desktop") return;
+
+		if (step.deleted) {
+			// A command that removes the selected clip clears the selection itself; removing its track leaves it on a disposed player
+			if (this.edit.getSelectedPlayer() && (this.edit.getSelectedClipInfo()?.clipIndex ?? -1) < 0) this.edit.clearSelection();
+			return;
+		}
+
+		const at = this.revealTarget(step);
+		if (!at) return;
+
+		if (!this.edit.isClipSelected(at.trackIndex, at.clipIndex)) this.edit.selectClip(at.trackIndex, at.clipIndex);
+		this.reveal(at.trackIndex, at.clipIndex);
+	};
+
+	/** The selected clip if the step touched it, else the last one it touched; an unselected matte gives way to the clip it masks */
+	private revealTarget({ ids, selected }: HistoryStep): ClipLocation | null {
+		const touched = ids.flatMap(id => this.edit.getPlayerByClipId(id) ?? []).reverse();
+		const acted = touched.find(player => player.clipId === selected) ?? touched[0];
+		const at = acted && this.edit.findClipIndices(acted);
+		if (!at) return null;
+		const isMatte = acted.clipConfiguration.asset?.type === "luma" && acted.clipId !== selected;
+		return (isMatte && this.stateManager.findContentForLuma(at.trackIndex, at.clipIndex)) || at;
+	}
+
+	private reveal(trackIndex: number, clipIndex: number): void {
+		const player = this.edit.getClipAt(trackIndex, clipIndex);
+		const list = this.trackList;
+		if (!player || !list) return;
+
+		// The step's own render may be a frame behind while playing
+		this.draw();
+		const { pixelsPerSecond } = this.stateManager.getViewport();
+		const left = player.getStart() * pixelsPerSecond;
+		const top = list.getTrackYPosition(trackIndex);
+		const { scrollLeft, scrollTop, clientWidth, clientHeight } = list.element;
+		list.setScrollPosition(
+			nearestScroll(scrollLeft, clientWidth, left, left + player.getLength() * pixelsPerSecond + 2 * TIMELINE_PADDING),
+			nearestScroll(scrollTop, clientHeight, top, list.getTrackYPosition(trackIndex + 1))
+		);
 	}
 
 	/** Start continuous render loop (during playback or interaction) */

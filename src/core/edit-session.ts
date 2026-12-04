@@ -2529,6 +2529,11 @@ export class Edit {
 		return this.selectionManager.isPlayerSelected(player);
 	}
 
+	/** @internal The selected player even when its track is gone, which `getSelectedClipInfo` reports as no selection. */
+	public getSelectedPlayer(): Player | null {
+		return this.selectionManager.getSelectedClip();
+	}
+
 	/** @internal Get all active players except the specified one. */
 	public getActivePlayersExcept(excludePlayer: Player): Player[] {
 		const active: Player[] = [];
