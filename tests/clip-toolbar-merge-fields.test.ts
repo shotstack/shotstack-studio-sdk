@@ -575,3 +575,30 @@ describe("ClipToolbar merge field integration", () => {
 		toolbar.dispose();
 	});
 });
+
+describe("ClipToolbar timing updates", () => {
+	it("leaves a linked length alone when the start changes", () => {
+		const container = createTestContainer();
+		const edit = {
+			events: { on: jest.fn(), off: jest.fn(), emit: jest.fn() },
+			size: { width: 1920, height: 1080 },
+			getInternalEvents: jest.fn(),
+			getClipId: jest.fn(() => "clip"),
+			getDocumentClip: jest.fn(() => ({ start: 1, length: "alias://a" })),
+			getResolvedClipById: jest.fn(() => ({ start: 1, length: 4 })),
+			updateClipTiming: jest.fn(),
+			canDeleteClip: jest.fn(() => true)
+		};
+		const toolbar = new ClipToolbar(edit as never);
+		toolbar.mount(container);
+		toolbar.show(0, 0);
+
+		const startValue = container.querySelector("[data-start-mount] .ss-timing-value") as HTMLInputElement;
+		startValue.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+
+		expect(edit.updateClipTiming).toHaveBeenCalledTimes(1);
+		expect(edit.updateClipTiming).toHaveBeenCalledWith(0, 0, { start: expect.closeTo(1.1) });
+		toolbar.dispose();
+		cleanupTestContainer(container);
+	});
+});
