@@ -652,6 +652,7 @@ export class Timeline {
 		const toolbarWidth = this.toolbar?.element.getBoundingClientRect().width ?? 0;
 		const placement = actionBarPlacement(this.layoutTier?.tier, this.options.actionBar, toolbarWidth);
 		if (placement === "hidden") {
+			delete this.element.dataset["ssActionBar"];
 			this.actionBar?.setPlacement(placement);
 			return;
 		}
@@ -663,6 +664,8 @@ export class Timeline {
 		}
 		const { element } = this.actionBar;
 		this.actionBar.setPlacement(placement);
+		// The bar has Split and Delete, the clip menu's only items, so the stylesheet hides the menu button while it shows
+		this.element.dataset["ssActionBar"] = placement;
 		const host = placement === "bottom" ? this.element : this.toolbar?.leftSection;
 		// Re-attaching a bar that is already in place would drop its focus and cancel a tap in progress
 		if (host && element.parentElement !== host) host.insertBefore(element, placement === "bottom" ? null : host.firstChild);
@@ -680,6 +683,7 @@ export class Timeline {
 		this.toolbarObserver = null;
 		this.actionBar?.dispose();
 		this.actionBar = null;
+		delete this.element.dataset["ssActionBar"];
 
 		this.resizeHandle?.destroy();
 		this.resizeHandle = null;

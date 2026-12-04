@@ -774,6 +774,14 @@
 		padding-right: calc(var(--ss-touch-edge) + 24px);
 	}
 
+	.ss-html-timeline[data-ss-action-bar] .ss-clip-menu-trigger {
+		display: none;
+	}
+
+	.ss-html-timeline[data-ss-action-bar] .ss-clip.selected .ss-clip-content {
+		padding-right: var(--ss-touch-edge);
+	}
+
 	/* The tabs hang outside the clip, so the content clips; a trim can swap .selected for .resizing. */
 	.ss-clip.selected,
 	.ss-clip.resizing {
