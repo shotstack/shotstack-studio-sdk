@@ -145,13 +145,13 @@ export class SelectionManager {
 	}
 
 	/**
-	 * Paste the copied clip at the current playhead position.
+	 * Paste the copied clip at `start`.
 	 */
-	pasteClip(): Promise<void> {
+	pasteClip(start: Seconds): Promise<void> {
 		if (!this.copiedClip) return Promise.resolve();
 
 		const pastedClip = structuredClone(this.copiedClip.clipConfiguration);
-		pastedClip.start = this.edit.playbackTime as Seconds;
+		pastedClip.start = start;
 
 		remintPastedClipIdentity(pastedClip as { id?: string; alias?: string });
 		pruneMissingDuckReferences(pastedClip, documentAliasNames(this.edit.getDocument()));

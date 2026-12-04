@@ -79,7 +79,7 @@ describe("dispatchPaste — priority ladder", () => {
 
 		await controls.dispatchPaste();
 
-		expect(edit.addSvgClip).toHaveBeenCalledWith(svg);
+		expect(edit.addSvgClip).toHaveBeenCalledWith(svg, { start: 0 });
 		expect(mockReadText).not.toHaveBeenCalled();
 		expect(edit.addClipFromJson).not.toHaveBeenCalled();
 		expect(edit.pasteClip).not.toHaveBeenCalled();
@@ -130,7 +130,7 @@ describe("dispatchPaste — priority ladder", () => {
 
 		await controls.dispatchPaste();
 
-		expect(edit.addSvgClip).toHaveBeenCalledWith(svg);
+		expect(edit.addSvgClip).toHaveBeenCalledWith(svg, { start: 0 });
 		expect(edit.addClipFromJson).not.toHaveBeenCalled();
 		expect(edit.addTracksFromJson).not.toHaveBeenCalled();
 		expect(edit.pasteClip).not.toHaveBeenCalled();

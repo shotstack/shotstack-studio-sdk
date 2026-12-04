@@ -13,6 +13,9 @@ import {
 
 import { DuckLevelService } from "@core/audio/duck-levels";
 import { restoreAliasReferences } from "@core/commands/alias-reference-utils";
+import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
+import { readSvgFromClipboardItems } from "@core/clipboard/svg-clipboard";
+import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
 import { Edit } from "@core/edit-session";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -1677,6 +1680,49 @@ describe("Edit Clip Operations", () => {
 			await expect(edit.addTracksFromJson('{"foo": "bar"}')).rejects.toThrow(/invalid tracks JSON/i);
 			// Clip-shaped JSON must also reject.
 			await expect(edit.addTracksFromJson('{"asset":{"type":"image","src":"x"},"start":0,"length":5}')).rejects.toThrow(/invalid tracks JSON/i);
+		});
+	});
+
+	describe("pasting from the clipboard while playing", () => {
+		const image = { asset: { type: "image", src: "https://example.com/x.jpg" }, start: 0, length: 1 };
+
+		// The read waits on the system Paste prompt while playback runs on
+		const readLate = (read: () => Promise<string | null>, value: string | null): void => {
+			jest.mocked(read).mockImplementationOnce(async () => {
+				edit.playbackTime = sec(9);
+				return value;
+			});
+		};
+
+		beforeEach(() => {
+			edit.playbackTime = sec(3);
+		});
+
+		it("lands clip JSON where Paste was pressed", async () => {
+			readLate(readSystemClipboardText, JSON.stringify(image));
+			await pasteFromClipboard(edit, () => false);
+			expect(edit.getClip(0, 1)?.start).toBe(3);
+		});
+
+		it("lands tracks JSON where Paste was pressed", async () => {
+			readLate(readSystemClipboardText, JSON.stringify([{ clips: [image] }]));
+			await pasteFromClipboard(edit, () => false);
+			expect(edit.getClip(0, 0)?.start).toBe(3);
+		});
+
+		it("lands an SVG where Paste was pressed", async () => {
+			readLate(readSvgFromClipboardItems, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+			await pasteFromClipboard(edit, () => false);
+			expect(edit.getClip(0, 1)?.start).toBe(3);
+		});
+
+		it("lands the copied clip where Paste was pressed", async () => {
+			edit.copyClip(0, 0);
+			const paste = jest.spyOn(edit, "pasteClip");
+			readLate(readSystemClipboardText, null);
+			await pasteFromClipboard(edit, () => false);
+			await paste.mock.results[0].value;
+			expect(edit.getClip(0, 1)?.start).toBe(3);
 		});
 	});
 

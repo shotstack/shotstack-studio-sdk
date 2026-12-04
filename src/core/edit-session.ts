@@ -2263,11 +2263,11 @@ export class Edit {
 	}
 
 	/**
-	 * Paste the copied clip at the current playhead position.
+	 * Paste the copied clip at `start`, the playhead by default.
 	 * @internal
 	 */
-	public pasteClip(): Promise<void> {
-		return this.selectionManager.pasteClip();
+	public pasteClip(start = this.playbackTime as Seconds): Promise<void> {
+		return this.selectionManager.pasteClip(start);
 	}
 
 	/**
