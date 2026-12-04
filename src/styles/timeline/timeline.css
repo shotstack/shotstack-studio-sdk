@@ -774,6 +774,81 @@
 		padding-right: calc(var(--ss-touch-edge) + 24px);
 	}
 
+	/* The tabs hang outside the clip, so the content clips; a trim can swap .selected for .resizing. */
+	.ss-clip.selected,
+	.ss-clip.resizing {
+		overflow: visible;
+		z-index: 1;
+	}
+
+	/* The ring the tabs sit flush against */
+	.ss-clip.resizing {
+		outline: 2px solid var(--clip-border, #3b82f6);
+		outline-offset: 0px;
+		box-shadow:
+			0 0 0 1px rgba(255, 255, 255, 0.3) inset,
+			0 2px 8px rgba(0, 0, 0, 0.2),
+			0 0 0 3px color-mix(in srgb, var(--clip-border, #3b82f6) 25%, transparent);
+	}
+
+	.ss-clip.selected .ss-clip-content,
+	.ss-clip.resizing .ss-clip-content {
+		overflow: hidden;
+		border-radius: inherit;
+	}
+
+	.ss-clip.resizing .ss-clip-resize-handle {
+		display: block;
+	}
+
+	.ss-clip-resize-handle::before,
+	.ss-clip-resize-handle::after {
+		content: "";
+		position: absolute;
+	}
+
+	.ss-clip-resize-handle::before {
+		top: -2px;
+		bottom: -2px;
+		width: 12px;
+		background: var(--clip-border, #3b82f6);
+	}
+
+	.ss-clip-resize-handle::after {
+		top: 50%;
+		width: 2px;
+		height: clamp(14px, 26%, 18px);
+		transform: translateY(-50%);
+		background: rgba(255, 255, 255, 0.9);
+		border-radius: 1px;
+	}
+
+	/* The left handle starts inside the clip's 3px left border, hence 5px to clear the 2px ring */
+	.ss-clip-resize-handle.left::before {
+		right: calc(100% + 5px);
+		border-radius: 5px 0 0 5px;
+	}
+
+	.ss-clip-resize-handle.right::before {
+		left: calc(100% + 2px);
+		border-radius: 0 5px 5px 0;
+	}
+
+	.ss-clip-resize-handle.left::after {
+		right: calc(100% + 10px);
+	}
+
+	.ss-clip-resize-handle.right::after {
+		left: calc(100% + 7px);
+	}
+
+	/* A white grip is under 3:1 on these --clip-border colours */
+	.ss-clip[data-asset-type="image"] .ss-clip-resize-handle::after,
+	.ss-clip[data-asset-type="shape"] .ss-clip-resize-handle::after,
+	.ss-clip.ss-clip--error .ss-clip-resize-handle::after {
+		background: rgba(0, 0, 0, 0.55);
+	}
+
 	/* Same specificity as .selected and .dragging, so it must stay after them to win */
 	.ss-clip.ss-clip--lifted {
 		transform: scale(1.04);

@@ -196,6 +196,107 @@ describe("lifted clip look", () => {
 	});
 });
 
+describe("trim handle tabs", () => {
+	const all = rulesIn([styles]);
+	const tabs = (rules: Rule[]) => rules.filter(rule => /ss-clip-resize-handle[^ ]*::(before|after)$/.test(rule.selector));
+	const tab = (side: "left" | "right") => declared(primaryCoarse, `.ss-clip-resize-handle.${side}::before`);
+	const grip = ".ss-clip-resize-handle::after";
+
+	it("draws a 12px tab in the clip's colour on each handle, only where the primary pointer is coarse", () => {
+		expect(tabs(primaryCoarse).length).toBeGreaterThan(0);
+		expect(tabs(all)).toEqual(tabs(primaryCoarse));
+		expect(declared(primaryCoarse, ".ss-clip-resize-handle::before")).toMatchObject({
+			width: "12px",
+			top: "-2px",
+			bottom: "-2px",
+			background: "var(--clip-border, #3b82f6)"
+		});
+		expect(tab("left")["border-radius"]).toBe("5px 0 0 5px");
+		expect(tab("right")["border-radius"]).toBe("0 5px 5px 0");
+	});
+
+	it("puts each tab outside its edge, the left one clear of the clip's 3px left border as well", () => {
+		expect(tab("left")["right"]).toBe("calc(100% + 5px)");
+		expect(tab("right")["left"]).toBe("calc(100% + 2px)");
+	});
+
+	it("centres a 2px grip in each tab", () => {
+		expect(declared(primaryCoarse, grip)).toMatchObject({ width: "2px", height: "clamp(14px, 26%, 18px)", background: "rgba(255, 255, 255, 0.9)" });
+		// The grip sits 5px in from the tab's inner edge, so its 2px centres in the 12px tab
+		const [left, right] = ["left", "right"].map(side => declared(primaryCoarse, `.ss-clip-resize-handle.${side}::after`));
+		expect(left["right"]).toBe("calc(100% + 10px)");
+		expect(right["left"]).toBe("calc(100% + 7px)");
+	});
+
+	it("lets a selected or trimming clip overflow only where the primary pointer is coarse, its content clipping instead", () => {
+		const overflowing = (rules: Rule[]) => rules.filter(rule => rule.selector.startsWith(".ss-clip") && rule.declarations["overflow"] === "visible");
+
+		["selected", "resizing"].forEach(state => {
+			expect(declared(primaryCoarse, `.ss-clip.${state}`)).toMatchObject({ overflow: "visible", "z-index": "1" });
+			expect(declared(primaryCoarse, `.ss-clip.${state} .ss-clip-content`)["overflow"]).toBe("hidden");
+		});
+		expect(overflowing(primaryCoarse).length).toBeGreaterThan(0);
+		expect(overflowing(all)).toEqual(overflowing(primaryCoarse));
+		expect(declared(all, ".ss-clip")["overflow"]).toBe("hidden");
+	});
+
+	it("keeps the handles and the selection ring of a clip being trimmed, only where the primary pointer is coarse", () => {
+		const trimming = (rules: Rule[]) =>
+			rules.filter(
+				rule =>
+					rule.selector.startsWith(".ss-clip.resizing") &&
+					["overflow", "z-index", "display", "outline", "outline-offset", "box-shadow"].some(property => property in rule.declarations)
+			);
+		const ring = (selector: string) => {
+			const { outline, "outline-offset": offset, "box-shadow": shadow } = declared(all, selector);
+			return { outline, offset, shadow: shadow?.replace(/\s+/g, " ") };
+		};
+
+		expect(declared(primaryCoarse, ".ss-clip.resizing .ss-clip-resize-handle")["display"]).toBe("block");
+		// The tabs are placed against the selected ring, so the trimming clip draws the same one, halo included
+		expect(ring(".ss-clip.resizing")).toEqual(ring(".ss-clip.selected"));
+		expect(ring(".ss-clip.resizing").shadow).toContain("color-mix");
+		expect(trimming(all)).toEqual(trimming(primaryCoarse));
+	});
+
+	it("shows a trimming clip's handles by coming after the rule that hides an unselected clip's, which shares its specificity", () => {
+		const order = rulesIn([styles]).map(rule => rule.selector);
+		const rival = order.lastIndexOf(unselectedHandle);
+
+		expect(rival).toBeGreaterThanOrEqual(0);
+		expect(order.indexOf(".ss-clip.resizing .ss-clip-resize-handle")).toBeGreaterThan(rival);
+	});
+
+	it("keeps the grip at 3:1 or better on every clip colour, going dark where white falls short", () => {
+		const channels = (hex: string) => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16));
+		const luminance = (rgb: number[]) => {
+			const [r, g, b] = rgb.map(channel => channel / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+			return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+		};
+		const contrast = (a: number[], b: number[]) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+		const whiteGrip = (colour: number[]) => colour.map(channel => 0.9 * 255 + 0.1 * channel);
+		const darkGrip = (colour: number[]) => colour.map(channel => 0.45 * channel);
+		const colours = all.flatMap(rule =>
+			rule.declarations["--clip-border"] ? [{ selector: rule.selector, hex: rule.declarations["--clip-border"] }] : []
+		);
+		const fallback = declared(primaryCoarse, ".ss-clip-resize-handle::before")["background"].match(/#[0-9a-f]{6}/)?.[0] ?? "";
+		const dark = primaryCoarse
+			.filter(rule => rule.selector.endsWith(" .ss-clip-resize-handle::after") && rule.declarations["background"] === "rgba(0, 0, 0, 0.55)")
+			.map(rule => rule.selector.replace(" .ss-clip-resize-handle::after", ""));
+
+		expect(colours.length).toBeGreaterThan(10);
+		expect(colours.filter(({ hex }) => !/^#[0-9a-f]{6}$/.test(hex))).toEqual([]);
+		expect(contrast(whiteGrip(channels(fallback)), channels(fallback))).toBeGreaterThanOrEqual(3);
+		expect(
+			colours
+				.filter(({ hex }) => contrast(whiteGrip(channels(hex)), channels(hex)) < 3)
+				.map(({ selector }) => selector)
+				.sort()
+		).toEqual([...dark].sort());
+		expect(colours.filter(({ selector, hex }) => dark.includes(selector) && contrast(darkGrip(channels(hex)), channels(hex)) < 3)).toEqual([]);
+	});
+});
+
 describe("hover", () => {
 	const all = rulesIn([styles]);
 	const gated = rulesIn(mediaBlocks(styles, "@media (hover: hover)"));
