@@ -1,4 +1,5 @@
 import type { Edit } from "@core/edit-session";
+import { EditEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge";
 import { validateAssetUrl } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
@@ -47,6 +48,14 @@ const COLOR_SWATCHES = [
 	"#3B82F6",
 	"#8B5CF6"
 ];
+
+/** The edit events that can change its size, frame rate or background; a structural loadEdit fires only TimelineUpdated */
+export const EDIT_SETTINGS_EVENTS = [
+	EditEvent.OutputResized,
+	EditEvent.OutputFpsChanged,
+	EditEvent.TimelineBackgroundChanged,
+	EditEvent.TimelineUpdated
+] as const;
 
 // SVG Icons
 const ICONS = {
@@ -290,9 +299,9 @@ export class CanvasToolbar {
 		// Setup event listeners
 		this.setupEventListeners();
 
-		// Sync toolbar state with actual edit size
 		if (this.edit) {
-			this.setResolution(this.edit.size.width, this.edit.size.height);
+			this.syncFromEdit();
+			EDIT_SETTINGS_EVENTS.forEach(name => this.edit?.events.on(name, this.syncFromEdit));
 		}
 
 		// Wire up drag (handle prepended automatically)
@@ -303,6 +312,17 @@ export class CanvasToolbar {
 			});
 		}
 	}
+
+	private readonly syncFromEdit = (): void => {
+		if (!this.edit) return;
+		this.setResolution(this.edit.size.width, this.edit.size.height);
+		this.setBackground(this.edit.getTimelineBackground());
+		try {
+			this.setFps(this.edit.getOutputFps());
+		} catch {
+			// Before edit.load(), an edit that cannot resolve throws here; load() throws the same error.
+		}
+	};
 
 	private setupEventListeners(): void {
 		// Toggle popups
@@ -735,6 +755,8 @@ export class CanvasToolbar {
 			document.removeEventListener("click", this.clickOutsideHandler);
 			this.clickOutsideHandler = null;
 		}
+
+		EDIT_SETTINGS_EVENTS.forEach(name => this.edit?.events.off(name, this.syncFromEdit));
 
 		this.container?.remove();
 		this.container = null;
