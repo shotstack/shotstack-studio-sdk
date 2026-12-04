@@ -518,6 +518,7 @@ describe("ClipToolbar merge field integration", () => {
 		// instanceof fails but duck typing via "mergeFields" in edit succeeds.
 		const edit = {
 			events,
+			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(() => events),
 			getClipId: jest.fn(() => "test-clip-id"),
 			getDocumentClip: jest.fn(() => ({ start: 0, length: 5 })),
@@ -881,5 +882,61 @@ describe("ClipToolbar timing updates", () => {
 		expect(edit.updateClipTiming).toHaveBeenCalledWith(0, 0, { start: expect.closeTo(1.1) });
 		toolbar.dispose();
 		cleanupTestContainer(container);
+	});
+});
+
+// ============================================================================
+// ClipToolbar transform fields
+// ============================================================================
+
+describe("ClipToolbar transform fields", () => {
+	let container: HTMLDivElement;
+
+	beforeEach(() => {
+		container = createTestContainer();
+		mockGetMergeFieldForProperty.mockReset();
+	});
+
+	afterEach(() => {
+		cleanupTestContainer(container);
+	});
+
+	function createEdit(state: { offset?: { x: number }; scale?: number }) {
+		const events = createMockEventEmitter();
+		const edit = {
+			events,
+			size: { width: 1920, height: 1080 },
+			getInternalEvents: jest.fn(() => events),
+			getClipId: jest.fn(() => "test-clip-id"),
+			getDocumentClip: jest.fn(() => ({ start: 0, length: 5 })),
+			getResolvedClipById: jest.fn(() => ({ id: "test-clip-id", start: 0, length: 5, ...state })),
+			canDeleteClip: jest.fn(() => true)
+		};
+		return edit;
+	}
+
+	const valueOf = (label: string): string => {
+		const fields = [...container.querySelectorAll(".ss-transform-fields .ss-value-field")];
+		const match = fields.find(el => el.querySelector(".ss-value-field__label")?.textContent === label);
+		return (match?.querySelector(".ss-value-field__input") as HTMLInputElement).value;
+	};
+
+	it("shows X, Y, Scale and Rotation in the clip mode and follows an undo", () => {
+		const state = { offset: { x: 0.1 }, scale: 1 };
+		const edit = createEdit(state);
+		const toolbar = new ClipToolbar(edit as never);
+		toolbar.mount(container);
+		toolbar.show(0, 0);
+
+		expect(valueOf("X")).toBe("192");
+		expect(valueOf("Scale")).toBe("100%");
+
+		state.offset = { x: 0.5 };
+		state.scale = 0.5;
+		edit.events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+
+		expect(valueOf("X")).toBe("960");
+		expect(valueOf("Scale")).toBe("50%");
+		toolbar.dispose();
 	});
 });

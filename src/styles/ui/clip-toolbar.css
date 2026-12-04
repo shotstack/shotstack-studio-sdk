@@ -443,6 +443,29 @@
 	}
 }
 
+/* ─── Transform Fields (X, Y, Scale, Rotation) ──────────────────────────────── */
+
+.ss-clip-toolbar-transform {
+	margin-left: 6px;
+}
+
+.ss-transform-fields {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+@media (pointer: coarse) {
+	.ss-clip-toolbar-transform {
+		flex: 1 1 100%;
+		margin-left: 0;
+	}
+
+	.ss-transform-fields {
+		flex-wrap: wrap;
+	}
+}
+
 /* ─── Integrated Mode Toggle (Inside Toolbar) ──────────────────────────────── */
 
 .ss-toolbar-mode-toggle {

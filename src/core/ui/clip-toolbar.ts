@@ -8,13 +8,14 @@ import { injectShotstackStyles } from "@styles/inject";
 
 import { BaseToolbar } from "./base-toolbar";
 import { TimingControl } from "./composites/TimingControl";
+import { TransformFields } from "./composites/TransformFields";
 import { MergeFieldLabel } from "./primitives/MergeFieldLabel";
 
 const toSeconds = <T extends string>(value: Milliseconds | T | undefined): Seconds | T | undefined =>
 	typeof value === "number" ? toSec(value) : value;
 
 /**
- * Toolbar for clip-level properties (timing, linking).
+ * Toolbar for clip-level properties (timing, position, scale, rotation).
  * Shows compact timing controls for start and length with:
  * - Click-to-cycle mode badges
  * - Scrubbable time values (drag to adjust)
@@ -24,6 +25,7 @@ export class ClipToolbar extends BaseToolbar {
 	// Timing controls
 	private startControl: TimingControl | null = null;
 	private lengthControl: TimingControl | null = null;
+	private transformFields: TransformFields | null = null;
 	private editChangedListener: (() => void) | null = null;
 	private mergeFieldChangedListener: (() => void) | null = null;
 
@@ -63,6 +65,7 @@ export class ClipToolbar extends BaseToolbar {
 
 			<div class="ss-clip-toolbar-section" data-start-mount></div>
 			<div class="ss-clip-toolbar-section" data-length-mount></div>
+			<div class="ss-clip-toolbar-section ss-clip-toolbar-transform" data-transform-mount></div>
 		`;
 
 		parent.insertBefore(this.container, parent.firstChild);
@@ -106,6 +109,12 @@ export class ClipToolbar extends BaseToolbar {
 			this.lengthControl = new TimingControl("length");
 			this.lengthControl.onChange(() => this.applyTimingUpdate({ length: toSeconds(this.lengthControl?.getLengthValue()) }));
 			this.lengthControl.mount(lengthMount as HTMLElement);
+		}
+
+		const transformMount = this.container?.querySelector("[data-transform-mount]");
+		if (transformMount) {
+			this.transformFields = new TransformFields(this.edit);
+			this.transformFields.mount(transformMount as HTMLElement);
 		}
 
 		// Mount MergeFieldLabel into each timing control's merge mount point
@@ -253,6 +262,8 @@ export class ClipToolbar extends BaseToolbar {
 			this.startMergeLabel?.setState(false);
 			this.lengthMergeLabel?.setState(false);
 		}
+
+		if (clipId) this.transformFields?.show(clipId);
 	}
 
 	protected override getPopupList(): (HTMLElement | null)[] {
@@ -273,6 +284,7 @@ export class ClipToolbar extends BaseToolbar {
 		this.lengthMergeLabel?.dispose();
 		this.startControl?.dispose();
 		this.lengthControl?.dispose();
+		this.transformFields?.dispose();
 
 		super.dispose();
 
@@ -280,5 +292,6 @@ export class ClipToolbar extends BaseToolbar {
 		this.lengthMergeLabel = null;
 		this.startControl = null;
 		this.lengthControl = null;
+		this.transformFields = null;
 	}
 }
