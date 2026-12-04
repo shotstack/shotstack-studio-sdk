@@ -766,6 +766,33 @@ describe("Edit Clip Operations", () => {
 			const { tracks } = getEditState(edit);
 			expect(tracks[0].length).toBe(2);
 		});
+
+		describe("luma pairs on one track", () => {
+			const luma = (start: number, length: number): Clip => ({ asset: { type: "luma", src: "https://example.com/matte.mp4" }, start, length });
+			const clipIds = (trackIdx: number) => getEditState(edit).tracks[trackIdx].map(player => (player as { clipId: string }).clipId);
+
+			it("deleting a content clip removes only its own luma, by relation", async () => {
+				// LB spans A and B equally, so only the relation says it belongs to B
+				await edit.addTrack(1, { clips: [createImageClip(0, 2), luma(0, 2), createVideoClip(2, 2), luma(0, 4)] });
+				const [a, la, b, lb] = clipIds(1);
+				edit.setLumaContentRelationship(la, a);
+				edit.setLumaContentRelationship(lb, b);
+
+				const result = await edit.deleteClip(1, 2);
+
+				expect(result.status).toBe("success");
+				expect(clipIds(1)).toEqual([a, la]);
+			});
+
+			it("deleting a content clip removes only its own luma, by time overlap", async () => {
+				await edit.addTrack(1, { clips: [createImageClip(0, 2), luma(0, 2), createVideoClip(2, 2), luma(2, 2)] });
+				const [a, la] = clipIds(1);
+
+				await edit.deleteClip(1, 2);
+
+				expect(clipIds(1)).toEqual([a, la]);
+			});
+		});
 	});
 
 	describe("asset generation", () => {

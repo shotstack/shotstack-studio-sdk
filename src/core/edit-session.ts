@@ -30,6 +30,7 @@ import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emit
 import { parseFontFamily } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
+import { findLumaForContent } from "@core/luma-pairing";
 import { MergeFieldService, type SerializedMergeField } from "@core/merge";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
@@ -221,7 +222,8 @@ export class Edit {
 		this.lumaMaskController = new LumaMaskController(
 			() => this.canvas,
 			() => this.tracks,
-			this.internalEvents
+			this.internalEvents,
+			lumaClipId => this.getContentClipIdForLuma(lumaClipId)
 		);
 		this.playerReconciler = new PlayerReconciler(this);
 		this.assetGenerator = new AssetGenerator({
@@ -1169,7 +1171,8 @@ export class Edit {
 
 		if (isContentClip) {
 			// Find attached luma in the same track
-			const lumaIndex = track.findIndex(clip => clip.playerType === PlayerType.Luma);
+			const attachedLuma = findLumaForContent(track, clipToDelete, lumaClipId => this.getContentClipIdForLuma(lumaClipId));
+			const lumaIndex = attachedLuma ? track.indexOf(attachedLuma) : -1;
 
 			if (lumaIndex !== -1) {
 				// Refuse atomically up front: once the luma is gone the content deletion below
