@@ -1,13 +1,17 @@
+import type { TimingUpdateParams } from "@core/commands/update-clip-timing-command";
 import { EditEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge/types";
 import { getNestedValue } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
-import { type Milliseconds, sec, toMs, toSec } from "@core/timing/types";
+import { type Milliseconds, type Seconds, sec, toMs, toSec } from "@core/timing/types";
 import { injectShotstackStyles } from "@styles/inject";
 
 import { BaseToolbar } from "./base-toolbar";
 import { TimingControl } from "./composites/TimingControl";
 import { MergeFieldLabel } from "./primitives/MergeFieldLabel";
+
+const toSeconds = <T extends string>(value: Milliseconds | T | undefined): Seconds | T | undefined =>
+	typeof value === "number" ? toSec(value) : value;
 
 /**
  * Toolbar for clip-level properties (timing, linking).
@@ -91,7 +95,8 @@ export class ClipToolbar extends BaseToolbar {
 		const startMount = this.container?.querySelector("[data-start-mount]");
 		if (startMount) {
 			this.startControl = new TimingControl("start");
-			this.startControl.onChange(() => this.applyTimingUpdate());
+			// Only the changed field is sent: the other control can hold a stand-in (an alias reference reads as zero).
+			this.startControl.onChange(() => this.applyTimingUpdate({ start: toSeconds(this.startControl?.getStartValue()) }));
 			this.startControl.mount(startMount as HTMLElement);
 		}
 
@@ -99,7 +104,7 @@ export class ClipToolbar extends BaseToolbar {
 		const lengthMount = this.container?.querySelector("[data-length-mount]");
 		if (lengthMount) {
 			this.lengthControl = new TimingControl("length");
-			this.lengthControl.onChange(() => this.applyTimingUpdate());
+			this.lengthControl.onChange(() => this.applyTimingUpdate({ length: toSeconds(this.lengthControl?.getLengthValue()) }));
 			this.lengthControl.mount(lengthMount as HTMLElement);
 		}
 
@@ -123,20 +128,10 @@ export class ClipToolbar extends BaseToolbar {
 		}
 	}
 
-	private applyTimingUpdate(): void {
+	private applyTimingUpdate(params: TimingUpdateParams): void {
 		if (this.selectedTrackIdx < 0 || this.selectedClipIdx < 0) return;
 
-		const startValue = this.startControl?.getStartValue();
-		const lengthValue = this.lengthControl?.getLengthValue();
-
-		// Convert from Milliseconds to Seconds for command
-		const startSeconds = typeof startValue === "number" ? toSec(startValue as Milliseconds) : startValue;
-		const lengthSeconds = typeof lengthValue === "number" ? toSec(lengthValue as Milliseconds) : lengthValue;
-
-		this.edit.updateClipTiming(this.selectedTrackIdx, this.selectedClipIdx, {
-			start: startSeconds,
-			length: lengthSeconds
-		});
+		this.edit.updateClipTiming(this.selectedTrackIdx, this.selectedClipIdx, params);
 	}
 
 	/** Get the edit as ShotstackEdit if it has merge field capabilities. */
