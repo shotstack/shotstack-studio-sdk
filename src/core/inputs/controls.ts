@@ -204,8 +204,8 @@ export class Controls {
 	}
 
 	/** Resolve Ctrl/Cmd+V across all paste sources. */
-	private dispatchPaste(): Promise<void> {
-		return pasteFromClipboard(this.edit, () => this.disposed);
+	private async dispatchPaste(): Promise<void> {
+		await pasteFromClipboard(this.edit, () => this.disposed);
 	}
 
 	private handleKeyUp = (event: KeyboardEvent): void => {

@@ -4,52 +4,37 @@ import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
 import type { Edit } from "@core/edit-session";
 import type { Seconds } from "@core/timing/types";
 
-async function tryAddSvgClip(edit: Edit, svg: string, start: Seconds): Promise<void> {
+/** Runs a paste, logging a failure rather than throwing; true when it went through. */
+async function attempt(label: string, paste: () => Promise<unknown>): Promise<boolean> {
 	try {
-		await edit.addSvgClip(svg, { start });
+		await paste();
+		return true;
 	} catch (err) {
-		console.warn("[shotstack-studio:controls] SVG paste failed", err);
+		console.warn(`[shotstack-studio:controls] ${label} paste failed`, err);
+		return false;
 	}
 }
 
-export async function pasteFromClipboard(edit: Edit, isCancelled: () => boolean): Promise<void> {
+/** Resolves true when something was pasted. */
+export async function pasteFromClipboard(edit: Edit, isCancelled: () => boolean): Promise<boolean> {
 	// Reading the clipboard can wait on the system Paste prompt while playback runs on
 	const start = edit.playbackTime as Seconds;
 	const svgFromMime = await readSvgFromClipboardItems();
-	if (isCancelled()) return;
-	if (svgFromMime) {
-		await tryAddSvgClip(edit, svgFromMime, start);
-		return;
-	}
+	if (isCancelled()) return false;
+	if (svgFromMime) return attempt("SVG", () => edit.addSvgClip(svgFromMime, { start }));
 
 	const text = await readSystemClipboardText();
-	if (isCancelled()) return;
+	if (isCancelled()) return false;
 	if (text) {
 		const clip = tryParseClipJson(text);
-		if (clip) {
-			try {
-				await edit.addClipFromJson(clip, { start });
-			} catch (err) {
-				console.warn("[shotstack-studio:controls] clip JSON paste failed", err);
-			}
-			return;
-		}
+		if (clip) return attempt("clip JSON", () => edit.addClipFromJson(clip, { start }));
 
 		const tracks = tryParseTracksJson(text);
-		if (tracks) {
-			try {
-				await edit.addTracksFromJson(tracks, { start });
-			} catch (err) {
-				console.warn("[shotstack-studio:controls] tracks JSON paste failed", err);
-			}
-			return;
-		}
+		if (tracks) return attempt("tracks JSON", () => edit.addTracksFromJson(tracks, { start }));
 
-		if (looksLikeSvg(text)) {
-			await tryAddSvgClip(edit, text, start);
-			return;
-		}
+		if (looksLikeSvg(text)) return attempt("SVG", () => edit.addSvgClip(text, { start }));
 	}
 
-	edit.pasteClip(start);
+	if (!edit.hasCopiedClip()) return false;
+	return attempt("copied clip", () => edit.pasteClip(start));
 }

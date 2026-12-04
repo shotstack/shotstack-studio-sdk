@@ -30,7 +30,8 @@ function makeEdit() {
 		getSelectedClipInfo: jest.fn().mockReturnValue(null),
 		seek: jest.fn(),
 		addSvgClip: jest.fn().mockResolvedValue(undefined),
-		pasteClip: jest.fn().mockResolvedValue(undefined)
+		pasteClip: jest.fn().mockResolvedValue(undefined),
+		hasCopiedClip: jest.fn().mockReturnValue(true)
 	};
 }
 

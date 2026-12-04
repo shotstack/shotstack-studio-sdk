@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { ACTION_BAR_BUTTON_COUNT, ActionBar, fitsToolbar } from "@timeline/components/action-bar/action-bar";
 import { Timeline, type TimelineOptions } from "@timeline/timeline";
 
@@ -13,6 +14,9 @@ import { DELETE_DISABLED_REASON } from "@core/ui/base-toolbar";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";
+
+jest.mock("@core/clipboard/paste-from-clipboard", () => ({ pasteFromClipboard: jest.fn() }));
+const mockPaste = jest.mocked(pasteFromClipboard);
 
 type Tier = "compact" | "touch-wide" | "desktop";
 
@@ -84,10 +88,6 @@ describe("ActionBar", () => {
 		expect([undo.type, redo.type]).toEqual(["button", "button"]);
 		expect([undo.getAttribute("aria-label"), redo.getAttribute("aria-label")]).toEqual(["Undo", "Redo"]);
 		expect(undo.querySelector("svg")).not.toBeNull();
-	});
-
-	it("counts every button it builds toward where it fits", () => {
-		expect(bar.element.querySelectorAll("button")).toHaveLength(ACTION_BAR_BUTTON_COUNT);
 	});
 
 	it("follows the history on every edit change", () => {
@@ -270,14 +270,21 @@ describe("ActionBar clip actions", () => {
 		jest.useRealTimers();
 	});
 
-	it("shows Undo and Redo alone until a clip is selected, and swaps the set as the selection changes", () => {
-		expect(shown()).toEqual(["undo", "redo"]);
+	it("shows Undo, Redo and Paste until a clip is selected, and swaps the set as the selection changes", () => {
+		expect(shown()).toEqual(["undo", "redo", "paste"]);
 
 		select();
 		expect(shown()).toEqual(["undo", "redo", "split", "trim-start", "trim-end", "delete", "more"]);
 
 		clear();
-		expect(shown()).toEqual(["undo", "redo"]);
+		expect(shown()).toEqual(["undo", "redo", "paste"]);
+	});
+
+	it("counts the most buttons it shows at once toward where it fits", () => {
+		const unselected = shown().length;
+		select();
+
+		expect(Math.max(unselected, shown().length)).toBe(ACTION_BAR_BUTTON_COUNT);
 	});
 
 	it("shows the clip actions at once for a bar built over a selection", () => {
@@ -319,7 +326,7 @@ describe("ActionBar clip actions", () => {
 	it("treats a selected clip that has left its track as no selection", () => {
 		select(1, -1);
 
-		expect(shown()).toEqual(["undo", "redo"]);
+		expect(shown()).toEqual(["undo", "redo", "paste"]);
 	});
 
 	it.each([
@@ -327,7 +334,8 @@ describe("ActionBar clip actions", () => {
 		["trim-start", "Trim start"],
 		["trim-end", "Trim end"],
 		["delete", "Delete"],
-		["more", "More"]
+		["more", "More"],
+		["paste", "Paste"]
 	])("labels %s", (name, label) => {
 		expect(action(name).getAttribute("aria-label")).toBe(label);
 		expect(action(name).querySelector(".ss-action-label")!.textContent).toBe(label);
@@ -458,7 +466,8 @@ describe("ActionBar clip actions", () => {
 			open();
 
 			expect(Array.from(menu()!.querySelectorAll("[data-action]")).map(el => [(el as HTMLElement).dataset["action"], el.textContent])).toEqual([
-				["duplicate", "Duplicate"]
+				["duplicate", "Duplicate"],
+				["paste", "Paste"]
 			]);
 			expect(action("more").getAttribute("aria-expanded")).toBe("true");
 
@@ -493,6 +502,84 @@ describe("ActionBar clip actions", () => {
 			open();
 			bar.dispose();
 			expect(menu()).toBeNull();
+		});
+	});
+
+	describe("Paste", () => {
+		const fromMenu = () => {
+			select();
+			action("more").click();
+			return document.body.querySelector<HTMLButtonElement>('[role="menu"] [data-action="paste"]')!;
+		};
+		const taps: [string, () => HTMLButtonElement][] = [
+			["the button shown with nothing selected", () => action("paste")],
+			["the More menu item", fromMenu]
+		];
+
+		afterEach(() => {
+			mockPaste.mockReset();
+			document.body.innerHTML = "";
+		});
+
+		it("closes the menu it was chosen from", () => {
+			mockPaste.mockResolvedValue(true);
+
+			fromMenu().click();
+
+			expect(document.body.querySelector('[role="menu"]')).toBeNull();
+		});
+
+		describe.each(taps)("from %s", (_label, target) => {
+			it("reads the clipboard in the tap itself, and says nothing when something was pasted", async () => {
+				mockPaste.mockResolvedValue(true);
+
+				target().click();
+
+				expect(mockPaste).toHaveBeenCalledTimes(1);
+				await settle();
+				expect(status(bar.element).textContent).toBe("");
+			});
+
+			it("announces when there was nothing to paste, and warns when pasting fails", async () => {
+				const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+				mockPaste.mockResolvedValueOnce(false);
+				target().click();
+				await settle();
+				expect(status(bar.element).textContent).toBe("Nothing to paste");
+
+				mockPaste.mockRejectedValueOnce(new Error("denied"));
+				target().click();
+				await settle();
+				expect(warn).toHaveBeenCalledTimes(1);
+			});
+
+			it("ignores a second Paste while one is still reading the clipboard", async () => {
+				let finish!: (pasted: boolean) => void;
+				mockPaste.mockResolvedValue(true);
+				mockPaste.mockReturnValueOnce(
+					new Promise<boolean>(resolve => {
+						finish = resolve;
+					})
+				);
+				target().click();
+				target().click();
+				expect(mockPaste).toHaveBeenCalledTimes(1);
+
+				finish(true);
+				await settle();
+				target().click();
+				expect(mockPaste).toHaveBeenCalledTimes(2);
+			});
+
+			it("stops a paste still reading once the bar is disposed", () => {
+				mockPaste.mockResolvedValue(true);
+				target().click();
+				const isCancelled = mockPaste.mock.calls[0][1];
+
+				expect(isCancelled()).toBe(false);
+				bar.dispose();
+				expect(isCancelled()).toBe(true);
+			});
 		});
 	});
 
