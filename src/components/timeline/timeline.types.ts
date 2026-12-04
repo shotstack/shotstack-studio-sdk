@@ -100,11 +100,30 @@ export const TRACK_HEIGHTS: Record<string, number> = {
 	default: 48
 };
 
+/** Track heights by asset type on touch layouts */
+export const TOUCH_TRACK_HEIGHTS: Record<string, number> = {
+	video: 72,
+	image: 72,
+	luma: 72,
+	svg: 72,
+	audio: 56,
+	html: 56,
+	text: 52,
+	"rich-text": 52,
+	shape: 52,
+	caption: 52,
+	default: 56
+};
+
 /** Track height constraints for per-track resize */
 export const MIN_TRACK_HEIGHT = 20;
 export const MAX_TRACK_HEIGHT = 200;
 
+/** Smallest row on touch layouts, so a clip (row minus 8) keeps a 44px target */
+export const TOUCH_MIN_TRACK_HEIGHT = 52;
+
 /** Get track height for an asset type */
-export function getTrackHeight(assetType: string): number {
-	return TRACK_HEIGHTS[assetType] ?? TRACK_HEIGHTS["default"];
+export function getTrackHeight(assetType: string, touch = false): number {
+	const heights = touch ? TOUCH_TRACK_HEIGHTS : TRACK_HEIGHTS;
+	return heights[assetType] ?? heights["default"];
 }
