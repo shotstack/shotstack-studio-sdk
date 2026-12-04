@@ -124,6 +124,11 @@ export class LumaPlayer extends Player {
 		return this.sprite;
 	}
 
+	public override getSourceDuration(): number | null {
+		const duration = this.texture?.source instanceof pixi.VideoSource ? this.texture.source.resource.duration : NaN;
+		return Number.isFinite(duration) && duration > 0 ? duration : null;
+	}
+
 	public isVideoSource(): boolean {
 		return this.texture?.source instanceof pixi.VideoSource;
 	}

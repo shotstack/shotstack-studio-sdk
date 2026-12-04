@@ -19,12 +19,15 @@ import type { EditDocument } from "./edit-document";
 import type { MergeFieldService } from "./merge/merge-field-service";
 import type { Clip, ResolvedClip, ResolvedEdit, ResolvedTrack } from "./schemas";
 import { generateUuid } from "./shared/utils";
+import { autoLength } from "./timing/resolver";
 import { type Seconds, sec, isAliasReference, parseAliasName } from "./timing/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface ResolveContext {
 	mergeFields: MergeFieldService;
+	/** Probed media durations by src, which "auto" lengths follow */
+	mediaDurations?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -247,7 +250,12 @@ function topologicalSort(dependencies: Map<string, Set<string>>, allClipIds: str
  * This is called after topological sorting ensures dependencies are resolved first.
  * Note: Merge fields should be resolved via resolveMergeFieldsInClip() BEFORE calling this.
  */
-function resolveClipWithAliases(clip: InternalClip, previousClipEnd: Seconds, resolvedAliases: Map<string, AliasValue>): PartialResolvedClip {
+function resolveClipWithAliases(
+	clip: InternalClip,
+	previousClipEnd: Seconds,
+	resolvedAliases: Map<string, AliasValue>,
+	mediaDurations?: ReadonlyMap<string, number>
+): PartialResolvedClip {
 	// Resolve start
 	let start: Seconds;
 	if (clip.start === "auto") {
@@ -270,9 +278,7 @@ function resolveClipWithAliases(clip: InternalClip, previousClipEnd: Seconds, re
 		length = sec(1); // Temporary placeholder
 		pendingEndLength = true;
 	} else if (clip.length === "auto") {
-		// Use intrinsic duration if available, else fallback
-		// Note: For now use fallback; intrinsic duration will be provided by Players
-		length = sec(3);
+		length = autoLength(clip.asset, mediaDurations);
 	} else if (isAliasReference(clip.length)) {
 		const aliasName = parseAliasName(clip.length);
 		const aliasValue = resolvedAliases.get(aliasName);
@@ -380,7 +386,7 @@ export function resolveClip(document: EditDocument, clipId: string, context: Sin
 
 	// 3. Resolve the single clip using alias-aware logic
 	const resolvedAliases = context.resolvedAliases ?? new Map();
-	const resolvedClip = resolveClipWithAliases(processedClip, context.previousClipEnd, resolvedAliases);
+	const resolvedClip = resolveClipWithAliases(processedClip, context.previousClipEnd, resolvedAliases, context.mediaDurations);
 
 	// 4. Handle "end" length (second pass for this single clip)
 	if (resolvedClip.pendingEndLength && context.cachedTimelineEnd !== undefined) {
@@ -454,7 +460,7 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 			const previousClipEnd = previousClipEndByTrack.get(trackIndex) ?? sec(0);
 
 			// Resolve the clip with alias support
-			const resolvedClip = resolveClipWithAliases(processedClip, previousClipEnd, resolvedAliases);
+			const resolvedClip = resolveClipWithAliases(processedClip, previousClipEnd, resolvedAliases, context.mediaDurations);
 
 			// Store in map by position key
 			resolvedClipsByPosition.set(`${trackIndex}-${clipIndex}`, resolvedClip);

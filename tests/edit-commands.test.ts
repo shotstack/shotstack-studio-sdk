@@ -12,6 +12,7 @@ import { Edit } from "@core/edit-session";
 import { type EditCommand, type CommandContext, type CommandResult, CommandNoop, CommandSuccess } from "@core/commands/types";
 import type { EventEmitter } from "@core/events/event-emitter";
 import { InternalEvent } from "@core/events/edit-events";
+import * as resolver from "@core/timing/resolver";
 import { sec } from "@core/timing/types";
 
 // Mock pixi-filters (must be before pixi.js since it extends pixi classes)
@@ -2062,5 +2063,224 @@ describe("TrimClipStartCommand", () => {
 		command.dispose();
 
 		expect(dispose).toHaveBeenCalled();
+	});
+});
+
+describe("an auto-length clip", () => {
+	let edit: Edit;
+
+	beforeEach(async () => {
+		// Node can't probe media; every source here lasts 20 s
+		jest.spyOn(resolver, "probeMediaDuration").mockResolvedValue(20);
+		edit = new Edit({
+			timeline: {
+				tracks: [
+					{
+						clips: [
+							{ asset: { type: "video", src: "https://example.com/video.mp4", trim: 2 }, start: 0, length: "auto" },
+							{ asset: { type: "image", src: "https://example.com/image.jpg" }, start: "auto", length: 2 }
+						]
+					},
+					{
+						clips: [
+							{ asset: { type: "image", src: "https://example.com/image.jpg" }, start: 0, length: 2 },
+							{ asset: { type: "image", src: "https://example.com/image.jpg" }, start: 4, length: 2 }
+						]
+					}
+				]
+			},
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await edit.load();
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		edit.dispose();
+	});
+
+	it("loads the clip after it where its media ends", () => {
+		expect(edit.getPlayerClip(0, 1)!.getStart()).toBe(18);
+		expect(edit.totalDuration).toBe(20);
+	});
+
+	it.each([
+		["moved", (e: Edit) => e.moveClipById(e.getClipId(1, 0)!, 1, sec(1))],
+		[
+			"trimmed",
+			async (e: Edit) => {
+				const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+				return e.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 1, clipIndex: 0 }], sec(1), sec(1)));
+			}
+		],
+		["deleted", (e: Edit) => e.deleteClip(1, 0)],
+		["updated", (e: Edit) => e.updateClip(1, 0, { opacity: 0.5 })]
+	])("keeps its media's length when another clip is %s", async (_, change) => {
+		expect(edit.getPlayerClip(0, 0)!.getLength()).toBe(18);
+
+		await change(edit);
+
+		expect(edit.getPlayerClip(0, 0)!.getLength()).toBe(18);
+		expect(edit.getResolvedClip(0, 0)!.length).toBe(18);
+	});
+
+	it("announces a load once and records no history", async () => {
+		const loaded = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "video", src: "https://example.com/video.mp4" }, start: 0, length: "auto" }] }] },
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		const sources: string[] = [];
+		loaded.events.on("edit:changed", ({ source }) => sources.push(source));
+
+		await loaded.load();
+
+		expect(sources).toEqual(["load"]);
+		expect(getCommandState(loaded).history).toHaveLength(0);
+		loaded.dispose();
+	});
+
+	it("loads its matte at its media's length", async () => {
+		const loaded = new Edit({
+			timeline: {
+				tracks: [
+					{
+						clips: [
+							{ asset: { type: "video", src: "https://example.com/video.mp4", trim: 2 }, start: 0, length: "auto" },
+							{ asset: { type: "luma", src: "https://example.com/luma.mp4" }, start: 0, length: 18 }
+						]
+					}
+				]
+			},
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+
+		await loaded.load();
+
+		expect(loaded.getDocument()!.getClip(0, 1)!.length).toBe(18);
+		loaded.dispose();
+	});
+});
+
+describe("an auto-length clip added after load", () => {
+	const src = "https://example.com/added.mp4";
+	let edit: Edit;
+	let reportedDuration: jest.SpyInstance;
+
+	beforeEach(async () => {
+		// Node can't load media; every video here loads and reports 20 s
+		const { VideoPlayer } = await import("@canvas/players/video-player");
+		jest.spyOn(VideoPlayer.prototype, "load").mockResolvedValue();
+		reportedDuration = jest.spyOn(VideoPlayer.prototype, "getSourceDuration").mockReturnValue(20);
+		edit = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/image.jpg" }, start: 0, length: 2 }] }] },
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await edit.load();
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		edit.dispose();
+	});
+
+	it("takes its media's length once its player has loaded", async () => {
+		const sources: string[] = [];
+		edit.events.on("edit:changed", ({ source }) => sources.push(source));
+		const timelineUpdated = jest.fn();
+		edit.events.on("timeline:updated", timelineUpdated);
+
+		await edit.addTrack(0, { clips: [{ asset: { type: "video", src, trim: 2 }, start: 0, length: "auto" }] });
+		await edit.whenSettled();
+
+		expect(edit.getPlayerClip(0, 0)!.getLength()).toBe(18);
+		expect(edit.getResolvedClip(0, 0)!.length).toBe(18);
+		expect(edit.totalDuration).toBe(18);
+		expect(timelineUpdated).toHaveBeenCalled();
+		expect(edit.getDocumentClip(0, 0)!.length).toBe("auto");
+		expect(getCommandState(edit).history).toHaveLength(1);
+		expect(sources).toEqual(["addTrack"]);
+	});
+
+	it("gives a second clip on its src that length straight away", async () => {
+		await edit.addTrack(0, { clips: [{ asset: { type: "video", src, trim: 2 }, start: 0, length: "auto" }] });
+		await edit.whenSettled();
+		reportedDuration.mockReturnValue(null);
+
+		await edit.addClip(0, { asset: { type: "video", src }, start: 20, length: "auto" });
+
+		expect(edit.getPlayerClip(0, 1)!.getLength()).toBe(20);
+	});
+
+	it("stays at the placeholder when its player reports no duration", async () => {
+		reportedDuration.mockReturnValue(null);
+
+		await edit.addClip(0, { asset: { type: "video", src }, start: 2, length: "auto" });
+		await edit.whenSettled();
+
+		expect(edit.getPlayerClip(0, 1)!.getLength()).toBe(3);
+	});
+
+	it("takes a length its player reported on load without probing, and resolves once", async () => {
+		const probe = jest.spyOn(resolver, "probeMediaDuration").mockResolvedValue(null);
+		const loaded = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "video", src, trim: 2 }, start: 0, length: "auto" }] }] },
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		let updates = 0;
+		loaded.events.on("timeline:updated", () => {
+			updates += 1;
+		});
+
+		await loaded.load();
+
+		expect(loaded.getPlayerClip(0, 0)!.getLength()).toBe(18);
+		expect(probe).not.toHaveBeenCalled();
+		expect(updates).toBe(1);
+		loaded.dispose();
+	});
+});
+
+describe("undoing a trim of an auto-length clip", () => {
+	let edit: Edit;
+
+	beforeEach(async () => {
+		// Node can't probe media; every source here lasts 20 s
+		jest.spyOn(resolver, "probeMediaDuration").mockResolvedValue(20);
+		edit = new Edit({
+			timeline: {
+				tracks: [{ clips: [{ asset: { type: "video", src: "https://example.com/video.mp4", trim: 2 }, start: 5, length: "auto" }] }]
+			},
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await edit.load();
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		edit.dispose();
+	});
+
+	const timing = (): number[] => [edit.getPlayerClip(0, 0)!.getStart(), edit.getPlayerClip(0, 0)!.getLength()];
+
+	it("restores the measured length after a start-handle trim", async () => {
+		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
+		await edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 0, clipIndex: 0, trim: 5 }], sec(8), sec(15)));
+		expect(timing()).toEqual([8, 15]);
+
+		await edit.undo();
+
+		expect(timing()).toEqual([5, 18]);
+		expect(edit.totalDuration).toBe(23);
+	});
+
+	it("restores the measured length after an end-handle trim", async () => {
+		const { ResizeClipCommand } = await import("@core/commands/resize-clip-command");
+		await edit.executeEditCommand(new ResizeClipCommand(0, 0, sec(4)));
+		expect(timing()).toEqual([5, 4]);
+
+		await edit.undo();
+
+		expect(timing()).toEqual([5, 18]);
+		expect(edit.totalDuration).toBe(23);
 	});
 });

@@ -3,9 +3,10 @@
  */
 
 import type { Player } from "@canvas/players/player";
-import { EditEvent } from "@core/events/edit-events";
-import { calculateTimelineEnd, resolveAutoLength, resolveAutoStart, resolveEndLength } from "@core/timing/resolver";
+import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { autoLength, calculateTimelineEnd, mediaSrc, probeMediaDuration, resolveAutoStart, resolveEndLength } from "@core/timing/resolver";
 import { type Seconds, isAliasReference, sec } from "@core/timing/types";
+import type { Asset } from "@schemas";
 
 import type { Edit } from "./edit-session";
 
@@ -14,7 +15,35 @@ import type { Edit } from "./edit-session";
 export class TimingManager {
 	private cachedTimelineEnd: Seconds = sec(0);
 
-	constructor(private readonly edit: Edit) {}
+	/** Measured media durations by src, so every resolve gives an "auto" length its media's duration */
+	readonly mediaDurations = new Map<string, number>();
+
+	/** Set while load creates its players, since load resolves once they have all loaded */
+	loading = false;
+
+	private readonly offPlayerLoaded: () => void;
+
+	constructor(private readonly edit: Edit) {
+		this.offPlayerLoaded = edit.getInternalEvents().on(InternalEvent.PlayerLoaded, ({ player }) => this.recordSourceDuration(player));
+	}
+
+	dispose(): void {
+		this.offPlayerLoaded();
+	}
+
+	/** Record the duration a loaded player reports, so "auto" lengths on its src take it without a probe. */
+	private recordSourceDuration(player: Player): void {
+		const src = mediaSrc(player.clipConfiguration.asset);
+		const duration = player.getSourceDuration();
+		if (src === undefined || duration === null || this.mediaDurations.has(src)) return;
+		this.mediaDurations.set(src, duration);
+		if (this.loading) return;
+
+		const follows = (clip: Player): boolean => clip.getTimingIntent().length === "auto" && mediaSrc(clip.clipConfiguration.asset) === src;
+		if (!this.edit.getTracks().some(track => track.some(follows))) return;
+		this.edit.resolve();
+		this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });
+	}
 
 	// ─── Timeline End Cache ──────────────────────────────────────────────────
 
@@ -35,6 +64,16 @@ export class TimingManager {
 	}
 
 	// ─── Full Resolution ─────────────────────────────────────────────────────
+
+	/** An "auto" length for `asset`, probing its media the first time its src is seen. */
+	async measureAutoLength(asset: Asset): Promise<Seconds> {
+		const src = mediaSrc(asset);
+		if (src !== undefined && !this.mediaDurations.has(src)) {
+			const duration = await probeMediaDuration(src);
+			if (duration !== null && !Number.isNaN(duration)) this.mediaDurations.set(src, duration);
+		}
+		return autoLength(asset, this.mediaDurations);
+	}
 
 	/**
 	 * Resolve timing for all clips, syncing with the resolver's output.
@@ -61,7 +100,7 @@ export class TimingManager {
 
 					// Special handling for "auto" length - requires async asset loading
 					if (intent.length === "auto") {
-						resolvedLength = await resolveAutoLength(player.clipConfiguration.asset);
+						resolvedLength = await this.measureAutoLength(player.clipConfiguration.asset);
 					}
 
 					player.setResolvedTiming({ start: resolvedStart, length: resolvedLength });
