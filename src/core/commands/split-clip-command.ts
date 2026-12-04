@@ -10,7 +10,7 @@ import type { Clip } from "@schemas";
 import { isAliasReferenced } from "./alias-reference-utils";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
 
-const TIMING_PATHS = ["start", "length", "asset.trim"];
+export const TIMING_PATHS = ["start", "length", "asset.trim"];
 
 /**
  * Everything `planSplit` needs to split the clip with `clipId` at `cut`, or null when there is no such clip.

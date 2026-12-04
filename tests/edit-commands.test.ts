@@ -2510,6 +2510,309 @@ describe("undoing a trim of an auto-length clip", () => {
 	});
 });
 
+describe("Edit.trimClipToPlayhead", () => {
+	let edit: Edit;
+
+	const VIDEO = "https://example.com/video.mp4";
+	const CONTENT = "https://example.com/content.mp4";
+	const MATTE = "https://example.com/matte.mp4";
+	const FIRST_MATTE = "https://example.com/first-matte.mp4";
+
+	beforeEach(async () => {
+		edit = new Edit({
+			timeline: {
+				tracks: [
+					{ clips: [{ asset: { type: "video", src: VIDEO, trim: 1 }, start: 2, length: 6 }] },
+					{
+						clips: [
+							{ asset: { type: "image", src: "https://example.com/first.jpg" }, start: 0, length: 2 },
+							{ asset: { type: "luma", src: FIRST_MATTE }, start: 0, length: 2 },
+							{ asset: { type: "video", src: CONTENT, trim: 1 }, start: 4, length: 6 },
+							{ asset: { type: "luma", src: MATTE }, start: 4, length: 6 }
+						]
+					},
+					{ clips: [{ asset: { type: "image", src: "https://example.com/lead.jpg" }, start: 0, length: 4, alias: "lead" }] },
+					{ clips: [{ asset: { type: "image", src: "https://example.com/follower.jpg" }, start: 0, length: "alias://lead" }] }
+				]
+			},
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await edit.load();
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		edit.dispose();
+	});
+
+	const historyLength = (): number => getCommandState(edit).history.length;
+	const snapshot = (): string => JSON.stringify(edit.getDocument()!.toJSON({ includeIds: true }));
+	const clipWith = (src: string): Clip =>
+		edit
+			.getDocument()!
+			.getTracks()
+			.flatMap(track => track.clips)
+			.find(clip => (clip.asset as { src?: string }).src === src)!;
+
+	it("trims the start of a clip with its own matte, not the first matte on the track, and keeps the clip selected", async () => {
+		edit.selectClip(1, 2);
+		edit.playbackTime = 6;
+		const before = historyLength();
+		const untouched = JSON.stringify(clipWith(FIRST_MATTE));
+
+		await edit.trimClipToPlayhead(1, 2, "start");
+
+		expect(historyLength()).toBe(before + 1);
+		expect(clipWith(CONTENT)).toMatchObject({ start: 6, length: 4, asset: { trim: 3 } });
+		expect(clipWith(MATTE)).toMatchObject({ start: 6, length: 4, asset: { trim: 2 } });
+		expect(JSON.stringify(clipWith(FIRST_MATTE))).toBe(untouched);
+		const selected = edit.getSelectedClipInfo()!;
+		expect(edit.getClip(selected.trackIndex, selected.clipIndex)?.asset).toMatchObject({ src: CONTENT });
+
+		await edit.undo();
+		expect(clipWith(CONTENT)).toMatchObject({ start: 4, length: 6, asset: { trim: 1 } });
+		expect(clipWith(MATTE)).toMatchObject({ start: 4, length: 6 });
+		expect(clipWith(MATTE).asset).not.toHaveProperty("trim");
+	});
+
+	describe("a clip and its matte", () => {
+		const orders = ["content first", "matte first"];
+
+		// Replaces the shared edit with one track holding the pair; resolves with the content clip's index
+		const loadPair = async (order: string): Promise<number> => {
+			const content = { asset: { type: "image", src: "https://example.com/content.jpg" }, start: 40, length: 6 } as Clip;
+			const matte = { asset: { type: "luma", src: MATTE }, start: 40, length: 6 } as Clip;
+			edit.dispose();
+			edit = new Edit({
+				timeline: { tracks: [{ clips: order === "content first" ? [content, matte] : [matte, content] }] },
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			await edit.load();
+			edit.playbackTime = 43;
+			return order === "content first" ? 0 : 1;
+		};
+
+		it.each(orders)("leaves the clip, not its matte, selected after a start trim is undone (%s)", async order => {
+			const index = await loadPair(order);
+			edit.selectClip(0, index);
+			await edit.trimClipToPlayhead(0, index, "start");
+
+			await edit.undo();
+
+			const selected = edit.getSelectedClipInfo()!;
+			expect(edit.getClip(selected.trackIndex, selected.clipIndex)?.asset?.type).toBe("image");
+		});
+
+		it.each(orders)("undoes a start trim and an earlier edit back to the original document (%s)", async order => {
+			const index = await loadPair(order);
+			const before = snapshot();
+			const id = edit.getDocument()!.getClipId(0, index)!;
+			const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
+			const initial = config();
+			edit.updateClipInDocument(id, { scale: 0.5 });
+			edit.resolveClip(id);
+			edit.commitClipUpdate(id, initial, config());
+			await edit.trimClipToPlayhead(0, index, "start");
+
+			await edit.undo();
+			await edit.undo();
+
+			expect(snapshot()).toBe(before);
+		});
+	});
+
+	it("trims the end of a clip with its matte as one step, and redoes it", async () => {
+		edit.playbackTime = 7;
+		const before = historyLength();
+		const untouched = JSON.stringify(clipWith(FIRST_MATTE));
+
+		await edit.trimClipToPlayhead(1, 2, "end");
+
+		expect(historyLength()).toBe(before + 1);
+		expect(clipWith(CONTENT)).toMatchObject({ start: 4, length: 3 });
+		expect(clipWith(MATTE)).toMatchObject({ start: 4, length: 3 });
+		expect(JSON.stringify(clipWith(FIRST_MATTE))).toBe(untouched);
+
+		await edit.undo();
+		expect(clipWith(CONTENT)).toMatchObject({ start: 4, length: 6 });
+		expect(clipWith(MATTE)).toMatchObject({ start: 4, length: 6 });
+
+		await edit.redo();
+		expect(clipWith(CONTENT)).toMatchObject({ start: 4, length: 3 });
+		expect(clipWith(MATTE)).toMatchObject({ start: 4, length: 3 });
+	});
+
+	it("rolls the clip back when its matte can't be trimmed", async () => {
+		const { ResizeClipCommand } = await import("@core/commands/resize-clip-command");
+		const { execute } = ResizeClipCommand.prototype;
+		let calls = 0;
+		jest.spyOn(ResizeClipCommand.prototype, "execute").mockImplementation(function run(this: InstanceType<typeof ResizeClipCommand>, context) {
+			calls += 1;
+			if (calls === 2) throw new Error("matte failed");
+			return execute.call(this, context);
+		});
+		edit.playbackTime = 7;
+		const before = snapshot();
+		const history = historyLength();
+
+		await expect(edit.trimClipToPlayhead(1, 2, "end")).rejects.toThrow("matte failed");
+
+		expect(snapshot()).toBe(before);
+		expect(historyLength()).toBe(history);
+	});
+
+	it.each<[string, (target: Edit) => unknown, [number, number, "start" | "end"], number, string]>([
+		["the playhead is before the clip", () => undefined, [0, 0, "start"], 1, "Move the playhead inside the clip"],
+		["the playhead is less than a frame inside the start", () => undefined, [0, 0, "end"], 2.01, "Move the playhead inside the clip"],
+		[
+			"its length is an alias",
+			target => target.getDocument()!.updateClip(0, 0, { length: "alias://lead" }),
+			[0, 0, "end"],
+			4,
+			"This clip's timing is linked, so it can't be trimmed"
+		],
+		[
+			"its start is an alias, whatever the playhead",
+			target => target.getDocument()!.updateClip(0, 0, { start: "alias://lead" }),
+			[0, 0, "start"],
+			1,
+			"This clip's timing is linked, so it can't be trimmed"
+		],
+		[
+			"a merge field sets its matte's start, whatever the playhead",
+			target =>
+				target.getDocument()!.setClipBinding(target.getDocument()!.getClipId(1, 3)!, "start", { placeholder: "{{ START }}", resolvedValue: "4" }),
+			[1, 2, "end"],
+			12,
+			"This clip's timing is linked, so it can't be trimmed"
+		],
+		[
+			"a merge field sets its in-point",
+			target =>
+				target.getDocument()!.setClipBinding(target.getDocument()!.getClipId(0, 0)!, "asset.trim", { placeholder: "{{ TRIM }}", resolvedValue: "1" }),
+			[0, 0, "start"],
+			4,
+			"This clip's timing is linked, so it can't be trimmed"
+		],
+		[
+			"a merge field sets its matte's length",
+			target =>
+				target.getDocument()!.setClipBinding(target.getDocument()!.getClipId(1, 3)!, "length", { placeholder: "{{ LEN }}", resolvedValue: "6" }),
+			[1, 2, "end"],
+			7,
+			"This clip's timing is linked, so it can't be trimmed"
+		]
+	])("refuses without recording history when %s", async (_, setup, [trackIdx, clipIdx, edge], playhead, message) => {
+		setup(edit);
+		edit.playbackTime = playhead;
+		const before = snapshot();
+		const history = historyLength();
+
+		await expect(edit.trimClipToPlayhead(trackIdx, clipIdx, edge)).resolves.toEqual({ status: "noop", message });
+
+		expect(snapshot()).toBe(before);
+		expect(historyLength()).toBe(history);
+	});
+
+	it("accepts a playhead exactly one frame inside the clip", async () => {
+		edit.playbackTime = 2 + 1 / edit.getOutputFps();
+
+		const result = await edit.trimClipToPlayhead(0, 0, "end");
+
+		expect(result.status).toBe("success");
+	});
+
+	it("lets clips timed to its alias follow the edge", async () => {
+		edit.playbackTime = 2;
+
+		await edit.trimClipToPlayhead(2, 0, "end");
+		expect(edit.getPlayerClip(3, 0)!.getLength()).toBe(2);
+
+		await edit.undo();
+		expect(edit.getPlayerClip(3, 0)!.getLength()).toBe(4);
+	});
+
+	it.each<["start" | "end", object]>([
+		["start", { start: 9, length: 14, asset: { trim: 6 } }],
+		["end", { start: 5, length: 4 }]
+	])("stores numbers for an auto length when trimming the %s, and restores its media's length on undo", async (edge, stored) => {
+		jest.spyOn(resolver, "probeMediaDuration").mockResolvedValue(20);
+		const auto = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "video", src: VIDEO, trim: 2 }, start: 5, length: "auto" }] }] },
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await auto.load();
+
+		auto.playbackTime = 9;
+		await auto.trimClipToPlayhead(0, 0, edge);
+		expect(auto.getDocument()!.getClip(0, 0)).toMatchObject(stored);
+
+		await auto.undo();
+		expect(auto.getDocument()!.getClip(0, 0)).toMatchObject({ start: 5, length: "auto", asset: { trim: 2 } });
+		expect(auto.getPlayerClip(0, 0)!.getLength()).toBe(18);
+		expect(auto.totalDuration).toBe(23);
+		auto.dispose();
+	});
+
+	it.each<["start" | "end", number]>([
+		["start", 5],
+		["end", 3]
+	])("stores a number for an end length when trimming the %s, and restores it on undo", async (edge, length) => {
+		const ending = new Edit({
+			timeline: {
+				tracks: [
+					{ clips: [{ asset: { type: "image", src: "https://example.com/bed.jpg" }, start: 0, length: 10 }] },
+					{ clips: [{ asset: { type: "image", src: "https://example.com/tail.jpg" }, start: 2, length: "end" }] }
+				]
+			},
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await ending.load();
+
+		ending.playbackTime = 5;
+		await ending.trimClipToPlayhead(1, 0, edge);
+		expect(ending.getDocument()!.getClip(1, 0)).toMatchObject({ length });
+
+		await ending.undo();
+		expect(ending.getDocument()!.getClip(1, 0)).toMatchObject({ start: 2, length: "end" });
+		expect(ending.getPlayerClip(1, 0)!.getLength()).toBe(8);
+		ending.dispose();
+	});
+
+	it.each<["start" | "end"]>([["start"], ["end"]])("trims the %s once when a repeat call is queued behind a busy command", async edge => {
+		let release!: () => void;
+		const gate = new Promise<void>(resolve => {
+			release = resolve;
+		});
+		const busy: EditCommand = {
+			name: "busy",
+			execute: async () => {
+				await gate;
+				return CommandNoop("held");
+			}
+		};
+		const held = edit.executeEditCommand(busy);
+		edit.playbackTime = 4;
+		const before = historyLength();
+
+		const first = edit.trimClipToPlayhead(0, 0, edge);
+		const second = edit.trimClipToPlayhead(0, 0, edge);
+		release();
+		await held;
+
+		await expect(first).resolves.toMatchObject({ status: "success" });
+		await expect(second).resolves.toEqual({ status: "noop", message: "Move the playhead inside the clip" });
+		expect(historyLength()).toBe(before + 1);
+		expect(edit.getClip(0, 0)).toMatchObject(
+			edge === "start" ? { start: 4, length: 4, asset: { trim: 3 } } : { start: 2, length: 2, asset: { trim: 1 } }
+		);
+	});
+
+	it("reports a missing clip", async () => {
+		await expect(edit.trimClipToPlayhead(9, 0, "start")).resolves.toEqual({ status: "noop", message: "No clip at track 9, index 0" });
+	});
+});
+
 describe("SplitClipCommand", () => {
 	let edit: Edit;
 

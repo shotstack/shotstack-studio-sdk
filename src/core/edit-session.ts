@@ -22,11 +22,13 @@ import { SetOutputResolutionCommand } from "@core/commands/set-output-resolution
 import { SetOutputSizeCommand } from "@core/commands/set-output-size-command";
 import { SetTimelineBackgroundCommand } from "@core/commands/set-timeline-background-command";
 import { SetUpdatedClipCommand } from "@core/commands/set-updated-clip-command";
-import { SplitClipCommand, readSplitInput } from "@core/commands/split-clip-command";
+import { SplitClipCommand, TIMING_PATHS, readSplitInput } from "@core/commands/split-clip-command";
+import { TrimClipEndCommand } from "@core/commands/trim-clip-end-command";
+import { TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import { type TimingUpdateParams, UpdateClipTimingCommand } from "@core/commands/update-clip-timing-command";
 import { UpdateTextContentCommand } from "@core/commands/update-text-content-command";
 import type { MergeFieldBinding } from "@core/edit-document";
-import { planSplit } from "@core/editing/split-plan";
+import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
 import { parseFontFamily } from "@core/fonts/font-config";
@@ -1237,6 +1239,61 @@ export class Edit {
 		if (!input) return `No clip at track ${trackIdx}, index ${clipIdx}`;
 		const plan = planSplit(input);
 		return "refused" in plan ? plan.refused : null;
+	}
+
+	/**
+	 * @internal Trim the start or end of the clip at `(trackIdx, clipIdx)` to the playhead, along with its
+	 * attached luma matte, as one undo step.
+	 *
+	 * Resolves with the command outcome: `success` when the clip was trimmed, or `noop` (with a `message`
+	 * saying why) when the playhead isn't inside the clip or its timing is linked to an alias or merge field.
+	 */
+	public trimClipToPlayhead(trackIdx: number, clipIdx: number, edge: "start" | "end"): Promise<CommandResult> {
+		const clipId = this.document.getClipId(trackIdx, clipIdx);
+		if (!clipId) return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
+
+		const playhead = sec(this.playbackTime);
+		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
+		return this.commandQueue.enqueue(async () => {
+			const plan = this.planTrimToPlayhead(clipId, edge, playhead);
+			if ("refused" in plan) return CommandNoop(plan.refused);
+
+			const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
+			this.handleCommandResult(plan.command, result);
+			return result;
+		});
+	}
+
+	private planTrimToPlayhead(clipId: string, edge: "start" | "end", playhead: Seconds): { command: EditCommand } | { refused: string } {
+		const found = this.document.getClipById(clipId);
+		const player = this.getPlayerByClipId(clipId);
+		if (!found || !player) return { refused: `No clip with id ${clipId}` };
+
+		const luma = findLumaForContent(this.tracks[found.trackIndex], player, lumaClipId => this.getContentClipIdForLuma(lumaClipId));
+		const linked = [player, luma].some(clip => clip?.clipId && this.hasLinkedTiming(clip.clipId));
+		if (linked) return { refused: "This clip's timing is linked, so it can't be trimmed" };
+
+		const start = player.getStart();
+		if (!isInsideClip(start, player.getLength(), playhead, 1 / this.getOutputFps())) return { refused: "Move the playhead inside the clip" };
+
+		if (edge === "end") {
+			const clipIds = [clipId, luma?.clipId ?? []].flat();
+			return { command: new TrimClipEndCommand(clipIds, sec(playhead - start)) };
+		}
+
+		// The matte goes first so the clip is the last one a move selects
+		const targets = [luma, player].flatMap(clip => {
+			const at = clip && this.findClipIndices(clip);
+			return clip && at ? [{ ...at, trim: clip.getStartTrim(playhead - clip.getStart())?.trim }] : [];
+		});
+		return { command: new TrimClipStartCommand(targets, playhead, sec(start + player.getLength() - playhead), clipId) };
+	}
+
+	private hasLinkedTiming(clipId: string): boolean {
+		const clip = this.document.getClipById(clipId)?.clip;
+		return (
+			!clip || isAliasReference(clip.start) || isAliasReference(clip.length) || TIMING_PATHS.some(path => this.document.getClipBinding(clipId, path))
+		);
 	}
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {

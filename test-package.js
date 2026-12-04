@@ -70,7 +70,8 @@ const CONTRACT = {
 			"pruneUnusedFonts(",
 			"getClipGenerationState(",
 			"getGenerationStatus(",
-			"getSplitRefusal("
+			"getSplitRefusal(",
+			"trimClipToPlayhead("
 		]
 	},
 	dtsForbiddenTokens: [
