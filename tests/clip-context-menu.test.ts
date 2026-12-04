@@ -11,6 +11,7 @@
  *   - Delete item is enabled when Edit.canDeleteClip returns true
  *   - Delete item is disabled (with explanatory title) when canDeleteClip returns false
  *   - Clicking enabled Delete invokes edit.deleteClip and closes the menu
+ *   - Split sits before Delete, carries the split refusal as its title, and splits at the playhead it opened with
  *   - Escape, outside click, scroll, and resize all close the menu
  *   - showAt() toggles the menu when called for the same clip twice
  *   - showAt() switches the menu when called for a different clip
@@ -35,10 +36,13 @@ import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-function createMockEdit(canDelete = true) {
+function createMockEdit(canDelete = true, splitRefusal: string | null = null) {
 	return {
 		canDeleteClip: jest.fn(() => canDelete),
-		deleteClip: jest.fn().mockResolvedValue(undefined)
+		deleteClip: jest.fn().mockResolvedValue(undefined),
+		getSplitRefusal: jest.fn(() => splitRefusal),
+		splitClip: jest.fn().mockResolvedValue({ status: "success" }),
+		playbackTime: 4.2
 	};
 }
 
@@ -54,8 +58,8 @@ function createClipEl(trackIndex: number, clipIndex: number): HTMLDivElement {
 	return el;
 }
 
-function setup(canDelete = true) {
-	const mockEdit = createMockEdit(canDelete);
+function setup(canDelete = true, splitRefusal: string | null = null) {
+	const mockEdit = createMockEdit(canDelete, splitRefusal);
 	const tracksContainer = document.createElement("div");
 	tracksContainer.className = "ss-tracks";
 	document.body.appendChild(tracksContainer);
@@ -68,7 +72,8 @@ function setup(canDelete = true) {
 		mockEdit,
 		tracksContainer,
 		getMenuEl: () => document.querySelector<HTMLDivElement>(".ss-clip-context-menu"),
-		getDeleteItem: () => document.querySelector<HTMLButtonElement>(".ss-clip-context-menu [data-action='delete']")
+		getDeleteItem: () => document.querySelector<HTMLButtonElement>(".ss-clip-context-menu [data-action='delete']"),
+		getSplitItem: () => document.querySelector<HTMLButtonElement>(".ss-clip-context-menu [data-action='split']")
 	};
 }
 
@@ -183,15 +188,56 @@ describe("ClipContextMenu", () => {
 		});
 
 		it("includes a Delete label and a Del shortcut hint", () => {
-			const { tracksContainer, getMenuEl } = setup();
+			const { tracksContainer, getDeleteItem } = setup();
 			const clip = createClipEl(0, 0);
 			tracksContainer.appendChild(clip);
 
 			rightClick(clip);
 
-			const menuEl = getMenuEl()!;
-			expect(menuEl.querySelector(".ss-clip-context-menu-label")?.textContent).toBe("Delete");
-			expect(menuEl.querySelector(".ss-clip-context-menu-shortcut")?.textContent).toBe("Del");
+			const item = getDeleteItem()!;
+			expect(item.querySelector(".ss-clip-context-menu-label")?.textContent).toBe("Delete");
+			expect(item.querySelector(".ss-clip-context-menu-shortcut")?.textContent).toBe("Del");
+		});
+	});
+
+	describe("split item", () => {
+		it("comes before Delete with a Split label and no shortcut hint", () => {
+			const { tracksContainer, getMenuEl, getSplitItem, mockEdit } = setup();
+			const clip = createClipEl(0, 0);
+			tracksContainer.appendChild(clip);
+
+			rightClick(clip);
+
+			const actions = [...getMenuEl()!.querySelectorAll<HTMLElement>("[data-action]")].map(item => item.dataset["action"]);
+			expect(actions).toEqual(["split", "delete"]);
+			expect(getSplitItem()!.disabled).toBe(false);
+			expect(getSplitItem()!.querySelector(".ss-clip-context-menu-label")?.textContent).toBe("Split");
+			expect(getSplitItem()!.querySelector(".ss-clip-context-menu-shortcut")).toBeNull();
+			expect(mockEdit.getSplitRefusal).toHaveBeenCalledWith(0, 0, 4.2);
+		});
+
+		it("is disabled with the refusal as its tooltip", () => {
+			const { tracksContainer, getSplitItem } = setup(true, "Move the playhead inside the clip");
+			const clip = createClipEl(0, 0);
+			tracksContainer.appendChild(clip);
+
+			rightClick(clip);
+
+			expect(getSplitItem()!.disabled).toBe(true);
+			expect(getSplitItem()!.title).toBe("Move the playhead inside the clip");
+		});
+
+		it("splits the right-clicked clip where the playhead was when the menu opened, not where playback has moved it, and closes the menu", () => {
+			const { tracksContainer, mockEdit, getSplitItem, getMenuEl } = setup();
+			const clip = createClipEl(3, 7);
+			tracksContainer.appendChild(clip);
+
+			rightClick(clip);
+			mockEdit.playbackTime = 6.5;
+			getSplitItem()!.click();
+
+			expect(mockEdit.splitClip).toHaveBeenCalledWith(3, 7, 4.2);
+			expect(getMenuEl()).toBeNull();
 		});
 	});
 

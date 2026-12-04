@@ -72,28 +72,42 @@ export class ClipContextMenu {
 		this.hide();
 
 		const canDelete = this.edit.canDeleteClip(trackIndex, clipIndex);
+		// Read once: playback keeps moving while the menu is open, and the split must land where its state was checked
+		const splitTime = this.edit.playbackTime;
+		const splitRefusal = this.edit.getSplitRefusal(trackIndex, clipIndex, splitTime);
 
 		const menu = document.createElement("div");
 		menu.className = "ss-clip-context-menu";
 		menu.setAttribute("role", "menu");
 
-		const deleteBtn = document.createElement("button");
-		deleteBtn.type = "button";
-		deleteBtn.className = "ss-clip-context-menu-item ss-clip-context-menu-item--danger";
-		deleteBtn.setAttribute("role", "menuitem");
-		deleteBtn.dataset["action"] = "delete";
-		deleteBtn.disabled = !canDelete;
-		if (!canDelete) deleteBtn.title = DELETE_DISABLED_REASON;
-		deleteBtn.innerHTML = `<svg class="ss-clip-context-menu-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${TOOLBAR_ICONS.trash}</svg><span class="ss-clip-context-menu-label">Delete</span><span class="ss-clip-context-menu-shortcut">Del</span>`;
-
-		deleteBtn.addEventListener("click", () => {
-			this.hide();
-			this.edit.deleteClip(trackIndex, clipIndex).catch(err => {
-				console.warn("[shotstack-studio:clip-context-menu] deleteClip failed", err);
+		const item = (action: string, label: string, icon: string, refusal: string | null, run: () => Promise<unknown>): HTMLButtonElement => {
+			const button = document.createElement("button");
+			button.type = "button";
+			button.className = "ss-clip-context-menu-item";
+			button.setAttribute("role", "menuitem");
+			button.dataset["action"] = action;
+			button.disabled = refusal !== null;
+			if (refusal) button.title = refusal;
+			button.innerHTML = `<svg class="ss-clip-context-menu-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span class="ss-clip-context-menu-label">${label}</span>`;
+			button.addEventListener("click", () => {
+				this.hide();
+				run().catch(err => {
+					console.warn(`[shotstack-studio:clip-context-menu] ${action}Clip failed`, err);
+				});
 			});
-		});
+			return button;
+		};
 
-		menu.appendChild(deleteBtn);
+		const deleteBtn = item("delete", "Delete", TOOLBAR_ICONS.trash, canDelete ? null : DELETE_DISABLED_REASON, () =>
+			this.edit.deleteClip(trackIndex, clipIndex)
+		);
+		deleteBtn.classList.add("ss-clip-context-menu-item--danger");
+		deleteBtn.insertAdjacentHTML("beforeend", '<span class="ss-clip-context-menu-shortcut">Del</span>');
+
+		menu.append(
+			item("split", "Split", TOOLBAR_ICONS.scissors, splitRefusal, () => this.edit.splitClip(trackIndex, clipIndex, splitTime)),
+			deleteBtn
+		);
 		document.body.appendChild(menu);
 		this.open = { menu, trackIndex, clipIndex };
 
