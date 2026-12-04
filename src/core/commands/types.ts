@@ -1,6 +1,7 @@
 import type { Player } from "@canvas/players/player";
 import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
 import type { EditEventMap, EditEventName } from "@core/events/edit-events";
+import type { ClipGenerationState } from "@core/generation/asset-generator";
 import type { MergeFieldService } from "@core/merge";
 import type { ResolutionContext } from "@core/timing/types";
 import type { Clip, Destination, ResolvedClip, ResolvedEdit } from "@schemas";
@@ -153,5 +154,7 @@ export type CommandContext = {
 		setLumaContentRelationship(lumaClipId: string, contentClipId: string): void;
 		clearLumaContentRelationship(lumaClipId: string): void;
 		getLumaContentRelationship(lumaClipId: string): string | undefined;
+		getLumaClipIdForContent(contentClipId: string): string | null;
+		getClipGenerationState(clipId: string): ClipGenerationState | undefined;
 	};
 };

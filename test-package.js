@@ -69,7 +69,8 @@ const CONTRACT = {
 			"getGenerationModels(",
 			"pruneUnusedFonts(",
 			"getClipGenerationState(",
-			"getGenerationStatus("
+			"getGenerationStatus(",
+			"getSplitRefusal("
 		]
 	},
 	dtsForbiddenTokens: [
@@ -154,7 +155,9 @@ const CONTRACT = {
 				"load(): Promise<void>;",
 				"registerAssetGenerator(handler: AssetGeneratorHandler, options?: AssetGeneratorOptions): void;",
 				"generateClip(clipId: string): Promise<void>;",
-				"getPendingCaptures(): PendingCaptures;"
+				"getPendingCaptures(): PendingCaptures;",
+				"splitClip(trackIdx: number, clipIdx: number, time?: number): Promise<CommandResult>;",
+				"canSplitClip(trackIdx: number, clipIdx: number, time?: number): boolean;"
 			]
 		},
 		{ className: "Canvas", tokens: ["load(): Promise<void>;"] },

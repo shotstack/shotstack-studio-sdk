@@ -2284,3 +2284,248 @@ describe("undoing a trim of an auto-length clip", () => {
 		expect(edit.totalDuration).toBe(23);
 	});
 });
+
+describe("SplitClipCommand", () => {
+	let edit: Edit;
+
+	beforeEach(async () => {
+		edit = new Edit({
+			timeline: {
+				tracks: [
+					{
+						clips: [
+							{
+								asset: { type: "video", src: "https://example.com/video.mp4", trim: 2, speed: 2 },
+								start: 5,
+								length: 6,
+								transition: { in: "fade", out: "fade" }
+							},
+							{ asset: { type: "luma", src: "https://example.com/luma.mp4" }, start: 5, length: 6 },
+							{ asset: { type: "image", src: "https://example.com/after.jpg" }, start: "auto", length: 2 }
+						]
+					},
+					{ clips: [{ asset: { type: "image", src: "{{ IMG }}" }, start: 0, length: 4, alias: "photo" }] }
+				]
+			},
+			merge: [{ find: "IMG", replace: "https://example.com/image.jpg" }],
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await edit.load();
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		edit.dispose();
+	});
+
+	const snapshot = (): string => JSON.stringify(edit.getDocument()!.toJSON({ includeIds: true }));
+	const idAt = (trackIdx: number, clipIdx: number): string => edit.getDocument()!.getClipId(trackIdx, clipIdx)!;
+
+	it("splits a clip and its luma at the playhead as one undo step", async () => {
+		edit.playbackTime = 8;
+		const historyBefore = getCommandState(edit).history.length;
+
+		const result = await edit.splitClip(0, 0);
+
+		expect(result.status).toBe("success");
+		expect(getCommandState(edit).history).toHaveLength(historyBefore + 1);
+		const [first, second, lumaFirst, lumaSecond, after] = edit.getDocument()!.getClipsInTrack(0);
+		expect(first).toMatchObject({ start: 5, length: 3, asset: { type: "video", trim: 2 }, transition: { in: "fade" } });
+		expect(first.transition).not.toHaveProperty("out");
+		expect(second).toMatchObject({ start: 8, length: 3, asset: { type: "video", trim: 5 }, transition: { out: "fade" } });
+		expect(second.transition).not.toHaveProperty("in");
+		expect(lumaFirst).toMatchObject({ start: 5, length: 3, asset: { type: "luma" } });
+		expect(lumaSecond).toMatchObject({ start: 8, length: 3, asset: { type: "luma", trim: 3 } });
+		expect(after).toMatchObject({ start: "auto" });
+		expect(edit.getContentClipIdForLuma(idAt(0, 3))).toBe(idAt(0, 1));
+	});
+
+	it("splits inside a fade in, keeping the in on the first half and the out on the second", async () => {
+		await expect(edit.splitClip(0, 0, 5.5)).resolves.toEqual({ status: "success" });
+
+		const [first, second] = edit.getDocument()!.getClipsInTrack(0);
+		expect(first.transition).toStrictEqual({ in: "fade" });
+		expect(second.transition).toStrictEqual({ out: "fade" });
+	});
+
+	it("pairs each luma half with its own content half on the timeline", async () => {
+		const { TimelineStateManager } = await import("@timeline/timeline-state");
+		await edit.splitClip(0, 0, 8);
+
+		const state = new TimelineStateManager(edit);
+
+		expect(state.findAttachedLuma(0, 0)).toEqual({ trackIndex: 0, clipIndex: 2 });
+		expect(state.findAttachedLuma(0, 1)).toEqual({ trackIndex: 0, clipIndex: 3 });
+	});
+
+	it("undoes to the original document and redoes with the same ids", async () => {
+		const before = snapshot();
+		await edit.splitClip(0, 0, 8);
+		const after = snapshot();
+		const secondId = idAt(0, 1);
+
+		await edit.undo();
+		expect(snapshot()).toBe(before);
+		expect(edit.getLumaClipIdForContent(secondId)).toBeNull();
+
+		await edit.redo();
+		expect(idAt(0, 1)).toBe(secondId);
+		expect(snapshot()).toBe(after);
+		expect(edit.getContentClipIdForLuma(idAt(0, 3))).toBe(secondId);
+	});
+
+	it("keeps the following auto-start clip in place and the duration unchanged", async () => {
+		const duration = edit.totalDuration;
+
+		await edit.splitClip(0, 0, 8);
+
+		expect(edit.getClip(0, 4)).toMatchObject({ start: 11, length: 2 });
+		expect(edit.totalDuration).toBe(duration);
+	});
+
+	it("keeps an auto-start clip's halves joined when an earlier clip shortens", async () => {
+		const auto = new Edit({
+			timeline: {
+				tracks: [
+					{
+						clips: [
+							{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 4 },
+							{ asset: { type: "image", src: "https://example.com/b.jpg" }, start: "auto", length: 4 },
+							{ asset: { type: "image", src: "https://example.com/c.jpg" }, start: "auto", length: 2 }
+						]
+					}
+				]
+			},
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await auto.load();
+		const timing = (): number[][] => auto.getTracks()[0].map(player => [player.getStart(), player.getEnd()]);
+
+		await auto.splitClip(0, 1, 6);
+		await auto.updateClip(0, 0, { length: 3 });
+
+		expect(timing()).toEqual([
+			[0, 3],
+			[3, 5],
+			[5, 7],
+			[7, 9]
+		]);
+		auto.dispose();
+	});
+
+	it.each([6, 10])("splits at %ss, where a fade's window ends", async time => {
+		expect(edit.canSplitClip(0, 0, time)).toBe(true);
+		await expect(edit.splitClip(0, 0, time)).resolves.toEqual({ status: "success" });
+	});
+
+	it("copies merge bindings to the second half, but not the alias", async () => {
+		await edit.splitClip(1, 0, 1);
+
+		const [first, second] = edit.getDocument()!.toJSON().timeline.tracks[1].clips;
+		expect(first).toMatchObject({ alias: "photo", start: 0, length: 1, asset: { src: "{{ IMG }}" } });
+		expect(second).toMatchObject({ start: 1, length: 3, asset: { src: "{{ IMG }}" } });
+		expect(second).not.toHaveProperty("alias");
+		expect(edit.getDocument()!.getClipBindings(idAt(1, 1))?.get("asset.src")).toEqual({
+			placeholder: "{{ IMG }}",
+			resolvedValue: "https://example.com/image.jpg"
+		});
+	});
+
+	it("gives an auto-length second half, and the clip undo restores, their media's length", async () => {
+		jest.spyOn(resolver, "probeMediaDuration").mockResolvedValue(20);
+		const auto = new Edit({
+			timeline: {
+				tracks: [
+					{
+						clips: [
+							{ asset: { type: "video", src: "https://example.com/video.mp4", trim: 2 }, start: 5, length: "auto" },
+							{ asset: { type: "image", src: "https://example.com/after.jpg" }, start: "auto", length: 2 }
+						]
+					}
+				]
+			},
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		await auto.load();
+		const timing = (): number[][] => auto.getTracks()[0].map(player => [player.getStart(), player.getLength()]);
+
+		await auto.splitClip(0, 0, 8);
+		expect(timing()).toEqual([
+			[5, 3],
+			[8, 15],
+			[23, 2]
+		]);
+
+		await auto.undo();
+		expect(timing()).toEqual([
+			[5, 18],
+			[23, 2]
+		]);
+		expect(auto.totalDuration).toBe(25);
+		auto.dispose();
+	});
+
+	it("redoes with the same ids, so selection and merge bindings follow the halves", async () => {
+		edit.selectClip(1, 0);
+		await edit.splitClip(1, 0, 1);
+		const ids = [idAt(1, 0), idAt(1, 1)];
+		expect(edit.getSelectedClipInfo()).toMatchObject({ trackIndex: 1, clipIndex: 0 });
+
+		edit.selectClip(1, 1);
+		await edit.undo();
+		expect(edit.getSelectedClipInfo()).toBeNull();
+
+		await edit.redo();
+		expect([idAt(1, 0), idAt(1, 1)]).toEqual(ids);
+		expect(edit.getDocument()!.toJSON().timeline.tracks[1].clips[1]).toMatchObject({ start: 1, length: 3, asset: { src: "{{ IMG }}" } });
+		expect(edit.getDocument()!.getClipBindings(ids[1])?.get("asset.src")).toMatchObject({ placeholder: "{{ IMG }}" });
+		expect(edit.getSelectedClipInfo()).toBeNull();
+	});
+
+	it.each<[string, (target: Edit) => unknown, [number, number, number], string]>([
+		["the playhead is outside the clip", () => undefined, [0, 0, 2], "Move the playhead inside the clip"],
+		["the time is not a number", () => undefined, [1, 0, Number.NaN], "Move the playhead inside the clip"],
+		["the clip is a luma", () => undefined, [0, 1, 8], "This clip type can't be split"],
+		[
+			"another clip starts at its alias",
+			target => target.getDocument()!.updateClip(0, 2, { start: "alias://photo" }),
+			[1, 0, 1],
+			"Another clip is linked to this one"
+		],
+		[
+			"another clip starts at its luma's alias",
+			target => {
+				target.getDocument()!.updateClip(0, 1, { alias: "matte" });
+				target.getDocument()!.updateClip(0, 2, { start: "alias://matte" });
+			},
+			[0, 0, 8],
+			"Another clip is linked to this one"
+		],
+		[
+			"it is generating",
+			target => jest.spyOn(target, "getClipGenerationState").mockReturnValue({ status: "generating" }),
+			[1, 0, 1],
+			"Wait for the clip to finish generating"
+		],
+		[
+			"a merge field sets its start",
+			target =>
+				target.getDocument()!.setClipBinding(target.getDocument()!.getClipId(1, 0)!, "start", { placeholder: "{{ START }}", resolvedValue: "0" }),
+			[1, 0, 1],
+			"This clip's timing is linked, so it can't be split"
+		]
+	])("refuses without recording history when %s", async (_, setup, [trackIdx, clipIdx, time], message) => {
+		setup(edit);
+		const historyBefore = getCommandState(edit).history.length;
+
+		expect(edit.canSplitClip(trackIdx, clipIdx, time)).toBe(false);
+		expect(edit.getSplitRefusal(trackIdx, clipIdx, time)).toBe(message);
+		await expect(edit.splitClip(trackIdx, clipIdx, time)).resolves.toEqual({ status: "noop", message });
+		expect(getCommandState(edit).history).toHaveLength(historyBefore);
+	});
+
+	it("reports a splittable clip", () => {
+		expect(edit.canSplitClip(1, 0, 1)).toBe(true);
+		expect(edit.getSplitRefusal(1, 0, 1)).toBeNull();
+	});
+});

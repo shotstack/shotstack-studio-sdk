@@ -22,9 +22,11 @@ import { SetOutputResolutionCommand } from "@core/commands/set-output-resolution
 import { SetOutputSizeCommand } from "@core/commands/set-output-size-command";
 import { SetTimelineBackgroundCommand } from "@core/commands/set-timeline-background-command";
 import { SetUpdatedClipCommand } from "@core/commands/set-updated-clip-command";
+import { SplitClipCommand, readSplitInput } from "@core/commands/split-clip-command";
 import { type TimingUpdateParams, UpdateClipTimingCommand } from "@core/commands/update-clip-timing-command";
 import { UpdateTextContentCommand } from "@core/commands/update-text-content-command";
 import type { MergeFieldBinding } from "@core/edit-document";
+import { planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
 import { parseFontFamily } from "@core/fonts/font-config";
@@ -1203,6 +1205,38 @@ export class Edit {
 		// No luma attachment or deleting a luma directly - just delete the clip
 		const command = new DeleteClipCommand(trackIdx, clipIdx);
 		return this.executeCommand(command);
+	}
+
+	/**
+	 * Split the clip at `(trackIdx, clipIdx)` in two at `time`, in timeline seconds (the playhead by
+	 * default). An attached luma matte splits with it, and one undo reverses the whole split.
+	 *
+	 * Resolves with the command outcome: `success` when the clip was split, or `noop` (with a `message`
+	 * saying why) when it can't be split there.
+	 */
+	public splitClip(trackIdx: number, clipIdx: number, time: number = this.playbackTime): Promise<CommandResult> {
+		const clipId = this.document.getClipId(trackIdx, clipIdx);
+		if (!clipId) return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
+		return this.executeCommand(new SplitClipCommand(clipId, sec(time)));
+	}
+
+	/**
+	 * Whether the clip at `(trackIdx, clipIdx)` can be split at `time` (the playhead by default).
+	 */
+	public canSplitClip(trackIdx: number, clipIdx: number, time: number = this.playbackTime): boolean {
+		return this.getSplitRefusal(trackIdx, clipIdx, time) === null;
+	}
+
+	/**
+	 * Why the clip can't be split at `time`, or null when it can.
+	 * @internal
+	 */
+	public getSplitRefusal(trackIdx: number, clipIdx: number, time: number = this.playbackTime): string | null {
+		const clipId = this.document.getClipId(trackIdx, clipIdx);
+		const input = clipId ? readSplitInput(this.createCommandContext(), clipId, sec(time)) : null;
+		if (!input) return `No clip at track ${trackIdx}, index ${clipIdx}`;
+		const plan = planSplit(input);
+		return "refused" in plan ? plan.refused : null;
 	}
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
