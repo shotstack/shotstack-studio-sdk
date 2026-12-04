@@ -1,6 +1,7 @@
+import type { Player } from "@canvas/players/player";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { type CommandResult, CommandSuccess } from "@core/commands/types";
-import type { Edit } from "@core/edit-session";
+import type { ClipMove, Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "@core/ui/base-toolbar";
 
@@ -61,14 +62,30 @@ const CLIP_ACTIONS: (ClipAction & { icon: keyof typeof TOOLBAR_ICONS })[] = [
 	}
 ];
 
+const move = (name: string, label: string, to: ClipMove, keepOpen = false): ClipAction & { keepOpen: boolean } => ({
+	name,
+	label,
+	keepOpen,
+	refusal: (edit, clip) => edit.getMoveRefusal(clip.trackIndex, clip.clipIndex, to),
+	run: (edit, clip) => edit.moveClipWithMatte(clip.trackIndex, clip.clipIndex, to)
+});
+
 const DUPLICATE: ClipAction = {
 	name: "duplicate",
 	label: "Duplicate",
 	refusal: () => null,
 	run: (edit, clip) => edit.duplicateClip(clip.trackIndex, clip.clipIndex).then(CommandSuccess)
 };
-const MORE_ACTIONS = [DUPLICATE];
-const MORE_ITEMS = [DUPLICATE, { name: "paste", label: "Paste" }];
+
+// A nudge stays open so a clip can be walked frame by frame
+const MOVES = [
+	move("nudge-left", "Nudge left", { kind: "nudge", direction: -1 }, true),
+	move("nudge-right", "Nudge right", { kind: "nudge", direction: 1 }, true),
+	move("move-up", "Move up a track", { kind: "track", direction: -1 }),
+	move("move-down", "Move down a track", { kind: "track", direction: 1 })
+];
+const MORE_ACTIONS = [DUPLICATE, ...MOVES];
+const MORE_ITEMS = [DUPLICATE, { name: "paste", label: "Paste" }, ...MOVES];
 
 /** Touch-sized editing buttons for the timeline, with a line for saying what a tap did */
 export class ActionBar {
@@ -79,6 +96,8 @@ export class ActionBar {
 	private readonly clipButtons = new Map<ClipAction, HTMLButtonElement>();
 	private readonly moreButton: HTMLButtonElement;
 	private readonly menu: MoreMenu;
+	/** The clip the menu was opened for, which it closes on losing */
+	private menuClip: Player | null = null;
 	private pasting: Promise<void> | null = null;
 	private readonly row: HTMLElement;
 	private readonly status: HTMLElement;
@@ -103,7 +122,7 @@ export class ActionBar {
 			this.clipButtons.set(action, button);
 		}
 
-		this.moreButton = this.createButton("more", "More", "more", () => this.menu.toggle());
+		this.moreButton = this.createButton("more", "More", "more", () => this.toggleMore());
 		this.moreButton.hidden = true;
 		this.menu = new MoreMenu(this.moreButton, MORE_ITEMS, name => this.choose(name));
 
@@ -119,7 +138,6 @@ export class ActionBar {
 		this.edit.events.on(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.on(EditEvent.EditChanged, this.schedule);
 		this.edit.events.on(EditEvent.ClipSelected, this.schedule);
-		this.edit.events.on(EditEvent.ClipSelected, this.closeMenu);
 		this.edit.events.on(EditEvent.SelectionCleared, this.schedule);
 		this.edit.events.on(EditEvent.PlaybackPlay, this.onPlay);
 		this.edit.events.on(EditEvent.PlaybackPause, this.onPause);
@@ -149,7 +167,6 @@ export class ActionBar {
 		this.edit.events.off(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.off(EditEvent.EditChanged, this.schedule);
 		this.edit.events.off(EditEvent.ClipSelected, this.schedule);
-		this.edit.events.off(EditEvent.ClipSelected, this.closeMenu);
 		this.edit.events.off(EditEvent.SelectionCleared, this.schedule);
 		this.edit.events.off(EditEvent.PlaybackPlay, this.onPlay);
 		this.edit.events.off(EditEvent.PlaybackPause, this.onPause);
@@ -212,12 +229,25 @@ export class ActionBar {
 		}
 		this.moreButton.hidden = !selected;
 		this.pasteButton.hidden = selected !== null;
-		if (!selected) this.menu.close();
+
+		// A move reselects the same clip, which keeps the menu open for the next one
+		if (!selected || (this.menu.isOpen && selected.player !== this.menuClip)) this.menu.close();
+		else if (this.menu.isOpen) this.menu.update(this.dimmedMoves(selected, at));
 		// A button that hides while focused would leave focus on the page
 		if (focused instanceof HTMLElement && focused.hidden && this.element.contains(focused)) this.undoButton.focus();
 	};
 
-	private readonly closeMenu = (): void => this.menu.close();
+	private dimmedMoves(clip: ClipRef, at: number): Set<string> {
+		return new Set(MORE_ACTIONS.filter(action => action.refusal(this.edit, clip, at) !== null).map(({ name }) => name));
+	}
+
+	private toggleMore(): void {
+		const selected = this.selected();
+		if (!selected) return;
+		this.menuClip = selected.player;
+		this.menu.update(this.dimmedMoves(selected, this.edit.playbackTime));
+		this.menu.toggle();
+	}
 
 	private choose(name: string): void {
 		if (name === "paste") {

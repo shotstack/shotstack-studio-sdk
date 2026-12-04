@@ -1,3 +1,4 @@
+import { TIME_EPSILON } from "@animations/keyframe-builder";
 import { type Player, PlayerType } from "@canvas/players/player";
 import { PlayerFactory } from "@canvas/players/player-factory";
 import type { Canvas } from "@canvas/shotstack-canvas";
@@ -14,6 +15,7 @@ import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/a
 import { DeleteClipCommand } from "@core/commands/delete-clip-command";
 import { DeleteTrackCommand } from "@core/commands/delete-track-command";
 import { MoveClipCommand } from "@core/commands/move-clip-command";
+import { MoveClipWithMatteCommand } from "@core/commands/move-clip-with-matte-command";
 import { SetOutputAspectRatioCommand } from "@core/commands/set-output-aspect-ratio-command";
 import { SetOutputDestinationsCommand } from "@core/commands/set-output-destinations-command";
 import { SetOutputFormatCommand } from "@core/commands/set-output-format-command";
@@ -34,7 +36,7 @@ import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emit
 import { parseFontFamily } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
-import { findLumaForContent } from "@core/luma-pairing";
+import { findContentForLuma, findLumaForContent } from "@core/luma-pairing";
 import { MergeFieldService, type SerializedMergeField } from "@core/merge";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
@@ -88,6 +90,15 @@ export interface EditOptions {
 const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
 	html5Prerender: z.enum(["on-load", "on-play"]).optional()
 });
+
+/**
+ * A one-step clip move: one frame earlier or later along its track, or one track up (towards the top) or down.
+ * @internal
+ */
+export interface ClipMove {
+	kind: "nudge" | "track";
+	direction: -1 | 1;
+}
 
 // ─── Edit Session Class ───────────────────────────────────────────────────────
 
@@ -1306,6 +1317,110 @@ export class Edit {
 		return (
 			!clip || isAliasReference(clip.start) || isAliasReference(clip.length) || TIMING_PATHS.some(path => this.document.getClipBinding(clipId, path))
 		);
+	}
+
+	/**
+	 * Why the clip can't make `move`, or null when it can.
+	 * @internal
+	 */
+	public getMoveRefusal(trackIdx: number, clipIdx: number, move: ClipMove): string | null {
+		const clipId = this.document.getClipId(trackIdx, clipIdx);
+		if (!clipId) return `No clip at track ${trackIdx}, index ${clipIdx}`;
+		const plan = this.planClipMove(clipId, move);
+		return "refused" in plan ? plan.refused : null;
+	}
+
+	/**
+	 * @internal Move the clip at `(trackIdx, clipIdx)` one frame along its track or one track up or down, with its attached luma
+	 * matte, as one undo step. A matte moves with the clip it masks. What was selected stays selected.
+	 *
+	 * Resolves with the command outcome: `success` when the clip moved, or `noop` (with a `message` saying why) when it can't.
+	 */
+	public moveClipWithMatte(trackIdx: number, clipIdx: number, move: ClipMove): Promise<CommandResult> {
+		const clipId = this.document.getClipId(trackIdx, clipIdx);
+		if (!clipId) return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
+
+		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
+		return this.commandQueue.enqueue(async () => {
+			const plan = this.planClipMove(clipId, move);
+			if ("refused" in plan) return CommandNoop(plan.refused);
+
+			const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
+			this.handleCommandResult(plan.command, result);
+			return result;
+		});
+	}
+
+	private planClipMove(clipId: string, { kind, direction }: ClipMove): { command: EditCommand } | { refused: string } {
+		const found = this.document.getClipById(clipId);
+		const selected = this.getPlayerByClipId(clipId);
+		if (!found || !selected) return { refused: `No clip with id ${clipId}` };
+
+		// A matte moves with the clip it masks: moved alone, it would snap back to that clip on the next load
+		const track = this.tracks[found.trackIndex];
+		const relatedId = (lumaClipId: string) => this.getContentClipIdForLuma(lumaClipId);
+		const masked = selected.playerType === PlayerType.Luma ? findContentForLuma(track, selected, relatedId) : null;
+		const player = masked ?? selected;
+		const luma = masked ? selected : findLumaForContent(track, player, relatedId);
+		// A nudge carries the auto starts behind the clip, so their mattes move by the same distance
+		const isLuma = player.playerType === PlayerType.Luma;
+		const sameKind = track.filter(other => (other.playerType === PlayerType.Luma) === isLuma);
+		const followers: Player[] = [];
+		if (kind === "nudge") {
+			for (const next of sameKind.slice(sameKind.indexOf(player) + 1)) {
+				if (!next.clipId || this.document.getClipById(next.clipId)?.clip.start !== "auto") break;
+				followers.push(next);
+			}
+		}
+		const mattes = [luma, ...followers.map(follower => findLumaForContent(track, follower, relatedId))].filter(
+			(matte): matte is Player => matte !== null
+		);
+		// A move rewrites start, so a start that is smart, an alias or bound to a merge field can't be kept
+		const fixed = [player, ...mattes].some(clip => {
+			const start = clip.clipId ? this.document.getClipById(clip.clipId)?.clip.start : undefined;
+			return !clip.clipId || typeof start !== "number" || this.document.getClipBinding(clip.clipId, "start") !== undefined;
+		});
+		if (fixed) return { refused: "This clip's timing is linked, so it can't be moved" };
+
+		const start = player.getStart();
+		// The matte moves by the clip's distance, so the earlier of the two starts is the one that reaches zero first
+		const earliest = Math.min(start, luma?.getStart() ?? start);
+		let toTrack = found.trackIndex;
+		let newStart: number = start;
+		if (kind === "nudge") {
+			if (direction < 0 && earliest <= TIME_EPSILON) return { refused: "This clip is already at the start" };
+			const fps = this.getOutputFps();
+			const frames = Math.round(start * fps);
+			// Stepping a frame length from a frame boundary would add its rounding error to every nudge
+			const stepped = Math.abs(start - frames / fps) <= TIME_EPSILON ? (frames + direction) / fps : start + direction / fps;
+			newStart = Math.round((direction < 0 ? Math.max(stepped, start - earliest) : stepped) * 1e6) / 1e6;
+		} else {
+			toTrack += direction;
+			if (toTrack < 0) return { refused: "This clip is already on the top track" };
+			if (toTrack >= this.tracks.length) return { refused: "This clip is already on the bottom track" };
+		}
+
+		// A matte overlaps its own clip by design, so only clips of the same kind get in the way. The followers move too, so the
+		// moving block ends where the last of them will.
+		const end = (followers.at(-1) ?? player).getEnd() + newStart - start;
+		const crowded = this.tracks[toTrack].some(
+			other =>
+				other !== player &&
+				!followers.includes(other) &&
+				(other.playerType === PlayerType.Luma) === isLuma &&
+				calculateOverlap(newStart, end, other.getStart(), other.getEnd()) > TIME_EPSILON
+		);
+		if (crowded) return { refused: "There's no room to move this clip" };
+
+		return {
+			command: new MoveClipWithMatteCommand(
+				player.clipId ?? clipId,
+				mattes.flatMap(matte => matte.clipId ?? []),
+				toTrack,
+				sec(newStart),
+				clipId
+			)
+		};
 	}
 
 	/**

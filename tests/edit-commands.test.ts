@@ -8,7 +8,7 @@
 /* eslint-disable global-require, @typescript-eslint/no-require-imports -- Jest hoists mock factories
  * before imports/declarations. To share mock classes between mocks (e.g., MockImageSource for instanceof
  * checks), we must use require() at runtime inside the factory. This is the standard Jest pattern. */
-import { Edit } from "@core/edit-session";
+import { Edit, type ClipMove } from "@core/edit-session";
 import { type EditCommand, type CommandContext, type CommandResult, CommandNoop, CommandSuccess } from "@core/commands/types";
 import type { EventEmitter } from "@core/events/event-emitter";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -2845,6 +2845,467 @@ describe("Edit.trimClipToPlayhead", () => {
 
 	it("reports a missing clip", async () => {
 		await expect(edit.trimClipToPlayhead(9, 0, "start")).resolves.toEqual({ status: "noop", message: "No clip at track 9, index 0" });
+	});
+});
+
+describe("Edit.moveClipWithMatte", () => {
+	let edit: Edit;
+
+	const url = (name: string) => `https://example.com/${name}.jpg`;
+	const image = (name: string, start: number, length: number, extra: Record<string, unknown> = {}) =>
+		({ asset: { type: "image", src: url(name) }, start, length, ...extra }) as Clip;
+	const matte = (name: string, start: number, length: number) => ({ asset: { type: "luma", src: url(name) }, start, length }) as Clip;
+	const loadAt = async (fps: 24 | 25 | 30 | 60, ...tracks: Clip[][]): Promise<void> => {
+		edit = new Edit({
+			timeline: { tracks: tracks.map(clips => ({ clips })) },
+			output: { size: { width: 1920, height: 1080 }, format: "mp4", fps }
+		});
+		await edit.load();
+	};
+	const load = (...tracks: Clip[][]): Promise<void> => loadAt(30, ...tracks);
+	const clipNamed = (name: string) =>
+		edit
+			.getDocument()!
+			.getTracks()
+			.flatMap((track, trackIndex) => track.clips.map((clip, clipIndex) => ({ clip, trackIndex, clipIndex })))
+			.find(({ clip }) => (clip.asset as { src?: string }).src === url(name))!;
+	const snapshot = (): string => JSON.stringify(edit.getDocument()!.toJSON({ includeIds: true }));
+	// Each clip on the first track in document order, with where it plays
+	const played = (): [string, number][] =>
+		edit
+			.getDocument()!
+			.getTracks()[0]
+			.clips.map((clip, index) => [
+				(clip.asset as { src: string }).src.replace(/^.*\/|\.jpg$/g, ""),
+				Math.round(edit.getPlayerClip(0, index)!.getStart() * 1e6) / 1e6
+			]);
+	const historyLength = (): number => getCommandState(edit).history.length;
+	const nudge = (name: string, direction: -1 | 1 = 1) => {
+		const { trackIndex, clipIndex } = clipNamed(name);
+		return edit.moveClipWithMatte(trackIndex, clipIndex, { kind: "nudge", direction });
+	};
+	const frame = 0.033333;
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		edit.dispose();
+	});
+
+	it.each<[string, -1 | 1, number]>([
+		["later", 1, 2.033333],
+		["earlier", -1, 1.966667]
+	])("nudges a clip a frame %s, rounded to a microsecond, as one undo step", async (_, direction, start) => {
+		await load([image("a", 2, 1)]);
+		const original = snapshot();
+		const before = historyLength();
+
+		const result = await edit.moveClipWithMatte(0, 0, { kind: "nudge", direction });
+
+		expect(result.status).toBe("success");
+		expect(clipNamed("a").clip.start).toBe(start);
+		expect(historyLength()).toBe(before + 1);
+		await edit.undo();
+		expect(snapshot()).toBe(original);
+	});
+
+	describe("on the frame grid", () => {
+		it.each<[24 | 30 | 60]>([[24], [30], [60]])("closes a one-second gap in exactly %i nudges, then has no room for another", async fps => {
+			await loadAt(fps, [image("a", 0, 1), image("b", 2, 1)]);
+
+			// Queued together, each is planned from the clip the one before left
+			const results = await Promise.all(Array.from({ length: fps }, () => nudge("a")));
+
+			expect(results.map(({ status }) => status)).toEqual(Array(fps).fill("success"));
+			expect(clipNamed("a").clip.start).toBe(1);
+			await expect(nudge("a")).resolves.toEqual({ status: "noop", message: "There's no room to move this clip" });
+		});
+
+		it("moves a clip by exactly 0.04 at 25 fps", async () => {
+			await loadAt(25, [image("a", 0, 1)]);
+
+			await nudge("a");
+
+			expect(clipNamed("a").clip.start).toBe(0.04);
+		});
+
+		it("keeps a start between frames the same distance from the grid", async () => {
+			await load([image("a", 2.01, 1)]);
+
+			await nudge("a");
+
+			expect(clipNamed("a").clip.start).toBe(2.043333);
+		});
+	});
+
+	it("moves a clip with its own matte, not the first matte on the track, keeps the clip selected, and reverses in one step", async () => {
+		await load([image("first", 0, 2), matte("first-matte", 0, 2), image("mine", 4, 3), matte("my-matte", 4, 3)]);
+		// Loading snaps a matte to its clip's timing; an offset only comes from editing it
+		await edit.updateClip(0, 3, { start: 4.5 });
+		edit.selectClip(0, 2);
+		const untouched = JSON.stringify(clipNamed("first-matte").clip);
+		const original = snapshot();
+		const before = historyLength();
+
+		await edit.moveClipWithMatte(0, 2, { kind: "nudge", direction: 1 });
+
+		expect(historyLength()).toBe(before + 1);
+		expect(clipNamed("mine").clip.start).toBeCloseTo(4 + frame, 6);
+		expect(clipNamed("my-matte").clip.start).toBeCloseTo(4.5 + frame, 6);
+		expect(JSON.stringify(clipNamed("first-matte").clip)).toBe(untouched);
+		const selected = edit.getSelectedClipInfo()!;
+		expect(edit.getClip(selected.trackIndex, selected.clipIndex)?.asset).toMatchObject({ src: url("mine") });
+
+		await edit.undo();
+		expect(snapshot()).toBe(original);
+		await edit.redo();
+		expect(clipNamed("mine").clip.start).toBeCloseTo(4 + frame, 6);
+		expect(clipNamed("my-matte").clip.start).toBeCloseTo(4.5 + frame, 6);
+	});
+
+	describe("with a matte selected", () => {
+		const selectedAsset = () => {
+			const selected = edit.getSelectedClipInfo()!;
+			return edit.getClip(selected.trackIndex, selected.clipIndex)?.asset;
+		};
+
+		it("nudges its clip with it, keeps the matte selected as the same Player, and reverses in one step per nudge", async () => {
+			await load([image("a", 2, 3), matte("a-matte", 2, 3)]);
+			edit.selectClip(0, 1);
+			const { player } = edit.getSelectedClipInfo()!;
+			const original = snapshot();
+			const before = historyLength();
+
+			await edit.moveClipWithMatte(0, 1, { kind: "nudge", direction: 1 });
+			const once = snapshot();
+			const { trackIndex, clipIndex } = edit.getSelectedClipInfo()!;
+			await edit.moveClipWithMatte(trackIndex, clipIndex, { kind: "nudge", direction: 1 });
+
+			expect(clipNamed("a").clip.start).toBe(2.066667);
+			expect(clipNamed("a-matte").clip.start).toBe(2.066667);
+			expect(historyLength()).toBe(before + 2);
+			expect(selectedAsset()).toMatchObject({ type: "luma" });
+			expect(edit.getSelectedClipInfo()!.player).toBe(player);
+
+			await edit.undo();
+			expect(snapshot()).toBe(once);
+			expect(edit.getSelectedClipInfo()!.player).toBe(player);
+			await edit.undo();
+			expect(snapshot()).toBe(original);
+			expect(edit.getSelectedClipInfo()!.player).toBe(player);
+		});
+
+		it("keeps the matte selected as the same Player when its clip's move is rolled back", async () => {
+			const { MoveClipCommand } = await import("@core/commands/move-clip-command");
+			const { execute } = MoveClipCommand.prototype;
+			let calls = 0;
+			jest.spyOn(MoveClipCommand.prototype, "execute").mockImplementation(function run(this: InstanceType<typeof MoveClipCommand>, context) {
+				calls += 1;
+				return calls === 2 ? CommandNoop("matte refused") : execute.call(this, context);
+			});
+			await load([image("a", 2, 3), matte("a-matte", 2, 3)]);
+			await edit.updateClip(0, 1, { start: 2.5 });
+			edit.selectClip(0, 1);
+			const { player } = edit.getSelectedClipInfo()!;
+			const before = snapshot();
+			const history = historyLength();
+
+			await expect(edit.moveClipWithMatte(0, 1, { kind: "nudge", direction: 1 })).resolves.toEqual({ status: "noop", message: "matte refused" });
+
+			expect(snapshot()).toBe(before);
+			expect(historyLength()).toBe(history);
+			expect(edit.getSelectedClipInfo()!.player).toBe(player);
+		});
+
+		it("moves its clip a track with it, dropping the track that empties", async () => {
+			await load([image("top", 0, 2)], [image("mid", 4, 2), matte("mid-matte", 4, 2)]);
+			edit.selectClip(1, 1);
+
+			await edit.moveClipWithMatte(1, 1, { kind: "track", direction: -1 });
+
+			expect(edit.getDocument()!.getTracks()).toHaveLength(1);
+			expect([clipNamed("mid").trackIndex, clipNamed("mid-matte").trackIndex]).toEqual([0, 0]);
+			expect(selectedAsset()).toMatchObject({ type: "luma" });
+		});
+
+		it.each<[string, Clip[][], [number, number, ClipMove]]>([
+			["is at the start", [[image("a", 0, 2), matte("a-matte", 0, 2)]], [0, 1, { kind: "nudge", direction: -1 }]],
+			["is on the top track", [[image("a", 0, 2), matte("a-matte", 0, 2)]], [0, 1, { kind: "track", direction: -1 }]],
+			["has a neighbour in the way", [[image("a", 0, 2), matte("a-matte", 0, 2), image("b", 2, 2)]], [0, 1, { kind: "nudge", direction: 1 }]]
+		])("refuses a move as it does its clip's when the pair %s", async (_, tracks, [trackIdx, clipIdx, move]) => {
+			await load(...tracks);
+
+			const refusal = edit.getMoveRefusal(trackIdx, clipIdx, move);
+
+			expect(refusal).not.toBeNull();
+			expect(refusal).toBe(edit.getMoveRefusal(trackIdx, 0, move));
+		});
+
+		it("moves a matte with no clip to mask on its own", async () => {
+			await load([matte("lone", 2, 3)]);
+
+			await edit.moveClipWithMatte(0, 0, { kind: "nudge", direction: 1 });
+
+			expect(clipNamed("lone").clip.start).toBeCloseTo(2 + frame, 6);
+		});
+	});
+
+	describe("with a matte before its clip", () => {
+		const offset = async (clipStart: number, matteStart: number) => {
+			await load([image("a", clipStart, 3), matte("a-matte", clipStart, 3)]);
+			// Loading snaps a matte to its clip's timing; an offset only comes from editing it
+			const at = clipNamed("a-matte");
+			await edit.updateClip(at.trackIndex, at.clipIndex, { start: matteStart });
+		};
+
+		it("refuses a nudge earlier that would take the matte before the start", async () => {
+			await offset(0.02, 0);
+			const before = snapshot();
+			const history = historyLength();
+
+			await expect(nudge("a", -1)).resolves.toEqual({ status: "noop", message: "This clip is already at the start" });
+
+			expect(snapshot()).toBe(before);
+			expect(historyLength()).toBe(history);
+		});
+
+		it("stops a nudge earlier where the matte reaches the start, keeping the pair's distance", async () => {
+			await offset(0.05, 0.02);
+
+			await nudge("a", -1);
+
+			expect([clipNamed("a").clip.start, clipNamed("a-matte").clip.start]).toEqual([0.03, 0]);
+		});
+	});
+
+	it("clamps a nudge earlier to the start when the clip is under a frame from it", async () => {
+		await load([image("a", 0.01, 1)]);
+
+		await edit.moveClipWithMatte(0, 0, { kind: "nudge", direction: -1 });
+
+		expect(clipNamed("a").clip.start).toBe(0);
+	});
+
+	it.each<[string, -1 | 1, number]>([
+		["up", -1, 0],
+		["down", 1, 1]
+	])("moves a clip and its matte together one track %s, dropping the track it empties", async (_, direction, track) => {
+		await load([image("top", 0, 2)], [image("mid", 4, 2), matte("mid-matte", 4, 2)], [image("bottom", 0, 2)]);
+		const original = snapshot();
+		const before = historyLength();
+
+		await edit.moveClipWithMatte(1, 0, { kind: "track", direction });
+
+		expect(edit.getDocument()!.getTracks()).toHaveLength(2);
+		expect([clipNamed("mid").trackIndex, clipNamed("mid-matte").trackIndex]).toEqual([track, track]);
+		expect(historyLength()).toBe(before + 1);
+
+		await edit.undo();
+		expect(snapshot()).toBe(original);
+	});
+
+	it("rolls the clip back when its matte can't move", async () => {
+		const { MoveClipCommand } = await import("@core/commands/move-clip-command");
+		const { execute } = MoveClipCommand.prototype;
+		let calls = 0;
+		jest.spyOn(MoveClipCommand.prototype, "execute").mockImplementation(function run(this: InstanceType<typeof MoveClipCommand>, context) {
+			calls += 1;
+			if (calls === 2) throw new Error("matte failed");
+			return execute.call(this, context);
+		});
+		await load([image("a", 2, 3), matte("a-matte", 2, 3)]);
+		await edit.updateClip(0, 1, { start: 2.5 });
+		const before = snapshot();
+		const history = historyLength();
+
+		await expect(edit.moveClipWithMatte(0, 0, { kind: "nudge", direction: 1 })).rejects.toThrow("matte failed");
+
+		expect(snapshot()).toBe(before);
+		expect(historyLength()).toBe(history);
+	});
+
+	it.each<[string, Clip[]]>([
+		["content first", [image("a", 2, 3), matte("a-matte", 2, 3)]],
+		["matte first", [matte("a-matte", 2, 3), image("a", 2, 3)]]
+	])("undoes a nudge and an earlier edit back to the original document (%s)", async (_, clips) => {
+		await load(clips);
+		const original = snapshot();
+		const { clipIndex } = clipNamed("a");
+		const id = edit.getDocument()!.getClipId(0, clipIndex)!;
+		const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
+		const initial = config();
+		edit.updateClipInDocument(id, { scale: 0.5 });
+		edit.resolveClip(id);
+		edit.commitClipUpdate(id, initial, config());
+		await nudge("a");
+
+		await edit.undo();
+		await edit.undo();
+
+		expect(snapshot()).toBe(original);
+	});
+
+	it("nudges earlier with the auto starts behind it in order, undoes back to the original document and redoes the same", async () => {
+		await load([image("a", 1, 2), image("b", "auto" as never, 2), image("c", "auto" as never, 2)]);
+		const original = snapshot();
+
+		await nudge("a", -1);
+		const nudged = played();
+		await edit.undo();
+		expect(snapshot()).toBe(original);
+		await edit.redo();
+
+		expect(nudged).toEqual([
+			["a", 0.966667],
+			["b", 2.966667],
+			["c", 4.966667]
+		]);
+		expect(played()).toEqual(nudged);
+	});
+
+	it("nudges later with the auto starts behind it until the last of them would reach a fixed start", async () => {
+		await load([image("a", 1, 2), image("b", "auto" as never, 2), image("c", 5.05, 1)]);
+
+		await expect(nudge("a")).resolves.toMatchObject({ status: "success" });
+		expect(played()).toEqual([
+			["a", 1.033333],
+			["b", 3.033333],
+			["c", 5.05]
+		]);
+		await expect(nudge("a")).resolves.toEqual({ status: "noop", message: "There's no room to move this clip" });
+	});
+
+	it("nudges the matte of an auto start behind the clip by the same distance, as one undo step", async () => {
+		await load([image("a", 1, 2), image("b", "auto" as never, 2), matte("b-matte", 3, 2)]);
+		const original = snapshot();
+
+		await nudge("a", -1);
+
+		expect(played()).toEqual([
+			["a", 0.966667],
+			["b", 2.966667],
+			["b-matte", 2.966667]
+		]);
+		await edit.undo();
+		expect(snapshot()).toBe(original);
+	});
+
+	it("keeps the matte of an auto start behind its clip when the clip's start sums to a float above the matte's", async () => {
+		await loadAt(24, [image("a", 0.25, 4.2), image("b", "auto" as never, 2), matte("b-matte", 4.45, 2)]);
+
+		await nudge("a");
+
+		expect(played()).toEqual([
+			["a", 0.291667],
+			["b", 4.491667],
+			["b-matte", 4.491667]
+		]);
+	});
+
+	const linked = "This clip's timing is linked, so it can't be moved";
+	it.each<[string, Clip[][], (target: Edit) => void, [number, number, ClipMove], string]>([
+		["a nudge at the start", [[image("a", 0, 2)]], () => undefined, [0, 0, { kind: "nudge", direction: -1 }], "This clip is already at the start"],
+		[
+			"the top track",
+			[[image("a", 0, 2)], [image("b", 0, 2)]],
+			() => undefined,
+			[0, 0, { kind: "track", direction: -1 }],
+			"This clip is already on the top track"
+		],
+		[
+			"the bottom track",
+			[[image("a", 0, 2)], [image("b", 0, 2)]],
+			() => undefined,
+			[1, 0, { kind: "track", direction: 1 }],
+			"This clip is already on the bottom track"
+		],
+		[
+			"a neighbour a nudge would overlap",
+			[[image("a", 0, 2), image("b", 2, 2)]],
+			() => undefined,
+			[0, 0, { kind: "nudge", direction: 1 }],
+			"There's no room to move this clip"
+		],
+		[
+			"a neighbour the nudge back would overlap",
+			[[image("a", 0, 2), image("b", 2, 2)]],
+			() => undefined,
+			[0, 1, { kind: "nudge", direction: -1 }],
+			"There's no room to move this clip"
+		],
+		[
+			"a clip on the track it would move to",
+			[[image("a", 0, 2)], [image("b", 1, 2)]],
+			() => undefined,
+			[1, 0, { kind: "track", direction: -1 }],
+			"There's no room to move this clip"
+		],
+		["an auto start", [[image("a", "auto" as never, 2)]], () => undefined, [0, 0, { kind: "nudge", direction: 1 }], linked],
+		[
+			"an auto start moved to another track",
+			[[image("a", "auto" as never, 2)], [image("b", 0, 2)]],
+			() => undefined,
+			[0, 0, { kind: "track", direction: 1 }],
+			linked
+		],
+		[
+			"an alias start",
+			[[image("lead", 0, 4, { alias: "lead" })], [image("b", "alias://lead" as never, 2)]],
+			() => undefined,
+			[1, 0, { kind: "nudge", direction: 1 }],
+			linked
+		],
+		[
+			"a merge field on its matte's start",
+			[[image("a", 2, 3), matte("a-matte", 2, 3)]],
+			target =>
+				target.getDocument()!.setClipBinding(target.getDocument()!.getClipId(0, 1)!, "start", { placeholder: "{{ START }}", resolvedValue: "2" }),
+			[0, 0, { kind: "nudge", direction: 1 }],
+			linked
+		],
+		[
+			"a merge field on the start of an auto start's matte behind it",
+			[[image("a", 0, 2), image("b", "auto" as never, 2), matte("b-matte", 2, 2)]],
+			target =>
+				target.getDocument()!.setClipBinding(target.getDocument()!.getClipId(0, 2)!, "start", { placeholder: "{{ START }}", resolvedValue: "2" }),
+			[0, 0, { kind: "nudge", direction: 1 }],
+			linked
+		]
+	])("refuses without recording history for %s", async (_, tracks, setup, [trackIdx, clipIdx, move], message) => {
+		await load(...tracks);
+		setup(edit);
+		const before = snapshot();
+		const history = historyLength();
+
+		expect(edit.getMoveRefusal(trackIdx, clipIdx, move)).toBe(message);
+		await expect(edit.moveClipWithMatte(trackIdx, clipIdx, move)).resolves.toEqual({ status: "noop", message });
+
+		expect(snapshot()).toBe(before);
+		expect(historyLength()).toBe(history);
+	});
+
+	it.each(["alias://lead", "auto", "end"])("nudges a clip whose length is %s, leaving the length as it was", async length => {
+		await load([image("lead", 0, 4, { alias: "lead" })], [image("b", 0, length as never)]);
+
+		await expect(nudge("b")).resolves.toMatchObject({ status: "success" });
+
+		expect(clipNamed("b").clip).toMatchObject({ start: frame, length });
+	});
+
+	it("lets a clip move while its own matte overlaps it, and meet a neighbour exactly", async () => {
+		await load([image("a", 0, 2), image("b", 2.033333, 2), matte("b-matte", 2.033333, 2)]);
+
+		expect(edit.getMoveRefusal(0, 1, { kind: "nudge", direction: -1 })).toBeNull();
+		expect(edit.getMoveRefusal(0, 0, { kind: "nudge", direction: 1 })).toBeNull();
+	});
+
+	it("reports a missing clip", async () => {
+		await load([image("a", 0, 2)]);
+
+		expect(edit.getMoveRefusal(9, 0, { kind: "track", direction: 1 })).toBe("No clip at track 9, index 0");
+		await expect(edit.moveClipWithMatte(9, 0, { kind: "track", direction: 1 })).resolves.toEqual({
+			status: "noop",
+			message: "No clip at track 9, index 0"
+		});
 	});
 });
 
