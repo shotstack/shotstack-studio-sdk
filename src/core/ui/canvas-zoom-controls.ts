@@ -17,16 +17,18 @@ export class CanvasZoomControls implements UIRegistration {
 
 	constructor(private readonly canvas: Canvas) {}
 
-	mount(container: HTMLElement): void {
+	/** `reversed` puts + first, for a vertical strip, so tab order follows what is drawn */
+	mount(container: HTMLElement, reversed = false): void {
 		const element = document.createElement("div");
 		element.className = "ss-canvas-zoom";
 		element.setAttribute("role", "group");
 		element.setAttribute("aria-label", "Canvas zoom");
-		element.append(
+		const buttons = [
 			this.button("out", "Zoom out", ICON_OUT, () => this.canvas.zoomBy(1 / ZOOM_STEP)),
 			this.button("fit", "Fit to screen", ICON_FIT, () => this.canvas.zoomToFit()),
 			this.button("in", "Zoom in", ICON_IN, () => this.canvas.zoomBy(ZOOM_STEP))
-		);
+		];
+		element.append(...(reversed ? buttons.reverse() : buttons));
 		container.append(element);
 		this.element = element;
 	}

@@ -1,5 +1,8 @@
 import type { ActionBarPlacement } from "./action-bar";
 
+/** The action bar's placements, plus the canvas strip's: straight above its trigger, or beside it on the left */
+export type MoreMenuPlacement = ActionBarPlacement | "above" | "left";
+
 export interface MoreMenuItem {
 	name: string;
 	label: string;
@@ -17,7 +20,7 @@ const NO_SCROLL: FocusOptions = { preventScroll: true };
 /** The action bar's More button and the menu that opens beside it */
 export class MoreMenu {
 	private menu: HTMLElement | null = null;
-	private placement: ActionBarPlacement = "bottom";
+	private placement: MoreMenuPlacement = "bottom";
 	private dimmed: ReadonlySet<string> = new Set();
 
 	constructor(
@@ -46,7 +49,7 @@ export class MoreMenu {
 		});
 	}
 
-	setPlacement(placement: ActionBarPlacement): void {
+	setPlacement(placement: MoreMenuPlacement): void {
 		if (placement === this.placement) return;
 		this.placement = placement;
 		this.close();
@@ -102,16 +105,23 @@ export class MoreMenu {
 		return [...(this.menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 	}
 
-	/** Centred on the trigger, above it in the bottom row and below it in the toolbar, kept on screen */
+	/** Centred on the trigger and kept on screen: above it for `bottom` and `above`, below it for `toolbar`, beside it on the left for `left` */
 	private position(): void {
-		const { menu } = this;
+		const { menu, placement } = this;
 		if (!menu) return;
 		const rect = this.trigger.getBoundingClientRect();
 		const { offsetWidth: width, offsetHeight: height } = menu;
 		const inside = (at: number, size: number, limit: number) => Math.max(MARGIN, Math.min(at, limit - size - MARGIN));
-		const top = this.placement === "toolbar" ? rect.bottom + GAP : rect.top - height - BOTTOM_GAP;
+		let left = rect.left + rect.width / 2 - width / 2;
+		let top = rect.top - height - BOTTOM_GAP;
+		if (placement === "toolbar") top = rect.bottom + GAP;
+		else if (placement === "above") top = rect.top - height - GAP;
+		else if (placement === "left") {
+			left = rect.left - width - GAP;
+			top = rect.top + rect.height / 2 - height / 2;
+		}
 
-		menu.style.left = `${inside(rect.left + rect.width / 2 - width / 2, width, window.innerWidth)}px`;
+		menu.style.left = `${inside(left, width, window.innerWidth)}px`;
 		menu.style.top = `${inside(top, height, window.innerHeight)}px`;
 	}
 

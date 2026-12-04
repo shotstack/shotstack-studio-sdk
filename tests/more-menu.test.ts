@@ -213,14 +213,18 @@ describe("MoreMenu", () => {
 			delete HTMLElement.prototype.offsetHeight;
 		});
 
-		it.each<["bottom" | "toolbar", [number, number, number, number], [number, number]]>([
+		it.each<["bottom" | "toolbar" | "above" | "left", [number, number, number, number], [number, number]]>([
 			// Above the bar, leaving the status line's room between: 500 - 150 - 44
 			["bottom", [400, 500, 44, 52], [322, 306]],
 			["toolbar", [400, 20, 44, 44], [322, 72]],
 			["bottom", [0, 500, 44, 52], [4, 306]],
 			["bottom", [1000, 500, 44, 52], [820, 306]],
 			["bottom", [400, 100, 44, 52], [322, 4]],
-			["toolbar", [400, 700, 44, 44], [322, 614]]
+			["toolbar", [400, 700, 44, 44], [322, 614]],
+			// Directly above, or beside a trigger docked at the screen's edge, 8px clear of it
+			["above", [400, 500, 44, 52], [322, 342]],
+			["left", [900, 300, 44, 44], [692, 247]],
+			["left", [100, 300, 44, 44], [4, 247]]
 		])("opens %s a trigger at %j on the screen at %j, kept inside it", (placement, [left, top, width, height], [x, y]) => {
 			trigger.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
 			menu.setPlacement(placement);

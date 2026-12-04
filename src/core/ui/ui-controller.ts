@@ -7,10 +7,11 @@ import { ShotstackEdit } from "@core/shotstack-edit";
 import type * as pixi from "pixi.js";
 
 import { AssetToolbar } from "./asset-toolbar";
-import { CanvasToolbar } from "./canvas-toolbar";
+import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
+import { isEditable } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
@@ -148,6 +149,9 @@ export class UIController {
 	private buttonEvents = new EventEmitter<UIButtonEventMap & { "buttons:changed": void }>();
 	private assetToolbar: AssetToolbar | null = null;
 	private canvasToolbar: CanvasToolbar | null = null;
+	private zoomControls: CanvasZoomControls | null = null;
+	private layout: CanvasToolbarLayout = "sidebar";
+	private stopWatchingLayout: Array<() => void> = [];
 
 	// Track auto-calculated positions for sidebar offset computation
 	private lastAutoAssetX = 0;
@@ -263,7 +267,8 @@ export class UIController {
 			maxPixels: this.maxPixels
 		});
 		this.registerUtility(this.canvasToolbar);
-		this.registerUtility(new CanvasZoomControls(canvas));
+		this.zoomControls = new CanvasZoomControls(canvas);
+		this.registerUtility(this.zoomControls);
 
 		// Wire up toolbar callbacks to Edit methods
 		this.canvasToolbar.onResolutionChange((w, h) => this.edit.setOutputSize(w, h));
@@ -366,6 +371,8 @@ export class UIController {
 			}
 		}
 
+		this.watchLayout(canvasContainer);
+
 		// Toolbars mount to canvasContainer, not this.container, so that is where the buttons live.
 		this.modeClickRoot = canvasContainer;
 		canvasContainer.addEventListener("click", this.onModeClick);
@@ -428,6 +435,53 @@ export class UIController {
 		}
 	}
 
+	/** Touch screens get the strip in place of the sidebars; the tier, the orientation and the registered buttons decide what it holds. */
+	private watchLayout(root: HTMLElement): void {
+		this.stopWatchingLayout.forEach(stop => stop());
+		this.layout = "sidebar";
+		// A host without matchMedia, such as jsdom, has no touch layout to watch, so it keeps the desktop sidebars
+		if (!this.canvasToolbar || !window.matchMedia) return;
+
+		const landscape = window.matchMedia("(orientation: landscape)");
+		// Some WebViews shrink the layout viewport for the keyboard, which can turn a portrait phone landscape
+		const sync = (focused: EventTarget | null): void => {
+			if (!isEditable(focused)) this.syncCanvasLayout(root, landscape.matches);
+		};
+		const onChange = (): void => sync(document.activeElement);
+		const onFocusOut = (e: FocusEvent): void => sync(e.relatedTarget ?? document.activeElement);
+
+		landscape.addEventListener("change", onChange);
+		document.addEventListener("focusout", onFocusOut);
+		this.stopWatchingLayout = [
+			() => landscape.removeEventListener("change", onChange),
+			() => document.removeEventListener("focusout", onFocusOut),
+			this.canvas?.getLayoutTier()?.subscribe(onChange) ?? (() => {}),
+			this.onButtonsChanged(() => this.syncHostButtons())
+		];
+		this.syncCanvasLayout(root, landscape.matches);
+		this.syncHostButtons();
+	}
+
+	private syncCanvasLayout(root: HTMLElement, landscape: boolean): void {
+		const { canvasToolbar } = this;
+		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
+		let layout: CanvasToolbarLayout = "strip";
+		if (tier === "desktop") layout = "sidebar";
+		else if (tier === "compact" && landscape) layout = "strip-vertical";
+		if (!canvasToolbar || layout === this.layout) return;
+
+		this.layout = layout;
+		canvasToolbar.setLayout(layout);
+		this.zoomControls?.dispose();
+		this.zoomControls?.mount(canvasToolbar.getZoomMount() ?? root, layout === "strip-vertical");
+		this.updateToolbarPositions();
+	}
+
+	private syncHostButtons(): void {
+		const items = this.buttonRegistry.map(({ id, tooltip }) => ({ name: id, label: tooltip }));
+		this.canvasToolbar?.setHostButtons(items, id => this.emitButtonClick(id));
+	}
+
 	/**
 	 * Update toolbar positions to be adjacent to the canvas content.
 	 * Uses position: absolute within the canvas container.
@@ -435,7 +489,7 @@ export class UIController {
 	 * @internal
 	 */
 	updateToolbarPositions(): void {
-		if (!this.canvas) return;
+		if (!this.canvas || this.layout !== "sidebar") return;
 
 		const bounds = this.canvas.getContentBounds();
 		const containerEl = document.querySelector<HTMLElement>(Canvas.CanvasSelector);
@@ -480,6 +534,8 @@ export class UIController {
 
 		this.modeClickRoot?.removeEventListener("click", this.onModeClick);
 		this.modeClickRoot = null;
+		this.stopWatchingLayout.forEach(stop => stop());
+		this.stopWatchingLayout = [];
 
 		// Dispose toolbars (avoid double-dispose for shared instances)
 		const disposedToolbars = new Set<UIRegistration>();

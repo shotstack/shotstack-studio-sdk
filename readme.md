@@ -304,6 +304,8 @@ canvas.dispose();
 
 On a touch screen the canvas refits itself when the screen rotates or folds, and keeps the user's zoom when only the height changes. With a mouse, call `resize()` yourself.
 
+On a touch screen the canvas tools and the zoom buttons form one strip along the bottom edge of the canvas, or down its right edge on a landscape phone. Buttons from `registerButton` go into a More menu on that strip.
+
 ### UIController
 
 `UIController` manages built-in UI wiring and extensible button events.

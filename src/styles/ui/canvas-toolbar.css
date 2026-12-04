@@ -566,3 +566,84 @@
 	background: rgba(239, 68, 68, 0.1);
 	color: #ef4444;
 }
+
+/* Touch layouts: the strip's own parts, hidden until a layout asks for them */
+.ss-canvas-toolbar > [hidden],
+.ss-canvas-toolbar-dropdown > [hidden] {
+	display: none;
+}
+
+.ss-canvas-toolbar-zoom-slot {
+	display: contents;
+}
+
+@media (pointer: coarse) {
+	.ss-canvas-toolbar[data-layout] {
+		padding: 4px;
+	}
+
+	/* A left offset leaves a fit-content box only the room to its right, so the strip sizes itself */
+	.ss-canvas-toolbar[data-layout="strip"] {
+		left: calc((100% - var(--ss-stage-inset, 0px)) / 2);
+		bottom: 8px;
+		box-sizing: border-box;
+		width: max-content;
+		max-width: calc(100% - 16px);
+		transform: translateX(-50%);
+		flex-flow: row wrap;
+		justify-content: center;
+		align-items: center;
+	}
+
+	.ss-canvas-toolbar[data-layout="strip-vertical"] {
+		right: calc(var(--ss-stage-inset, 0px) + 8px);
+		top: 50%;
+	}
+
+	[data-ss-tier="compact"] .ss-canvas-toolbar-btn,
+	[data-ss-tier="touch-wide"] .ss-canvas-toolbar-btn {
+		width: 44px;
+		height: 44px;
+	}
+
+	.ss-canvas-toolbar[data-layout="strip"] .ss-canvas-toolbar-divider {
+		width: 1px;
+		height: 24px;
+		margin: 0 6px;
+	}
+
+	/* Without a box of its own, a dropdown leaves its popup anchored to the strip */
+	.ss-canvas-toolbar[data-layout] .ss-canvas-toolbar-dropdown {
+		display: contents;
+	}
+
+	.ss-canvas-toolbar[data-layout="strip"] .ss-canvas-toolbar-popup {
+		right: auto;
+		top: auto;
+		bottom: calc(100% + 10px);
+		left: 50%;
+		transform: translateX(-50%);
+	}
+
+	/* A landscape phone's stage is about 285px tall; the toolbar sets --ss-popup-room to what the stage leaves around the strip */
+	.ss-canvas-toolbar[data-layout] .ss-canvas-toolbar-popup {
+		box-sizing: border-box;
+		max-height: min(240px, var(--ss-popup-room, 240px));
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	/* The popup's arrow would point at the strip's middle, and a tap leaves a tooltip stuck beside its button */
+	.ss-canvas-toolbar[data-layout] .ss-canvas-toolbar-popup::after,
+	[data-ss-tier="compact"] .ss-canvas-toolbar-btn::before,
+	[data-ss-tier="touch-wide"] .ss-canvas-toolbar-btn::before,
+	[data-ss-tier="compact"] .ss-canvas-toolbar-btn::after,
+	[data-ss-tier="touch-wide"] .ss-canvas-toolbar-btn::after {
+		display: none;
+	}
+
+	[data-ss-tier="compact"] .ss-canvas-toolbar .ss-toolbar-drag-handle,
+	[data-ss-tier="touch-wide"] .ss-canvas-toolbar .ss-toolbar-drag-handle {
+		display: none;
+	}
+}
