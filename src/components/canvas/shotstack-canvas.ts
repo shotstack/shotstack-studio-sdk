@@ -7,6 +7,7 @@ import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { sanitizeColor } from "@core/shared/color-utils";
 import { ms } from "@core/timing/types";
+import { LayoutTierObserver } from "@core/ui/layout-tier";
 import type { UIController } from "@core/ui/ui-controller";
 import { checkWebGLSupport, WebGLUnsupportedError } from "@core/webgl-support";
 import { type Size } from "@layouts/geometry";
@@ -26,6 +27,9 @@ import "pixi.js/filters";
 import "pixi.js/mesh";
 
 const TRACK_Z_INDEX_PADDING = 100;
+const FIT_PADDING = 40;
+// Touch screens have little room to spare
+const TOUCH_FIT_PADDING = 16;
 
 export class Canvas {
 	/** @internal */
@@ -64,6 +68,7 @@ export class Canvas {
 	private onWheelBound: (e: WheelEvent) => void;
 	private canvasRoot: HTMLDivElement | null = null;
 	private gestures: CanvasGestures | null = null;
+	private layoutTier?: LayoutTierObserver;
 	private readonly bufferingNotice = new BufferingNotice();
 
 	constructor(edit: Edit) {
@@ -140,6 +145,9 @@ export class Canvas {
 			}
 		}
 
+		// Before the first fit, which reads the tier
+		this.layoutTier?.dispose();
+		this.layoutTier = new LayoutTierObserver(root, root);
 		this.setupTouchHandling(root);
 		this.zoomToFit();
 
@@ -189,6 +197,15 @@ export class Canvas {
 
 	private get viewportCentre(): { x: number; y: number } {
 		return { x: this.viewportSize.width / 2, y: this.viewportSize.height / 2 };
+	}
+
+	private get defaultFitPadding(): number {
+		return this.layoutTier && this.layoutTier.tier !== "desktop" ? TOUCH_FIT_PADDING : FIT_PADDING;
+	}
+
+	/** @internal */
+	public getLayoutTier(): LayoutTierObserver | undefined {
+		return this.layoutTier;
 	}
 
 	private get zoomLimits(): { min: number; max: number } {
@@ -272,7 +289,7 @@ export class Canvas {
 		this.syncContentTransforms();
 	}
 
-	public zoomToFit(padding: number = 40): void {
+	public zoomToFit(padding: number = this.defaultFitPadding): void {
 		if (!this.viewportContainer) {
 			return;
 		}
@@ -758,6 +775,8 @@ export class Canvas {
 		this.canvasRoot?.removeEventListener("pointerdown", this.onPanPointerDown);
 		this.gestures?.dispose();
 		this.gestures = null;
+		this.layoutTier?.dispose();
+		this.layoutTier = undefined;
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
 		this.canvasRoot = null;

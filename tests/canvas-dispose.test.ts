@@ -118,6 +118,58 @@ describe("Canvas dispose", () => {
 		survivor.dispose();
 	});
 
+	describe("layout tier", () => {
+		const realMatchMedia = window.matchMedia;
+		const pointerListeners = new Set<unknown>();
+
+		// jsdom has no layout: the root's width comes from the stub, and its zero viewport height reads as short, so a coarse pointer is compact.
+		const load = async (coarse: boolean): Promise<{ canvas: Canvas; root: HTMLElement }> => {
+			window.matchMedia = ((media: string) => ({
+				media,
+				matches: coarse && media === "(pointer: coarse)",
+				addEventListener: (_: string, listener: unknown) => pointerListeners.add(listener),
+				removeEventListener: (_: string, listener: unknown) => pointerListeners.delete(listener)
+			})) as unknown as typeof window.matchMedia;
+			const root = document.querySelector<HTMLElement>("[data-shotstack-studio]") as HTMLElement;
+			root.getBoundingClientRect = () => ({ width: 800, height: 600 }) as DOMRect;
+			const canvas = new Canvas(makeEdit(0));
+			await canvas.load();
+			canvas.application.stop();
+			return { canvas, root };
+		};
+
+		afterEach(() => {
+			window.matchMedia = realMatchMedia;
+			pointerListeners.clear();
+		});
+
+		it("keeps one live observer when it is loaded again", async () => {
+			const { canvas, root } = await load(true);
+			const first = canvas.getLayoutTier();
+			expect(pointerListeners.size).toBe(1);
+
+			await canvas.load();
+
+			expect(canvas.getLayoutTier()).not.toBe(first);
+			expect(pointerListeners.size).toBe(1);
+			expect(root.dataset["ssTier"]).toBe("compact");
+			canvas.dispose();
+			expect(pointerListeners.size).toBe(0);
+		});
+
+		it("marks the root and fits with 16 px each side on a touch screen, until disposed", async () => {
+			const { canvas, root } = await load(true);
+
+			expect(root.dataset["ssTier"]).toBe("compact");
+			expect(canvas.getLayoutTier()?.tier).toBe("compact");
+			expect(canvas.getZoom()).toBeCloseTo((800 - 32) / 1280);
+
+			canvas.dispose();
+			expect(root.dataset["ssTier"]).toBeUndefined();
+			expect(canvas.getLayoutTier()).toBeUndefined();
+		});
+	});
+
 	describe("touch gestures", () => {
 		const touch = (type: string, target: EventTarget, id: number, x: number, y: number): void => {
 			// jsdom has no PointerEvent, so an Event carries the fields the gesture handler reads.
