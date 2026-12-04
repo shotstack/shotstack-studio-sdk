@@ -18,6 +18,7 @@ export interface FeedbackElements {
 export interface FeedbackConfig {
 	readonly pixelsPerSecond: number;
 	readonly scrollLeft: number;
+	readonly origin: number;
 	readonly tracksOffset: number;
 }
 
@@ -58,7 +59,7 @@ export function getOrCreateElement(container: HTMLElement, existing: HTMLElement
 
 export function showSnapLine(elements: FeedbackElements, time: Seconds, config: FeedbackConfig): HTMLElement {
 	const snapLine = getOrCreateElement(elements.container, elements.snapLine, "ss-snap-line");
-	const x = timeToViewX(time, config.pixelsPerSecond) - config.scrollLeft;
+	const x = timeToViewX(time, config.pixelsPerSecond, config.origin) - config.scrollLeft;
 	snapLine.style.left = `${x}px`;
 	snapLine.style.display = "block";
 	return snapLine;
@@ -108,10 +109,11 @@ export function showLumaConnectionLine(
 	trackHeight: number,
 	tracksOffset: number,
 	pixelsPerSecond: number,
-	scrollLeft: number
+	scrollLeft: number,
+	origin: number
 ): HTMLElement {
 	const line = getOrCreateElement(elements.container, elements.lumaConnectionLine, "ss-luma-connection-line");
-	const clipX = timeToViewX(sec(targetClip.config.start), pixelsPerSecond) - scrollLeft;
+	const clipX = timeToViewX(sec(targetClip.config.start), pixelsPerSecond, origin) - scrollLeft;
 	line.style.left = `${clipX}px`;
 	line.style.top = `${trackYPosition + tracksOffset}px`;
 	line.style.height = `${trackHeight}px`;
@@ -139,7 +141,8 @@ export function updateLumaTargetHighlight(
 	trackYPosition: number,
 	trackHeight: number,
 	tracksOffset: number,
-	pixelsPerSecond: number
+	pixelsPerSecond: number,
+	origin: number
 ): LumaHighlightResult {
 	// Clear previous highlight
 	if (elements.lumaTargetClipElement) {
@@ -176,7 +179,8 @@ export function updateLumaTargetHighlight(
 			trackHeight,
 			tracksOffset,
 			pixelsPerSecond,
-			tracksContainer.scrollLeft
+			tracksContainer.scrollLeft,
+			origin
 		);
 
 		return { targetClipElement: clipElement, connectionLine };
@@ -265,7 +269,8 @@ export function renderDragFeedback(
 			input.lumaTarget.trackYPosition,
 			input.lumaTarget.trackHeight,
 			config.tracksOffset,
-			config.pixelsPerSecond
+			config.pixelsPerSecond,
+			config.origin
 		);
 		lumaTargetClipElement = lumaResult.targetClipElement;
 		lumaConnectionLine = lumaResult.connectionLine;

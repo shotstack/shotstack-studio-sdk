@@ -392,9 +392,9 @@ export class InteractionController implements TimelineInteractionRegistration {
 		// 1. Setup
 		const rect = this.tracksContainer.getBoundingClientRect();
 		const scrollX = this.tracksContainer.scrollLeft;
-		const pps = this.stateManager.getViewport().pixelsPerSecond;
+		const { pixelsPerSecond: pps, origin } = this.stateManager.getViewport();
 		const tracksOffset = getTracksOffsetInFeedbackLayer(this.feedbackElements.container, this.tracksContainer);
-		const feedbackConfig: FeedbackConfig = { pixelsPerSecond: pps, scrollLeft: scrollX, tracksOffset };
+		const feedbackConfig: FeedbackConfig = { pixelsPerSecond: pps, scrollLeft: scrollX, origin, tracksOffset };
 
 		// 2. Move clip element with mouse
 		state.clipElement.style.left = `${e.clientX - state.dragOffsetX}px`; // eslint-disable-line no-param-reassign -- DOM manipulation
@@ -404,7 +404,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const mouseX = e.clientX - rect.left + scrollX;
 		const mouseY = e.clientY - rect.top + this.tracksContainer.scrollTop;
 		const clipX = mouseX - state.dragOffsetX;
-		let clipTime: Seconds = viewXToTime(clipX, pps);
+		let clipTime: Seconds = viewXToTime(clipX, pps, origin);
 
 		// 4. Determine drag target and apply snapping
 		const dragTarget = this.getDragTargetAtYPosition(mouseY);
@@ -504,7 +504,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 			targetTrackY,
 			targetTrackHeight,
 			feedbackConfig.tracksOffset,
-			feedbackConfig.pixelsPerSecond
+			feedbackConfig.pixelsPerSecond,
+			feedbackConfig.origin
 		);
 
 		this.feedbackElements.lumaTargetClipElement = lumaResult.targetClipElement;
@@ -528,7 +529,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 			const targetHeight = (ghostHeights[state.dragTarget.trackIndex] ?? getTrackHeight(targetTrack.primaryAssetType)) - 8;
 
 			// The feedback layer doesn't scroll with the tracks
-			const ghostX = timeToViewX(clipTime, feedbackConfig.pixelsPerSecond) - feedbackConfig.scrollLeft;
+			const ghostX = timeToViewX(clipTime, feedbackConfig.pixelsPerSecond, feedbackConfig.origin) - feedbackConfig.scrollLeft;
 			ghost.style.left = `${ghostX}px`; // eslint-disable-line no-param-reassign -- DOM manipulation
 			ghost.style.top = `${targetTrackY + feedbackConfig.tracksOffset}px`; // eslint-disable-line no-param-reassign -- DOM manipulation
 			ghost.style.height = `${targetHeight}px`; // eslint-disable-line no-param-reassign -- DOM manipulation
@@ -552,9 +553,9 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private handleResizeMove(e: PointerEvent, state: ResizingState): void {
 		const rect = this.tracksContainer.getBoundingClientRect();
 		const scrollX = this.tracksContainer.scrollLeft;
-		const pps = this.stateManager.getViewport().pixelsPerSecond;
+		const { pixelsPerSecond: pps, origin } = this.stateManager.getViewport();
 		const tracksOffset = getTracksOffsetInFeedbackLayer(this.feedbackElements.container, this.tracksContainer);
-		const feedbackConfig = { pixelsPerSecond: pps, scrollLeft: scrollX, tracksOffset };
+		const feedbackConfig = { pixelsPerSecond: pps, scrollLeft: scrollX, origin, tracksOffset };
 
 		let time = sec(this.pointerTime(e) - state.grabOffset);
 
@@ -918,7 +919,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 	/** Timeline time under the pointer */
 	private pointerTime(e: PointerEvent): Seconds {
 		const rect = this.tracksContainer.getBoundingClientRect();
-		return viewXToTime(e.clientX - rect.left + this.tracksContainer.scrollLeft, this.stateManager.getViewport().pixelsPerSecond);
+		const { pixelsPerSecond, origin } = this.stateManager.getViewport();
+		return viewXToTime(e.clientX - rect.left + this.tracksContainer.scrollLeft, pixelsPerSecond, origin);
 	}
 
 	/**

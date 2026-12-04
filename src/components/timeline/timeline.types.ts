@@ -43,6 +43,8 @@ export interface ViewportState {
 	scrollY: number;
 	/** Zoom level (pixels per second) */
 	pixelsPerSecond: number;
+	/** Distance (px) from the scroller's left edge to time 0 */
+	origin: number;
 	/** Viewport width */
 	width: number;
 	/** Viewport height */

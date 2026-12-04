@@ -6,7 +6,7 @@ import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
 import { type LayoutTier, LayoutTierObserver } from "@core/ui/layout-tier";
 import { injectShotstackStyles } from "@styles/inject";
-import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
+import { DEFAULT_PIXELS_PER_SECOND, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 
 import { ActionBar, type ActionBarPlacement, fitsToolbar } from "./components/action-bar/action-bar";
 import { ClipContextMenu } from "./components/clip/clip-context-menu";
@@ -172,7 +172,7 @@ export class Timeline {
 		injectShotstackStyles();
 
 		// Set timeline padding CSS variable from single source of truth
-		this.element.style.setProperty("--ss-timeline-padding", `${TIMELINE_PADDING}px`);
+		this.element.style.setProperty("--ss-timeline-padding", `${this.stateManager.getViewport().origin}px`);
 
 		// Mount to container first so we can measure
 		this.container.appendChild(this.element);
@@ -419,12 +419,12 @@ export class Timeline {
 
 		// The step's own render may be a frame behind while playing
 		this.draw();
-		const { pixelsPerSecond } = this.stateManager.getViewport();
+		const { pixelsPerSecond, origin } = this.stateManager.getViewport();
 		const left = player.getStart() * pixelsPerSecond;
 		const top = list.getTrackYPosition(trackIndex);
 		const { scrollLeft, scrollTop, clientWidth, clientHeight } = list.element;
 		list.setScrollPosition(
-			nearestScroll(scrollLeft, clientWidth, left, left + player.getLength() * pixelsPerSecond + 2 * TIMELINE_PADDING),
+			nearestScroll(scrollLeft, clientWidth, left, left + player.getLength() * pixelsPerSecond + 2 * origin),
 			nearestScroll(scrollTop, clientHeight, top, list.getTrackYPosition(trackIndex + 1))
 		);
 	}
@@ -524,6 +524,7 @@ export class Timeline {
 		// Build ruler
 		this.ruler = new RulerComponent({
 			onSeek: timeSec => this.edit.seek(sec(timeSec)),
+			getOrigin: () => this.stateManager.getViewport().origin,
 			onWheel: e => {
 				if (this.trackList) {
 					this.trackList.element.scrollTop += e.deltaY;
@@ -593,7 +594,8 @@ export class Timeline {
 
 		// Build playhead (at wrapper level so it spans ruler + tracks)
 		this.playhead = new PlayheadComponent({
-			onSeek: timeSec => this.edit.seek(sec(timeSec))
+			onSeek: timeSec => this.edit.seek(sec(timeSec)),
+			getOrigin: () => this.stateManager.getViewport().origin
 		});
 		this.playhead.setPixelsPerSecond(viewport.pixelsPerSecond);
 		this.rulerTracksWrapper.appendChild(this.playhead.element);
@@ -620,6 +622,7 @@ export class Timeline {
 		this.pinch = new TimelinePinch(this.element, {
 			scroller: this.trackList.element,
 			getPixelsPerSecond: () => this.stateManager.getViewport().pixelsPerSecond,
+			getOrigin: () => this.stateManager.getViewport().origin,
 			setZoom: pps => {
 				this.setZoom(pps);
 				// Playback defers rendering a frame, which would hold the pinch's scroll to the pre-zoom width
@@ -789,7 +792,7 @@ export class Timeline {
 		const viewport = this.stateManager.getViewport();
 		const trackHeight = 64; // TODO: get from theme
 
-		const clipState = this.trackList.findClipAtPosition(relativeX, relativeY, trackHeight, viewport.pixelsPerSecond);
+		const clipState = this.trackList.findClipAtPosition(relativeX, relativeY, trackHeight, viewport.pixelsPerSecond, viewport.origin);
 
 		if (clipState) {
 			return {

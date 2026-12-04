@@ -76,13 +76,13 @@ export function secondsToPixels(seconds: Seconds, pixelsPerSecond: number): numb
 }
 
 /** Convert a time value to a visual x-position (includes timeline padding offset) */
-export function timeToViewX(seconds: Seconds, pixelsPerSecond: number): number {
-	return seconds * pixelsPerSecond + TIMELINE_PADDING;
+export function timeToViewX(seconds: Seconds, pixelsPerSecond: number, origin = TIMELINE_PADDING): number {
+	return seconds * pixelsPerSecond + origin;
 }
 
 /** Convert a visual x-position back to a time value (removes timeline padding offset) */
-export function viewXToTime(viewX: number, pixelsPerSecond: number): Seconds {
-	return sec(Math.max(0, (viewX - TIMELINE_PADDING) / pixelsPerSecond));
+export function viewXToTime(viewX: number, pixelsPerSecond: number, origin = TIMELINE_PADDING): Seconds {
+	return sec(Math.max(0, (viewX - origin) / pixelsPerSecond));
 }
 
 // ─── Time Formatting ───────────────────────────────────────────────────────

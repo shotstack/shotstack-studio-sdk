@@ -6,6 +6,7 @@ interface TimelinePinchOptions {
 	/** The scroller whose scrollLeft keeps the pinched time under the fingers */
 	scroller: HTMLElement;
 	getPixelsPerSecond: () => number;
+	getOrigin: () => number;
 	setZoom: (pixelsPerSecond: number) => void;
 	/** Ends any lift or drag the first finger started */
 	onPinchStart: () => void;
@@ -61,7 +62,11 @@ export class TimelinePinch {
 		this.options.onPinchStart();
 
 		const pixelsPerSecond = this.options.getPixelsPerSecond();
-		this.pinch = { span: Math.max(1, span(pair)), pixelsPerSecond, time: viewXToTime(this.contentX(midX(pair)), pixelsPerSecond) };
+		this.pinch = {
+			span: Math.max(1, span(pair)),
+			pixelsPerSecond,
+			time: viewXToTime(this.contentX(midX(pair)), pixelsPerSecond, this.options.getOrigin())
+		};
 	};
 
 	private readonly onTouchMove = (e: TouchEvent): void => {
@@ -73,7 +78,8 @@ export class TimelinePinch {
 		// Read back after the timeline clamps the zoom
 		const pixelsPerSecond = this.options.getPixelsPerSecond();
 		const { scroller } = this.options;
-		scroller.scrollLeft = timeToViewX(this.pinch.time, pixelsPerSecond) - (midX(pair) - scroller.getBoundingClientRect().left);
+		scroller.scrollLeft =
+			timeToViewX(this.pinch.time, pixelsPerSecond, this.options.getOrigin()) - (midX(pair) - scroller.getBoundingClientRect().left);
 	};
 
 	private readonly onTouchEnd = (e: TouchEvent): void => {
