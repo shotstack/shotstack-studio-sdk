@@ -2,6 +2,21 @@ import { type Milliseconds, ms } from "@core/timing/types";
 
 import { UIComponent } from "../primitives/UIComponent";
 
+/** A touch that stays within this distance of where it landed is a tap, not a scrub. */
+const TOUCH_SLOP_PX = 6;
+
+/** One stepper tap or arrow press, in milliseconds. */
+const STEP_MS = 100;
+
+/** The shortest length a timeline resize leaves a clip, in milliseconds. */
+const MIN_LENGTH_MS = 100;
+
+/** Pointer coordinates are fractional; flooring keeps scrubbed values on the whole-pixel grid. */
+const pixelX = (e: PointerEvent): number => Math.floor(e.clientX);
+
+/** Shown on the steppers when the value is an alias reference, which has no number to step. */
+const LINKED_REASON = "This clip's timing is linked, so it can't be stepped";
+
 /**
  * Timing control type - determines available modes.
  */
@@ -68,8 +83,8 @@ export interface TimingControlState {
  * Compact timing control with:
  * - Click-to-cycle mode badge with SVG icons
  * - Scrubbable time value (drag to adjust)
- * - Double-click to enter text edit mode
- * - Arrow key increment/decrement
+ * - Double-click (mouse, pen) or tap (touch) to enter text edit mode
+ * - − and + steppers and arrow key increment/decrement
  * - Smart time formatting (5.2s instead of 0:05.200)
  * - Tooltip on hover (500ms delay)
  */
@@ -81,6 +96,8 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	// DOM references
 	private modeBtn: HTMLButtonElement | null = null;
 	private valueInput: HTMLInputElement | null = null;
+	private decBtn: HTMLButtonElement | null = null;
+	private incBtn: HTMLButtonElement | null = null;
 	private tooltipEl: HTMLDivElement | null = null;
 	private mergeMountEl: HTMLDivElement | null = null;
 
@@ -88,6 +105,10 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	private isDragging = false;
 	private dragStartX = 0;
 	private dragStartValue = 0;
+	private activePointerId: number | null = null;
+	private slopPending = false;
+	private tapPending = false;
+	private linked = false;
 	private tooltipTimeout: number | null = null;
 
 	// Merge field bound state
@@ -110,6 +131,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 					${mode.icon}
 				</svg>
 			</button>
+			<button type="button" class="ss-step-btn" data-step="-1" aria-label="Decrease ${label.toLowerCase()}">−</button>
 			<input
 				type="text"
 				class="ss-timing-value"
@@ -117,6 +139,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 				data-ms="${this.state.value}"
 				readonly
 			/>
+			<button type="button" class="ss-step-btn" data-step="1" aria-label="Increase ${label.toLowerCase()}">+</button>
 			<div class="ss-timing-merge-mount"></div>
 			<div class="ss-timing-tooltip">${mode.tooltip}</div>
 		`;
@@ -125,6 +148,8 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	protected bindElements(): void {
 		this.modeBtn = this.container?.querySelector(".ss-timing-mode") ?? null;
 		this.valueInput = this.container?.querySelector(".ss-timing-value") ?? null;
+		this.decBtn = this.container?.querySelector('.ss-step-btn[data-step="-1"]') ?? null;
+		this.incBtn = this.container?.querySelector('.ss-step-btn[data-step="1"]') ?? null;
 		this.mergeMountEl = this.container?.querySelector(".ss-timing-merge-mount") ?? null;
 		this.tooltipEl = this.container?.querySelector(".ss-timing-tooltip") ?? null;
 	}
@@ -143,14 +168,26 @@ export class TimingControl extends UIComponent<TimingControlState> {
 
 		// Value input events
 		if (this.valueInput) {
-			// Scrub: mousedown starts drag — disabled when merge field bound
-			this.events.on(this.valueInput, "mousedown", (e: Event) => {
+			// Scrub: pointerdown starts drag — disabled when merge field bound
+			this.events.on(this.valueInput, "pointerdown", e => {
+				this.tapPending = false;
 				if (this.mergeFieldName) return;
-				const mouseEvent = e as MouseEvent;
 				// Only start drag if not already editing
 				if (this.valueInput?.readOnly && this.state.mode === "manual") {
-					this.startDrag(mouseEvent);
+					this.startDrag(e);
 				}
+			});
+
+			// The compatibility mousedown that follows pointerdown would focus the readonly input.
+			this.events.on(this.valueInput, "mousedown", e => {
+				if (this.isDragging || this.tapPending) e.preventDefault();
+			});
+
+			// A touch tap edits on click, so the browser raises the keyboard from a user gesture.
+			this.events.on(this.valueInput, "click", () => {
+				if (!this.tapPending) return;
+				this.tapPending = false;
+				this.enterEditMode();
 			});
 
 			// Double-click to enter edit mode — disabled when merge field bound
@@ -181,9 +218,13 @@ export class TimingControl extends UIComponent<TimingControlState> {
 			});
 		}
 
-		// Global mouse events for dragging
-		document.addEventListener("mousemove", this.handleMouseMove);
-		document.addEventListener("mouseup", this.handleMouseUp);
+		this.events.on(this.decBtn, "click", () => this.nudge(-STEP_MS));
+		this.events.on(this.incBtn, "click", () => this.nudge(STEP_MS));
+
+		// Global pointer events for dragging
+		document.addEventListener("pointermove", this.handlePointerMove);
+		document.addEventListener("pointerup", this.endDrag);
+		document.addEventListener("pointercancel", this.endDrag);
 	}
 
 	// ─── Mode Cycling ────────────────────────────────────────────────────────────
@@ -222,23 +263,36 @@ export class TimingControl extends UIComponent<TimingControlState> {
 
 	// ─── Scrubbing (Drag to Adjust) ──────────────────────────────────────────────
 
-	private startDrag(e: MouseEvent): void {
+	private startDrag(e: PointerEvent): void {
 		if (this.state.mode !== "manual") return;
 
 		this.isDragging = true;
-		this.dragStartX = e.clientX;
+		this.activePointerId = e.pointerId;
+		this.slopPending = e.pointerType === "touch";
+		this.dragStartX = pixelX(e);
 		this.dragStartValue = this.state.value;
+
+		try {
+			this.valueInput?.setPointerCapture(e.pointerId);
+		} catch {
+			// A synthetic pointer has nothing to capture; the document listeners still see its moves.
+		}
 
 		// Add dragging class to container (unified field highlights)
 		this.container?.classList.add("dragging");
-
-		e.preventDefault();
 	}
 
-	private handleMouseMove = (e: MouseEvent): void => {
-		if (!this.isDragging) return;
+	private handlePointerMove = (e: PointerEvent): void => {
+		if (!this.isDragging || e.pointerId !== this.activePointerId) return;
 
-		const deltaX = e.clientX - this.dragStartX;
+		if (this.slopPending) {
+			if (Math.abs(pixelX(e) - this.dragStartX) < TOUCH_SLOP_PX) return;
+			// Scrub from where the finger left the slop so the value doesn't jump.
+			this.slopPending = false;
+			this.dragStartX = pixelX(e);
+		}
+
+		const deltaX = pixelX(e) - this.dragStartX;
 
 		// Sensitivity: 100ms per pixel, Shift = 1000ms, Alt = 10ms
 		let sensitivity = 100;
@@ -252,15 +306,21 @@ export class TimingControl extends UIComponent<TimingControlState> {
 		this.updateValueDisplay();
 	};
 
-	private handleMouseUp = (): void => {
-		if (this.isDragging) {
-			this.isDragging = false;
-			this.container?.classList.remove("dragging");
-			this.emit(this.state);
+	private endDrag = (e: PointerEvent): void => {
+		if (!this.isDragging || e.pointerId !== this.activePointerId) return;
+
+		this.isDragging = false;
+		this.activePointerId = null;
+		this.container?.classList.remove("dragging");
+
+		if (this.slopPending) {
+			this.tapPending = e.type === "pointerup";
+			return;
 		}
+		this.emit(this.state);
 	};
 
-	// ─── Edit Mode (Double-Click) ────────────────────────────────────────────────
+	// ─── Edit Mode (Double-Click, Touch Tap) ─────────────────────────────────────
 
 	private enterEditMode(): void {
 		if (!this.valueInput || this.state.mode !== "manual") return;
@@ -312,7 +372,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 		if (this.state.mode !== "manual") return;
 
 		let delta = 0;
-		let step = 100;
+		let step = STEP_MS;
 		if (e.shiftKey) step = 1000;
 		else if (e.altKey) step = 10;
 
@@ -325,6 +385,10 @@ export class TimingControl extends UIComponent<TimingControlState> {
 		}
 
 		e.preventDefault();
+		this.nudge(delta);
+	}
+
+	private nudge(delta: number): void {
 		this.state.value = ms(Math.max(0, this.state.value + delta));
 		this.updateValueDisplay();
 		this.emit(this.state);
@@ -422,6 +486,16 @@ export class TimingControl extends UIComponent<TimingControlState> {
 			this.valueInput.value = this.state.mode;
 			this.valueInput.classList.add("auto-mode");
 		}
+
+		this.syncSteppers();
+	}
+
+	private syncSteppers(): void {
+		const locked = this.mergeFieldName !== null || this.state.mode !== "manual" || this.linked;
+		const atFloor = this.type === "length" ? this.state.value - STEP_MS < MIN_LENGTH_MS : this.state.value <= 0;
+		if (this.decBtn) this.decBtn.disabled = locked || atFloor;
+		if (this.incBtn) this.incBtn.disabled = locked;
+		[this.decBtn, this.incBtn].forEach(button => button?.setAttribute("title", this.linked ? LINKED_REASON : ""));
 	}
 
 	// ─── Public API ──────────────────────────────────────────────────────────────
@@ -430,6 +504,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	 * Set state from clip configuration.
 	 */
 	setFromClip(value: number | "auto" | "end"): void {
+		this.linked = typeof value === "string" && value !== "auto" && value !== "end";
 		if (value === "auto") {
 			this.state.mode = "auto";
 		} else if (value === "end") {
@@ -477,6 +552,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	setMergeFieldBound(fieldName: string | null): void {
 		this.mergeFieldName = fieldName;
 		const isBound = fieldName !== null;
+		this.syncSteppers();
 
 		// Toggle data attribute for CSS styling
 		if (isBound) {
@@ -511,8 +587,9 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	}
 
 	override dispose(): void {
-		document.removeEventListener("mousemove", this.handleMouseMove);
-		document.removeEventListener("mouseup", this.handleMouseUp);
+		document.removeEventListener("pointermove", this.handlePointerMove);
+		document.removeEventListener("pointerup", this.endDrag);
+		document.removeEventListener("pointercancel", this.endDrag);
 		if (this.tooltipTimeout) {
 			clearTimeout(this.tooltipTimeout);
 		}
