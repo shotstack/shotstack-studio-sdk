@@ -1,3 +1,4 @@
+import { TIME_EPSILON } from "@animations/keyframe-builder";
 import { EditEvent } from "@core/events/edit-events";
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import type { Seconds } from "@core/timing/types";
@@ -55,8 +56,10 @@ export class MoveClipCommand implements EditCommand {
 		// Determine effective destination track index
 		this.effectiveToTrackIndex = this.toTrackIndex;
 
-		// Document-only mutations - always use moveClip since it handles reordering by start time
-		doc.moveClip(this.fromTrackIndex, this.fromClipIndex, this.toTrackIndex, { start: this.newStart });
+		// The document sorts an auto start as 0, so the clip goes before the first other clip that plays after it, past float noise
+		const others = (context.getTrack(this.toTrackIndex) ?? []).filter(other => other !== player);
+		const after = others.findIndex(other => other.getStart() > this.newStart + TIME_EPSILON);
+		doc.moveClip(this.fromTrackIndex, this.fromClipIndex, this.toTrackIndex, { start: this.newStart }, after === -1 ? others.length : after);
 
 		if (this.fromTrackIndex !== this.toTrackIndex) {
 			// Cross-track move: check if source track is now empty and should be deleted
