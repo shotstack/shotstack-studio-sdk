@@ -31,6 +31,7 @@ function createEdit() {
 		getSelectedClipInfo() {
 			return this.selected && { ...this.selected, player: {} };
 		},
+		duplicateClip: jest.fn().mockResolvedValue(undefined),
 		splitClip: jest.fn().mockResolvedValue({ status: "success" }),
 		getSplitRefusal: jest.fn().mockReturnValue(null),
 		trimClipToPlayhead: jest.fn().mockResolvedValue({ status: "success" }),
@@ -273,7 +274,7 @@ describe("ActionBar clip actions", () => {
 		expect(shown()).toEqual(["undo", "redo"]);
 
 		select();
-		expect(shown()).toEqual(["undo", "redo", "split", "trim-start", "trim-end", "delete"]);
+		expect(shown()).toEqual(["undo", "redo", "split", "trim-start", "trim-end", "delete", "more"]);
 
 		clear();
 		expect(shown()).toEqual(["undo", "redo"]);
@@ -283,7 +284,9 @@ describe("ActionBar clip actions", () => {
 		edit.selected = { trackIndex: 0, clipIndex: 0 };
 		const late = new ActionBar(edit as never);
 
-		expect(Array.from(late.element.querySelectorAll<HTMLButtonElement>("button")).filter(button => !button.hidden)).toHaveLength(6);
+		expect(Array.from(late.element.querySelectorAll<HTMLButtonElement>("button")).filter(button => !button.hidden)).toHaveLength(
+			ACTION_BAR_BUTTON_COUNT
+		);
 		late.dispose();
 	});
 
@@ -323,7 +326,8 @@ describe("ActionBar clip actions", () => {
 		["split", "Split"],
 		["trim-start", "Trim start"],
 		["trim-end", "Trim end"],
-		["delete", "Delete"]
+		["delete", "Delete"],
+		["more", "More"]
 	])("labels %s", (name, label) => {
 		expect(action(name).getAttribute("aria-label")).toBe(label);
 		expect(action(name).querySelector(".ss-action-label")!.textContent).toBe(label);
@@ -436,6 +440,60 @@ describe("ActionBar clip actions", () => {
 		await settle();
 
 		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
+	describe("More", () => {
+		const menu = () => document.body.querySelector<HTMLElement>('[role="menu"]');
+		const item = (name: string) => menu()!.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+		const open = () => {
+			select();
+			action("more").click();
+		};
+
+		afterEach(() => {
+			document.body.innerHTML = "";
+		});
+
+		it("opens a menu of its items when tapped, and closes it when tapped again", () => {
+			open();
+
+			expect(Array.from(menu()!.querySelectorAll("[data-action]")).map(el => [(el as HTMLElement).dataset["action"], el.textContent])).toEqual([
+				["duplicate", "Duplicate"]
+			]);
+			expect(action("more").getAttribute("aria-expanded")).toBe("true");
+
+			action("more").click();
+			expect(menu()).toBeNull();
+		});
+
+		it("duplicates the selected clip, and closes", () => {
+			open();
+
+			item("duplicate").click();
+
+			expect(edit.duplicateClip).toHaveBeenCalledWith(1, 2);
+			expect(menu()).toBeNull();
+		});
+
+		it("closes when another clip is selected, or none", () => {
+			open();
+			edit.events.emit(EditEvent.ClipSelected, { clip: {}, trackIndex: 1, clipIndex: 0 });
+			expect(menu()).toBeNull();
+
+			open();
+			clear();
+			expect(menu()).toBeNull();
+		});
+
+		it("closes when its placement changes or it is disposed", () => {
+			open();
+			bar.setPlacement("toolbar");
+			expect(menu()).toBeNull();
+
+			open();
+			bar.dispose();
+			expect(menu()).toBeNull();
+		});
 	});
 
 	describe("which actions look available", () => {

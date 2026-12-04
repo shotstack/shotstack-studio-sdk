@@ -49,7 +49,8 @@ export const TOOLBAR_ICONS = {
 	undo: `<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>`,
 	redo: `<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>`,
 	trimStart: `<path d="M5 4v16"/><rect x="9" y="7" width="11" height="10" rx="1.5"/>`,
-	trimEnd: `<path d="M19 4v16"/><rect x="4" y="7" width="11" height="10" rx="1.5"/>`
+	trimEnd: `<path d="M19 4v16"/><rect x="4" y="7" width="11" height="10" rx="1.5"/>`,
+	more: `<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>`
 };
 
 /**

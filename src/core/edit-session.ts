@@ -4,7 +4,7 @@ import type { Canvas } from "@canvas/shotstack-canvas";
 import { DuckLevelService } from "@core/audio/duck-levels";
 // TODO: Consolidate commands - many have overlapping concerns and could be unified
 import { tryParseClipJson, tryParseTracksJson } from "@core/clipboard/clip-json";
-import { insertClipWithOverlapPolicy } from "@core/clipboard/paste-dispatcher";
+import { insertClipWithOverlapPolicy, pasteClipAt } from "@core/clipboard/paste-dispatcher";
 import { remintPastedClipIdentity } from "@core/clipboard/remint-pasted-alias";
 import { parseSvgIntrinsicSize, sanitiseSvg } from "@core/clipboard/svg-clipboard";
 import { AddClipCommand } from "@core/commands/add-clip-command";
@@ -1306,6 +1306,16 @@ export class Edit {
 		return (
 			!clip || isAliasReference(clip.start) || isAliasReference(clip.length) || TIMING_PATHS.some(path => this.document.getClipBinding(clipId, path))
 		);
+	}
+
+	/**
+	 * @internal Copy the clip at `(trackIdx, clipIdx)` to straight after its end, leaving the clipboard alone. Its luma matte isn't copied.
+	 */
+	public duplicateClip(trackIdx: number, clipIdx: number): Promise<void> {
+		const clip = this.getResolvedClip(trackIdx, clipIdx);
+		if (!clip) return Promise.resolve();
+
+		return pasteClipAt(this, trackIdx, clip, sec(clip.start + clip.length));
 	}
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
