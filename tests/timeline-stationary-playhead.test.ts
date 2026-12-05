@@ -27,7 +27,8 @@ function createEdit(duration: number) {
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,
-		isClipSelected: () => false,
+		selected: false,
+		isClipSelected: (): boolean => edit.selected,
 		selectClip: jest.fn(),
 		clearSelection: jest.fn(),
 		getClipGenerationState: () => undefined,
@@ -644,5 +645,20 @@ describe("folding a compact timeline", () => {
 		expect(timeline.element.hasAttribute("data-ss-folded")).toBe(true);
 		expect({ scroll: tracks.scrollLeft, origin: origin() }).toEqual(at);
 		expect(edit.seek).not.toHaveBeenCalled();
+	});
+});
+
+describe("a selection that clears", () => {
+	it("is drawn cleared at once, whatever cleared it", async () => {
+		const { edit, timeline } = await mount("desktop");
+		const selected = () => timeline.element.querySelectorAll(".ss-clip.selected").length;
+		edit.selected = true;
+		edit.events.emit(EditEvent.ClipSelected, {});
+		expect(selected()).toBe(1);
+
+		edit.selected = false;
+		edit.events.emit(EditEvent.SelectionCleared);
+
+		expect(selected()).toBe(0);
 	});
 });
