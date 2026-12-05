@@ -960,6 +960,19 @@
 	[data-ss-folded] .ss-timeline-toolbar {
 		display: none;
 	}
+
+	/* Where the selected clip sits on a folded timeline, Tracks open or not, placed by the same scale as the ticks beside it */
+	.ss-ruler-span {
+		position: absolute;
+		top: 2px;
+		left: calc(var(--ss-span-start, 0) * var(--ss-timeline-pixels-per-second) * 1px);
+		width: calc(var(--ss-span-length, 0) * var(--ss-timeline-pixels-per-second) * 1px);
+		min-width: 5px;
+		height: 5px;
+		border-radius: 3px;
+		background: var(--clip-border, #3b82f6);
+		pointer-events: none;
+	}
 }
 
 /* Feedback layer */

@@ -92,6 +92,8 @@ export class Timeline {
 	private folded = false;
 	/** While Tracks is open: the container's inline height from before ("" when the host styles it) and the one Tracks wrote */
 	private tracks: { restore: string; wrote: string } | null = null;
+	private spanType: string | null = null;
+	private spanColor = "";
 	private step: HistoryStep | null = null;
 	/**
 	 * From a touch or key on the tracks, or a wheel on them or the ruler, until their scroll settles. `scrub` is null until the input
@@ -244,6 +246,7 @@ export class Timeline {
 		this.playhead?.setTime(playback.time);
 		this.playhead?.draw();
 
+		this.drawSpan();
 		this.followPlayhead();
 	}
 
@@ -861,11 +864,30 @@ export class Timeline {
 			if (folded) this.element.dataset["ssFolded"] = "";
 			else delete this.element.dataset["ssFolded"];
 			this.actionBar?.setFolded(folded);
+			this.draw();
 		}
 		let toggle: TracksToggle = "hidden";
 		if (folded) toggle = this.tracks ? "hide" : "show";
 		this.actionBar?.setTracksToggle(toggle);
 		if (closed) this.announceHeight();
+	}
+
+	/** A fold leaves the tracks little or no room, so its ruler marks where the selected clip sits, and keeps marking it while Tracks lends them height */
+	private drawSpan(): void {
+		const info = this.folded ? this.edit.getSelectedClipInfo() : null;
+		if (!info || info.clipIndex < 0) {
+			this.ruler?.setSpan(null);
+			return;
+		}
+		const { player } = info;
+		const type = player.clipConfiguration.asset?.type ?? "";
+		const clip = this.trackList?.element.querySelector(".ss-clip.selected");
+		// The colour is the clip's own `--clip-border`, which a stylesheet rule sets per asset type
+		if (clip && type !== this.spanType) {
+			this.spanType = type;
+			this.spanColor = getComputedStyle(clip).getPropertyValue("--clip-border").trim();
+		}
+		this.ruler?.setSpan({ start: player.getStart(), length: player.getLength(), color: this.spanColor });
 	}
 
 	/** The fold follows the container's height, so Tracks changes that height as the divider does */
@@ -922,6 +944,7 @@ export class Timeline {
 		this.landscape = null;
 		this.closeTracks();
 		this.folded = false;
+		this.spanType = null;
 		delete this.element.dataset["ssFolded"];
 		if (this.scrubFrame !== null) cancelAnimationFrame(this.scrubFrame);
 		this.scrubFrame = null;

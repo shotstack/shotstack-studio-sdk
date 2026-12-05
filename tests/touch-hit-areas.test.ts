@@ -441,8 +441,9 @@ describe("clip menu button while the action bar shows", () => {
 describe("folded timeline", () => {
 	const all = rulesIn([styles]);
 	const folded = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("data-ss-folded"));
-	// Everything a fold adds: the attribute's own rules, the transport's time and the Tracks toggle
-	const foldChrome = (rules: Rule[]) => rules.filter(rule => /data-ss-folded|\.ss-action-time|data-action="tracks"/.test(rule.selector));
+	// Everything a fold adds: the attribute's own rules, the transport's time, the Tracks toggle and the ruler's span
+	const foldChrome = (rules: Rule[]) =>
+		rules.filter(rule => /data-ss-folded|\.ss-action-time|data-action="tracks"|\.ss-ruler-span/.test(rule.selector));
 	const row = '[data-ss-folded] .ss-action-bar[data-placement="bottom"] .ss-action-buttons';
 	const tracks = '.ss-action-bar[data-placement="bottom"] .ss-toolbar-btn[data-action="tracks"]';
 
@@ -451,6 +452,7 @@ describe("folded timeline", () => {
 			expect.arrayContaining([
 				"[data-ss-folded] .ss-timeline-toolbar",
 				".ss-action-time",
+				".ss-ruler-span",
 				tracks,
 				'.ss-action-bar .ss-toolbar-btn[data-action="tracks"][aria-expanded="true"]',
 				row
@@ -479,6 +481,15 @@ describe("folded timeline", () => {
 		expect(declared(primaryCoarse, row)).toEqual({
 			"padding-left": "max(12px, env(safe-area-inset-left, 0px))",
 			"padding-right": "max(12px, env(safe-area-inset-right, 0px))"
+		});
+	});
+
+	it("draws the selected span 5px high in the clip's colour, on the ticks' own scale", () => {
+		expect(declared(all, ".ss-ruler-span")).toMatchObject({
+			height: "5px",
+			background: "var(--clip-border, #3b82f6)",
+			left: "calc(var(--ss-span-start, 0) * var(--ss-timeline-pixels-per-second) * 1px)",
+			width: "calc(var(--ss-span-length, 0) * var(--ss-timeline-pixels-per-second) * 1px)"
 		});
 	});
 });
