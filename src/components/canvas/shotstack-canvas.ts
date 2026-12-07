@@ -82,6 +82,7 @@ export class Canvas {
 	private layoutTier?: LayoutTierObserver;
 	private rootObserver?: ResizeObserver;
 	private refitFrame = 0;
+	private paneDocked = false;
 	private fitView?: View;
 	private readonly bufferingNotice = new BufferingNotice();
 
@@ -330,6 +331,25 @@ export class Canvas {
 		if (this.resizeViewport()) this.zoomToFit();
 	}
 
+	/**
+	 * Reserves room for a pane docked over the root's right edge, or gives it back. The stage narrows to what is left, so fitting, hit testing and gestures stay clear of the pane.
+	 * @internal
+	 */
+	public setStageInset(docked: boolean): void {
+		if (docked === this.paneDocked) return;
+		const atFit = this.isAtFit();
+		this.paneDocked = docked;
+		if (!this.canvasRoot || !this.resizeViewport(contentSize(this.canvasRoot))) return;
+		// The canvas shrinks from its right edge, so a view the user chose stays where it is on screen
+		if (atFit) this.zoomToFit();
+		else this.syncContentTransforms();
+	}
+
+	// The pane takes 30% of the root, held to 280–360px, with 8px either side
+	private stageInset(rootWidth: number): number {
+		return this.paneDocked ? Math.min(360, Math.max(280, rootWidth * 0.3)) + 16 : 0;
+	}
+
 	private watchRoot(root: HTMLElement): void {
 		this.rootObserver?.disconnect();
 		this.rootObserver = new ResizeObserver(this.queueRefit);
@@ -350,10 +370,11 @@ export class Canvas {
 	private refit(): void {
 		if (!this.canvasRoot) return;
 		const size = contentSize(this.canvasRoot);
-		if (size.width === this.viewportSize.width && size.height === this.viewportSize.height) return;
+		const width = size.width - this.stageInset(size.width);
+		if (width === this.viewportSize.width && size.height === this.viewportSize.height) return;
 
 		// A phone's address bar changes only the height as the page scrolls, and that must not undo the user's zoom
-		const keepZoom = size.width === this.viewportSize.width && !this.isAtFit();
+		const keepZoom = width === this.viewportSize.width && !this.isAtFit();
 		if (!this.resizeViewport(size)) return;
 		if (keepZoom) this.syncContentTransforms();
 		else this.zoomToFit();
@@ -372,12 +393,16 @@ export class Canvas {
 		if (!root) return false;
 
 		const rect = size ?? root.getBoundingClientRect();
-		if (rect.width <= 0 || rect.height <= 0) return false;
+		const inset = this.stageInset(rect.width);
+		if (rect.width - inset <= 0 || rect.height <= 0) return false;
 
-		this.viewportSize = { width: rect.width, height: rect.height };
+		this.viewportSize = { width: rect.width - inset, height: rect.height };
+		// The pane's width and the tools centred on the stage read this
+		if (inset) root.style.setProperty("--ss-stage-inset", `${inset}px`);
+		else root.style.removeProperty("--ss-stage-inset");
 
 		// Resize Pixi renderer
-		this.application.renderer.resize(rect.width, rect.height);
+		this.application.renderer.resize(this.viewportSize.width, rect.height);
 
 		// Redraw background
 		if (this.background) {
@@ -834,6 +859,8 @@ export class Canvas {
 		cancelAnimationFrame(this.refitFrame);
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
+		this.canvasRoot?.style.removeProperty("--ss-stage-inset");
+		this.paneDocked = false;
 		this.canvasRoot = null;
 
 		// Clean up alignment guides

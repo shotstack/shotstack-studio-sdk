@@ -588,7 +588,8 @@
 		bottom: 8px;
 		box-sizing: border-box;
 		width: max-content;
-		max-width: calc(100% - 16px);
+		/* Capped at the stage, so a strip too long for it wraps and stays clear of a docked pane */
+		max-width: calc(100% - var(--ss-stage-inset, 0px) - 16px);
 		transform: translateX(-50%);
 		flex-flow: row wrap;
 		justify-content: center;

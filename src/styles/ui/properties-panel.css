@@ -1,4 +1,4 @@
-/* ─── Properties sheet (phones) ────────────────────────────────────────────── */
+/* ─── Properties sheet (phones) and pane (tablets) ─────────────────────────── */
 
 @media (pointer: coarse) {
 	.ss-properties {
@@ -28,6 +28,22 @@
 		padding-bottom: env(safe-area-inset-bottom);
 		border-radius: 12px 12px 0 0;
 		box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.35);
+	}
+
+	/* Inside the root, beside the stage the canvas narrows for it */
+	.ss-properties[data-position="side"] {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		bottom: 8px;
+		/* The canvas sets the inset to this width plus 8px either side */
+		width: calc(var(--ss-stage-inset, 0px) - 16px);
+		padding: 6px 12px 0;
+		/* A landscape phone's notch can sit on this edge */
+		padding-right: max(12px, env(safe-area-inset-right));
+		background: rgba(24, 24, 27, 0.95);
+		border: 1px solid rgba(255, 255, 255, 0.08);
+		border-radius: 10px;
 	}
 
 	.ss-properties-header {
@@ -85,10 +101,10 @@
 		-webkit-backdrop-filter: none;
 	}
 
-	/* The launcher carries the mode tabs, and the sheet isn't dragged */
-	.ss-properties .ss-toolbar-mode-toggle,
-	.ss-properties .ss-toolbar-mode-divider,
-	.ss-properties .ss-toolbar-drag-handle {
+	/* The launcher or the pane's header carries the mode tabs, and the panel isn't dragged */
+	.ss-properties-body .ss-toolbar-mode-toggle,
+	.ss-properties-body .ss-toolbar-mode-divider,
+	.ss-properties-body .ss-toolbar-drag-handle {
 		display: none;
 	}
 
@@ -114,7 +130,9 @@
 	}
 
 	.ss-properties-launcher .ss-toolbar-mode-btn,
-	.ss-properties-launcher .ss-toolbar-mode-indicator {
+	.ss-properties-launcher .ss-toolbar-mode-indicator,
+	.ss-properties-header .ss-toolbar-mode-btn,
+	.ss-properties-header .ss-toolbar-mode-indicator {
 		width: 44px;
 		height: 44px;
 	}

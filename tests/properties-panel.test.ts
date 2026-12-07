@@ -33,6 +33,7 @@ describe("properties sheet", () => {
 	let observer: LayoutTierObserver;
 	let events: EventEmitter;
 	let ui: UIController;
+	let setStageInset: jest.Mock;
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties");
 	const launcher = () => root.querySelector<HTMLElement>(".ss-properties-launcher");
@@ -42,6 +43,15 @@ describe("properties sheet", () => {
 	const xField = () => sheet()!.querySelector<HTMLInputElement>(".ss-value-field__input")!;
 	const changed = (media: string) => mediaListeners.get(media)?.forEach(listener => listener());
 	const select = (clipIndex: number) => events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
+	const docked = () => setStageInset.mock.calls.at(-1)?.[0];
+	const header = () => sheet()!.querySelector<HTMLElement>(".ss-properties-header")!;
+	const turn = (width: number, height: number) => {
+		rootWidth = width;
+		viewportHeight = height;
+		landscape = width > height;
+		window.dispatchEvent(new Event("resize"));
+		changed(ORIENTATION);
+	};
 	const modeTab = (scope: Element, mode: string) => scope.querySelector<HTMLButtonElement>(`.ss-toolbar-mode-btn[data-mode="${mode}"]`)!;
 
 	function start(options: { coarse: boolean; width?: number; height?: number }): void {
@@ -49,8 +59,10 @@ describe("properties sheet", () => {
 		rootWidth = options.width ?? 390;
 		viewportHeight = options.height ?? 844;
 		observer = new LayoutTierObserver(root, root);
+		setStageInset = jest.fn();
 		const canvas = {
 			setUIController: jest.fn(),
+			setStageInset,
 			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 			getLayoutTier: () => observer,
 			zoomBy: jest.fn(),
@@ -264,23 +276,110 @@ describe("properties sheet", () => {
 			expect(body?.classList.contains("ss-properties-body")).toBe(true);
 		});
 
-		it("holds the sheet while a field has focus and the tier turns touch-wide, then returns the bar once focus leaves", () => {
+		it("docks the same sheet to the side when the phone turns and back to the bottom, while a field keeps its focus", () => {
+			start({ coarse: true });
+			selectInClipMode();
+			properties().click();
+			const pane = sheet();
+			xField().focus();
+			expect([pane?.dataset["position"], docked()]).toEqual(["bottom", false]);
+
+			turn(844, 390);
+
+			expect(sheet()).toBe(pane);
+			expect([pane?.dataset["position"], pane?.hidden, docked()]).toEqual(["side", false, true]);
+			expect(document.activeElement).toBe(xField());
+
+			turn(390, 844);
+
+			expect(sheet()).toBe(pane);
+			expect([pane?.dataset["position"], pane?.hidden, docked()]).toEqual(["bottom", false, false]);
+			expect(document.activeElement).toBe(xField());
+		});
+
+		// Typing holds the tier's short-height verdict, so an 844 px phone reads as touch-wide until the field lets go
+		it("settles a phone turned mid-edit back into the compact sheet once the field loses focus", () => {
+			start({ coarse: true });
+			selectInClipMode();
+			properties().click();
+			xField().focus();
+			turn(844, 390);
+
+			expect(root.dataset["ssTier"]).toBe("touch-wide");
+			expect(done().hidden).toBe(true);
+
+			xField().blur();
+
+			expect(root.dataset["ssTier"]).toBe("compact");
+			expect([sheet()?.dataset["position"], sheet()?.hidden, docked(), done().hidden]).toEqual(["side", false, true, false]);
+			expect(launcher()?.querySelector(".ss-toolbar-mode-toggle")).not.toBeNull();
+			expect(header().querySelector(".ss-toolbar-mode-toggle")).toBeNull();
+		});
+
+		it("docks a compact sheet to the side when a small phone turns mid-edit, keeping the field's focus", () => {
+			start({ coarse: true, width: 320, height: 568 });
+			selectInClipMode();
+			properties().click();
+			const pane = sheet();
+			xField().focus();
+
+			turn(568, 320);
+
+			expect(root.dataset["ssTier"]).toBe("compact");
+			expect(sheet()).toBe(pane);
+			expect([pane?.dataset["position"], pane?.hidden, docked(), done().hidden]).toEqual(["side", false, true, false]);
+			expect(launcher()).not.toBeNull();
+			expect(document.activeElement).toBe(xField());
+
+			turn(320, 568);
+
+			expect(sheet()).toBe(pane);
+			expect([pane?.dataset["position"], pane?.hidden, docked()]).toEqual(["bottom", false, false]);
+			expect(document.activeElement).toBe(xField());
+		});
+
+		it("keeps the sheet at the bottom when a keyboard leaves the viewport wider than tall, because the width is unchanged", () => {
 			start({ coarse: true });
 			selectInClipMode();
 			properties().click();
 			xField().focus();
 
-			rootWidth = 820;
-			window.dispatchEvent(new Event("resize"));
+			turn(390, 380);
+
+			expect([sheet()?.dataset["position"], docked()]).toEqual(["bottom", false]);
+			expect(document.activeElement).toBe(xField());
+		});
+
+		it("docks the open sheet to the side on a landscape phone, and closing it gives the stage back", () => {
+			landscape = true;
+			start({ coarse: true, width: 844, height: 390 });
+			selectInClipMode();
+			expect([launcher()?.hidden, sheet()?.hidden, sheet()?.dataset["position"]]).toEqual([false, true, "side"]);
+
+			properties().click();
+			expect([sheet()?.hidden, docked(), document.activeElement]).toEqual([false, true, sheet()]);
+
+			done().click();
+			expect([sheet()?.hidden, docked()]).toEqual([true, false]);
+		});
+
+		it("becomes the docked pane when unfolded mid-edit, keeping the field's focus and the bar in place", () => {
+			start({ coarse: true });
+			selectInClipMode();
+			properties().click();
+			xField().focus();
+
+			turn(820, 1180);
 
 			expect(root.dataset["ssTier"]).toBe("touch-wide");
-			expect(sheet()?.isConnected && !sheet()?.hidden).toBe(true);
-			expect(clipBar().parentElement?.classList.contains("ss-properties-body")).toBe(true);
+			expect([sheet()?.dataset["position"], sheet()?.hidden, docked(), launcher()]).toEqual(["side", false, true, null]);
+			expect(header().querySelector(".ss-toolbar-mode-toggle")).not.toBeNull();
+			expect(document.activeElement).toBe(xField());
 
 			xField().blur();
 
-			expect([sheet(), launcher()]).toEqual([null, null]);
-			expect(clipBar().parentElement).toBe(root);
+			expect(clipBar().parentElement?.classList.contains("ss-properties-body")).toBe(true);
+			expect(sheet()?.hidden).toBe(false);
 		});
 
 		it("leaves nothing behind once disposed", () => {
@@ -292,15 +391,53 @@ describe("properties sheet", () => {
 		});
 	});
 
-	it.each([
-		["with a mouse", { coarse: false, height: 900 }],
-		["on a tablet", { coarse: true, width: 820, height: 1180 }]
-	])("%s, floats the clip bar in the canvas with no panel or launcher", (_, options) => {
-		start(options);
+	describe("on a tablet", () => {
+		it.each([
+			[1180, 820],
+			[820, 1180]
+		])("docks the pane at %i px wide while a clip is in clip mode, with the mode tabs in its header and no launcher", (width, height) => {
+			start({ coarse: true, width, height });
+			selectInClipMode();
+
+			expect([sheet()?.dataset["position"], sheet()?.hidden, docked(), launcher()]).toEqual(["side", false, true, null]);
+			expect(sheet()?.querySelector(".ss-properties-body > .ss-clip-toolbar.visible")).not.toBeNull();
+			expect(header().querySelector(".ss-toolbar-mode-toggle")).not.toBeNull();
+			expect([done().hidden, header().querySelector<HTMLElement>(".ss-properties-title")?.hidden]).toEqual([true, true]);
+			expect(document.activeElement).toBe(document.body);
+		});
+
+		it("hides the pane on deselect and on its header's asset tab, giving the stage back each time", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectInClipMode();
+
+			events.emit(EditEvent.SelectionCleared);
+			expect([sheet()?.hidden, docked()]).toEqual([true, false]);
+
+			select(0);
+			expect([sheet()?.hidden, docked()]).toEqual([false, true]);
+
+			modeTab(header(), "asset").click();
+			expect([sheet()?.hidden, docked()]).toEqual([true, false]);
+			expect(root.querySelector(".ss-media-toolbar.visible")).not.toBeNull();
+		});
+
+		it("stays docked on Esc", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectInClipMode();
+
+			document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+
+			expect(sheet()?.hidden).toBe(false);
+		});
+	});
+
+	it("with a mouse, floats the clip bar in the canvas with no panel or launcher", () => {
+		start({ coarse: false, height: 900 });
 		selectInClipMode();
 
 		expect(root.querySelector(".ss-properties, .ss-properties-launcher")).toBeNull();
 		expect(clipBar().parentElement).toBe(root);
 		expect(clipBar().classList.contains("visible")).toBe(true);
+		expect(setStageInset).not.toHaveBeenCalled();
 	});
 });

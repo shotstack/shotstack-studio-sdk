@@ -50,6 +50,7 @@ describe("canvas strip", () => {
 		observer = new LayoutTierObserver(root, root);
 		const canvas = {
 			setUIController: jest.fn(),
+			setStageInset: jest.fn(),
 			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 			getLayoutTier: () => observer,
 			zoomBy: jest.fn(),

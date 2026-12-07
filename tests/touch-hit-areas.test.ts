@@ -175,10 +175,11 @@ describe("timeline toolbar in the touch tiers", () => {
 describe("canvas strip in the touch tiers", () => {
 	const strip = (selector = "") => declared(primaryCoarse, `.ss-canvas-toolbar${selector}`);
 
-	it("docks the strip 8px up from the stage, centred on it, or 8px in from its right edge when vertical", () => {
+	it("docks the strip 8px up from the stage, centred on it and no wider, or 8px in from its right edge when vertical", () => {
 		expect(strip('[data-layout="strip"]')).toMatchObject({
 			left: "calc((100% - var(--ss-stage-inset, 0px)) / 2)",
 			bottom: "8px",
+			"max-width": "calc(100% - var(--ss-stage-inset, 0px) - 16px)",
 			transform: "translateX(-50%)"
 		});
 		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({ right: "calc(var(--ss-stage-inset, 0px) + 8px)", top: "50%" });
@@ -205,7 +206,7 @@ describe("canvas strip in the touch tiers", () => {
 	});
 });
 
-describe("properties sheet on a phone", () => {
+describe("properties sheet and pane", () => {
 	const panel = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-properties"));
 	const coarse = (selector: string) => declared(primaryCoarse, selector);
 
@@ -238,15 +239,29 @@ describe("properties sheet on a phone", () => {
 		expect(coarse(".ss-properties-launcher")).toMatchObject({ position: "absolute", top: "8px" });
 	});
 
+	it("docks the side pane 8px inside the root, as wide as the stage inset leaves it, clear of a landscape notch", () => {
+		expect(coarse('.ss-properties[data-position="side"]')).toMatchObject({
+			position: "absolute",
+			top: "8px",
+			right: "8px",
+			bottom: "8px",
+			width: "calc(var(--ss-stage-inset, 0px) - 16px)",
+			"padding-right": "max(12px, env(safe-area-inset-right))"
+		});
+	});
+
 	it("hides a hosted bar's own mode toggle and drag handle, and undoes its floating position", () => {
-		[".ss-properties .ss-toolbar-mode-toggle", ".ss-properties .ss-toolbar-mode-divider", ".ss-properties .ss-toolbar-drag-handle"].forEach(
-			selector => expect(coarse(selector)["display"]).toBe("none")
-		);
+		[
+			".ss-properties-body .ss-toolbar-mode-toggle",
+			".ss-properties-body .ss-toolbar-mode-divider",
+			".ss-properties-body .ss-toolbar-drag-handle"
+		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
 		expect(coarse(".ss-properties .ss-clip-toolbar")).toMatchObject({ position: "static", transform: "none !important" });
 	});
 
-	it("gives the launcher and Done 44px targets", () => {
+	it("gives the launcher, the pane's tabs and Done 44px targets", () => {
 		expect(coarse(".ss-properties-launcher .ss-toolbar-mode-btn")).toMatchObject({ width: "44px", height: "44px" });
+		expect(coarse(".ss-properties-header .ss-toolbar-mode-btn")).toMatchObject({ width: "44px", height: "44px" });
 		expect(coarse(".ss-properties-open")).toMatchObject({ height: "44px" });
 		expect(coarse(".ss-properties-done")).toMatchObject({ "min-width": "44px", height: "44px" });
 	});
@@ -488,8 +503,10 @@ describe("canvas root", () => {
 	const canvas = "[data-shotstack-studio] > canvas";
 	const rootCanvas = (rules: Rule[]): Rule[] => rules.filter(rule => rule.selector === canvas);
 
-	it("makes the canvas a block only where the primary pointer is coarse, the one place the canvas refits itself", () => {
-		expect(rootCanvas(primaryCoarse)).toEqual([{ selector: canvas, declarations: { display: "block" } }]);
+	it("makes the canvas a block that keeps its box beside a docked pane, only where the primary pointer is coarse, the one place the canvas refits itself", () => {
+		expect(rootCanvas(primaryCoarse)).toEqual([
+			{ selector: canvas, declarations: { display: "block", "margin-right": "var(--ss-stage-inset, 0px)" } }
+		]);
 		expect(rootCanvas(rulesIn([styles]))).toHaveLength(1);
 	});
 });
