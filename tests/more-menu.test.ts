@@ -175,6 +175,15 @@ describe("MoreMenu", () => {
 		expect(trigger.getAttribute("aria-expanded")).toBe("false");
 	});
 
+	it("stays open while its own list scrolls, as that is not the page moving", () => {
+		menu.toggle();
+
+		open()!.dispatchEvent(new Event("scroll"));
+		items()[1].dispatchEvent(new Event("scroll"));
+
+		expect(open()).not.toBeNull();
+	});
+
 	it("stays open when told the placement it already has", () => {
 		menu.setPlacement("toolbar");
 		menu.toggle();
@@ -232,6 +241,88 @@ describe("MoreMenu", () => {
 			menu.toggle();
 
 			expect([open()!.style.left, open()!.style.top]).toEqual([`${x}px`, `${y}px`]);
+		});
+	});
+
+	describe("within bounds", () => {
+		const LIST = 362;
+		const windowHeight = window.innerHeight;
+		const at = (top: number) => {
+			trigger.getBoundingClientRect = () => ({ left: 300, top, width: 44, height: 44, right: 344, bottom: top + 44 }) as DOMRect;
+		};
+
+		beforeAll(() => {
+			Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 170 });
+			Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+				configurable: true,
+				get(this: HTMLElement) {
+					return Math.min(LIST, parseFloat(this.style.maxHeight) || LIST);
+				}
+			});
+		});
+
+		afterAll(() => {
+			// @ts-expect-error - restores jsdom's own layout-less defaults
+			delete HTMLElement.prototype.offsetWidth;
+			// @ts-expect-error - as above
+			delete HTMLElement.prototype.offsetHeight;
+		});
+
+		beforeEach(() => {
+			Object.defineProperty(window, "innerHeight", { configurable: true, value: 714 });
+		});
+
+		afterEach(() => {
+			Object.defineProperty(window, "innerHeight", { configurable: true, value: windowHeight });
+			jest.restoreAllMocks();
+		});
+
+		it("caps a menu above its trigger to the room between the bounds' top and the trigger, and scrolls it", () => {
+			at(283);
+			menu.setBounds(() => ({ top: 20, bottom: 360 }) as DOMRect);
+			menu.setPlacement("above");
+
+			menu.toggle();
+
+			// 283 - 8 clear of the trigger - 20 - 4 clear of the top
+			expect([open()!.style.maxHeight, open()!.style.boxSizing, open()!.style.overflowY, open()!.style.overscrollBehavior]).toEqual([
+				"251px",
+				"border-box",
+				"auto",
+				"contain"
+			]);
+			expect(open()!.style.top).toBe("24px");
+		});
+
+		it("caps a menu beside its trigger to the bounds' height and centres it within them", () => {
+			at(246);
+			menu.setBounds(() => ({ top: 0, bottom: 285 }) as DOMRect);
+			menu.setPlacement("left");
+
+			menu.toggle();
+
+			expect([open()!.style.maxHeight, open()!.style.top]).toEqual(["277px", "4px"]);
+		});
+
+		it("leaves a menu with no bounds uncapped", () => {
+			at(283);
+			menu.setPlacement("above");
+
+			menu.toggle();
+
+			expect([open()!.style.maxHeight, open()!.style.overflowY]).toEqual(["", ""]);
+		});
+
+		it("brings the focused item into view as the arrow keys move through a capped list", () => {
+			const scrollIntoView = jest.spyOn(HTMLElement.prototype, "scrollIntoView");
+			at(283);
+			menu.setBounds(() => ({ top: 20, bottom: 360 }) as DOMRect);
+			menu.setPlacement("above");
+			menu.toggle();
+
+			key("ArrowDown");
+
+			expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
 		});
 	});
 });

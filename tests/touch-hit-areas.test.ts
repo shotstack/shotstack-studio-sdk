@@ -185,6 +185,20 @@ describe("canvas strip in the touch tiers", () => {
 		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({ right: "calc(var(--ss-stage-inset, 0px) + 8px)", top: "50%" });
 	});
 
+	it("keeps the strip to one line, capped by the stage on its long side, so what overflows moves to More", () => {
+		const horizontal = strip('[data-layout="strip"]');
+
+		expect(horizontal["flex-flow"]).toBe("row nowrap");
+		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({ "max-height": "calc(100% - 16px)", "box-sizing": "border-box" });
+		expect(horizontal["box-sizing"]).toBe("border-box");
+	});
+
+	it("hides a zoom button the strip has moved into More", () => {
+		const rule = rulesIn([styles]).find(candidate => candidate.selector === ".ss-canvas-zoom-btn[hidden]");
+
+		expect(rule && declared([rule], ".ss-canvas-zoom-btn[hidden]")).toEqual({ display: "none" });
+	});
+
 	it.each(["compact", "touch-wide"])("gives %s 44px buttons, 1 by 24 dividers, and popups that open upward", tier => {
 		const rule = (selector: string) => declared(primaryCoarse, `[data-ss-tier="${tier}"] ${selector}`);
 
