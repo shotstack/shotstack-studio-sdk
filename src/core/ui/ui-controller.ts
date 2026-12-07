@@ -34,6 +34,9 @@ type ToolbarMode = "asset" | "clip" | "generate";
 /** Modes the launcher opens in the properties sheet. The clip bar is the only toolbar moved there. */
 const PANEL_HOSTED = new Set<string>(["clip"]);
 
+/** The stage edge each canvas toolbar layout sits along, which the edit has to stay clear of */
+const STRIP_EDGE = { sidebar: null, strip: "bottom", "strip-vertical": "right" } as const;
+
 /**
  * Configuration for a toolbar button.
  */
@@ -476,6 +479,7 @@ export class UIController {
 			() => document.removeEventListener("focusout", onFocusOut),
 			() => resizes.disconnect(),
 			() => insets.disconnect(),
+			() => this.canvas?.setStageReserve(null),
 			this.canvas?.getLayoutTier()?.subscribe(onChange) ?? (() => {}),
 			this.onButtonsChanged(() => this.syncHostButtons())
 		];
@@ -495,6 +499,7 @@ export class UIController {
 		if (layout !== this.layout) {
 			this.layout = layout;
 			canvasToolbar.setLayout(layout);
+			this.canvas?.setStageReserve(STRIP_EDGE[layout]);
 			this.zoomControls?.dispose();
 			this.zoomControls?.mount(canvasToolbar.getZoomMount() ?? root, layout === "strip-vertical");
 			this.updateToolbarPositions();

@@ -63,6 +63,7 @@ describe("properties sheet", () => {
 		const canvas = {
 			setUIController: jest.fn(),
 			setStageInset,
+			setStageReserve: jest.fn(),
 			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 			getLayoutTier: () => observer,
 			zoomBy: jest.fn(),

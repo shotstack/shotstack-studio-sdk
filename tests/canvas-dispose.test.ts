@@ -340,6 +340,20 @@ describe("Canvas dispose", () => {
 			canvas.dispose();
 		});
 
+		it("keeps a zoom the user chose when only the height of a padded root that a host measured with resize() changes", async () => {
+			Object.assign((document.querySelector("[data-shotstack-studio]") as HTMLElement).style, { paddingLeft: "20px", paddingRight: "20px" });
+			const canvas = await load();
+			canvas.resize();
+			canvas.setZoom(1);
+
+			size = { width: 800, height: 700 };
+			fire();
+			frame();
+
+			expect(canvas.getZoom()).toBe(1);
+			canvas.dispose();
+		});
+
 		it("refits a chosen zoom when the width changes", async () => {
 			const canvas = await load();
 			canvas.setZoom(1);
@@ -426,6 +440,229 @@ describe("Canvas dispose", () => {
 				canvas.setStageInset(false);
 				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
 				canvas.dispose();
+			});
+		});
+
+		describe("with the canvas strip along an edge", () => {
+			// The strip is 54px thick and sits 8px in from the edge; the fit leaves 16px more
+			const STRIP = 62;
+			const root = (): HTMLElement => document.querySelector<HTMLElement>("[data-shotstack-studio]")!;
+			const property = (name: string): string => root().style.getPropertyValue(name);
+			// A 9:16 edit is limited by the stage's height, which is what the strip takes from
+			const tall = (): Edit => Object.assign(makeEdit(0), { size: { width: 720, height: 1280 } });
+			const fitTall = (width: number, height: number): number => Math.min((width - 32) / 720, (height - 32) / 1280);
+			const editBottom = (canvas: Canvas): number => canvas.getViewportContainer().position.y + 1280 * canvas.getZoom();
+			const editRight = (canvas: Canvas): number => canvas.getViewportContainer().position.x + 720 * canvas.getZoom();
+
+			it("refits a zoom the user chose when the root was turned before the layout asked for the reserve", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				canvas.setZoom(1);
+
+				// A rotation's orientation change reaches the layout before the root's own refit frame does
+				size = { width: 820, height: 1180 };
+				canvas.setStageReserve("right");
+
+				expect(canvas.getZoom()).toBeCloseTo(fitZoom(820 - STRIP, 1180));
+				canvas.dispose();
+			});
+
+			it("refits a zoom the user chose when the root was turned before the pane docked", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				canvas.setZoom(1);
+
+				size = { width: 820, height: 1180 };
+				canvas.setStageInset(true);
+
+				expect(canvas.getZoom()).toBeCloseTo(fitZoom(820 - 296, 1180));
+				canvas.dispose();
+			});
+
+			it("keeps a zoom the user chose on a padded root that a host measured with resize()", async () => {
+				size = { width: 1180, height: 820 };
+				root().style.paddingLeft = "20px";
+				root().style.paddingRight = "20px";
+				const canvas = await load();
+				canvas.resize();
+				canvas.setZoom(1);
+
+				canvas.setStageReserve("bottom");
+
+				expect(canvas.getZoom()).toBe(1);
+				canvas.dispose();
+			});
+
+			it("keeps a zoom the user chose when only the root's height changed before the reserve", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				canvas.setZoom(1);
+
+				size = { width: 1180, height: 700 };
+				canvas.setStageReserve("bottom");
+
+				expect(canvas.getZoom()).toBe(1);
+				canvas.dispose();
+			});
+
+			it("ends a landscape iPad's fitted 9:16 edit 16 px above the strip", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load(true, tall());
+				expect(editBottom(canvas)).toBeGreaterThan(820 - STRIP);
+
+				canvas.setStageReserve("bottom");
+
+				expect(editBottom(canvas)).toBeLessThanOrEqual(820 - STRIP - 16 + 0.001);
+				expect(canvas.getZoom()).toBeCloseTo(fitTall(1180, 820 - STRIP));
+				canvas.dispose();
+			});
+
+			it("takes the bottom from the renderer, the hit area and the centring, and publishes it for the canvas's margin", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+
+				canvas.setStageReserve("bottom");
+
+				expect(renderer).toHaveBeenLastCalledWith(1180, 820 - STRIP);
+				expect((canvas.application.stage.hitArea as pixi.Rectangle).height).toBe(820 - STRIP);
+				expect(canvas.getViewportContainer().position.y + (720 * canvas.getZoom()) / 2).toBeCloseTo((820 - STRIP) / 2);
+				expect([property("--ss-stage-reserve-bottom"), property("--ss-stage-reserve-right"), property("--ss-stage-inset")]).toEqual(["62px", "", ""]);
+				canvas.dispose();
+			});
+
+			it("takes the right from a phone turned landscape, ending the fitted edit left of the vertical strip", async () => {
+				size = { width: 844, height: 285 };
+				const canvas = await load(true, tall());
+
+				canvas.setStageReserve("right");
+
+				expect((canvas.application.stage.hitArea as pixi.Rectangle).width).toBe(844 - STRIP);
+				expect(editRight(canvas)).toBeLessThanOrEqual(844 - STRIP - 16 + 0.001);
+				expect([property("--ss-stage-reserve-right"), property("--ss-stage-reserve-bottom"), property("--ss-stage-inset")]).toEqual(["62px", "", ""]);
+				canvas.dispose();
+			});
+
+			it("adds the right to a docked pane's inset, which the strip's own position still reads alone", async () => {
+				size = { width: 844, height: 285 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+
+				canvas.setStageInset(true);
+				canvas.setStageReserve("right");
+
+				expect(renderer).toHaveBeenLastCalledWith(844 - 296 - STRIP, 285);
+				expect([property("--ss-stage-inset"), property("--ss-stage-reserve-right")]).toEqual(["296px", "62px"]);
+				canvas.dispose();
+			});
+
+			it("takes the bottom from a tablet's stage beside its pane", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+
+				canvas.setStageInset(true);
+				canvas.setStageReserve("bottom");
+
+				expect(renderer).toHaveBeenLastCalledWith(1180 - 370, 820 - STRIP);
+				expect([property("--ss-stage-inset"), property("--ss-stage-reserve-bottom")]).toEqual(["370px", "62px"]);
+				canvas.dispose();
+			});
+
+			it.each<["bottom" | "right", [number, number]]>([
+				["bottom", [1180, 700 - STRIP]],
+				["right", [1180 - STRIP, 700]]
+			])("keeps the %s reserve through a refit, and stays quiet while the root keeps its size", async (side, resized) => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				canvas.setStageReserve(side);
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+				const fit = jest.spyOn(canvas, "zoomToFit");
+
+				fire();
+				frame();
+				expect([renderer, fit].map(spy => spy.mock.calls.length)).toEqual([0, 0]);
+
+				size = { width: 1180, height: 700 };
+				fire();
+				frame();
+				expect(renderer).toHaveBeenCalledTimes(1);
+				expect(renderer).toHaveBeenLastCalledWith(...resized);
+
+				fire();
+				frame();
+				expect(renderer).toHaveBeenCalledTimes(1);
+				canvas.dispose();
+			});
+
+			it("keeps a user's zoom through a refit that changes only the height, with the reserve in place", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				canvas.setStageReserve("right");
+				canvas.setZoom(1);
+
+				size = { width: 1180, height: 700 };
+				fire();
+				frame();
+
+				expect(canvas.getZoom()).toBe(1);
+				canvas.dispose();
+			});
+
+			it("keeps a zoom and pan the user chose as the reserve comes and goes", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const stage = canvas.getViewportContainer();
+				canvas.setZoom(1);
+				stage.position.set(40, 50);
+
+				canvas.setStageReserve("bottom");
+				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
+
+				canvas.setStageReserve("right");
+				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
+
+				canvas.setStageReserve(null);
+				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
+				canvas.dispose();
+			});
+
+			it("refits a view left at fit as the reserve changes, and gives the stage back with the properties gone", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+				canvas.setStageReserve("bottom");
+
+				canvas.setStageReserve(null);
+
+				expect(renderer).toHaveBeenLastCalledWith(1180, 820);
+				expect(canvas.getZoom()).toBeCloseTo(fitZoom(1180, 820));
+				expect(root().getAttribute("style") ?? "").not.toContain("--ss-stage");
+				canvas.dispose();
+			});
+
+			it("leaves a mouse's stage whole, with no property written", async () => {
+				const canvas = await load(false);
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+
+				canvas.resize();
+
+				expect(renderer).toHaveBeenLastCalledWith(800, 600);
+				expect(root().getAttribute("style") ?? "").not.toContain("--ss-stage");
+				canvas.dispose();
+			});
+
+			it("clears what it wrote on dispose, and is not asked twice for the side it already has", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+
+				canvas.setStageReserve("bottom");
+				canvas.setStageReserve("bottom");
+				expect(renderer).toHaveBeenCalledTimes(1);
+
+				canvas.dispose();
+				expect(root().getAttribute("style") ?? "").not.toContain("--ss-stage");
 			});
 		});
 

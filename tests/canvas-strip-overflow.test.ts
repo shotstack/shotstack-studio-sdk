@@ -104,6 +104,7 @@ describe("canvas strip overflow", () => {
 		const canvas = {
 			setUIController: jest.fn(),
 			setStageInset: jest.fn(),
+			setStageReserve: jest.fn(),
 			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 			getLayoutTier: () => observer,
 			zoomBy,

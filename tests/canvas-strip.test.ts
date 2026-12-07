@@ -34,6 +34,7 @@ describe("canvas strip", () => {
 	let root: HTMLDivElement;
 	let observer: LayoutTierObserver;
 	let ui: UIController;
+	let setStageReserve: jest.Mock;
 
 	const changed = (media: string) => mediaListeners.get(media)?.forEach(listener => listener());
 	const toolbar = () => root.querySelector<HTMLElement>(".ss-canvas-toolbar")!;
@@ -48,9 +49,11 @@ describe("canvas strip", () => {
 		rootWidth = options.width ?? 390;
 		viewportHeight = options.height ?? 844;
 		observer = new LayoutTierObserver(root, root);
+		setStageReserve = jest.fn();
 		const canvas = {
 			setUIController: jest.fn(),
 			setStageInset: jest.fn(),
+			setStageReserve,
 			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 			getLayoutTier: () => observer,
 			zoomBy: jest.fn(),
@@ -164,6 +167,54 @@ describe("canvas strip", () => {
 
 		field.blur();
 		expect(toolbar().dataset["layout"]).toBe("strip");
+	});
+
+	describe("room the stage leaves for it", () => {
+		const reserved = () => setStageReserve.mock.calls.map(([side]) => side);
+
+		it("is asked for along the bottom for the strip, and along the right for the vertical one", () => {
+			start({ coarse: true });
+			expect(reserved()).toEqual(["bottom"]);
+
+			landscape = true;
+			changed(ORIENTATION);
+			expect(reserved()).toEqual(["bottom", "right"]);
+		});
+
+		it("is asked for once per layout, not on every refit of the same one", () => {
+			start({ coarse: true });
+
+			changed(ORIENTATION);
+			document.dispatchEvent(new FocusEvent("focusout"));
+			ui.registerButton(BUTTONS[0]);
+
+			expect(reserved()).toEqual(["bottom"]);
+		});
+
+		it("is given back when the strip gives way to the sidebars, and never asked for on a desktop", () => {
+			start({ coarse: true });
+
+			coarse = false;
+			changed(POINTER);
+			expect(reserved()).toEqual(["bottom", null]);
+			ui.dispose();
+			observer.dispose();
+
+			start({ coarse: false, height: 900 });
+			expect(reserved()).toEqual([]);
+		});
+
+		it.each([
+			["along the bottom", false, "bottom"],
+			["along the right", true, "right"]
+		])("is given back when the controller goes with the strip %s", (_, isLandscape, side) => {
+			start({ coarse: true, landscape: isLandscape, height: isLandscape ? 390 : 844 });
+			expect(setStageReserve).toHaveBeenLastCalledWith(side);
+
+			ui.dispose();
+
+			expect(setStageReserve).toHaveBeenLastCalledWith(null);
+		});
 	});
 
 	describe("once disposed", () => {
