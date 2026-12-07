@@ -88,7 +88,8 @@
 
 	/* No floating chrome in the sheet. A desktop drag leaves an inline transform, which would shift a static box. */
 	.ss-properties .ss-clip-toolbar,
-	.ss-properties .ss-media-toolbar {
+	.ss-properties .ss-media-toolbar,
+	.ss-properties .ss-toolbar {
 		position: static;
 		transform: none !important;
 		width: auto;
@@ -275,12 +276,15 @@
 	.ss-properties .ss-media-toolbar-divider,
 	.ss-properties .ss-media-toolbar-popup::before,
 	.ss-properties .ss-media-toolbar-btn .chevron,
-	.ss-properties .ss-media-toolbar-btn--icon {
+	.ss-properties .ss-media-toolbar-btn--icon,
+	.ss-properties .ss-toolbar-divider,
+	.ss-properties .ss-toolbar-popup::before {
 		display: none;
 	}
 
 	/* min-width: 0 beats the speed and duck popups' 260px, which would overflow the narrowest pane */
-	.ss-properties .ss-media-toolbar-popup {
+	.ss-properties .ss-media-toolbar-popup,
+	.ss-properties .ss-toolbar-popup {
 		position: static;
 		display: block;
 		transform: none;
@@ -320,6 +324,14 @@
 		white-space: normal;
 	}
 
+	.ss-properties .ss-toolbar-weight-item,
+	.ss-properties .ss-toolbar-font-item,
+	.ss-properties .ss-animation-preset,
+	.ss-properties .ss-style-tab,
+	.ss-properties .ss-font-color-tab,
+	.ss-properties .ss-source-item,
+	.ss-properties .ss-autocomplete-item,
+	.ss-properties .ss-color-picker-enable-label,
 	.ss-properties .ss-transition-tab,
 	.ss-properties .ss-transition-effect,
 	.ss-properties .ss-transition-dir,
@@ -389,8 +401,164 @@
 
 	/* Inset, because the scrolling pane body clips a ring that leaves a control's box */
 	.ss-properties .ss-media-toolbar :focus-visible,
+	.ss-properties .ss-toolbar :focus-visible,
 	.ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider {
 		outline: 2px solid #2563eb;
 		outline-offset: -2px;
+	}
+
+	/* A hosted text bar: the formatting buttons share a row, and every other section takes its own */
+	.ss-properties .ss-toolbar {
+		flex-wrap: wrap;
+		gap: 16px 8px;
+	}
+
+	/* A colour well beside a range and its value is 1px wider than the narrowest pane unless both section and range may shrink */
+	.ss-properties .ss-toolbar > .ss-toolbar-dropdown,
+	.ss-properties .ss-toolbar > .ss-toolbar-color-wrap,
+	.ss-properties .ss-toolbar > .ss-toolbar-group {
+		flex-basis: 100%;
+		min-width: 0;
+	}
+
+	.ss-properties .ss-toolbar .ss-toolbar-slider {
+		min-width: 0;
+	}
+
+	.ss-properties .ss-toolbar > .ss-toolbar-color-wrap {
+		display: block;
+		width: auto;
+		height: auto;
+	}
+
+	.ss-properties .ss-toolbar [data-action$="-toggle"] {
+		width: auto;
+		height: auto;
+		padding: 0;
+		justify-content: flex-start;
+		background: none;
+		pointer-events: none;
+	}
+
+	/* The open list already marks the clip's weight and font, so these triggers name their section instead */
+	.ss-properties .ss-toolbar [data-action="weight-toggle"] > *,
+	.ss-properties .ss-toolbar [data-action="font-toggle"] > * {
+		display: none;
+	}
+
+	.ss-properties .ss-toolbar [data-action="weight-toggle"]::before,
+	.ss-properties .ss-toolbar [data-action="font-toggle"]::before {
+		content: attr(title);
+	}
+
+	/* An icon or a swatch can't label a section, which a header or its fields' labels name.
+	   A trigger in words names its own, so its header would repeat it.
+	   The size field and its -/+ set any size, and the presets would break their row. */
+	.ss-properties .ss-toolbar [data-action="font-color-toggle"],
+	.ss-properties .ss-toolbar [data-action="spacing-toggle"],
+	.ss-properties .ss-toolbar [data-action="background-toggle"],
+	.ss-properties .ss-toolbar [data-action="stroke-toggle"],
+	.ss-properties .ss-toolbar-btn--text-edit + .ss-toolbar-popup > .ss-toolbar-popup-header,
+	.ss-properties .ss-toolbar-popup--size {
+		display: none;
+	}
+
+	/* A list scrolling inside the scrolling panel would catch the swipes meant for it */
+	.ss-properties .ss-toolbar-popup--weight,
+	.ss-properties .ss-source-list {
+		max-height: none;
+	}
+
+	/* The font picker keeps its light card. Its list stays shorter than the phone sheet, leaving room to swipe the sheet. */
+	.ss-properties .ss-font-picker {
+		width: auto;
+		height: auto;
+		box-shadow: none;
+	}
+
+	.ss-properties .ss-font-picker-list {
+		flex: none;
+		height: 20vh;
+	}
+
+	/* These rows are wider than the narrowest pane */
+	.ss-properties .ss-font-picker-categories,
+	.ss-properties .ss-font-picker-recent-list,
+	.ss-properties .ss-style-tabs {
+		flex-wrap: wrap;
+		overflow: visible;
+	}
+
+	.ss-properties .ss-font-color-picker {
+		min-width: 0;
+		padding: 0;
+	}
+
+	.ss-properties .ss-gradient-swatches {
+		grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+	}
+
+	.ss-properties .ss-toolbar-btn,
+	.ss-properties .ss-toolbar-color-wrap,
+	.ss-properties .ss-toolbar-color {
+		width: 44px;
+		height: 44px;
+	}
+
+	.ss-properties .ss-toolbar-dropdown--size {
+		flex: 1;
+	}
+
+	.ss-properties .ss-toolbar-anchor-btn,
+	.ss-properties .ss-font-color-input,
+	.ss-properties .ss-color-picker-color,
+	.ss-properties .ss-font-picker-search-input {
+		box-sizing: border-box;
+		height: 44px;
+	}
+
+	/* A touch can't hover to find a field's edge */
+	.ss-properties .ss-toolbar-size-input,
+	.ss-properties .ss-toolbar-text-area {
+		box-sizing: border-box;
+		border: 1px solid rgba(255, 255, 255, 0.4);
+	}
+
+	.ss-properties .ss-toolbar-size-input {
+		width: 100%;
+		height: 44px;
+	}
+
+	/* The range paints its track with its background, so the paint keeps to the content box's 4px */
+	.ss-properties .ss-font-color-opacity {
+		box-sizing: border-box;
+		height: 44px;
+		padding: 20px 0;
+		background-clip: content-box;
+	}
+
+	.ss-properties .ss-font-picker-category,
+	.ss-properties .ss-font-picker-recent-chip {
+		box-sizing: border-box;
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	/* The icon ends its label's line, so its reach overhangs the lines around it, stopping at the stepper or label text 4px to its left and the field 8px below */
+	.ss-properties .ss-merge-label__icon {
+		position: relative;
+	}
+
+	.ss-properties .ss-merge-label__icon::after {
+		content: "";
+		position: absolute;
+		inset: -12px 0 -8px -4px;
+	}
+
+	/* A checkbox outside a label has no row to lend it reach, and a full-width colour well beside it would squeeze it */
+	.ss-properties .ss-toolbar-checkbox {
+		flex: none;
+		width: 24px;
+		height: 24px;
 	}
 }

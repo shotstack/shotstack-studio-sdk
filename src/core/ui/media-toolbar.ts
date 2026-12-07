@@ -1634,9 +1634,7 @@ export class MediaToolbar extends BaseToolbar {
 			const el = item as HTMLElement;
 			const current = el.dataset["fit"] === this.currentFit;
 			el.classList.toggle("active", current);
-			// In the panel the trigger showing the fit is hidden from a screen reader
-			if (current && this.inPanel) el.setAttribute("aria-current", "true");
-			else el.removeAttribute("aria-current");
+			this.markCurrent(el, current);
 		});
 	}
 

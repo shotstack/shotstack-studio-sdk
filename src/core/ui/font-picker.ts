@@ -56,6 +56,10 @@ export interface FontPickerOptions {
 	timelineFonts?: Array<{ src: string }>;
 	/** Font metadata from binary parsing (URL → family name) */
 	fontMetadata?: ReadonlyMap<string, { baseFamilyName: string; weight: number }>;
+	/** False where the picker shows unasked, so it raises no touch keyboard */
+	focusSearch?: boolean;
+	/** Where nothing else tells a screen reader the current font, the list marks it */
+	markCurrent?: boolean;
 }
 
 /**
@@ -101,7 +105,8 @@ export class FontPicker {
 		this.virtualList = new VirtualFontList({
 			container: this.listContainer,
 			selectedFilename: this.selectedFilename,
-			onSelect: font => this.handleFontSelect(font)
+			onSelect: font => this.handleFontSelect(font),
+			markCurrent: options.markCurrent
 		});
 
 		// Update sections
@@ -109,9 +114,11 @@ export class FontPicker {
 		this.updateCustomSection();
 
 		// Focus search on open
-		requestAnimationFrame(() => {
-			this.searchInput.focus();
-		});
+		if (options.focusSearch !== false) {
+			requestAnimationFrame(() => {
+				this.searchInput.focus();
+			});
+		}
 	}
 
 	/**

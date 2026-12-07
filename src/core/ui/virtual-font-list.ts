@@ -23,6 +23,8 @@ export interface VirtualFontListOptions {
 	selectedFilename?: string;
 	/** Callback when a font is selected */
 	onSelect?: (font: FontInfo) => void;
+	/** Tells a screen reader which row is selected */
+	markCurrent?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export class VirtualFontList {
 	private filteredFonts: FontInfo[] = [...GOOGLE_FONTS];
 	private selectedFilename?: string;
 	private onSelect?: (font: FontInfo) => void;
+	private markCurrent: boolean;
 	private scrollTop = 0;
 	private viewportHeight = 0;
 	private resizeObserver: ResizeObserver;
@@ -61,6 +64,7 @@ export class VirtualFontList {
 		this.container = options.container;
 		this.selectedFilename = options.selectedFilename;
 		this.onSelect = options.onSelect;
+		this.markCurrent = options.markCurrent ?? false;
 
 		// Create viewport (scrollable container)
 		this.viewport = document.createElement("div");
@@ -211,11 +215,16 @@ export class VirtualFontList {
 					item.style.transform = `translateY(${expectedTop}px)`;
 				}
 
-				// Update selected state
-				const isSelected = font.filename === this.selectedFilename;
-				item.classList.toggle("ss-font-item--selected", isSelected);
+				this.markSelected(item, font);
 			}
 		}
+	}
+
+	private markSelected(item: HTMLElement, font: FontInfo): void {
+		const isSelected = font.filename === this.selectedFilename;
+		item.classList.toggle("ss-font-item--selected", isSelected);
+		if (this.markCurrent && isSelected) item.setAttribute("aria-current", "true");
+		else item.removeAttribute("aria-current");
 	}
 
 	/**
@@ -233,10 +242,7 @@ export class VirtualFontList {
 			item.classList.add("ss-font-item--loaded");
 		}
 
-		// Add selected class
-		if (font.filename === this.selectedFilename) {
-			item.classList.add("ss-font-item--selected");
-		}
+		this.markSelected(item, font);
 
 		// Font name preview
 		const name = document.createElement("span");

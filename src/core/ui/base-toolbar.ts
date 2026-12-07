@@ -2,6 +2,7 @@ import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { ResolvedClip } from "@schemas";
 
+import { isEditable } from "./layout-tier";
 import { makeToolbarDraggable, type ToolbarDragHandle } from "./toolbar-drag";
 
 /** Default top offset for CSS-centered top toolbars */
@@ -94,6 +95,8 @@ export abstract class BaseToolbar {
 	protected dragResult: ToolbarDragHandle | null = null;
 	private deleteBtn: HTMLButtonElement | null = null;
 	private clipCountListener: (() => void) | null = null;
+	private leadHome: Comment | null = null;
+	private unsubPanelEdits: (() => void) | null = null;
 
 	constructor(edit: Edit) {
 		this.edit = edit;
@@ -248,6 +251,8 @@ export abstract class BaseToolbar {
 			this.clipCountListener = null;
 		}
 		this.deleteBtn = null;
+		this.unsubPanelEdits?.();
+		this.unsubPanelEdits = null;
 
 		this.container?.remove();
 		this.container = null;
@@ -276,6 +281,40 @@ export abstract class BaseToolbar {
 				set(popup, "aria-label", inPanel && (label.getAttribute("aria-label") || label.dataset["tooltip"] || label.title));
 			}
 		}
+	}
+
+	/** @internal Leads the panel's long column with a section, and puts it back in its place outside; Tab follows the source, so the node moves. */
+	protected leadInPanel(section: Element | null | undefined): void {
+		const { container, inPanel } = this;
+		if (!section || !container || inPanel === Boolean(this.leadHome)) return;
+		if (inPanel) {
+			this.leadHome = document.createComment("");
+			section.replaceWith(this.leadHome);
+			container.prepend(section);
+		} else {
+			this.leadHome?.replaceWith(section);
+			this.leadHome = null;
+		}
+	}
+
+	/**
+	 * @internal The panel lays every section open, so they follow the clip as an undo, the canvas or the host changes it.
+	 * On an undo or redo a bar drops text still waiting to apply, which would land after it as a new edit and clear the redo.
+	 */
+	protected followEditsInPanel(refresh: (historyStep: boolean) => void): void {
+		this.unsubPanelEdits = this.edit.getInternalEvents().on(EditEvent.EditChanged, ({ source }) => {
+			if (!this.inPanel || this.selectedTrackIdx < 0) return;
+			const historyStep = /^(undo|redo):/.test(source);
+			// An undo or redo asks for its change, so it reaches even the field being typed in; any other edit, the bar's own echo included, leaves that field as typed
+			const focused = document.activeElement;
+			if (historyStep || !isEditable(focused) || !this.container?.contains(focused)) refresh(historyStep);
+		});
+	}
+
+	/** @internal In the panel the trigger showing a list's value is hidden from a screen reader, so the list tells it which item is current. */
+	protected markCurrent(item: Element, current: boolean): void {
+		if (current && this.inPanel) item.setAttribute("aria-current", "true");
+		else item.removeAttribute("aria-current");
 	}
 
 	/**

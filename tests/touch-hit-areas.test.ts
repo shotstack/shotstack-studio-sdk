@@ -274,7 +274,7 @@ describe("properties sheet and pane", () => {
 			".ss-properties-body .ss-toolbar-mode-divider",
 			".ss-properties-body .ss-toolbar-drag-handle"
 		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
-		[".ss-properties .ss-clip-toolbar", ".ss-properties .ss-media-toolbar"].forEach(selector =>
+		[".ss-properties .ss-clip-toolbar", ".ss-properties .ss-media-toolbar", ".ss-properties .ss-toolbar"].forEach(selector =>
 			expect(coarse(selector)).toMatchObject({ position: "static", transform: "none !important" })
 		);
 	});
@@ -354,6 +354,87 @@ describe("properties sheet and pane", () => {
 		[".ss-properties .ss-media-toolbar :focus-visible", ".ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider"].forEach(selector =>
 			expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" })
 		);
+	});
+
+	it("lays a hosted text bar out in wrapped rows, each popup open as a full-width section under the label naming it", () => {
+		expect(coarse(".ss-properties .ss-toolbar")).toMatchObject({ "flex-wrap": "wrap" });
+		[
+			".ss-properties .ss-toolbar > .ss-toolbar-dropdown",
+			".ss-properties .ss-toolbar > .ss-toolbar-color-wrap",
+			".ss-properties .ss-toolbar > .ss-toolbar-group"
+		].forEach(selector => expect(coarse(selector)).toMatchObject({ "flex-basis": "100%", "min-width": "0" }));
+		expect(coarse(".ss-properties .ss-toolbar-popup")).toMatchObject({
+			position: "static",
+			display: "block",
+			transform: "none",
+			width: "100%",
+			"min-width": "0"
+		});
+		expect(coarse('.ss-properties .ss-toolbar [data-action$="-toggle"]')).toMatchObject({ "pointer-events": "none", background: "none" });
+		['.ss-properties .ss-toolbar [data-action="weight-toggle"]::before', '.ss-properties .ss-toolbar [data-action="font-toggle"]::before'].forEach(
+			selector => expect(coarse(selector)["content"]).toBe("attr(title)")
+		);
+	});
+
+	it("hides the size presets, the dividers, a header its label repeats, and a label that is only an icon, a swatch or a value", () => {
+		[
+			".ss-properties .ss-toolbar-divider",
+			".ss-properties .ss-toolbar-popup::before",
+			".ss-properties .ss-toolbar-popup--size",
+			".ss-properties .ss-toolbar-btn--text-edit + .ss-toolbar-popup > .ss-toolbar-popup-header",
+			...["font-color", "spacing", "background", "stroke"].map(name => `.ss-properties .ss-toolbar [data-action="${name}-toggle"]`),
+			...["weight", "font"].map(name => `.ss-properties .ss-toolbar [data-action="${name}-toggle"] > *`)
+		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
+	});
+
+	it("fits the pickers and the style tabs to the narrowest pane, with a font list shorter than the phone sheet", () => {
+		expect(coarse(".ss-properties .ss-font-picker")).toMatchObject({ width: "auto", height: "auto", "box-shadow": "none" });
+		expect(coarse(".ss-properties .ss-font-picker-list")).toMatchObject({ flex: "none", height: "20vh" });
+		[".ss-properties .ss-font-picker-categories", ".ss-properties .ss-font-picker-recent-list", ".ss-properties .ss-style-tabs"].forEach(selector =>
+			expect(coarse(selector)["flex-wrap"]).toBe("wrap")
+		);
+		[".ss-properties .ss-font-color-picker", ".ss-properties .ss-toolbar .ss-toolbar-slider"].forEach(selector =>
+			expect(coarse(selector)["min-width"]).toBe("0")
+		);
+		// The media and clip bars use the same slider class, and keep their own width
+		expect(coarse(".ss-properties .ss-toolbar-slider")["min-width"]).toBeUndefined();
+		expect(coarse(".ss-properties .ss-gradient-swatches")["grid-template-columns"]).toBe("repeat(auto-fit, minmax(44px, 1fr))");
+	});
+
+	it("gives the text sections 44px targets, a checkbox's label row included, and a bare checkbox the 24px floor", () => {
+		[".ss-properties .ss-toolbar-btn", ".ss-properties .ss-toolbar-color-wrap", ".ss-properties .ss-toolbar-color"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ width: "44px", height: "44px" })
+		);
+		[
+			".ss-properties .ss-toolbar-size-input",
+			".ss-properties .ss-toolbar-anchor-btn",
+			".ss-properties .ss-font-color-input",
+			".ss-properties .ss-font-color-opacity",
+			".ss-properties .ss-color-picker-color",
+			".ss-properties .ss-font-picker-search-input"
+		].forEach(selector => expect(coarse(selector)["height"]).toBe("44px"));
+		[
+			".ss-properties .ss-toolbar-weight-item",
+			".ss-properties .ss-toolbar-font-item",
+			".ss-properties .ss-animation-preset",
+			".ss-properties .ss-style-tab",
+			".ss-properties .ss-font-color-tab",
+			".ss-properties .ss-source-item",
+			".ss-properties .ss-autocomplete-item",
+			".ss-properties .ss-color-picker-enable-label"
+		].forEach(selector => expect(coarse(selector)).toEqual({ "box-sizing": "border-box", "min-height": "44px" }));
+		[".ss-properties .ss-font-picker-category", ".ss-properties .ss-font-picker-recent-chip"].forEach(selector =>
+			expect(coarse(selector)).toEqual({ "box-sizing": "border-box", "min-width": "44px", "min-height": "44px" })
+		);
+		expect(coarse(".ss-properties .ss-merge-label__icon::after")).toMatchObject({ position: "absolute", inset: "-12px 0 -8px -4px" });
+		expect(coarse(".ss-properties .ss-toolbar-checkbox")).toMatchObject({ width: "24px", height: "24px" });
+	});
+
+	it("borders the text fields at 3:1 and rings each focused text control inside its own box", () => {
+		[".ss-properties .ss-toolbar-text-area", ".ss-properties .ss-toolbar-size-input"].forEach(selector =>
+			expect(coarse(selector)["border"]).toBe("1px solid rgba(255, 255, 255, 0.4)")
+		);
+		expect(coarse(".ss-properties .ss-toolbar :focus-visible")).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" });
 	});
 
 	it("gives the launcher, the pane's tabs and Done 44px targets", () => {

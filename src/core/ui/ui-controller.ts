@@ -34,7 +34,7 @@ const TOOLBAR_MIN_Y = 80; // Minimum Y to avoid overlapping with top navigation
 type ToolbarMode = "asset" | "clip" | "generate";
 
 /** The clip mode and the asset types whose bars move into the properties panel on touch screens. */
-const PANEL_HOSTED = new Set<string>(["clip", "video", "image", "audio", "image-to-video"]);
+const PANEL_HOSTED = new Set<string>(["clip", "video", "image", "audio", "image-to-video", "text", "rich-text", "rich-caption"]);
 
 /** The stage edge each canvas toolbar layout sits along, which the edit has to stay clear of */
 const STRIP_EDGE = { sidebar: null, strip: "bottom", "strip-vertical": "right" } as const;
@@ -249,6 +249,8 @@ export class UIController {
 	private subscribeToEvents(): void {
 		this.edit.events.on(EditEvent.ClipSelected, this.onClipSelected);
 		this.edit.events.on(EditEvent.SelectionCleared, this.onSelectionCleared);
+		// Subscribed before the bars mount, so the sheet is open by the time a text bar focuses its field
+		this.edit.getInternalEvents().on(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
 	}
 
 	/**
@@ -615,6 +617,7 @@ export class UIController {
 
 		this.edit.events.off(EditEvent.ClipSelected, this.onClipSelected);
 		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionCleared);
+		this.edit.getInternalEvents().off(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
 
 		// Remove keyboard listener
 		document.removeEventListener("keydown", this.onKeyDownBound);
@@ -929,5 +932,10 @@ export class UIController {
 		// Hide all toolbars
 		this.hideAllToolbars();
 		this.syncLauncher();
+	};
+
+	/** A text bar answers a double tap by focusing its field, which a closed sheet hides. */
+	private onClipDoubleClicked = (): void => {
+		if (this.effectiveMode() === "asset" && (this.currentAssetType === "text" || this.currentAssetType === "rich-text")) this.panel?.open();
 	};
 }

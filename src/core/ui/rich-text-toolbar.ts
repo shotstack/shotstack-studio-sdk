@@ -28,6 +28,7 @@ export class RichTextToolbar extends BaseToolbar {
 	private fontPopup: HTMLDivElement | null = null;
 	private fontPreview: HTMLSpanElement | null = null;
 	private fontPicker: FontPicker | null = null;
+	private fontPickerFamily: string | undefined;
 	private sizeInput: HTMLInputElement | null = null;
 	private sizePopup: HTMLDivElement | null = null;
 	private weightDropdown: HTMLElement | null = null;
@@ -57,6 +58,7 @@ export class RichTextToolbar extends BaseToolbar {
 
 	private fontColorPopup: HTMLDivElement | null = null;
 	private fontColorPicker: FontColorPicker | null = null;
+	private fontColorGradient: boolean | undefined;
 	private colorDisplay: HTMLButtonElement | null = null;
 
 	private animationPopup: HTMLDivElement | null = null;
@@ -848,6 +850,8 @@ export class RichTextToolbar extends BaseToolbar {
 			if (!this.container || !this.container.classList.contains("visible")) return;
 			this.openTextEditPopup();
 		});
+
+		this.followEditsInPanel(historyStep => this.refreshPanel(historyStep));
 	}
 
 	// ─── Merge Field Label Defaults ────────────────────────────────────────
@@ -1042,6 +1046,7 @@ export class RichTextToolbar extends BaseToolbar {
 			const value = parseInt(el.dataset["weight"]!, 10);
 			const isActive = value === currentWeight;
 			el.classList.toggle("active", isActive);
+			this.markCurrent(el, isActive);
 
 			// Update checkmark slot
 			const slot = el.querySelector(".ss-toolbar-weight-check-slot");
@@ -1112,23 +1117,25 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private toggleFontColorPopup(): void {
-		this.togglePopup(this.fontColorPopup, () => {
-			if (this.fontColorPicker) {
-				const asset = this.getCurrentAsset();
-				const font = asset?.font;
-				const style = asset?.style;
+		this.togglePopup(this.fontColorPopup, () => this.syncFontColorPicker());
+	}
 
-				if (style?.gradient) {
-					this.fontColorPicker.setMode("gradient");
-				} else {
-					this.fontColorPicker.setMode("color");
-					this.fontColorPicker.setColor(font?.color || "#000000", font?.opacity ?? 1);
-					// Check for SDK-extended background property (not in external schema)
-					const fontExt = font as typeof font & { background?: string };
-					this.fontColorPicker.setHighlight(fontExt?.background);
-				}
+	private syncFontColorPicker(): void {
+		if (this.fontColorPicker) {
+			const asset = this.getCurrentAsset();
+			const font = asset?.font;
+			const gradient = Boolean(asset?.style?.gradient);
+
+			// The popup picks the tab on each open; the open panel keeps the user's for the clip shown until it gains or loses a gradient
+			if (!this.inPanel || gradient !== this.fontColorGradient) this.fontColorPicker.setMode(gradient ? "gradient" : "color");
+			this.fontColorGradient = gradient;
+			if (!gradient || this.inPanel) {
+				this.fontColorPicker.setColor(font?.color || "#000000", font?.opacity ?? 1);
+				// Check for SDK-extended background property (not in external schema)
+				const fontExt = font as typeof font & { background?: string };
+				this.fontColorPicker.setHighlight(fontExt?.background);
 			}
-		});
+		}
 	}
 
 	private toggleFontPopup(): void {
@@ -1137,14 +1144,46 @@ export class RichTextToolbar extends BaseToolbar {
 
 	private toggleTextEditPopup(): void {
 		this.togglePopup(this.textEditPopup, () => {
-			if (this.textEditArea) {
-				const templateText = this.edit.getTemplateClipText(this.selectedTrackIdx, this.selectedClipIdx);
-				const asset = this.getCurrentAsset();
-				this.textEditArea.value = templateText ?? asset?.text ?? "";
-				this.textEditArea.setCustomValidity("");
-				this.textEditArea.focus();
-			}
+			this.fillTextEdit();
+			this.textEditArea?.focus();
 		});
+	}
+
+	private fillTextEdit(): void {
+		if (this.textEditArea) {
+			const templateText = this.edit.getTemplateClipText(this.selectedTrackIdx, this.selectedClipIdx);
+			const asset = this.getCurrentAsset();
+			this.textEditArea.value = templateText ?? asset?.text ?? "";
+			this.textEditArea.setCustomValidity("");
+		}
+	}
+
+	override show(trackIndex: number, clipIndex: number): void {
+		super.show(trackIndex, clipIndex);
+		if (this.inPanel) {
+			this.fillTextEdit();
+			this.fontColorGradient = undefined;
+			this.fillPanel();
+			this.buildFontPicker(false);
+		}
+	}
+
+	/** The panel lays these sections open, so they fill as the clip is shown or changed, focusing nothing that would raise a keyboard */
+	protected fillPanel(): void {
+		this.syncFontColorPicker();
+	}
+
+	private refreshPanel(historyStep: boolean): void {
+		if (historyStep && this.textEditDebounceTimer) {
+			clearTimeout(this.textEditDebounceTimer);
+			this.textEditDebounceTimer = null;
+		}
+		this.syncState();
+		// Text still waiting to apply is newer than the clip's, and saves over it
+		if (!this.textEditDebounceTimer) this.fillTextEdit();
+		this.fillPanel();
+		// A rebuild loses the user's search and scroll, so only a font the list doesn't mark rebuilds it
+		if (this.fontPickerFamily !== this.getCurrentAsset()?.font?.family) this.buildFontPicker(false);
 	}
 
 	/** Open the edit-text popup and focus its textarea. Idempotent if already open. */
@@ -1331,7 +1370,7 @@ export class RichTextToolbar extends BaseToolbar {
 		return fields.filter((f: MergeField) => f.name.toUpperCase().includes(this.autocompleteFilter)).length;
 	}
 
-	private buildFontPicker(): void {
+	private buildFontPicker(focusSearch = true): void {
 		if (!this.fontPopup) return;
 
 		// Clean up existing picker
@@ -1342,6 +1381,7 @@ export class RichTextToolbar extends BaseToolbar {
 
 		const asset = this.getCurrentAsset();
 		const currentFilename = asset?.font?.family;
+		this.fontPickerFamily = currentFilename;
 
 		// Get timeline fonts for custom fonts section
 		const document = this.edit.getDocument();
@@ -1352,7 +1392,9 @@ export class RichTextToolbar extends BaseToolbar {
 			timelineFonts,
 			fontMetadata: this.edit.getFontMetadata(),
 			onSelect: font => this.selectFont(font),
-			onClose: () => this.closeAllPopups()
+			onClose: () => this.closeAllPopups(),
+			focusSearch,
+			markCurrent: this.inPanel
 		});
 
 		this.fontPopup.innerHTML = "";
@@ -1421,6 +1463,7 @@ export class RichTextToolbar extends BaseToolbar {
 		}
 
 		// Set the filename (hash) as the font family - this is what the backend expects
+		this.fontPickerFamily = font.filename;
 		this.updateClipProperty({ font: { family: font.filename } });
 
 		// Clean up old font if no longer used by any clip
@@ -1727,6 +1770,8 @@ export class RichTextToolbar extends BaseToolbar {
 		if (this.weightPreview) {
 			this.weightPreview.textContent = this.getWeightName(asset.font?.weight);
 		}
+		// The panel shows the weight list without the click that marks it
+		if (this.inPanel) this.updateWeightPopupState();
 
 		// Hide weight dropdown for non-variable fonts (they only support one weight)
 		if (this.weightDropdown) {
@@ -1865,6 +1910,8 @@ export class RichTextToolbar extends BaseToolbar {
 		if (this.showMergeFields && this.mergeFieldManager?.hasLabels) {
 			this.mergeFieldManager.sync();
 		}
+		this.leadInPanel(this.textEditPopup?.parentElement);
+		this.syncSectionLabels();
 	}
 
 	override dispose(): void {
