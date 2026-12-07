@@ -5,6 +5,7 @@ import { BaseToolbar } from "./base-toolbar";
 import { DragStateManager } from "./drag-state-manager";
 import { ScrollableList } from "./primitives/ScrollableList";
 import type { ScrollableListGroup } from "./primitives/types";
+import { trackRangeDrag } from "./range-drag";
 
 // ─── Voice Registry ─────────────────────────────────────────────────────────
 
@@ -331,7 +332,12 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.textArea?.addEventListener("input", () => this.debouncedApplyTextEdit(), { signal });
 
 		// Volume slider (two-phase drag)
-		this.volumeSlider?.addEventListener("pointerdown", () => this.startSliderDrag("volume"), { signal });
+		trackRangeDrag(
+			this.volumeSlider,
+			(type, handler, options) => this.volumeSlider?.addEventListener(type, handler, { ...options, signal }),
+			() => this.startSliderDrag("volume"),
+			() => this.endSliderDrag("volume")
+		);
 		this.volumeSlider?.addEventListener(
 			"input",
 			() => {
@@ -340,7 +346,6 @@ export class TextToSpeechToolbar extends BaseToolbar {
 			},
 			{ signal }
 		);
-		this.volumeSlider?.addEventListener("change", () => this.endSliderDrag("volume"), { signal });
 
 		// Volume display input
 		this.volumeDisplayInput?.addEventListener("blur", () => this.commitVolumeInputValue(), { signal });

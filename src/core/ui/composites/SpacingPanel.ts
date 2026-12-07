@@ -1,4 +1,5 @@
 import { UIComponent } from "../primitives/UIComponent";
+import { trackRangeDrag } from "../range-drag";
 
 /**
  * State for spacing configuration.
@@ -133,22 +134,23 @@ export class SpacingPanel extends UIComponent<SpacingState> {
 	}
 
 	protected setupEvents(): void {
-		// Phase 1: Mark drag active on pointerdown
-		const setupPointerdown = (slider: HTMLInputElement | null): void => {
-			if (slider) {
-				this.events.on(slider, "pointerdown", () => {
-					const wasInactive = !this.spacingDragActive;
-					this.spacingDragActive = true;
-					if (wasInactive) {
-						this.dragStartCallback?.();
-					}
-				});
+		// Phase 1 marks the drag active at its first input; phase 3 marks it complete on release
+		const onDragStart = (): void => {
+			const wasInactive = !this.spacingDragActive;
+			this.spacingDragActive = true;
+			if (wasInactive) {
+				this.dragStartCallback?.();
 			}
 		};
-
-		setupPointerdown(this.letterSpacingSlider);
-		setupPointerdown(this.wordSpacingSlider);
-		setupPointerdown(this.lineHeightSlider);
+		const onDragEnd = (): void => {
+			if (this.spacingDragActive) {
+				this.spacingDragActive = false;
+				this.dragEndCallback?.();
+			}
+		};
+		for (const slider of [this.letterSpacingSlider, this.wordSpacingSlider, this.lineHeightSlider]) {
+			trackRangeDrag(slider, (type, handler, options) => this.events.on(slider, type, handler, options), onDragStart, onDragEnd);
+		}
 
 		// Phase 2: Live update during drag
 		if (this.letterSpacingSlider) {
@@ -178,18 +180,6 @@ export class SpacingPanel extends UIComponent<SpacingState> {
 				this.emit(this.state);
 			});
 		}
-
-		// Phase 3: Mark drag complete on release
-		const onDragEnd = (): void => {
-			if (this.spacingDragActive) {
-				this.spacingDragActive = false;
-				this.dragEndCallback?.();
-			}
-		};
-
-		if (this.letterSpacingSlider) this.events.on(this.letterSpacingSlider, "change", onDragEnd);
-		if (this.wordSpacingSlider) this.events.on(this.wordSpacingSlider, "change", onDragEnd);
-		if (this.lineHeightSlider) this.events.on(this.lineHeightSlider, "change", onDragEnd);
 	}
 
 	/**
@@ -221,14 +211,14 @@ export class SpacingPanel extends UIComponent<SpacingState> {
 	}
 
 	/**
-	 * Register callback for drag start (when pointerdown occurs on any slider).
+	 * Register callback for drag start (the first input of a pointer drag on any slider).
 	 */
 	onDragStart(callback: () => void): void {
 		this.dragStartCallback = callback;
 	}
 
 	/**
-	 * Register callback for drag end (when change event occurs on any slider).
+	 * Register callback for drag end (the release of a slider drag).
 	 */
 	onDragEnd(callback: () => void): void {
 		this.dragEndCallback = callback;

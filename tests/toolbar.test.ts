@@ -66,6 +66,10 @@ global.ResizeObserver = jest.fn().mockImplementation(() => ({
 	disconnect: jest.fn()
 })) as unknown as typeof ResizeObserver;
 
+if (typeof structuredClone === "undefined") {
+	global.structuredClone = (value: unknown) => JSON.parse(JSON.stringify(value));
+}
+
 import { AssetToolbar } from "../src/core/ui/asset-toolbar";
 import { CanvasToolbar } from "../src/core/ui/canvas-toolbar";
 import { BUILT_IN_FONTS, FONT_SIZES } from "../src/core/ui/base-toolbar";
@@ -1195,6 +1199,26 @@ describe("RichTextToolbar", () => {
 			const toolbarEl = container.querySelector(".ss-toolbar");
 			expect(toolbarEl?.classList.contains("visible")).toBe(false);
 		});
+	});
+
+	it("opens nothing for a cancelled animation duration gesture, and commits a drag once at its release", () => {
+		const commitClipUpdate = jest.fn();
+		const { clipConfiguration } = setupMockClip(mockEdit, "rich-text", { animation: { preset: "fadeIn", duration: 1 } });
+		// The live preview writes the document, so a drag opened after its first input would snapshot that tick
+		const updateClipInDocument = jest.fn((_clipId: string, updates: object) => Object.assign(clipConfiguration, updates));
+		Object.assign(mockEdit, { updateClipInDocument, resolveClip: jest.fn(), commitClipUpdate });
+		mockEdit.getDocumentClip.mockReturnValue(clipConfiguration as never);
+		toolbar.mount(container);
+		toolbar.show(0, 0);
+		const range = container.querySelector<HTMLInputElement>("[data-animation-duration]")!;
+		const fire = (...types: string[]) => types.forEach(type => range.dispatchEvent(new Event(type)));
+
+		fire("pointerdown", "pointercancel");
+		range.value = "2.5";
+		fire("pointerdown", "input", "pointerup");
+		expect(commitClipUpdate.mock.calls.map(([, before, after]) => [before.asset.animation.duration, after.asset.animation.duration])).toEqual([
+			[1, 2.5]
+		]);
 	});
 
 	describe("cleanup", () => {

@@ -807,6 +807,31 @@ describe("MediaToolbar", () => {
 		});
 	});
 
+	// Only an opacity drag pauses playback, so only its cancel shows that nothing opened
+	it.each([
+		["opacity", "[data-opacity-slider-mount] input[type='range']", createImageClip, true],
+		["volume", "[data-volume-slider]", createVideoClip, false]
+	])("opens nothing for a cancelled %s gesture, and commits a drag once at its release", (_name, selector, createClip, pauses) => {
+		const mockEdit = createMockEditSession();
+		mockEdit.isPlaying = true;
+		mockEdit.getResolvedClip.mockReturnValue(createClip());
+		const { toolbar, parent } = mountToolbar(mockEdit);
+		toolbar.show(0, 0);
+		const range = parent.querySelector(selector) as HTMLInputElement;
+		const fire = (...types: string[]) => types.forEach(type => range.dispatchEvent(new Event(type)));
+
+		fire("pointerdown", "pointercancel");
+		expect(mockEdit.pause).not.toHaveBeenCalled();
+		range.value = "50";
+		fire("pointerdown", "input", "pointerup");
+		expect([mockEdit.updateClip.mock.calls.length, mockEdit.commitClipUpdate.mock.calls.length, mockEdit.pause.mock.calls.length > 0]).toEqual([
+			0,
+			1,
+			pauses
+		]);
+		toolbar.dispose();
+	});
+
 	describe("speed control", () => {
 		function mountWithVideoClip(assetOverrides: Record<string, unknown> = {}, docLength: number | string = 10) {
 			const mockEdit = createMockEditSession();
@@ -1005,10 +1030,12 @@ describe("MediaToolbar", () => {
 			const { toolbar } = mountToolbar(mockEdit);
 			toolbar.show(0, 0);
 
-			// Start a drag session
+			// Start a drag session: it opens on the gesture's first input
 			const { opacitySlider: opSlider } = toolbar as any; // eslint-disable-line @typescript-eslint/no-explicit-any
 			const rangeInput = (opSlider.container as HTMLElement)?.querySelector("input[type='range']") as HTMLInputElement;
 			rangeInput.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			rangeInput.value = "80";
+			rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect((toolbar as any).dragManager.isDragging("opacity")).toBe(true); // eslint-disable-line @typescript-eslint/no-explicit-any
 

@@ -24,6 +24,7 @@ function createMockEdit(clip: ResolvedClip) {
 	return {
 		getClipId: jest.fn(() => "clip-tts-1"),
 		getResolvedClip: jest.fn(() => clip),
+		getDocumentClip: jest.fn(() => undefined),
 		updateClip: jest.fn(),
 		updateClipInDocument: jest.fn(),
 		resolveClip: jest.fn(),
@@ -71,6 +72,29 @@ describe("TextToSpeechToolbar", () => {
 
 		expect(edit.updateClip).not.toHaveBeenCalled();
 		expect(edit.updateClipInDocument).not.toHaveBeenCalled();
+		toolbar.dispose();
+	});
+
+	it("opens nothing for a cancelled volume gesture, and commits a drag once at its release", () => {
+		const clip = {
+			id: "clip-tts-1",
+			asset: { type: "text-to-speech", text: "Hello", voice: "Matthew", volume: 1 },
+			start: 0,
+			length: 5
+		} as unknown as ResolvedClip;
+		const edit = createMockEdit(clip);
+		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit);
+		const parent = document.createElement("div");
+		document.body.appendChild(parent);
+		toolbar.mount(parent);
+		toolbar.show(0, 0);
+		const range = parent.querySelector<HTMLInputElement>("[data-volume-slider]")!;
+		const fire = (...types: string[]) => types.forEach(type => range.dispatchEvent(new Event(type)));
+
+		fire("pointerdown", "pointercancel");
+		range.value = "50";
+		fire("pointerdown", "input", "pointerup");
+		expect([edit.updateClip.mock.calls.length, edit.commitClipUpdate.mock.calls.length]).toEqual([0, 1]);
 		toolbar.dispose();
 	});
 });

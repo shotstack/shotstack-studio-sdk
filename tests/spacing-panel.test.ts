@@ -194,12 +194,13 @@ describe("SpacingPanel", () => {
 	// ── Two-Phase Drag Lifecycle ─────────────────────────────────────────────
 
 	describe("two-phase drag lifecycle", () => {
-		it("fires onDragStart on pointerdown of letter spacing slider", () => {
+		it("fires onDragStart on the first input of a letter spacing drag", () => {
 			const { panel, container } = mountPanel();
 			const dragStart = jest.fn();
 			panel.onDragStart(dragStart);
 
 			getLetterSpacingSlider(container)!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			getLetterSpacingSlider(container)!.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(dragStart).toHaveBeenCalledTimes(1);
 			expect(panel.isDragging()).toBe(true);
@@ -207,12 +208,13 @@ describe("SpacingPanel", () => {
 			panel.dispose();
 		});
 
-		it("fires onDragStart on pointerdown of line height slider", () => {
+		it("fires onDragStart on the first input of a line height drag", () => {
 			const { panel, container } = mountPanel();
 			const dragStart = jest.fn();
 			panel.onDragStart(dragStart);
 
 			getLineHeightSlider(container).dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			getLineHeightSlider(container).dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(dragStart).toHaveBeenCalledTimes(1);
 			expect(panel.isDragging()).toBe(true);
@@ -227,6 +229,7 @@ describe("SpacingPanel", () => {
 
 			const slider = getLetterSpacingSlider(container)!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
 
 			expect(dragEnd).toHaveBeenCalledTimes(1);
@@ -242,6 +245,7 @@ describe("SpacingPanel", () => {
 
 			const slider = getLineHeightSlider(container);
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
 
 			expect(dragEnd).toHaveBeenCalledTimes(1);
@@ -260,10 +264,12 @@ describe("SpacingPanel", () => {
 
 			// First pointerdown activates
 			letterSlider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			letterSlider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(dragStart).toHaveBeenCalledTimes(1);
 
 			// Second pointerdown on DIFFERENT slider — already active, should NOT fire again
 			lineSlider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			lineSlider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(dragStart).toHaveBeenCalledTimes(1);
 
 			panel.dispose();
@@ -299,12 +305,12 @@ describe("SpacingPanel", () => {
 
 			const slider = getLetterSpacingSlider(container)!;
 
-			// Start drag
+			// The drag starts at its first live input
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			simulateInput(slider, 5);
 			expect(dragStart).toHaveBeenCalledTimes(1);
 
-			// Multiple live inputs during drag
-			simulateInput(slider, 5);
+			// More live inputs during drag
 			simulateInput(slider, 10);
 			simulateInput(slider, 15);
 			expect(onChange).toHaveBeenCalledTimes(3);
@@ -329,6 +335,7 @@ describe("SpacingPanel", () => {
 
 			// Start a drag
 			getLetterSpacingSlider(container)!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			getLetterSpacingSlider(container)!.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(panel.isDragging()).toBe(true);
 
 			panel.dispose();
@@ -336,4 +343,24 @@ describe("SpacingPanel", () => {
 			expect(panel.isDragging()).toBe(false);
 		});
 	});
+
+	it.each(["[data-letter-spacing-slider]", "[data-word-spacing-slider]", "[data-line-height-slider]"])(
+		"opens nothing for a cancelled gesture on %s, and opens a drag before the change it reports",
+		selector => {
+			const { panel, container } = mountPanel({ showWordSpacing: true });
+			const [dragStart, dragEnd] = [jest.fn(), jest.fn()];
+			const draggingAtChange: boolean[] = [];
+			panel.onDragStart(dragStart);
+			panel.onDragEnd(dragEnd);
+			panel.onChange(() => draggingAtChange.push(panel.isDragging()));
+			const slider = container.querySelector(selector)!;
+			const fire = (...types: string[]) => types.forEach(type => slider.dispatchEvent(new Event(type)));
+
+			fire("pointerdown", "pointercancel");
+			expect(dragStart).not.toHaveBeenCalled();
+			fire("pointerdown", "input", "pointerup");
+			expect([dragStart.mock.calls.length, dragEnd.mock.calls.length, draggingAtChange]).toEqual([1, 1, [true]]);
+			panel.dispose();
+		}
+	);
 });

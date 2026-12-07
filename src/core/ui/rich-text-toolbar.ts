@@ -17,6 +17,7 @@ import { DragStateManager } from "./drag-state-manager";
 import { FontColorPicker } from "./font-color-picker";
 import { FontPicker, type FontInfo } from "./font-picker";
 import { MergeFieldLabelManager, type MergeFieldLabelHost } from "./merge-field-label-manager";
+import { trackRangeDrag } from "./range-drag";
 
 export interface RichTextToolbarOptions {
 	mergeFields?: boolean;
@@ -460,13 +461,36 @@ export class RichTextToolbar extends BaseToolbar {
 		});
 
 		// Duration slider - Two-phase pattern (creates exactly 1 command per drag)
-		// Phase 1: Capture initial state on pointerdown
-		this.animationDurationSlider?.addEventListener("pointerdown", () => {
-			const state = this.captureClipState();
-			if (state) {
-				this.dragManager.start("animation-duration", state.clipId, state.clip);
+		trackRangeDrag(
+			this.animationDurationSlider,
+			(type, handler, options) => this.animationDurationSlider?.addEventListener(type, handler, options),
+			// Phase 1: Capture initial state when the drag starts
+			() => {
+				const state = this.captureClipState();
+				if (state) {
+					this.dragManager.start("animation-duration", state.clipId, state.clip);
+				}
+			},
+			// Phase 3: Commit single command on release
+			() => {
+				const session = this.dragManager.end("animation-duration");
+				if (!session) return;
+
+				// Use clipId from session (user may have switched clips during drag)
+				const { clipId } = session;
+
+				// Construct final clip state with explicit animation duration
+				const finalClip = structuredClone(session.initialState);
+				if (finalClip.asset && finalClip.asset.type === "rich-text") {
+					if (!finalClip.asset.animation) {
+						finalClip.asset.animation = { preset: "fadeIn" };
+					}
+					finalClip.asset.animation.duration = this.currentAnimationDuration;
+				}
+
+				this.edit.commitClipUpdate(clipId, session.initialState, finalClip);
 			}
-		});
+		);
 
 		// Phase 2: Live update during drag (no command)
 		this.animationDurationSlider?.addEventListener("input", e => {
@@ -474,26 +498,6 @@ export class RichTextToolbar extends BaseToolbar {
 			this.currentAnimationDuration = value; // Track locally
 			if (this.animationDurationValue) this.animationDurationValue.textContent = `${value.toFixed(1)}s`;
 			this.updateAnimationLive({ duration: value });
-		});
-
-		// Phase 3: Commit single command on release
-		this.animationDurationSlider?.addEventListener("change", () => {
-			const session = this.dragManager.end("animation-duration");
-			if (!session) return;
-
-			// Use clipId from session (user may have switched clips during drag)
-			const { clipId } = session;
-
-			// Construct final clip state with explicit animation duration
-			const finalClip = structuredClone(session.initialState);
-			if (finalClip.asset && finalClip.asset.type === "rich-text") {
-				if (!finalClip.asset.animation) {
-					finalClip.asset.animation = { preset: "fadeIn" };
-				}
-				finalClip.asset.animation.duration = this.currentAnimationDuration;
-			}
-
-			this.edit.commitClipUpdate(clipId, session.initialState, finalClip);
 		});
 
 		// Style buttons

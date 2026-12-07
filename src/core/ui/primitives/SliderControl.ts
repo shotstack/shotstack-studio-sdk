@@ -1,3 +1,5 @@
+import { trackRangeDrag } from "../range-drag";
+
 import type { ChangeCallback, SliderConfig } from "./types";
 import { UIComponent } from "./UIComponent";
 
@@ -46,22 +48,22 @@ export class SliderControl extends UIComponent<number> {
 	}
 
 	protected setupEvents(): void {
-		// Drag lifecycle: pointerdown → start, input → live update, change → end
-		this.events.on(this.slider, "pointerdown", () => {
-			for (const cb of this.dragStartCallbacks) cb();
-		});
+		trackRangeDrag(
+			this.slider,
+			(type, handler, options) => this.events.on(this.slider, type, handler, options),
+			() => {
+				for (const cb of this.dragStartCallbacks) cb();
+			},
+			() => {
+				const value = this.getValue();
+				for (const cb of this.dragEndCallbacks) cb(value);
+			}
+		);
 
-		// Slider drag updates the display and emits
 		this.events.on(this.slider, "input", () => {
 			const value = this.getValue();
 			this.updateDisplay(value);
 			this.emit(value);
-		});
-
-		// change fires once on slider release (end of drag) or keyboard commit
-		this.events.on(this.slider, "change", () => {
-			const value = this.getValue();
-			for (const cb of this.dragEndCallbacks) cb(value);
 		});
 
 		// Value input: commit on blur or Enter, revert on Escape
@@ -125,7 +127,7 @@ export class SliderControl extends UIComponent<number> {
 	}
 
 	/**
-	 * Register a callback for drag start (pointerdown on the range input).
+	 * Register a callback for drag start (the first input of a pointer gesture on the range input).
 	 * Use this to capture initial state for two-phase update patterns.
 	 * @internal
 	 */
@@ -134,7 +136,7 @@ export class SliderControl extends UIComponent<number> {
 	}
 
 	/**
-	 * Register a callback for drag end (change event on the range input).
+	 * Register a callback for drag end (change, release or cancel on the range input).
 	 * Fires once when the user releases the slider with the final value.
 	 * Use this to commit a single undo entry for the entire drag.
 	 * @internal
