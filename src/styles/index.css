@@ -20,6 +20,7 @@
 @import "./ui/canvas-toolbar.css";
 @import "./ui/canvas-zoom.css";
 @import "./ui/asset-toolbar.css";
+@import "./ui/properties-panel.css";
 @import "./ui/font-color-picker.css";
 @import "./ui/background-color-picker.css";
 @import "./ui/font-picker.css";

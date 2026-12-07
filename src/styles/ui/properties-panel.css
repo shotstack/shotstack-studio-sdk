@@ -1,0 +1,133 @@
+/* ─── Properties sheet (phones) ────────────────────────────────────────────── */
+
+@media (pointer: coarse) {
+	.ss-properties {
+		box-sizing: border-box;
+		background: rgba(32, 32, 36, 0.98);
+		color: rgba(255, 255, 255, 0.95);
+		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+		outline: none;
+		/* Over the timeline below the canvas, whose own layers reach 20 */
+		z-index: 30;
+	}
+
+	.ss-properties:not([hidden]) {
+		display: flex;
+		flex-direction: column;
+	}
+
+	/* Fixed, so the sheet never changes the size the canvas fits itself to */
+	.ss-properties[data-position="bottom"] {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 35vh;
+		max-height: 50vh;
+		padding: 6px 16px 0;
+		padding-bottom: env(safe-area-inset-bottom);
+		border-radius: 12px 12px 0 0;
+		box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.35);
+	}
+
+	.ss-properties-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		flex: none;
+	}
+
+	.ss-properties-title {
+		font-size: 15px;
+		font-weight: 600;
+	}
+
+	.ss-properties-done {
+		min-width: 44px;
+		height: 44px;
+		padding: 0 16px;
+		border: none;
+		border-radius: 8px;
+		background: #2563eb;
+		color: #ffffff;
+		font: inherit;
+		font-size: 15px;
+		font-weight: 600;
+	}
+
+	.ss-properties-body {
+		flex: 1 1 auto;
+		min-height: 0;
+		padding: 8px 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	/* The field won't shrink, so only a cap at the panel's width lets its range wrap under the input */
+	.ss-properties .ss-value-field {
+		box-sizing: border-box;
+		max-width: 100%;
+	}
+
+	/* No floating chrome in the sheet. A desktop drag leaves an inline transform, which would shift a static box. */
+	.ss-properties .ss-clip-toolbar {
+		position: static;
+		transform: none !important;
+		width: auto;
+		max-width: none;
+		padding: 0;
+		gap: 8px;
+		background: none;
+		border: none;
+		box-shadow: none;
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+
+	/* The launcher carries the mode tabs, and the sheet isn't dragged */
+	.ss-properties .ss-toolbar-mode-toggle,
+	.ss-properties .ss-toolbar-mode-divider,
+	.ss-properties .ss-toolbar-drag-handle {
+		display: none;
+	}
+
+	.ss-properties-launcher {
+		position: absolute;
+		top: 8px;
+		left: calc((100% - var(--ss-stage-inset, 0px)) / 2);
+		transform: translateX(-50%);
+		z-index: 10;
+		align-items: center;
+		gap: 4px;
+		padding: 4px;
+		background: rgba(24, 24, 27, 0.95);
+		border: 1px solid rgba(255, 255, 255, 0.08);
+		border-radius: 10px;
+		box-shadow:
+			0 4px 24px rgba(0, 0, 0, 0.4),
+			0 0 0 1px rgba(0, 0, 0, 0.2);
+	}
+
+	.ss-properties-launcher:not([hidden]) {
+		display: flex;
+	}
+
+	.ss-properties-launcher .ss-toolbar-mode-btn,
+	.ss-properties-launcher .ss-toolbar-mode-indicator {
+		width: 44px;
+		height: 44px;
+	}
+
+	.ss-properties-open {
+		height: 44px;
+		padding: 0 14px;
+		border: none;
+		border-radius: 6px;
+		background: rgba(255, 255, 255, 0.08);
+		color: rgba(255, 255, 255, 0.95);
+		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+		font-size: 14px;
+		font-weight: 600;
+	}
+}

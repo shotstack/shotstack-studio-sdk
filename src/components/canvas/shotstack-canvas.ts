@@ -228,9 +228,9 @@ export class Canvas {
 	}
 
 	private onWheel(e: WheelEvent): void {
-		// Allow native scrolling inside toolbar popups (font picker, TTS voice list, etc.).
+		// Allow native scrolling inside toolbar popups (font picker, TTS voice list, etc.) and the properties sheet.
 		const target = e.target as HTMLElement;
-		if (target.closest(".ss-toolbar-popup") || target.closest(".ss-media-toolbar-popup") || target.closest(".ss-canvas-toolbar-popup")) {
+		if (target.closest(".ss-toolbar-popup, .ss-media-toolbar-popup, .ss-canvas-toolbar-popup, .ss-properties")) {
 			return;
 		}
 

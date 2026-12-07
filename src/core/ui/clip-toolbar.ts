@@ -6,7 +6,7 @@ import { ShotstackEdit } from "@core/shotstack-edit";
 import { type Milliseconds, type Seconds, sec, toMs, toSec } from "@core/timing/types";
 import { injectShotstackStyles } from "@styles/inject";
 
-import { BaseToolbar } from "./base-toolbar";
+import { BaseToolbar, MODE_TOGGLE } from "./base-toolbar";
 import { TimingControl } from "./composites/TimingControl";
 import { TransformFields } from "./composites/TransformFields";
 import { MergeFieldLabel } from "./primitives/MergeFieldLabel";
@@ -40,27 +40,7 @@ export class ClipToolbar extends BaseToolbar {
 		this.container.className = "ss-clip-toolbar";
 
 		this.container.innerHTML = `
-			<!-- Mode Toggle -->
-			<div class="ss-toolbar-mode-toggle" data-mode="clip">
-				<button class="ss-toolbar-mode-btn" data-mode="asset" title="Asset properties (\`)">
-					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-						<rect x="2" y="2" width="12" height="12" rx="1.5"/>
-						<path d="M2 6h12M6 6v8"/>
-					</svg>
-				</button>
-				<button class="ss-toolbar-mode-btn active" data-mode="clip" title="Clip timing (\`)">
-					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-						<circle cx="8" cy="8" r="6"/>
-						<path d="M8 5v3l2 2"/>
-					</svg>
-				</button>
-				<button class="ss-toolbar-mode-btn" data-mode="generate" title="Generate (\`)">
-					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-						<path d="M8 2.5l1.3 3.2 3.2 1.3-3.2 1.3L8 11.5 6.7 8.3 3.5 7l3.2-1.3z"/>
-					</svg>
-				</button>
-				<span class="ss-toolbar-mode-indicator"></span>
-			</div>
+			${MODE_TOGGLE}
 			<div class="ss-toolbar-mode-divider"></div>
 
 			<div class="ss-clip-toolbar-section" data-start-mount></div>
