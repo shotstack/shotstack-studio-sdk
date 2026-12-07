@@ -64,7 +64,7 @@ describe("TransformFields", () => {
 		field(label).querySelector(`.ss-step-btn[data-step="${dir}"]`) as HTMLButtonElement;
 
 	// jsdom has no PointerEvent, so a MouseEvent carries the pointer id the handlers read.
-	function pointer(label: string, kind: "pointerdown" | "pointerup" | "lostpointercapture"): void {
+	function pointer(label: string, kind: "pointerdown" | "pointerup"): void {
 		const event = new MouseEvent(kind, { bubbles: true });
 		Object.assign(event, { pointerId: 1 });
 		range(label).dispatchEvent(event);

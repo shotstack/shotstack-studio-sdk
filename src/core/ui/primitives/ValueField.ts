@@ -108,15 +108,10 @@ export class ValueField extends UIComponent {
 			}
 		});
 
-		this.events.on(this.range, "pointerdown", e => {
+		// No pointer capture: WebKit's thumb stops following a captured pointer, and browsers already route a thumb drag's release here.
+		this.events.on(this.range, "pointerdown", () => {
 			this.pointerDown = true;
 			this.abandoned = false;
-			try {
-				// Capture makes the release arrive here wherever it lands; Chromium sends no `change` for a drag that returns to its start.
-				this.range?.setPointerCapture(e.pointerId);
-			} catch {
-				// A synthetic pointer has nothing to capture.
-			}
 		});
 		this.events.on(this.range, "input", () => {
 			if (this.abandoned) {
@@ -140,7 +135,6 @@ export class ValueField extends UIComponent {
 		};
 		this.events.on(this.range, "pointerup", release);
 		this.events.on(this.range, "pointercancel", release);
-		this.events.on(this.range, "lostpointercapture", release);
 	}
 
 	/** Shows an externally changed value. A drag or the text being typed keeps what is on screen. */
