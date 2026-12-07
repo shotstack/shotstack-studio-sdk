@@ -179,7 +179,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 
 			<!-- Voice Selector -->
 			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn" data-action="voice">
+				<button class="ss-media-toolbar-btn" data-action="voice" data-tooltip="Voice">
 					${ICONS.voice}
 					<span data-voice-label>Matthew</span>
 					${ICONS.chevron}
@@ -194,7 +194,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 
 			<!-- Text Input -->
 			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn ss-tts-text-btn" data-action="text">
+				<button class="ss-media-toolbar-btn ss-tts-text-btn" data-action="text" data-tooltip="Speech text">
 					${ICONS.text}
 					<span class="ss-tts-text-preview" data-text-preview>Text</span>
 				</button>
@@ -210,7 +210,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 
 			<!-- Volume -->
 			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn" data-action="volume">
+				<button class="ss-media-toolbar-btn" data-action="volume" data-tooltip="Volume">
 					<span data-volume-icon>${ICONS.volume}</span>
 					<span data-volume-value>100%</span>
 				</button>
@@ -227,7 +227,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 
 			<!-- Audio Fade -->
 			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn" data-action="audio-fade">
+				<button class="ss-media-toolbar-btn" data-action="audio-fade" data-tooltip="Fade">
 					${ICONS.fadeNone}
 					<span>Fade</span>
 					${ICONS.chevron}
@@ -275,6 +275,16 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.setupOutsideClickHandler();
 		this.enableDrag();
 		this.appendDeleteButton();
+		this.followEditsInPanel(historyStep => {
+			if (historyStep && this.textDebounceTimer) {
+				clearTimeout(this.textDebounceTimer);
+				this.textDebounceTimer = null;
+			}
+			// Text still waiting to apply is newer than the clip's, and saves over it
+			const typed = this.textDebounceTimer ? this.textArea?.value : undefined;
+			this.syncState();
+			if (typed !== undefined && this.textArea) this.textArea.value = typed;
+		});
 	}
 
 	private mountCompositeComponents(): void {
@@ -383,6 +393,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	// ─── Popup Management ──────────────────────────────────────────────────────
 
 	private togglePopupByName(popup: "voice" | "text" | "volume" | "audio-fade"): void {
+		if (this.inPanel) return;
 		const popupMap = {
 			voice: { popup: this.voicePopup, btn: this.voiceBtn },
 			text: { popup: this.textPopup, btn: this.textBtn },
@@ -428,6 +439,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		// Voice
 		this.currentVoice = asset.voice ?? "Matthew";
 		this.voiceList?.setSelected(this.currentVoice);
+		this.markVoice();
 		this.updateVoiceDisplay();
 
 		// Text
@@ -444,14 +456,23 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		// Audio fade
 		this.audioFadeEffect = (asset.effect as "" | "fadeIn" | "fadeOut" | "fadeInFadeOut") || "";
 		this.updateAudioFadeUI();
+		this.leadInPanel(this.textPopup?.parentElement);
+		this.syncSectionLabels();
 	}
 
 	// ─── Voice Handlers ──────────────────────────────────────────────────────────
 
 	private handleVoiceChange(voiceName: string): void {
 		this.currentVoice = voiceName;
+		this.markVoice();
 		this.updateVoiceDisplay();
 		this.updateAssetProperty({ voice: voiceName });
+	}
+
+	private markVoice(): void {
+		this.voicePopup
+			?.querySelectorAll<HTMLElement>(".ss-scrollable-list-item")
+			.forEach(item => this.markCurrent(item, item.dataset["value"] === this.currentVoice));
 	}
 
 	private updateVoiceDisplay(): void {
@@ -467,6 +488,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 			const text = this.textArea?.value ?? "";
 			this.updateTextPreview(text);
 			this.updateAssetProperty({ text });
+			this.textDebounceTimer = null;
 		}, TEXT_DEBOUNCE_MS);
 	}
 
@@ -551,7 +573,9 @@ export class TextToSpeechToolbar extends BaseToolbar {
 
 		this.audioFadePopup.querySelectorAll("[data-audio-fade]").forEach(btn => {
 			const fadeValue = (btn as HTMLElement).dataset["audioFade"] || "";
-			btn.classList.toggle("active", fadeValue === this.audioFadeEffect);
+			const current = fadeValue === this.audioFadeEffect;
+			btn.classList.toggle("active", current);
+			this.markCurrent(btn, current);
 		});
 
 		if (this.audioFadeBtn) {

@@ -274,9 +274,13 @@ describe("properties sheet and pane", () => {
 			".ss-properties-body .ss-toolbar-mode-divider",
 			".ss-properties-body .ss-toolbar-drag-handle"
 		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
-		[".ss-properties .ss-clip-toolbar", ".ss-properties .ss-media-toolbar", ".ss-properties .ss-toolbar"].forEach(selector =>
-			expect(coarse(selector)).toMatchObject({ position: "static", transform: "none !important" })
-		);
+		[
+			".ss-properties .ss-clip-toolbar",
+			".ss-properties .ss-media-toolbar",
+			".ss-properties .ss-toolbar",
+			".ss-properties .ss-tti-toolbar",
+			".ss-properties .ss-tts-toolbar"
+		].forEach(selector => expect(coarse(selector)).toMatchObject({ position: "static", transform: "none !important" }));
 	});
 
 	it("lays a hosted media bar out as one column of open sections, each label only naming its own", () => {
@@ -435,6 +439,45 @@ describe("properties sheet and pane", () => {
 			expect(coarse(selector)["border"]).toBe("1px solid rgba(255, 255, 255, 0.4)")
 		);
 		expect(coarse(".ss-properties .ss-toolbar :focus-visible")).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" });
+	});
+
+	it("lays the SVG and generated bars out as one column of open sections with 44px targets, a voice list shorter than the phone sheet, and no label that is only an icon or a preview", () => {
+		[
+			".ss-properties .ss-tti-toolbar",
+			".ss-properties .ss-tts-toolbar",
+			".ss-properties .ss-tti-prompt-section",
+			".ss-properties .ss-tti-dimensions-section",
+			".ss-properties .ss-tti-visual-section"
+		].forEach(selector => expect(coarse(selector)).toMatchObject({ "flex-direction": "column", "align-items": "stretch" }));
+		expect(coarse(".ss-properties .ss-toolbar > .ss-media-toolbar-dropdown")).toMatchObject({ "flex-basis": "100%", "min-width": "0" });
+		[
+			".ss-properties .ss-tti-dim-icon",
+			".ss-properties .ss-tti-dim-separator",
+			".ss-properties .ss-tti-prompt-btn",
+			".ss-properties .ss-tts-text-btn"
+		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
+		expect(coarse(".ss-properties .ss-scrollable-list")["max-height"]).toBe("max(20vh, 168px)");
+		expect(coarse(".ss-properties .ss-tts-voice-popup .ss-media-toolbar-popup-header")["padding"]).toBe("0");
+		[".ss-properties .ss-media-toolbar-popup-item", ".ss-properties .ss-scrollable-list-item"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ "box-sizing": "border-box", "min-height": "44px" })
+		);
+		expect(coarse(".ss-properties .ss-toolbar-color-input")).toMatchObject({ width: "44px", height: "44px" });
+		expect(coarse(".ss-properties .ss-toolbar-number-input")).toMatchObject({ "box-sizing": "border-box", height: "44px" });
+	});
+
+	it("rings each focused SVG and generated control inside its own box, and lifts their secondary text, media's fit sublabels included, to 4.5:1", () => {
+		[".ss-properties .ss-tti-toolbar :focus-visible", ".ss-properties .ss-tts-toolbar :focus-visible"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" })
+		);
+		[
+			".ss-properties .ss-tti-prompt-hint",
+			".ss-properties .ss-tti-dim-description",
+			".ss-properties .ss-media-toolbar-popup-item-sublabel",
+			".ss-properties .ss-scrollable-list-group-header",
+			".ss-properties .ss-scrollable-list-group-detail",
+			".ss-properties .ss-tti-prompt-textarea::placeholder",
+			".ss-properties .ss-tts-textarea::placeholder"
+		].forEach(selector => expect(coarse(selector)["color"]).toBe("rgba(255, 255, 255, 0.6)"));
 	});
 
 	it("gives the launcher, the pane's tabs and Done 44px targets", () => {

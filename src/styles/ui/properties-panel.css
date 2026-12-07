@@ -89,7 +89,9 @@
 	/* No floating chrome in the sheet. A desktop drag leaves an inline transform, which would shift a static box. */
 	.ss-properties .ss-clip-toolbar,
 	.ss-properties .ss-media-toolbar,
-	.ss-properties .ss-toolbar {
+	.ss-properties .ss-toolbar,
+	.ss-properties .ss-tti-toolbar,
+	.ss-properties .ss-tts-toolbar {
 		position: static;
 		transform: none !important;
 		width: auto;
@@ -266,10 +268,43 @@
 	.ss-properties .ss-media-toolbar-visual,
 	.ss-properties .ss-media-toolbar-volume,
 	.ss-properties .ss-media-toolbar-speed,
-	.ss-properties .ss-media-toolbar-audio {
+	.ss-properties .ss-media-toolbar-audio,
+	.ss-properties .ss-tti-toolbar,
+	.ss-properties .ss-tts-toolbar,
+	.ss-properties .ss-tti-prompt-section,
+	.ss-properties .ss-tti-dimensions-section,
+	.ss-properties .ss-tti-visual-section {
 		flex-direction: column;
 		align-items: stretch;
 		gap: 16px;
+	}
+
+	/* The icon and × only joined width and height into one row. The prompt and speech fields show what their triggers preview. */
+	.ss-properties .ss-tti-dim-icon,
+	.ss-properties .ss-tti-dim-separator,
+	.ss-properties .ss-tti-prompt-btn,
+	.ss-properties .ss-tts-text-btn {
+		display: none;
+	}
+
+	/* Shorter than the phone sheet, leaving room to swipe the sheet, yet a group header, three rows and a peek of the fourth in a phone's landscape, whatever the engine's header height; a max-height clamps the list's inline height */
+	.ss-properties .ss-scrollable-list {
+		max-height: max(20vh, 168px);
+	}
+
+	.ss-properties .ss-tts-voice-popup .ss-media-toolbar-popup-header {
+		padding: 0;
+	}
+
+	/* Secondary text at its floating bar's alpha reads under 4.5:1 on the panel */
+	.ss-properties .ss-tti-prompt-hint,
+	.ss-properties .ss-tti-dim-description,
+	.ss-properties .ss-media-toolbar-popup-item-sublabel,
+	.ss-properties .ss-scrollable-list-group-header,
+	.ss-properties .ss-scrollable-list-group-detail,
+	.ss-properties .ss-tti-prompt-textarea::placeholder,
+	.ss-properties .ss-tts-textarea::placeholder {
+		color: rgba(255, 255, 255, 0.6);
 	}
 
 	/* The icon-only trigger's section names itself */
@@ -340,7 +375,9 @@
 	.ss-properties .ss-effect-dir,
 	.ss-properties .ss-media-toolbar-preset,
 	.ss-properties .ss-duck-clip,
-	.ss-properties .ss-advanced-option {
+	.ss-properties .ss-advanced-option,
+	.ss-properties .ss-media-toolbar-popup-item,
+	.ss-properties .ss-scrollable-list-item {
 		box-sizing: border-box;
 		min-height: 44px;
 	}
@@ -402,6 +439,8 @@
 	/* Inset, because the scrolling pane body clips a ring that leaves a control's box */
 	.ss-properties .ss-media-toolbar :focus-visible,
 	.ss-properties .ss-toolbar :focus-visible,
+	.ss-properties .ss-tti-toolbar :focus-visible,
+	.ss-properties .ss-tts-toolbar :focus-visible,
 	.ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider {
 		outline: 2px solid #2563eb;
 		outline-offset: -2px;
@@ -416,7 +455,8 @@
 	/* A colour well beside a range and its value is 1px wider than the narrowest pane unless both section and range may shrink */
 	.ss-properties .ss-toolbar > .ss-toolbar-dropdown,
 	.ss-properties .ss-toolbar > .ss-toolbar-color-wrap,
-	.ss-properties .ss-toolbar > .ss-toolbar-group {
+	.ss-properties .ss-toolbar > .ss-toolbar-group,
+	.ss-properties .ss-toolbar > .ss-media-toolbar-dropdown {
 		flex-basis: 100%;
 		min-width: 0;
 	}
@@ -500,7 +540,8 @@
 
 	.ss-properties .ss-toolbar-btn,
 	.ss-properties .ss-toolbar-color-wrap,
-	.ss-properties .ss-toolbar-color {
+	.ss-properties .ss-toolbar-color,
+	.ss-properties .ss-toolbar-color-input {
 		width: 44px;
 		height: 44px;
 	}
@@ -512,7 +553,8 @@
 	.ss-properties .ss-toolbar-anchor-btn,
 	.ss-properties .ss-font-color-input,
 	.ss-properties .ss-color-picker-color,
-	.ss-properties .ss-font-picker-search-input {
+	.ss-properties .ss-font-picker-search-input,
+	.ss-properties .ss-toolbar-number-input {
 		box-sizing: border-box;
 		height: 44px;
 	}

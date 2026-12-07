@@ -34,7 +34,19 @@ const TOOLBAR_MIN_Y = 80; // Minimum Y to avoid overlapping with top navigation
 type ToolbarMode = "asset" | "clip" | "generate";
 
 /** The clip mode and the asset types whose bars move into the properties panel on touch screens. */
-const PANEL_HOSTED = new Set<string>(["clip", "video", "image", "audio", "image-to-video", "text", "rich-text", "rich-caption"]);
+const PANEL_HOSTED = new Set<string>([
+	"clip",
+	"video",
+	"image",
+	"audio",
+	"image-to-video",
+	"text",
+	"rich-text",
+	"rich-caption",
+	"svg",
+	"text-to-image",
+	"text-to-speech"
+]);
 
 /** The stage edge each canvas toolbar layout sits along, which the edit has to stay clear of */
 const STRIP_EDGE = { sidebar: null, strip: "bottom", "strip-vertical": "right" } as const;
