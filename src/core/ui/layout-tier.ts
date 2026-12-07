@@ -5,8 +5,12 @@ const COMPACT_WIDTH = 640;
 const COMPACT_HEIGHT = 480;
 
 const isShort = (): boolean => document.documentElement.clientHeight < COMPACT_HEIGHT;
+// Only text entry raises an on-screen keyboard; a radio, slider or colour well keeps focus after a tap and raises none
+const TEXT_ENTRY = new Set(["text", "search", "email", "url", "tel", "password", "number"]);
 export const isEditable = (target: EventTarget | null): boolean =>
-	target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
+	(target instanceof HTMLInputElement && TEXT_ENTRY.has(target.type)) ||
+	target instanceof HTMLTextAreaElement ||
+	(target instanceof HTMLElement && target.isContentEditable);
 
 /** Keeps a component's `data-ss-tier` in step with its own container and the primary pointer */
 export class LayoutTierObserver {

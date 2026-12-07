@@ -154,6 +154,25 @@ describe("LayoutTierObserver", () => {
 		notes.remove();
 	});
 
+	it.each([
+		["radio", false],
+		["color", false],
+		["range", false],
+		["checkbox", false],
+		["number", true],
+		["search", true]
+	])("follows the viewport with a focused %s input only while it raises no keyboard (held: %s)", (type, held) => {
+		const field = document.body.appendChild(Object.assign(document.createElement("input"), { type }));
+		observer = new LayoutTierObserver(root, container);
+		field.focus();
+
+		layoutHeight = 400;
+		window.dispatchEvent(new Event("resize"));
+
+		expect(root.dataset["ssTier"]).toBe(held ? "touch-wide" : "compact");
+		field.remove();
+	});
+
 	it("holds it through a window blur, which leaves the field focused", () => {
 		const field = document.body.appendChild(document.createElement("input"));
 		observer = new LayoutTierObserver(root, container);

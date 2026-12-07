@@ -28,7 +28,7 @@ interface ResolutionPreset {
 	height: number;
 }
 
-const RESOLUTION_PRESETS: ResolutionPreset[] = [
+export const RESOLUTION_PRESETS: ResolutionPreset[] = [
 	{ label: "1920 × 1080", sublabel: "16:9 • 1080p", width: 1920, height: 1080 },
 	{ label: "1280 × 720", sublabel: "16:9 • 720p", width: 1280, height: 720 },
 	{ label: "1080 × 1920", sublabel: "9:16 • Vertical", width: 1080, height: 1920 },
@@ -36,7 +36,7 @@ const RESOLUTION_PRESETS: ResolutionPreset[] = [
 	{ label: "1080 × 1350", sublabel: "4:5 • Portrait", width: 1080, height: 1350 }
 ];
 
-const FPS_OPTIONS = [24, 25, 30, 60];
+export const FPS_OPTIONS = [24, 25, 30, 60];
 
 /** The strip popup's offset from the strip (mirrors the stylesheet) and the margin it keeps from the stage's edge */
 const POPUP_GAP = 10;
@@ -47,10 +47,11 @@ type Tool = keyof typeof TOOLS;
 const TOOL_NAMES = Object.keys(TOOLS) as Tool[];
 const toItem = (name: Tool): MoreMenuItem => ({ name, label: TOOLS[name] });
 
+const SETTINGS = TOOL_NAMES.slice(0, 3);
 // What the vertical strip folds into its one Canvas settings button
-const SETTINGS_ITEMS = TOOL_NAMES.slice(0, 3).map(toItem);
+const SETTINGS_ITEMS = SETTINGS.map(toItem);
 
-const COLOR_SWATCHES = [
+export const COLOR_SWATCHES = [
 	"#000000",
 	"#FFFFFF",
 	"#1a1a1a",
@@ -160,6 +161,7 @@ export class CanvasToolbar {
 	private moreItems: MoreMenuItem[] = [];
 	private hostItems: MoreMenuItem[] = [];
 	private onHostSelect: (id: string) => void = () => {};
+	private settingsHidden = false;
 
 	// Feature flags
 	private showMergeFields: boolean;
@@ -240,6 +242,18 @@ export class CanvasToolbar {
 	}
 
 	/**
+	 * Leaves resolution, background and frame rate out of the strip, and out of More, while a docked pane shows them.
+	 * @internal
+	 */
+	setSettingsHidden(hidden: boolean): void {
+		if (hidden === this.settingsHidden) return;
+		this.settingsHidden = hidden;
+		// A popup opened from the strip would outlive its button
+		if (hidden) this.closeAllPopups();
+		this.fitStrip();
+	}
+
+	/**
 	 * Moves what the strip has no room for into More, the last tool first and the zoom pair only once nothing else is left.
 	 * @internal
 	 */
@@ -264,7 +278,7 @@ export class CanvasToolbar {
 		const zoom = this.strip?.zoom.querySelector(".ss-canvas-zoom-out") ? [["zoom"]] : [];
 		// Vertically, the three settings share one button
 		const settings = this.layout === "strip-vertical" ? [["fps", "background", "resolution"]] : [["fps"], ["background"], ["resolution"]];
-		return [...(this.variablesBtn ? [["variables"]] : []), ...settings, ...zoom];
+		return [...(this.variablesBtn ? [["variables"]] : []), ...(this.settingsHidden ? [] : settings), ...zoom];
 	}
 
 	private overflows(container: HTMLElement): boolean {
@@ -354,9 +368,11 @@ export class CanvasToolbar {
 			variables: this.variablesBtn
 		};
 		const zoomButtons = [...zoom.querySelectorAll<HTMLElement>(".ss-canvas-zoom-btn")];
-		TOOL_NAMES.forEach(name => tools[name]?.toggleAttribute("hidden", !sidebar && (folded.has(name) || (vertical && name !== "variables"))));
+		// Settings a docked pane shows are drawn nowhere here, but they aren't folded, so More doesn't list them
+		const gone = this.settingsHidden ? new Set([...folded, ...SETTINGS]) : folded;
+		TOOL_NAMES.forEach(name => tools[name]?.toggleAttribute("hidden", !sidebar && (gone.has(name) || (vertical && name !== "variables"))));
 		zoomButtons.forEach(button => button.toggleAttribute("hidden", folded.has("zoom") && !button.classList.contains("ss-canvas-zoom-fit")));
-		settings.hidden = !vertical || folded.has("resolution");
+		settings.hidden = !vertical || gone.has("resolution");
 		zoom.hidden = sidebar;
 		more.hidden = sidebar || (this.hostItems.length === 0 && folded.size === 0);
 		rules.forEach((rule, at) => rule.toggleAttribute("hidden", !sidebar && at < 2));
@@ -709,27 +725,31 @@ export class CanvasToolbar {
 		}
 	}
 
-	private handleCustomSizeChange(): void {
-		if (this.customWidthInput && this.customHeightInput) {
-			const width = parseInt(this.customWidthInput.value, 10);
-			const height = parseInt(this.customHeightInput.value, 10);
+	/**
+	 * Commits a typed size within the pixel limit, marking both fields when it's over. The side pane's fields come here too.
+	 * @internal
+	 */
+	handleCustomSizeChange(widthInput = this.customWidthInput, heightInput = this.customHeightInput): void {
+		if (widthInput && heightInput) {
+			const width = parseInt(widthInput.value, 10);
+			const height = parseInt(heightInput.value, 10);
 
 			if (!Number.isNaN(width) && !Number.isNaN(height) && width > 0 && height > 0) {
 				// Check pixel limit before applying (only if configured)
 				if (this.isOverLimit(width, height)) {
-					this.customWidthInput.classList.add("error");
-					this.customHeightInput.classList.add("error");
+					widthInput.classList.add("error");
+					heightInput.classList.add("error");
 					const errorMsg = `Exceeds limit (${this.maxPixels!.toLocaleString()} pixels)`;
-					this.customWidthInput.title = errorMsg;
-					this.customHeightInput.title = errorMsg;
+					widthInput.setAttribute("title", errorMsg);
+					heightInput.setAttribute("title", errorMsg);
 					return;
 				}
 
 				// Clear error/warning state
-				this.customWidthInput.classList.remove("error", "warning");
-				this.customHeightInput.classList.remove("error", "warning");
-				this.customWidthInput.title = "";
-				this.customHeightInput.title = "";
+				widthInput.classList.remove("error", "warning");
+				heightInput.classList.remove("error", "warning");
+				widthInput.setAttribute("title", "");
+				heightInput.setAttribute("title", "");
 
 				this.currentWidth = width;
 				this.currentHeight = height;

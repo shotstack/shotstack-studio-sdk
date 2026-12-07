@@ -7,6 +7,7 @@ import { ShotstackEdit } from "@core/shotstack-edit";
 import type * as pixi from "pixi.js";
 
 import { AssetToolbar } from "./asset-toolbar";
+import { CanvasSettings } from "./canvas-settings";
 import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { ClipToolbar } from "./clip-toolbar";
@@ -143,6 +144,7 @@ export class UIController {
 	private clipToolbar: ClipToolbar | null = null;
 	private generateToolbar: GenerateToolbar | null = null;
 	private panel: PropertiesPanel | null = null;
+	private canvasSettings: CanvasSettings | null = null;
 	private toolbarMode: ToolbarMode = "asset";
 	private generationListeners: Array<() => void> = [];
 	private currentAssetType: string | null = null;
@@ -290,7 +292,6 @@ export class UIController {
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
 		this.panel = new PropertiesPanel(docked => this.canvas?.setStageInset(docked));
-		this.panel.setTitle("Clip timing and position");
 	}
 
 	// ─── Public API ─────────────────────────────────────────────────────────────
@@ -530,7 +531,8 @@ export class UIController {
 
 		if (layout) {
 			panel.setLayout(layout);
-			panel.body.append(clipBar);
+			this.canvasSettings ??= new CanvasSettings(this.edit, (width, height) => this.canvasToolbar?.handleCustomSizeChange(width, height));
+			panel.body.append(this.canvasSettings.element, clipBar);
 		} else {
 			root.prepend(clipBar);
 			panel.setLayout(null);
@@ -540,11 +542,16 @@ export class UIController {
 		this.updateToolbarVisibility();
 	}
 
-	/** The launcher stands in for a hosted toolbar; with nothing hosted to show, the sheet closes. */
+	/** The launcher stands in for a hosted toolbar. With nothing hosted the sheet closes, and the docked pane shows the edit's settings in the strip's place. */
 	private syncLauncher(): void {
 		if (!this.panel) return;
 		const mode = this.hasVisibleToolbar() ? this.effectiveMode() : null;
-		this.panel.setHosted(PANEL_HOSTED.has((mode === "asset" ? this.currentAssetType : mode) ?? ""));
+		const hosted = PANEL_HOSTED.has((mode === "asset" ? this.currentAssetType : mode) ?? "");
+		this.panel.setHosted(hosted);
+		const settings = this.panel.isOpen && !hosted;
+		this.canvasSettings?.element.toggleAttribute("hidden", !settings);
+		this.canvasToolbar?.setSettingsHidden(settings);
+		this.panel.setTitle(settings ? "Canvas settings" : "Clip timing and position");
 	}
 
 	private syncHostButtons(): void {
@@ -620,6 +627,8 @@ export class UIController {
 		this.generateToolbar?.dispose();
 		this.panel?.dispose();
 		this.panel = null;
+		this.canvasSettings?.dispose();
+		this.canvasSettings = null;
 
 		for (const off of this.generationListeners) off();
 		this.generationListeners = [];
