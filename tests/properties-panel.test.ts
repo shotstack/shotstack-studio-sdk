@@ -22,6 +22,9 @@ const POINTER = "(pointer: coarse)";
 const ORIENTATION = "(orientation: landscape)";
 // Offsets are fractions of the 1920 px output width, so X reads 192 and 480
 const OFFSETS: Record<string, number> = { "clip-0": 0.1, "clip-1": 0.25 };
+const MEDIA = ["video", "image", "audio", "image-to-video"];
+// The stylesheet hides a locked section with this selector, which jsdom matches but doesn't apply
+const LOCKED = ".ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup";
 
 describe("properties sheet", () => {
 	let coarse: boolean;
@@ -35,7 +38,11 @@ describe("properties sheet", () => {
 	let ui: UIController;
 	let setStageInset: jest.Mock;
 	let setOutputSize: jest.Mock;
+	let updateClip: jest.Mock;
+	let commitClipUpdate: jest.Mock;
 	let output: { width: number; height: number };
+	let assetType: string;
+	let duck: unknown;
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties");
 	const launcher = () => root.querySelector<HTMLElement>(".ss-properties-launcher");
@@ -60,6 +67,7 @@ describe("properties sheet", () => {
 		changed(ORIENTATION);
 	};
 	const modeTab = (scope: Element, mode: string) => scope.querySelector<HTMLButtonElement>(`.ss-toolbar-mode-btn[data-mode="${mode}"]`)!;
+	const mediaBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .ss-media-toolbar.visible") ?? null;
 
 	function start(options: { coarse: boolean; width?: number; height?: number; maxPixels?: number }): void {
 		coarse = options.coarse;
@@ -79,9 +87,11 @@ describe("properties sheet", () => {
 		};
 		events = new EventEmitter();
 		setOutputSize = jest.fn();
+		updateClip = jest.fn();
+		commitClipUpdate = jest.fn();
 		output = { width: 1920, height: 1080 };
 		const clip = (id: string) => ({
-			asset: { type: "image", src: "https://cdn.example/a.png" },
+			asset: { type: assetType, src: "https://cdn.example/a.png", duck },
 			start: 0,
 			length: 4,
 			offset: { x: OFFSETS[id], y: 0 }
@@ -106,7 +116,16 @@ describe("properties sheet", () => {
 			getClipGenerationState: () => undefined,
 			getPlayerClip: () => null,
 			getClip: () => null,
-			getDocument: () => ({ getFonts: () => [], getClipBinding: () => null }),
+			getDocument: () => ({ getFonts: () => [], getClipBinding: () => null, getTrackCount: () => 0 }),
+			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
+			getDuckLevels: () => ({ whenSettled: async () => {}, levelsFor: () => undefined }),
+			getGenerationModels: () => undefined,
+			getGenerationStatus: () => undefined,
+			updateClip,
+			updateClipInDocument: jest.fn(),
+			resolveClip: jest.fn(),
+			commitClipUpdate,
+			isPlaying: false,
 			getFontMetadata: () => new Map(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => false,
@@ -118,14 +137,24 @@ describe("properties sheet", () => {
 		ui = UIController.create(edit as never, canvas as never, { selectionHandles: false, maxPixels: options.maxPixels });
 	}
 
-	/** Select an image and switch to clip mode from its own asset bar, as a user would. */
+	/** Select an image and switch to clip mode from the tabs a user sees: the launcher's, the pane's, or with a mouse the asset bar's own. A launcher tab opens the sheet, so Done shuts it again. */
 	function selectInClipMode(): void {
 		select(0);
-		modeTab(root.querySelector(".ss-media-toolbar.visible")!, "clip").click();
+		modeTab(launcher() ?? (sheet() ? header() : root.querySelector(".ss-media-toolbar.visible")!), "clip").click();
+		if (launcher()) done().click();
+	}
+
+	/** Select a clip of this type in asset mode. An image-to-video clip opens on generate, so take the generate bar's asset tab. */
+	function selectAsset(type: string): void {
+		assetType = type;
+		select(0);
+		if (type === "image-to-video") modeTab(root.querySelector(".ss-generate-toolbar.visible")!, "asset").click();
 	}
 
 	beforeEach(() => {
 		landscape = false;
+		assetType = "image";
+		duck = undefined;
 		mediaListeners = new Map();
 		window.matchMedia = jest.fn(
 			(media: string) =>
@@ -204,6 +233,7 @@ describe("properties sheet", () => {
 			expect(sheet()?.hidden).toBe(false);
 			expect(document.activeElement).toBe(xField());
 		});
+
 		it("closes with Esc, but not on the Esc a field takes to revert its value", () => {
 			start({ coarse: true });
 			selectInClipMode();
@@ -250,15 +280,101 @@ describe("properties sheet", () => {
 			expect(root.querySelector(".ss-clip-toolbar.visible")).toBeNull();
 		});
 
-		it("hides the launcher and closes the sheet when its asset tab brings back the asset bar", () => {
+		it("keeps the sheet open on its asset tab, swapping the clip bar for the image's properties", () => {
 			start({ coarse: true });
 			selectInClipMode();
 			properties().click();
 
 			modeTab(launcher()!, "asset").click();
 
-			expect([sheet()?.hidden, launcher()?.hidden]).toEqual([true, true]);
-			expect(root.querySelector(".ss-media-toolbar.visible")).not.toBeNull();
+			expect([sheet()?.hidden, launcher()?.hidden]).toEqual([false, false]);
+			expect(mediaBar()).not.toBeNull();
+			expect(clipBar().classList.contains("visible")).toBe(false);
+		});
+
+		it.each(MEDIA)("opens %s properties in the sheet from Properties, titled as the asset tab", type => {
+			start({ coarse: true });
+			selectAsset(type);
+			expect([launcher()?.hidden, sheet()?.hidden]).toEqual([false, true]);
+
+			properties().click();
+
+			expect(sheet()?.hidden).toBe(false);
+			expect(mediaBar()).not.toBeNull();
+			expect([title().textContent, sheet()?.getAttribute("aria-label")]).toEqual(["Asset properties", "Asset properties"]);
+		});
+
+		it("takes each section's label out of the tab order and the accessibility tree in the sheet, and gives both back with a mouse", () => {
+			start({ coarse: true });
+			selectAsset("video");
+			const labels = () => [...root.querySelectorAll<HTMLButtonElement>(".ss-media-toolbar.visible .ss-media-toolbar-btn")];
+			expect(labels().length).toBeGreaterThan(0);
+			expect(labels().every(label => label.getAttribute("tabindex") === "-1" && label.getAttribute("aria-hidden") === "true")).toBe(true);
+
+			coarse = false;
+			changed(POINTER);
+
+			expect(labels().length).toBeGreaterThan(0);
+			expect(labels().some(label => label.hasAttribute("tabindex") || label.hasAttribute("aria-hidden"))).toBe(false);
+		});
+
+		it("makes each section a group named for what it controls in the sheet, never for its value, and drops both with a mouse", () => {
+			start({ coarse: true });
+			selectAsset("video");
+			const bar = mediaBar()!;
+			const sections = () =>
+				[...bar.querySelectorAll<HTMLElement>(".ss-media-toolbar-popup")].map(popup => [
+					popup.dataset["popup"],
+					popup.getAttribute("role"),
+					popup.getAttribute("aria-label")
+				]);
+			expect(sections()).toEqual([
+				["fit", "group", "Fit"],
+				["opacity", "group", "Opacity"],
+				["scale", "group", "Scale"],
+				["transition", "group", "Transition"],
+				["effect", "group", "Effect"],
+				["volume", "group", "Volume"],
+				["speed", "group", "Speed"],
+				["audio-fade", "group", "Fade"],
+				["duck", "group", "Duck"]
+			]);
+
+			coarse = false;
+			changed(POINTER);
+
+			expect(sections().filter(([, role, name]) => role !== null || name !== null)).toEqual([]);
+		});
+
+		it("marks the current fit for a screen reader in the sheet, whose label showing it is hidden, and drops the mark with a mouse", () => {
+			start({ coarse: true });
+			selectAsset("video");
+			const marked = () =>
+				[...root.querySelectorAll<HTMLElement>(".ss-media-toolbar [aria-current]")].map(item => [
+					item.dataset["fit"],
+					item.getAttribute("aria-current")
+				]);
+			expect(marked()).toEqual([["crop", "true"]]);
+
+			coarse = false;
+			changed(POINTER);
+
+			expect(marked()).toEqual([]);
+		});
+
+		it("rebuilds an audio clip's duck list on an edit but not on a seek, which a scrub sends every frame, even with the sheet closed", () => {
+			start({ coarse: true });
+			selectAsset("audio");
+			const list = () => root.querySelector(".ss-properties-body .ss-media-toolbar.visible .ss-duck-empty");
+			const shown = list();
+			expect([sheet()?.hidden, shown?.textContent]).toEqual([true, "No other audio or video clips"]);
+
+			events.emit(EditEvent.PlaybackPause);
+			expect(list()).toBe(shown);
+
+			events.emit(EditEvent.EditChanged, { source: "test" });
+			expect(list()).not.toBe(shown);
+			expect(list()?.textContent).toBe("No other audio or video clips");
 		});
 
 		it("returns the clip bar to the canvas, still showing, when the pointer becomes a mouse", () => {
@@ -272,6 +388,8 @@ describe("properties sheet", () => {
 			expect([sheet(), launcher()]).toEqual([null, null]);
 			expect(clipBar().parentElement).toBe(root);
 			expect(clipBar().classList.contains("visible")).toBe(true);
+			// Video and image share a bar; audio and image-to-video have one each
+			expect(root.querySelectorAll(":scope > .ss-media-toolbar")).toHaveLength(3);
 		});
 
 		it("stays open with the bar in place when the phone turns", () => {
@@ -449,7 +567,7 @@ describe("properties sheet", () => {
 			expect(stripSettings()).toEqual([]);
 		});
 
-		it("keeps the pane docked on deselect and on its header's asset tab, showing the edit's settings, so the stage never moves", () => {
+		it("keeps the pane docked on deselect and on its header's asset tab, which shows the image's properties, so the stage never moves", () => {
 			start({ coarse: true, width: 1180, height: 820 });
 			expect(docked()).toBe(true);
 			setStageInset.mockClear();
@@ -462,9 +580,85 @@ describe("properties sheet", () => {
 			expect([sheet()?.hidden, canvasSettings().hidden]).toEqual([false, true]);
 
 			modeTab(header(), "asset").click();
-			expect([sheet()?.hidden, canvasSettings().hidden, title().hidden, title().textContent]).toEqual([false, false, false, "Canvas settings"]);
-			expect(root.querySelector(".ss-media-toolbar.visible")).not.toBeNull();
+			expect([sheet()?.hidden, canvasSettings().hidden, title().hidden, sheet()?.getAttribute("aria-label")]).toEqual([
+				false,
+				true,
+				true,
+				"Asset properties"
+			]);
+			expect(mediaBar()).not.toBeNull();
 			expect(setStageInset).not.toHaveBeenCalledWith(false);
+		});
+
+		it.each(MEDIA)("swaps the edit's settings for %s properties in the docked pane, and back on deselect, with the stage held", type => {
+			start({ coarse: true, width: 1180, height: 820 });
+			setStageInset.mockClear();
+
+			selectAsset(type);
+			expect([canvasSettings().hidden, tabs()?.hidden, title().hidden, sheet()?.getAttribute("aria-label")]).toEqual([
+				true,
+				false,
+				true,
+				"Asset properties"
+			]);
+			expect(mediaBar()).not.toBeNull();
+
+			events.emit(EditEvent.SelectionCleared);
+			expect([canvasSettings().hidden, mediaBar()]).toEqual([false, null]);
+			expect(setStageInset).not.toHaveBeenCalled();
+		});
+
+		it("lays every section open, so tapping a section's label opens or closes nothing", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("video");
+
+			mediaBar()!
+				.querySelectorAll<HTMLButtonElement>(".ss-media-toolbar-btn")
+				.forEach(label => label.click());
+
+			expect(mediaBar()!.querySelectorAll(".ss-media-toolbar-popup.visible").length).toBe(0);
+		});
+
+		it("commits a scale drag in the pane as one history entry", () => {
+			// The clip is JSON data; jsdom does not provide structuredClone.
+			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("image");
+			const scale = mediaBar()!.querySelector<HTMLInputElement>('[data-popup="scale"] input[type="range"]')!;
+
+			scale.dispatchEvent(new Event("pointerdown"));
+			["120", "140"].forEach(value => {
+				scale.value = value;
+				scale.dispatchEvent(new Event("input"));
+			});
+			scale.dispatchEvent(new Event("change"));
+
+			expect(commitClipUpdate).toHaveBeenCalledTimes(1);
+			expect(updateClip).not.toHaveBeenCalled();
+		});
+
+		it("keeps an audio clip's duck section current in the pane without opening it", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("audio");
+
+			expect(mediaBar()!.querySelector(".ss-duck-empty")?.textContent).toBe("No other audio or video clips");
+		});
+
+		it("hides speed while the audio ducks, giving a screen reader the reason on its label, and shows it again once ducking stops", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("audio");
+			const locked = () => [...root.querySelectorAll<HTMLElement>(LOCKED)].map(section => section.dataset["popup"]);
+			const speed = () => mediaBar()!.querySelector<HTMLButtonElement>('[data-action="speed"]')!;
+			expect([locked(), speed().getAttribute("aria-hidden")]).toEqual([[], "true"]);
+
+			duck = { under: ["alias://voice"] };
+			events.emit(EditEvent.EditChanged, { source: "test" });
+			expect([locked(), speed().getAttribute("aria-hidden")]).toEqual([["speed"], null]);
+			expect(speed().title).toBe("Turn off ducking to change speed");
+
+			duck = undefined;
+			events.emit(EditEvent.EditChanged, { source: "test" });
+			expect([locked(), speed().getAttribute("aria-hidden")]).toEqual([[], "true"]);
 		});
 
 		it("gives the strip its settings and the stage its room back when the tablet narrows to a phone's layout", () => {
@@ -515,6 +709,21 @@ describe("properties sheet", () => {
 
 			expect(sheet()?.hidden).toBe(false);
 		});
+	});
+
+	it("with a mouse, keeps the media bar in the canvas, its popups toggling as before", () => {
+		start({ coarse: false, height: 900 });
+		select(0);
+		const bar = root.querySelector<HTMLElement>(".ss-media-toolbar.visible")!;
+		const fit = bar.querySelector<HTMLButtonElement>('[data-action="fit"]')!;
+		const popup = bar.querySelector<HTMLElement>('[data-popup="fit"]')!;
+		expect(bar.parentElement).toBe(root);
+
+		fit.click();
+		expect(popup.classList.contains("visible")).toBe(true);
+		document.body.click();
+		expect(popup.classList.contains("visible")).toBe(false);
+		expect(fit.hasAttribute("tabindex")).toBe(false);
 	});
 
 	it("with a mouse, floats the clip bar in the canvas with no panel or launcher", () => {

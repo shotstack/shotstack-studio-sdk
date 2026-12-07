@@ -274,7 +274,86 @@ describe("properties sheet and pane", () => {
 			".ss-properties-body .ss-toolbar-mode-divider",
 			".ss-properties-body .ss-toolbar-drag-handle"
 		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
-		expect(coarse(".ss-properties .ss-clip-toolbar")).toMatchObject({ position: "static", transform: "none !important" });
+		[".ss-properties .ss-clip-toolbar", ".ss-properties .ss-media-toolbar"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ position: "static", transform: "none !important" })
+		);
+	});
+
+	it("lays a hosted media bar out as one column of open sections, each label only naming its own", () => {
+		[
+			".ss-properties .ss-media-toolbar",
+			".ss-properties .ss-media-toolbar-visual",
+			".ss-properties .ss-media-toolbar-volume",
+			".ss-properties .ss-media-toolbar-speed",
+			".ss-properties .ss-media-toolbar-audio"
+		].forEach(selector => expect(coarse(selector)).toMatchObject({ "flex-direction": "column", "align-items": "stretch" }));
+		expect(coarse(".ss-properties .ss-media-toolbar-popup")).toMatchObject({
+			position: "static",
+			display: "block",
+			transform: "none",
+			width: "100%",
+			"min-width": "0"
+		});
+		[
+			".ss-properties .ss-media-toolbar-divider",
+			".ss-properties .ss-media-toolbar-popup::before",
+			".ss-properties .ss-media-toolbar-btn .chevron",
+			".ss-properties .ss-media-toolbar-btn--icon"
+		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
+		expect(coarse(".ss-properties .ss-media-toolbar-btn")).toMatchObject({ background: "none", "pointer-events": "none" });
+	});
+
+	it("hides a locked section's controls and puts the reason on its label", () => {
+		expect(coarse(".ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup")["display"]).toBe("none");
+		expect(coarse(".ss-properties .ss-media-toolbar-btn:disabled::after")).toMatchObject({
+			content: "attr(title)",
+			color: "rgba(255, 255, 255, 0.6)"
+		});
+	});
+
+	it("gives the media sections 44px targets, with preset rows that wrap to the pane", () => {
+		[
+			".ss-properties .ss-transition-tab",
+			".ss-properties .ss-transition-effect",
+			".ss-properties .ss-transition-dir",
+			".ss-properties .ss-effect-type",
+			".ss-properties .ss-effect-variant",
+			".ss-properties .ss-effect-dir",
+			".ss-properties .ss-media-toolbar-preset",
+			".ss-properties .ss-duck-clip",
+			".ss-properties .ss-advanced-option"
+		].forEach(selector => expect(coarse(selector)).toMatchObject({ "box-sizing": "border-box", "min-height": "44px" }));
+		[
+			".ss-properties .ss-transition-speed-btn",
+			".ss-properties .ss-effect-speed-btn",
+			".ss-properties .ss-media-toolbar-keyframe-btn",
+			".ss-properties .ss-toolbar-delete-btn"
+		].forEach(selector => expect(coarse(selector)).toMatchObject({ "flex-basis": "44px", width: "44px", height: "44px" }));
+		[
+			".ss-properties input.ss-media-toolbar-slider-value",
+			".ss-properties input.ss-toolbar-popup-value",
+			".ss-properties .ss-dynamic-input",
+			".ss-properties .ss-toolbar-slider",
+			".ss-properties .ss-media-toolbar-slider"
+		].forEach(selector => expect(coarse(selector)["height"]).toBe("44px"));
+		expect(coarse(".ss-properties .ss-media-toolbar-slider")["background"]).toBe("none");
+		expect(coarse(".ss-properties .ss-media-toolbar-presets")["grid-template-columns"]).toBe("repeat(auto-fit, minmax(52px, 1fr))");
+		expect(coarse(".ss-properties .ss-media-toolbar-keyframe-header")["flex-wrap"]).toBe("wrap");
+		expect(coarse(".ss-properties .ss-toggle::after")).toMatchObject({ position: "absolute", inset: "-12px 0 -12px -8px" });
+	});
+
+	it("borders the media fields at 3:1, fits 100% in a value at the touch font, and rings each focused control inside its own box, which the pane body would clip", () => {
+		[
+			".ss-properties input.ss-media-toolbar-slider-value",
+			".ss-properties input.ss-toolbar-popup-value",
+			".ss-properties .ss-dynamic-input:not(.error)"
+		].forEach(selector => expect(coarse(selector)["border-color"]).toBe("rgba(255, 255, 255, 0.4)"));
+		[".ss-properties input.ss-media-toolbar-slider-value", ".ss-properties input.ss-toolbar-popup-value"].forEach(selector =>
+			expect(coarse(selector)["max-width"]).toBe("64px")
+		);
+		[".ss-properties .ss-media-toolbar :focus-visible", ".ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" })
+		);
 	});
 
 	it("gives the launcher, the pane's tabs and Done 44px targets", () => {

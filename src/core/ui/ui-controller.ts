@@ -7,6 +7,7 @@ import { ShotstackEdit } from "@core/shotstack-edit";
 import type * as pixi from "pixi.js";
 
 import { AssetToolbar } from "./asset-toolbar";
+import { BaseToolbar } from "./base-toolbar";
 import { CanvasSettings } from "./canvas-settings";
 import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
@@ -32,8 +33,8 @@ const TOOLBAR_MIN_Y = 80; // Minimum Y to avoid overlapping with top navigation
 /** Which pane the top toolbar shows. */
 type ToolbarMode = "asset" | "clip" | "generate";
 
-/** Modes the launcher opens in the properties sheet. The clip bar is the only toolbar moved there. */
-const PANEL_HOSTED = new Set<string>(["clip"]);
+/** The clip mode and the asset types whose bars move into the properties panel on touch screens. */
+const PANEL_HOSTED = new Set<string>(["clip", "video", "image", "audio", "image-to-video"]);
 
 /** The stage edge each canvas toolbar layout sits along, which the edit has to stay clear of */
 const STRIP_EDGE = { sidebar: null, strip: "bottom", "strip-vertical": "right" } as const;
@@ -518,10 +519,10 @@ export class UIController {
 	/** Moves the hosted toolbars only when the panel comes or goes, because a move blurs a focused field, so while held only the layout follows. */
 	private syncPanel(root: HTMLElement, layout: PropertiesLayout | null, held = false): void {
 		const { panel } = this;
-		const clipBar = this.clipToolbar?.getContainer();
-		if (!panel || !clipBar) return;
+		const bars = this.hostedBars();
+		if (!panel || !bars[0]) return;
 		this.layoutWidth = root.getBoundingClientRect().width;
-		const hosting = panel.body.contains(clipBar);
+		const hosting = panel.body.contains(bars[0]);
 		if (!!layout === hosting) {
 			if (layout) panel.setLayout(layout);
 			this.syncLauncher();
@@ -532,14 +533,20 @@ export class UIController {
 		if (layout) {
 			panel.setLayout(layout);
 			this.canvasSettings ??= new CanvasSettings(this.edit, (width, height) => this.canvasToolbar?.handleCustomSizeChange(width, height));
-			panel.body.append(this.canvasSettings.element, clipBar);
+			panel.body.append(this.canvasSettings.element, ...bars);
 		} else {
-			root.prepend(clipBar);
+			root.prepend(...bars);
 			panel.setLayout(null);
 		}
 		// A newly attached launcher's tabs need the selected clip's state; with no selection, selecting syncs them
 		if (this.hasVisibleToolbar()) this.syncGenerateSegments();
 		this.updateToolbarVisibility();
+	}
+
+	/** The hosted bars' containers, the clip bar first. Video and image share one bar. */
+	private hostedBars(): HTMLElement[] {
+		const bars = new Set([...PANEL_HOSTED].map(type => (type === "clip" ? this.clipToolbar : this.toolbars.get(type))));
+		return [...bars].flatMap(bar => (bar instanceof BaseToolbar && bar.getContainer()) || []);
 	}
 
 	/** The launcher stands in for a hosted toolbar. With nothing hosted the sheet closes, and the docked pane shows the edit's settings in the strip's place. */
@@ -551,7 +558,10 @@ export class UIController {
 		const settings = this.panel.isOpen && !hosted;
 		this.canvasSettings?.element.toggleAttribute("hidden", !settings);
 		this.canvasToolbar?.setSettingsHidden(settings);
-		this.panel.setTitle(settings ? "Canvas settings" : "Clip timing and position");
+		let title = "Asset properties";
+		if (settings) title = "Canvas settings";
+		else if (mode === "clip") title = "Clip timing and position";
+		this.panel.setTitle(title);
 	}
 
 	private syncHostButtons(): void {

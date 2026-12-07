@@ -253,6 +253,31 @@ export abstract class BaseToolbar {
 		this.container = null;
 	}
 
+	/** @internal The properties panel lays every popup open as a section, so there is nothing to toggle. */
+	protected get inPanel(): boolean {
+		return Boolean(this.container?.closest(".ss-properties"));
+	}
+
+	/**
+	 * @internal In the panel a popup's trigger, the button just before it, only labels its open section,
+	 * so it leaves the Tab order and the accessibility tree; a locked one stays readable for its title's reason.
+	 * The section becomes a group named by the trigger's aria-label, data-tooltip or title, never its text, which may be a value.
+	 */
+	protected syncSectionLabels(): void {
+		const { inPanel } = this;
+		const set = (el: Element, name: string, value: string | false): void => (value ? el.setAttribute(name, value) : el.removeAttribute(name));
+		for (const popup of this.getPopupList()) {
+			const label = popup?.previousElementSibling;
+			if (popup && label instanceof HTMLButtonElement) {
+				set(label, "tabindex", inPanel && "-1");
+				set(label, "aria-hidden", inPanel && !label.disabled && "true");
+				set(popup, "role", inPanel && "group");
+				// A media trigger's title can carry a lock or blocker reason, so it names a section only when nothing else does
+				set(popup, "aria-label", inPanel && (label.getAttribute("aria-label") || label.dataset["tooltip"] || label.title));
+			}
+		}
+	}
+
 	/**
 	 * Check if a popup is currently visible (handles both CSS class and inline style patterns).
 	 */
@@ -266,6 +291,7 @@ export abstract class BaseToolbar {
 	 * Uses CSS class-based visibility. Optional callback fires when popup opens.
 	 */
 	protected togglePopup(popup: HTMLElement | null, onOpen?: () => void): void {
+		if (this.inPanel) return;
 		const isOpen = this.isPopupOpen(popup);
 
 		this.closeAllPopups();
@@ -282,6 +308,7 @@ export abstract class BaseToolbar {
 	 * Uses CSS class-based visibility.
 	 */
 	protected closeAllPopups(): void {
+		if (this.inPanel) return;
 		for (const popup of this.getPopupList()) {
 			if (popup) {
 				popup.classList.remove("visible");

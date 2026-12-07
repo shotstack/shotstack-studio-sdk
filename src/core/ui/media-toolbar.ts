@@ -224,7 +224,7 @@ export class MediaToolbar extends BaseToolbar {
 			<div class="ss-media-toolbar-visual" data-visual-section>
 				<!-- Fit Dropdown -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="fit">
+					<button class="ss-media-toolbar-btn" data-action="fit" data-tooltip="Fit">
 						${ICONS.fit}
 						<span data-fit-label>Crop</span>
 						${ICONS.chevron}
@@ -248,7 +248,7 @@ export class MediaToolbar extends BaseToolbar {
 
 				<!-- Opacity -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="opacity">
+					<button class="ss-media-toolbar-btn" data-action="opacity" data-tooltip="Opacity">
 						${ICONS.opacity}
 						<span data-opacity-value>100%</span>
 					</button>
@@ -261,7 +261,7 @@ export class MediaToolbar extends BaseToolbar {
 
 				<!-- Scale -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="scale">
+					<button class="ss-media-toolbar-btn" data-action="scale" data-tooltip="Scale">
 						${ICONS.scale}
 						<span data-scale-value>100%</span>
 					</button>
@@ -274,7 +274,7 @@ export class MediaToolbar extends BaseToolbar {
 
 				<!-- Transition -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="transition">
+					<button class="ss-media-toolbar-btn" data-action="transition" data-tooltip="Transition">
 						${ICONS.transition}
 						<span>Transition</span>
 					</button>
@@ -287,7 +287,7 @@ export class MediaToolbar extends BaseToolbar {
 
 				<!-- Effect -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="effect">
+					<button class="ss-media-toolbar-btn" data-action="effect" data-tooltip="Effect">
 						${ICONS.effect}
 						<span>Effect</span>
 					</button>
@@ -301,7 +301,7 @@ export class MediaToolbar extends BaseToolbar {
 			<div class="ss-media-toolbar-volume" data-volume-section>
 				<div class="ss-media-toolbar-divider"></div>
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="volume">
+					<button class="ss-media-toolbar-btn" data-action="volume" data-tooltip="Volume">
 						<span data-volume-icon>${ICONS.volume}</span>
 						<span data-volume-value>100%</span>
 					</button>
@@ -319,7 +319,7 @@ export class MediaToolbar extends BaseToolbar {
 			<div class="ss-media-toolbar-speed" data-speed-section>
 				<div class="ss-media-toolbar-divider"></div>
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="speed">
+					<button class="ss-media-toolbar-btn" data-action="speed" data-tooltip="Speed">
 						${ICONS.speed}
 						<span data-speed-value>1×</span>
 					</button>
@@ -340,7 +340,7 @@ export class MediaToolbar extends BaseToolbar {
 			<div class="ss-media-toolbar-audio" data-audio-section>
 				<div class="ss-media-toolbar-divider"></div>
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="audio-fade">
+					<button class="ss-media-toolbar-btn" data-action="audio-fade" data-tooltip="Fade">
 						${ICONS.fadeNone}
 						<span>Fade</span>
 						${ICONS.chevron}
@@ -371,7 +371,7 @@ export class MediaToolbar extends BaseToolbar {
 				<div class="ss-media-toolbar-audio" data-duck-section>
 					<div class="ss-media-toolbar-divider"></div>
 					<div class="ss-media-toolbar-dropdown">
-						<button class="ss-media-toolbar-btn" data-action="duck">
+						<button class="ss-media-toolbar-btn" data-action="duck" data-tooltip="Duck">
 							<span>Duck</span>
 							${ICONS.chevron}
 						</button>
@@ -784,6 +784,7 @@ export class MediaToolbar extends BaseToolbar {
 			this.editChangedListener = event => {
 				if (event.source.startsWith("load")) this.pendingOpacityTimes.clear();
 				this.syncIfVisible();
+				this.syncPanelDuckList();
 			};
 			this.edit.events.on(EditEvent.EditChanged, this.editChangedListener);
 		}
@@ -793,6 +794,11 @@ export class MediaToolbar extends BaseToolbar {
 		if (this.container?.style.display === "none") return;
 		if (this.selectedTrackIdx < 0 || this.dragManager.isDragging("opacity")) return;
 		this.syncState();
+	}
+
+	/** A scrub seeks, and so pauses, every frame, so the panel's always-open duck list rebuilds only on show and on edits. */
+	private syncPanelDuckList(): void {
+		if (this.inPanel && this.assetType === "audio" && this.selectedTrackIdx >= 0) this.duckPanel?.sync();
 	}
 
 	private togglePopupByName(
@@ -956,6 +962,7 @@ export class MediaToolbar extends BaseToolbar {
 			this.syncOpacityState(clip);
 			this.syncDuckState(clip);
 		}
+		this.syncSectionLabels();
 	}
 
 	private getOpacityTime(clip: ResolvedClip): number | null {
@@ -1625,7 +1632,11 @@ export class MediaToolbar extends BaseToolbar {
 	private updateFitActiveState(): void {
 		this.fitPopup?.querySelectorAll("[data-fit]").forEach(item => {
 			const el = item as HTMLElement;
-			el.classList.toggle("active", el.dataset["fit"] === this.currentFit);
+			const current = el.dataset["fit"] === this.currentFit;
+			el.classList.toggle("active", current);
+			// In the panel the trigger showing the fit is hidden from a screen reader
+			if (current && this.inPanel) el.setAttribute("aria-current", "true");
+			else el.removeAttribute("aria-current");
 		});
 	}
 
@@ -1639,6 +1650,7 @@ export class MediaToolbar extends BaseToolbar {
 		// An armed keyframe is scoped to the current selection; it never reaches the document.
 		this.pendingOpacityTimes.clear();
 		super.show(trackIndex, clipIndex);
+		this.syncPanelDuckList();
 	}
 
 	override dispose(): void {

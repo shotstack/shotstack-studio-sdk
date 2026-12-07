@@ -87,7 +87,8 @@
 	}
 
 	/* No floating chrome in the sheet. A desktop drag leaves an inline transform, which would shift a static box. */
-	.ss-properties .ss-clip-toolbar {
+	.ss-properties .ss-clip-toolbar,
+	.ss-properties .ss-media-toolbar {
 		position: static;
 		transform: none !important;
 		width: auto;
@@ -257,5 +258,139 @@
 
 	.ss-canvas-settings-color {
 		background: none;
+	}
+
+	/* A hosted media bar: one column of sections, each popup laid open under its trigger */
+	.ss-properties .ss-media-toolbar,
+	.ss-properties .ss-media-toolbar-visual,
+	.ss-properties .ss-media-toolbar-volume,
+	.ss-properties .ss-media-toolbar-speed,
+	.ss-properties .ss-media-toolbar-audio {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 16px;
+	}
+
+	/* The icon-only trigger's section names itself */
+	.ss-properties .ss-media-toolbar-divider,
+	.ss-properties .ss-media-toolbar-popup::before,
+	.ss-properties .ss-media-toolbar-btn .chevron,
+	.ss-properties .ss-media-toolbar-btn--icon {
+		display: none;
+	}
+
+	/* min-width: 0 beats the speed and duck popups' 260px, which would overflow the narrowest pane */
+	.ss-properties .ss-media-toolbar-popup {
+		position: static;
+		display: block;
+		transform: none;
+		width: 100%;
+		min-width: 0;
+		margin-top: 8px;
+		padding: 0;
+		background: none;
+		border: none;
+		border-radius: 0;
+		box-shadow: none;
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+
+	/* Every section stays open, so its trigger only labels it */
+	.ss-properties .ss-media-toolbar-btn {
+		flex-wrap: wrap;
+		height: auto;
+		padding: 0;
+		justify-content: flex-start;
+		background: none;
+		pointer-events: none;
+	}
+
+	/* A locked trigger opens nothing on desktop, and a touch can't hover for its title */
+	.ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup {
+		display: none;
+	}
+
+	.ss-properties .ss-media-toolbar-btn:disabled::after {
+		content: attr(title);
+		color: rgba(255, 255, 255, 0.6);
+		flex-basis: 100%;
+		font-weight: 400;
+		text-align: left;
+		white-space: normal;
+	}
+
+	.ss-properties .ss-transition-tab,
+	.ss-properties .ss-transition-effect,
+	.ss-properties .ss-transition-dir,
+	.ss-properties .ss-effect-type,
+	.ss-properties .ss-effect-variant,
+	.ss-properties .ss-effect-dir,
+	.ss-properties .ss-media-toolbar-preset,
+	.ss-properties .ss-duck-clip,
+	.ss-properties .ss-advanced-option {
+		box-sizing: border-box;
+		min-height: 44px;
+	}
+
+	.ss-properties .ss-transition-speed-btn,
+	.ss-properties .ss-effect-speed-btn,
+	.ss-properties .ss-media-toolbar-keyframe-btn,
+	.ss-properties .ss-toolbar-delete-btn {
+		flex-basis: 44px;
+		width: 44px;
+		height: 44px;
+	}
+
+	/* Six speed presets don't fit one row of the narrowest pane */
+	.ss-properties .ss-media-toolbar-presets {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
+	}
+
+	/* A merge-field label and three keyframe buttons don't fit one row of a landscape phone's sheet */
+	.ss-properties .ss-media-toolbar-keyframe-header {
+		flex-wrap: wrap;
+	}
+
+	.ss-properties input.ss-media-toolbar-slider-value,
+	.ss-properties input.ss-toolbar-popup-value,
+	.ss-properties .ss-dynamic-input {
+		box-sizing: border-box;
+		height: 44px;
+	}
+
+	/* The floating bars' 52px cap, in a border box at the touch font, clips 100% */
+	.ss-properties input.ss-media-toolbar-slider-value,
+	.ss-properties input.ss-toolbar-popup-value {
+		max-width: 64px;
+	}
+
+	/* A touch can't hover to find the field's border; the error border still shows */
+	.ss-properties input.ss-media-toolbar-slider-value,
+	.ss-properties input.ss-toolbar-popup-value,
+	.ss-properties .ss-dynamic-input:not(.error) {
+		border-color: rgba(255, 255, 255, 0.4);
+	}
+
+	/* The media slider paints its track with its own background, which would fill the taller box */
+	.ss-properties .ss-toolbar-slider,
+	.ss-properties .ss-media-toolbar-slider {
+		height: 44px;
+		background: none;
+	}
+
+	/* The switch sits flush right, and Dynamic Source's row isn't its label, so its 44px reach grows leftward */
+	.ss-properties .ss-toggle::after {
+		content: "";
+		position: absolute;
+		inset: -12px 0 -12px -8px;
+	}
+
+	/* Inset, because the scrolling pane body clips a ring that leaves a control's box */
+	.ss-properties .ss-media-toolbar :focus-visible,
+	.ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider {
+		outline: 2px solid #2563eb;
+		outline-offset: -2px;
 	}
 }
