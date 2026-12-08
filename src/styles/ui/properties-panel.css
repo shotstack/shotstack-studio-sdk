@@ -48,15 +48,76 @@
 
 	.ss-properties-header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 12px;
+		gap: 4px 8px;
 		flex: none;
 	}
 
+	/* The title gives way first; it names the region too, so a screen reader still hears all of it */
 	.ss-properties-title {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow: hidden;
 		font-size: 15px;
 		font-weight: 600;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	/* The sheet always has room for one row, so its title shortens instead of wrapping */
+	.ss-properties[data-position="bottom"] .ss-properties-title {
+		flex-basis: 0;
+	}
+
+	/* At the right of whichever row it lands on: beside the title or tabs, or under them where the side panel is too narrow */
+	.ss-properties-actions {
+		display: flex;
+		gap: 4px;
+		margin-left: auto;
+	}
+
+	/* The action bar's labelled buttons, at Done's height */
+	.ss-properties-action {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 2px;
+		min-width: 44px;
+		height: 44px;
+		padding: 0 2px;
+		border: none;
+		border-radius: 8px;
+		background: none;
+		color: inherit;
+		font: inherit;
+	}
+
+	/* The button's own display would beat [hidden] */
+	.ss-properties-action[hidden] {
+		display: none;
+	}
+
+	.ss-properties-action svg {
+		width: 16px;
+		height: 16px;
+		pointer-events: none;
+	}
+
+	.ss-properties-action span {
+		font-size: 10px;
+		line-height: 1.15;
+	}
+
+	.ss-properties-action[aria-disabled="true"] {
+		opacity: 0.3;
+	}
+
+	/* The header's Delete stands in for the trash that ends each bar */
+	.ss-properties .ss-toolbar-delete-wrap {
+		display: none;
 	}
 
 	.ss-properties-done {
@@ -384,8 +445,7 @@
 
 	.ss-properties .ss-transition-speed-btn,
 	.ss-properties .ss-effect-speed-btn,
-	.ss-properties .ss-media-toolbar-keyframe-btn,
-	.ss-properties .ss-toolbar-delete-btn {
+	.ss-properties .ss-media-toolbar-keyframe-btn {
 		flex-basis: 44px;
 		width: 44px;
 		height: 44px;

@@ -146,6 +146,13 @@ export class ValueField extends UIComponent {
 		if (document.activeElement !== this.input) this.showValue();
 	}
 
+	/** Replaces the text being typed with the value, so leaving the field commits nothing. */
+	dropTyped(): void {
+		if (document.activeElement !== this.input) return;
+		this.showValue();
+		this.textOnFocus = this.input?.value ?? "";
+	}
+
 	/** Ends a drag in progress as if the pointer were released, then ignores the rest of that gesture. */
 	endDrag(): void {
 		this.abandoned = this.pointerDown;

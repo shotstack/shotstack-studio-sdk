@@ -1735,7 +1735,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 			});
 
 			// Trigger EditChanged event (event name is "edit:changed")
-			mockEdit.events.trigger("edit:changed");
+			mockEdit.events.trigger("edit:changed", { source: "setUpdatedClip" });
 
 			// Verify toolbar updated to new value
 			expect(startInput?.value).toBe("3.0s");
@@ -1764,7 +1764,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 			mockPlayer.getTimingIntent.mockClear();
 
 			// Trigger EditChanged event
-			mockEdit.events.trigger("edit:changed");
+			mockEdit.events.trigger("edit:changed", { source: "setUpdatedClip" });
 
 			// Verify getTimingIntent was NOT called (no refresh needed)
 			expect(mockPlayer.getTimingIntent).not.toHaveBeenCalled();

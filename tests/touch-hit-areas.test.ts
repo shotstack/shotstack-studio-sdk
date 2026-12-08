@@ -327,12 +327,9 @@ describe("properties sheet and pane", () => {
 			".ss-properties .ss-duck-clip",
 			".ss-properties .ss-advanced-option"
 		].forEach(selector => expect(coarse(selector)).toMatchObject({ "box-sizing": "border-box", "min-height": "44px" }));
-		[
-			".ss-properties .ss-transition-speed-btn",
-			".ss-properties .ss-effect-speed-btn",
-			".ss-properties .ss-media-toolbar-keyframe-btn",
-			".ss-properties .ss-toolbar-delete-btn"
-		].forEach(selector => expect(coarse(selector)).toMatchObject({ "flex-basis": "44px", width: "44px", height: "44px" }));
+		[".ss-properties .ss-transition-speed-btn", ".ss-properties .ss-effect-speed-btn", ".ss-properties .ss-media-toolbar-keyframe-btn"].forEach(
+			selector => expect(coarse(selector)).toMatchObject({ "flex-basis": "44px", width: "44px", height: "44px" })
+		);
 		[
 			".ss-properties input.ss-media-toolbar-slider-value",
 			".ss-properties input.ss-toolbar-popup-value",
@@ -485,6 +482,30 @@ describe("properties sheet and pane", () => {
 		expect(coarse(".ss-properties-header .ss-toolbar-mode-btn")).toMatchObject({ width: "44px", height: "44px" });
 		expect(coarse(".ss-properties-open")).toMatchObject({ height: "44px" });
 		expect(coarse(".ss-properties-done")).toMatchObject({ "min-width": "44px", height: "44px" });
+	});
+
+	it("hides each bar's own trash in the panel only, the header's Delete standing in for it", () => {
+		expect(coarse(".ss-properties .ss-toolbar-delete-wrap")).toEqual({ display: "none" });
+		expect(declared(rulesIn([styles]), ".ss-toolbar-delete-wrap")["display"]).toBe("flex");
+	});
+
+	it("gives the header's Undo, Redo and Delete 44px targets labelled under their icons, dimmed like the action bar's", () => {
+		expect(coarse(".ss-properties-action")).toMatchObject({ "flex-direction": "column", "min-width": "44px", height: "44px" });
+		expect(coarse(".ss-properties-action span")).toMatchObject({ "font-size": "10px" });
+		expect(coarse('.ss-properties-action[aria-disabled="true"]')["opacity"]).toBe("0.3");
+		expect(coarse(".ss-properties-action[hidden]")["display"]).toBe("none");
+	});
+
+	it("truncates the sheet's title before its header would wrap, and lets the side panel's header wrap the actions under the title or tabs", () => {
+		expect(coarse(".ss-properties-header")["flex-wrap"]).toBe("wrap");
+		expect(coarse(".ss-properties-title")).toMatchObject({
+			"min-width": "0",
+			overflow: "hidden",
+			"white-space": "nowrap",
+			"text-overflow": "ellipsis"
+		});
+		expect(coarse('.ss-properties[data-position="bottom"] .ss-properties-title')["flex-basis"]).toBe("0");
+		expect(coarse(".ss-properties-actions")["margin-left"]).toBe("auto");
 	});
 
 	it("hides the pane's tabs while it holds nothing of the selection's, over the toggle's own display", () => {
