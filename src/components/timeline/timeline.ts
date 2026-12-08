@@ -637,10 +637,14 @@ export class Timeline {
 			isResizing: (t, c) => this.interactionController?.isResizing(t, c) ?? false
 		});
 
-		if (this.options.actionBar !== "never") {
-			this.unsubscribeTier = this.layoutTier?.subscribe(() => this.placeActionBar()) ?? null;
-			this.placeActionBar();
-		}
+		this.trackList.setTouchRows(this.layoutTier?.tier !== "desktop");
+		this.unsubscribeTier =
+			this.layoutTier?.subscribe(tier => {
+				this.trackList?.setTouchRows(tier !== "desktop");
+				this.requestRender();
+				if (this.options.actionBar !== "never") this.placeActionBar();
+			}) ?? null;
+		if (this.options.actionBar !== "never") this.placeActionBar();
 	}
 
 	/** Idempotent. The bar and its observer are built on first use, so a layout that never shows the bar never pays for them. */

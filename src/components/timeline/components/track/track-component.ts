@@ -1,5 +1,5 @@
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
-import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT, getTrackHeight } from "../../timeline.types";
+import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT, TOUCH_MIN_TRACK_HEIGHT, getTrackHeight } from "../../timeline.types";
 import { ClipComponent } from "../clip/clip-component";
 
 export interface TrackComponentOptions {
@@ -46,6 +46,7 @@ export class TrackComponent {
 	// Per-track resize state (component-local)
 	private customHeight: number | null = null;
 	private isResizing = false;
+	private touch = false;
 
 	constructor(trackIndex: number, options: TrackComponentOptions) {
 		this.element = document.createElement("div");
@@ -81,11 +82,10 @@ export class TrackComponent {
 			if (!this.isResizing) return;
 
 			const delta = e.clientY - startY;
-			const newHeight = Math.max(MIN_TRACK_HEIGHT, Math.min(MAX_TRACK_HEIGHT, startHeight + delta));
+			const newHeight = Math.max(this.touch ? TOUCH_MIN_TRACK_HEIGHT : MIN_TRACK_HEIGHT, Math.min(MAX_TRACK_HEIGHT, startHeight + delta));
 
 			this.customHeight = newHeight;
-			this.currentHeight = newHeight;
-			this.element.style.height = `${newHeight}px`;
+			this.applyHeight();
 			this.options.onHeightChange?.();
 		};
 
@@ -103,9 +103,7 @@ export class TrackComponent {
 			e.stopPropagation();
 
 			this.customHeight = null;
-			const height = getTrackHeight(this.currentTrack?.primaryAssetType ?? "default");
-			this.currentHeight = height;
-			this.element.style.height = `${height}px`;
+			this.applyHeight();
 			this.options.onHeightChange?.();
 		};
 
@@ -118,7 +116,21 @@ export class TrackComponent {
 
 	/** Get the effective height (custom override or default for asset type) */
 	public getEffectiveHeight(): number {
-		return this.customHeight ?? getTrackHeight(this.currentTrack?.primaryAssetType ?? "default");
+		if (this.customHeight === null) return getTrackHeight(this.currentTrack?.primaryAssetType ?? "default", this.touch);
+		return this.touch ? Math.max(this.customHeight, TOUCH_MIN_TRACK_HEIGHT) : this.customHeight;
+	}
+
+	/** Switches between the desktop and touch row heights; `updateTrack` skips an unchanged track, so this applies the height itself */
+	public setTouch(touch: boolean): void {
+		this.touch = touch;
+		this.applyHeight();
+	}
+
+	private applyHeight(): void {
+		const height = this.getEffectiveHeight();
+		if (height === this.currentHeight) return;
+		this.element.style.height = `${height}px`;
+		this.currentHeight = height;
 	}
 
 	public draw(): void {
@@ -248,11 +260,7 @@ export class TrackComponent {
 			if (this.isResizing && track.primaryAssetType !== prevAssetType) {
 				this.customHeight = null;
 			}
-			const height = this.customHeight ?? getTrackHeight(track.primaryAssetType);
-			if (height !== this.currentHeight) {
-				this.element.style.height = `${height}px`;
-				this.currentHeight = height;
-			}
+			this.applyHeight();
 		}
 
 		if (track.primaryAssetType !== prevAssetType) {

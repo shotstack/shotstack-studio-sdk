@@ -42,6 +42,7 @@ export class TrackListComponent {
 	private currentTimelineWidth = 0;
 	private currentPixelsPerSecond = 50;
 	private needsUpdate = true;
+	private touchRows = false;
 
 	// Scroll sync callback
 	private onScroll?: (scrollX: number, scrollY: number) => void;
@@ -99,6 +100,7 @@ export class TrackListComponent {
 				aiAssetNumbers: this.options.aiAssetNumbers,
 				onHeightChange: this.options.onHeightChange
 			});
+			trackComponent.setTouch(this.touchRows);
 			this.trackComponents.push(trackComponent);
 			this.contentElement.appendChild(trackComponent.element);
 		}
@@ -133,6 +135,11 @@ export class TrackListComponent {
 		this.currentTimelineWidth = timelineWidth;
 		this.currentPixelsPerSecond = pixelsPerSecond;
 		this.needsUpdate = true;
+	}
+
+	public setTouchRows(touch: boolean): void {
+		this.touchRows = touch;
+		for (const track of this.trackComponents) track.setTouch(touch);
 	}
 
 	/** Get effective heights for all active tracks (component-local custom heights resolved) */
