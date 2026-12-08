@@ -131,8 +131,10 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private liftEvent: PointerEvent | null = null;
 	/** The held clip's id, so a lift never picks up a clip removed or reordered during the hold */
 	private liftClipId: string | null = null;
-	/** Where the clip was lifted, y in the tracks' content so rows scrolled under it count as a move; set only while a lifted clip is held */
+	/** Where the lifted clip's touch pressed, y in the tracks' content so rows scrolled under it count as a move; set only while a lifted clip is held */
 	private liftPoint: { x: number; y: number } | null = null;
+	/** Where a touch pressed a trim handle, until it moves past the slop */
+	private trimFrom: { x: number; y: number } | null = null;
 	private lastTap: { clipId: string; at: number } | null = null;
 
 	private edgeMove: PointerEvent | null = null;
@@ -261,7 +263,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 			this.config.onRequestRender?.();
 		}
 		// touch-action is fixed when a touch starts, so only cancelling its touchmoves stops the browser scrolling a lifted clip
-		this.liftPoint = { x: e.clientX, y: e.clientY + this.tracksContainer.scrollTop };
+		this.liftPoint = { x: pending.startPoint.x, y: pending.startPoint.y + this.tracksContainer.scrollTop };
 		this.transitionToDragging(e, pending);
 	}
 
@@ -280,6 +282,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 		this.beginPointerInteraction(e);
 		this.state = createResizingState(clipRef, clipElement, edge, clip.config.start, clip.config.length, sec(this.pointerTime(e) - edgeTime));
+		this.trimFrom = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY } : null;
 
 		this.buildSnapPointsForClip(clipRef);
 
@@ -315,6 +318,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 				this.handleDragMove(e, this.state);
 				break;
 			case "resizing":
+				if (this.trimFrom && distance(e.clientX - this.trimFrom.x, e.clientY - this.trimFrom.y) <= LIFT_SLOP_PX) break;
+				this.trimFrom = null;
 				this.handleResizeMove(e, this.state);
 				break;
 			default:
@@ -333,7 +338,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 			return;
 		}
 
-		if (exceedsDragThreshold(dx, dy, this.config.dragThreshold)) {
+		// A finger wobbles on a tap, so it gets the same slop as a tap on an unselected clip before a drag starts
+		if (e.pointerType === "touch" ? distance(dx, dy) > LIFT_SLOP_PX : exceedsDragThreshold(dx, dy, this.config.dragThreshold)) {
 			this.transitionToDragging(e, state);
 		}
 	}
@@ -643,7 +649,11 @@ export class InteractionController implements TimelineInteractionRegistration {
 				else this.completeDrag(e, this.state);
 				break;
 			case "resizing":
-				this.completeResize(e, this.state);
+				// A touch that never left the slop tapped the selected clip's trim zone
+				if (this.trimFrom) {
+					this.countTap(this.state.clipRef, e.timeStamp);
+					this.cancelInteraction();
+				} else this.completeResize(e, this.state);
 				break;
 			default:
 				break;
@@ -658,7 +668,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.stateManager.clearSelection();
 	}
 
-	/** A drag, lift, pan or trim leaves pending before pointerup, so only a tap is counted */
+	/** Only a tap reaches here: a drag, lift, pan or trim ends some other way */
 	private countTap({ trackIndex, clipIndex }: ClipRef, at: number): void {
 		const clipId = this.stateManager.getClipAt(trackIndex, clipIndex)?.id ?? null;
 		const double = clipId !== null && this.lastTap?.clipId === clipId && at - this.lastTap.at <= DOUBLE_TAP_MS;

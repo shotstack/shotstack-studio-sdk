@@ -29,6 +29,8 @@ export const SELECTION_CONSTANTS = {
 	TOUCH_ROTATION_HIT_ZONE: 24,
 	/** Share of the shorter side touch zones may cover from each side, so a small clip's middle still moves it */
 	TOUCH_ZONE_MAX_SHARE: 0.35,
+	/** How far a touch may wobble in pixels and still be a tap, as on the timeline */
+	TOUCH_SLOP: 8,
 	/** Default selection outline color (blue) */
 	DEFAULT_COLOR: 0x0d99ff,
 	/** Active/hover selection color (soft cyan) */

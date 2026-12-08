@@ -108,6 +108,8 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 	// Whether the current touch sequence's first finger landed on the selected clip, handles included.
 	private touchOnClip = false;
+	// Where a touch gesture pressed, until it moves past the slop.
+	private slopFrom: Vector | null = null;
 	private pinch: { initial: ResolvedClip; size: OriginalDimensions; angle: number; moved: ClipChange | null } | null = null;
 
 	// Bound event handlers for cleanup
@@ -540,19 +542,24 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 		this.touchOnClip = true;
 		event.stopPropagation();
+		this.slopFrom = { x: event.globalX, y: event.globalY };
 		this.initialClipConfiguration = structuredClone(this.selectedPlayer.clipConfiguration);
+		if (rotationCorner) {
+			this.startRotation(event, rotationCorner);
+			return;
+		}
 		if (corner) this.startCornerResize(event, corner);
 		else if (edge) this.startEdgeResize(event, edge);
-		else if (rotationCorner) this.startRotation(event, rotationCorner);
-		else {
-			// Started first, so a refit the click sets off ends this drag too
-			this.startDrag(event);
-			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
-		}
+		else this.startDrag(event);
+		// Started first, so a refit the click sets off ends the gesture too; a still tap on a handle is a tap on the clip
+		this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
 	}
 
 	private onPointerMove(event: pixi.FederatedPointerEvent): void {
 		if (!this.selectedPlayer) return;
+		// A finger wobbles on a tap; past the slop the gesture runs from the press, so nothing is lost
+		if (this.slopFrom && Math.hypot(event.globalX - this.slopFrom.x, event.globalY - this.slopFrom.y) <= SELECTION_CONSTANTS.TOUCH_SLOP) return;
+		this.slopFrom = null;
 
 		// Handle active drag operations
 		if (this.scaleDirection) {
@@ -1147,6 +1154,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.isRotating = false;
 		this.rotationStart = null;
 		this.initialClipConfiguration = null;
+		this.slopFrom = null;
 		this.hideDimensionLabel();
 	}
 }
