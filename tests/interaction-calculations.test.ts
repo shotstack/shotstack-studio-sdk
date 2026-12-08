@@ -24,6 +24,7 @@ import {
 	findContentClipAtPosition,
 	distance,
 	exceedsDragThreshold,
+	edgeScrollStep,
 	determineDragBehavior,
 	determineDropAction,
 	resolvePastePlacement
@@ -995,5 +996,33 @@ describe("resolvePastePlacement", () => {
 			desiredLength: 1
 		});
 		expect(result).toEqual({ type: "insert-track", insertionIndex: 0 });
+	});
+});
+
+describe("edgeScrollStep", () => {
+	// Tracks from y 32 to 232, so 24px bands run 32 to 56 and 208 to 232
+	it("is 0 outside both bands", () => {
+		expect(edgeScrollStep(56, 32, 232)).toBe(0);
+		expect(edgeScrollStep(120, 32, 232)).toBe(0);
+		expect(edgeScrollStep(208, 32, 232)).toBe(0);
+	});
+
+	it("scrolls faster the deeper the pointer sits in a band", () => {
+		expect(edgeScrollStep(209, 32, 232)).toBe(1);
+		expect(edgeScrollStep(220, 32, 232)).toBe(4);
+		expect(edgeScrollStep(44, 32, 232)).toBe(-4);
+	});
+
+	it("scrolls at full speed at and past an edge", () => {
+		expect(edgeScrollStep(232, 32, 232)).toBe(8);
+		expect(edgeScrollStep(400, 32, 232)).toBe(8);
+		expect(edgeScrollStep(32, 32, 232)).toBe(-8);
+		expect(edgeScrollStep(-50, 32, 232)).toBe(-8);
+	});
+
+	it("shrinks the band to a quarter of a short scroller", () => {
+		expect(edgeScrollStep(30, 0, 60)).toBe(0);
+		expect(edgeScrollStep(5, 0, 60)).toBe(-6);
+		expect(edgeScrollStep(20, 20, 20)).toBe(0);
 	});
 });

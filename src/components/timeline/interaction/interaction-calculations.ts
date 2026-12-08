@@ -481,3 +481,21 @@ export function resolvePastePlacement(input: ResolvePastePlacementInput): PasteA
 
 	return { type: "place", trackIndex: preferredTrackIndex };
 }
+
+// ─── Edge Scroll ───────────────────────────────────────────────────────────
+
+/** A drag held this close to the tracks' top or bottom edge scrolls them */
+const EDGE_SCROLL_BAND = 24;
+/** Pixels a frame with the pointer at or past the edge */
+const EDGE_SCROLL_MAX_STEP = 8;
+
+/** Negative scrolls up */
+export function edgeScrollStep(y: number, top: number, bottom: number): number {
+	// A short scroller keeps half its height clear of the bands
+	const band = Math.min(EDGE_SCROLL_BAND, (bottom - top) / 4);
+	const up = top + band - y;
+	const depth = Math.min(Math.max(up, y - (bottom - band)), band);
+	if (depth <= 0) return 0;
+	const step = Math.ceil((EDGE_SCROLL_MAX_STEP * depth) / band);
+	return up > 0 ? -step : step;
+}
