@@ -49,6 +49,7 @@ function createEdit() {
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,
+		getClipId: () => "clip-1",
 		isClipSelected: () => false,
 		selectClip: jest.fn(),
 		clearSelection: jest.fn(),
@@ -1534,6 +1535,78 @@ describe("Timeline action bar", () => {
 				expect(container.style.height).toBe("180px");
 				expect(resized).not.toHaveBeenCalled();
 				expect(landscapeListeners.size).toBe(0);
+			});
+		});
+
+		describe("selected span", () => {
+			type Player = { getStart: () => number; getLength: () => number; clipConfiguration: { asset: { type: string } } };
+			const span = (timeline: Timeline) => timeline.element.querySelector<HTMLElement>(".ss-ruler-span");
+			const spans = (timeline: Timeline) => ["--ss-span-start", "--ss-span-length"].map(name => span(timeline)!.style.getPropertyValue(name));
+			const clipAt = (edit: ReturnType<typeof createEdit>, start: number, length: number, type = "video") => {
+				Object.assign(edit, { player: { getStart: () => start, getLength: () => length, clipConfiguration: { asset: { type } } } });
+			};
+			const select = (edit: ReturnType<typeof createEdit>, start: number, length: number) => {
+				Object.assign(edit, { selected: { trackIndex: 0, clipIndex: 0 } });
+				clipAt(edit, start, length);
+				edit.events.emit(EditEvent.ClipSelected, { clip: {}, trackIndex: 0, clipIndex: 0 });
+			};
+			/** A trim or a type change commits as a clip update, with the selection untouched */
+			const update = (edit: ReturnType<typeof createEdit>, start: number, length: number, type?: string) => {
+				clipAt(edit, start, length, type);
+				edit.events.emit(EditEvent.ClipUpdated, { current: { trackIndex: 0, clipIndex: 0 }, previous: { trackIndex: 0, clipIndex: 0 } } as never);
+			};
+
+			it("marks the selected clip's start and length on the ruler", async () => {
+				containerHeight = 105;
+				const { timeline, edit } = await mount("compact");
+				expect(span(timeline)).toBeNull();
+
+				select(edit, 2, 3);
+
+				expect(span(timeline)!.hidden).toBe(false);
+				expect(spans(timeline)).toEqual(["2", "3"]);
+			});
+
+			it("hides when the selection clears", async () => {
+				containerHeight = 105;
+				const { timeline, edit } = await mount("compact");
+				select(edit, 2, 3);
+
+				edit.selected = null;
+				edit.events.emit(EditEvent.SelectionCleared);
+
+				expect(span(timeline)!.hidden).toBe(true);
+			});
+
+			it("follows a trim, and picks the marker up as the timeline folds", async () => {
+				const { timeline, edit } = await mount("compact");
+				select(edit, 2, 3);
+				expect(span(timeline)).toBeNull();
+
+				containerHeight = 105;
+				resizeContainer();
+				expect(spans(timeline)).toEqual(["2", "3"]);
+
+				update(edit, 3, 2);
+				expect(spans(timeline)).toEqual(["3", "2"]);
+			});
+
+			it("takes the selected clip's own --clip-border, read again when its type changes", async () => {
+				containerHeight = 105;
+				const { timeline, edit } = await mount("compact");
+				const clip = document.createElement("div");
+				clip.className = "ss-clip selected";
+				timeline.element.querySelector(".ss-timeline-tracks")!.append(clip);
+				const colours: Record<string, string> = { video: "#7c4dff", audio: "#00897b" };
+				jest
+					.spyOn(window, "getComputedStyle")
+					.mockImplementation(() => ({ getPropertyValue: () => colours[(edit.player as Player).clipConfiguration.asset.type] }) as never);
+
+				select(edit, 2, 3);
+				expect(span(timeline)!.style.getPropertyValue("--clip-border")).toBe("#7c4dff");
+
+				update(edit, 2, 3, "audio");
+				expect(span(timeline)!.style.getPropertyValue("--clip-border")).toBe("#00897b");
 			});
 		});
 	});

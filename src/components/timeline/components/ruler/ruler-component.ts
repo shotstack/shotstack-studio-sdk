@@ -17,6 +17,7 @@ export class RulerComponent {
 	private currentDuration: Seconds = sec(60);
 	private needsRender = true;
 	private scrollX = 0;
+	private span: HTMLElement | null = null;
 
 	constructor(options: RulerOptions = {}) {
 		this.element = document.createElement("div");
@@ -80,7 +81,7 @@ export class RulerComponent {
 		else if (pps > 150) interval = 0.5;
 
 		// Clear existing markers
-		this.contentElement.innerHTML = "";
+		this.contentElement.replaceChildren(...(this.span ? [this.span] : []));
 
 		// Generate markers
 		for (let t = 0; t <= duration; t += interval) {
@@ -135,6 +136,21 @@ export class RulerComponent {
 			return `${mins}:${secs.toString().padStart(2, "0")}`;
 		}
 		return `${secs}s`;
+	}
+
+	/** Marks where a clip sits, on the ticks' own scale; null hides it. Created on first use, so an unmarked ruler has no span element. */
+	public setSpan(span: { start: number; length: number; color: string } | null): void {
+		if (!span && !this.span) return;
+		if (!this.span) {
+			this.span = document.createElement("div");
+			this.span.className = "ss-ruler-span";
+			this.contentElement.append(this.span);
+		}
+		this.span.hidden = !span;
+		if (!span) return;
+		this.span.style.setProperty("--ss-span-start", String(span.start));
+		this.span.style.setProperty("--ss-span-length", String(span.length));
+		this.span.style.setProperty("--clip-border", span.color);
 	}
 
 	public syncScroll(scrollX: number): void {
