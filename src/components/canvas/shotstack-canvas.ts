@@ -7,7 +7,7 @@ import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { sanitizeColor } from "@core/shared/color-utils";
 import { ms } from "@core/timing/types";
-import { LayoutTierObserver } from "@core/ui/layout-tier";
+import { isEditable, LayoutTierObserver } from "@core/ui/layout-tier";
 import type { UIController } from "@core/ui/ui-controller";
 import { checkWebGLSupport, WebGLUnsupportedError } from "@core/webgl-support";
 import { type Size } from "@layouts/geometry";
@@ -30,6 +30,17 @@ const TRACK_Z_INDEX_PADDING = 100;
 const FIT_PADDING = 40;
 // Touch screens have little room to spare
 const TOUCH_FIT_PADDING = 16;
+
+// The canvas fills the root's content box, so a border-box measure would feed the root's padding and border back into the next fit
+const contentSize = (root: Element): Size => {
+	const { width, height } = root.getBoundingClientRect();
+	const style = getComputedStyle(root);
+	const inset = (...sides: string[]): number => sides.reduce((sum, side) => sum + (parseFloat(style.getPropertyValue(side)) || 0), 0);
+	return {
+		width: width - inset("padding-left", "padding-right", "border-left-width", "border-right-width"),
+		height: height - inset("padding-top", "padding-bottom", "border-top-width", "border-bottom-width")
+	};
+};
 
 export class Canvas {
 	/** @internal */
@@ -69,6 +80,9 @@ export class Canvas {
 	private canvasRoot: HTMLDivElement | null = null;
 	private gestures: CanvasGestures | null = null;
 	private layoutTier?: LayoutTierObserver;
+	private rootObserver?: ResizeObserver;
+	private refitFrame = 0;
+	private fitView?: View;
 	private readonly bufferingNotice = new BufferingNotice();
 
 	constructor(edit: Edit) {
@@ -149,6 +163,7 @@ export class Canvas {
 		this.layoutTier?.dispose();
 		this.layoutTier = new LayoutTierObserver(root, root);
 		this.setupTouchHandling(root);
+		this.watchRoot(root);
 		this.zoomToFit();
 
 		root.style.position = "relative";
@@ -308,17 +323,56 @@ export class Canvas {
 		this.viewportContainer.scale.y = this.currentZoom;
 
 		this.centerEdit(); // Also syncs overlay and toolbar positions
+		this.fitView = this.getView();
 	}
 
 	public resize(): void {
+		if (this.resizeViewport()) this.zoomToFit();
+	}
+
+	private watchRoot(root: HTMLElement): void {
+		this.rootObserver?.disconnect();
+		this.rootObserver = new ResizeObserver(this.queueRefit);
+		this.rootObserver.observe(root);
+		document.addEventListener("focusout", this.queueRefit);
+	}
+
+	// Desktop hosts call resize() themselves
+	private readonly queueRefit = (): void => {
+		if (this.refitFrame || this.layoutTier?.tier === "desktop") return;
+		this.refitFrame = requestAnimationFrame(() => {
+			this.refitFrame = 0;
+			// A WebView's keyboard shrinks the root, so typing holds the refit until focusout queues it again
+			if (!isEditable(document.activeElement)) this.refit();
+		});
+	};
+
+	private refit(): void {
+		if (!this.canvasRoot) return;
+		const size = contentSize(this.canvasRoot);
+		if (size.width === this.viewportSize.width && size.height === this.viewportSize.height) return;
+
+		// A phone's address bar changes only the height as the page scrolls, and that must not undo the user's zoom
+		const keepZoom = size.width === this.viewportSize.width && !this.isAtFit();
+		if (!this.resizeViewport(size)) return;
+		if (keepZoom) this.syncContentTransforms();
+		else this.zoomToFit();
+	}
+
+	private isAtFit(): boolean {
+		const { x, y, zoom } = this.getView();
+		return x === this.fitView?.x && y === this.fitView.y && zoom === this.fitView.zoom;
+	}
+
+	private resizeViewport(size?: Size): boolean {
 		// Renderer is undefined until load() initialises it and null after dispose().
-		if (!this.application.renderer) return;
+		if (!this.application.renderer) return false;
 
 		const root = document.querySelector<HTMLDivElement>(Canvas.CanvasSelector);
-		if (!root) return;
+		if (!root) return false;
 
-		const rect = root.getBoundingClientRect();
-		if (rect.width <= 0 || rect.height <= 0) return;
+		const rect = size ?? root.getBoundingClientRect();
+		if (rect.width <= 0 || rect.height <= 0) return false;
 
 		this.viewportSize = { width: rect.width, height: rect.height };
 
@@ -334,9 +388,7 @@ export class Canvas {
 
 		// Update stage hit area
 		this.application.stage.hitArea = new pixi.Rectangle(0, 0, this.viewportSize.width, this.viewportSize.height);
-
-		// Reposition content and UI elements
-		this.zoomToFit();
+		return true;
 	}
 
 	public setZoom(zoom: number): void {
@@ -777,6 +829,9 @@ export class Canvas {
 		this.gestures = null;
 		this.layoutTier?.dispose();
 		this.layoutTier = undefined;
+		this.rootObserver?.disconnect();
+		document.removeEventListener("focusout", this.queueRefit);
+		cancelAnimationFrame(this.refitFrame);
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
 		this.canvasRoot = null;

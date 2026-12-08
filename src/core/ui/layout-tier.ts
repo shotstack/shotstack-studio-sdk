@@ -5,7 +5,7 @@ const COMPACT_WIDTH = 640;
 const COMPACT_HEIGHT = 480;
 
 const isShort = (): boolean => document.documentElement.clientHeight < COMPACT_HEIGHT;
-const isEditable = (target: EventTarget | null): boolean =>
+export const isEditable = (target: EventTarget | null): boolean =>
 	target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
 
 /** Keeps a component's `data-ss-tier` in step with its own container and the primary pointer */

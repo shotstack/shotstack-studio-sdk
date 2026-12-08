@@ -404,6 +404,16 @@ describe("action bar", () => {
 	});
 });
 
+describe("canvas root", () => {
+	const canvas = "[data-shotstack-studio] > canvas";
+	const rootCanvas = (rules: Rule[]): Rule[] => rules.filter(rule => rule.selector === canvas);
+
+	it("makes the canvas a block only where the primary pointer is coarse, the one place the canvas refits itself", () => {
+		expect(rootCanvas(primaryCoarse)).toEqual([{ selector: canvas, declarations: { display: "block" } }]);
+		expect(rootCanvas(rulesIn([styles]))).toHaveLength(1);
+	});
+});
+
 describe("action menu", () => {
 	const all = rulesIn([styles]);
 	const item = ".ss-action-menu .ss-clip-context-menu-item";
