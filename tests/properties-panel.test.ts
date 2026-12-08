@@ -90,12 +90,21 @@ describe("properties sheet", () => {
 	let selected: number | null;
 	let deletable: boolean;
 	let deleteClip: jest.Mock;
+	// What the host's generator reports for the selected clip
+	let generator: boolean;
+	let models: object[] | undefined;
+	let generation: { status: string; error?: string } | undefined;
+	let status: { text: string; pending?: boolean } | undefined;
+	let generationSettings: jest.Mock;
+	let generateClip: jest.Mock;
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties");
 	const launcher = () => root.querySelector<HTMLElement>(".ss-properties-launcher");
 	const properties = () => launcher()!.querySelector<HTMLButtonElement>(".ss-properties-open")!;
 	const done = () => sheet()!.querySelector<HTMLButtonElement>(".ss-properties-done")!;
 	const clipBar = () => root.querySelector<HTMLElement>(".ss-clip-toolbar")!;
+	const generateBar = () => root.querySelector<HTMLElement>(".ss-generate-toolbar")!;
+	const inGenerateBar = <T extends HTMLElement = HTMLElement>(selector: string) => generateBar().querySelector<T>(selector)!;
 	const xField = () => sheet()!.querySelector<HTMLInputElement>(".ss-value-field__input")!;
 	const changed = (media: string) => mediaListeners.get(media)?.forEach(listener => listener());
 	const select = (clipIndex: number) => {
@@ -158,6 +167,8 @@ describe("properties sheet", () => {
 		// A history step reaches the bars as an edit named for it
 		undo = jest.fn(async () => events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" }));
 		redo = jest.fn(async () => events.emit(EditEvent.EditChanged, { source: "redo:setUpdatedClip" }));
+		generationSettings = jest.fn();
+		generateClip = jest.fn(async () => {});
 		// The delete command clears the selection before it removes the clip
 		deleteClip = jest.fn(async () => {
 			selected = null;
@@ -202,7 +213,7 @@ describe("properties sheet", () => {
 			getDocumentClip: (_track: number, clipIndex: number) =>
 				["rich-caption", "text-to-speech", "svg"].includes(assetType) ? clip(`clip-${clipIndex}`) : { start: 0, length: 4 },
 			getClipId: (_track: number, clipIndex: number) => `clip-${clipIndex}`,
-			getClipGenerationState: () => undefined,
+			getClipGenerationState: () => generation,
 			getPlayerClip: () => null,
 			getClip: () => null,
 			getDocument: () => ({
@@ -218,8 +229,11 @@ describe("properties sheet", () => {
 			getTemplateClipText: () => undefined,
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
 			getDuckLevels: () => ({ whenSettled: async () => {}, levelsFor: () => undefined }),
-			getGenerationModels: () => undefined,
-			getGenerationStatus: () => undefined,
+			getGenerationModels: () => models,
+			getGenerationStatus: () => status,
+			generationSettings,
+			generateClip,
+			resolveMergeFields: (text: string) => text,
 			updateClip,
 			updateClipInDocument,
 			resolveClip: jest.fn(),
@@ -228,7 +242,7 @@ describe("properties sheet", () => {
 			getFontMetadata: () => new Map(),
 			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
-			hasAssetGenerator: () => false,
+			hasAssetGenerator: () => generator,
 			mergeFields: { getAll: () => [], resolve: (text: string) => text, isMergeFieldTemplate: () => false },
 			canDeleteClip: () => deletable,
 			deleteClip
@@ -243,13 +257,14 @@ describe("properties sheet", () => {
 		if (launcher()) done().click();
 	}
 
-	/** Select a clip of this type in asset mode. A clip still to generate opens on generate, so take the generate bar's asset tab. */
+	/** Select a clip of this type in asset mode. A clip still to generate opens on generate, so take the asset tab a user sees, as selectInClipMode does. */
 	function selectAsset(type: string, clipIndex = 0): void {
 		assetType = type;
 		clips = { ...GENERATED_CLIP[type] };
 		select(clipIndex);
-		if (["image-to-video", "text-to-image", "text-to-speech"].includes(type))
-			modeTab(root.querySelector(".ss-generate-toolbar.visible")!, "asset").click();
+		if (!["image-to-video", "text-to-image", "text-to-speech"].includes(type)) return;
+		modeTab(launcher() ?? (sheet() ? header() : root.querySelector(".ss-generate-toolbar.visible")!), "asset").click();
+		if (launcher()) done().click();
 	}
 
 	beforeEach(() => {
@@ -262,6 +277,10 @@ describe("properties sheet", () => {
 		history = { canUndo: false, canRedo: false };
 		selected = null;
 		deletable = true;
+		generator = false;
+		models = undefined;
+		generation = undefined;
+		status = undefined;
 		mediaListeners = new Map();
 		window.matchMedia = jest.fn(
 			(media: string) =>
@@ -591,7 +610,7 @@ describe("properties sheet", () => {
 			expect(title().textContent).toBe("Clip timing and position");
 		});
 
-		it("leaves a clip still to generate on its generate bar on a double tap", () => {
+		it("opens a clip still to generate on its generate bar in the sheet on a double tap", () => {
 			start({ coarse: true });
 			assetType = "text-to-image";
 			clips = { ...GENERATED_CLIP["text-to-image"] };
@@ -599,8 +618,9 @@ describe("properties sheet", () => {
 
 			doubleTap();
 
-			expect(sheet()?.hidden).toBe(true);
-			expect(root.querySelector(".ss-generate-toolbar.visible")).not.toBeNull();
+			expect(sheet()?.hidden).toBe(false);
+			expect(sheet()!.querySelector(".ss-properties-body > .ss-generate-toolbar.visible")).not.toBeNull();
+			expect([title().textContent, document.activeElement]).toEqual(["Generate", sheet()]);
 		});
 
 		const mousedown = () => {
@@ -804,6 +824,7 @@ describe("properties sheet", () => {
 			expect([sheet(), launcher()]).toEqual([null, null]);
 			expect(clipBar().parentElement).toBe(root);
 			expect(clipBar().classList.contains("visible")).toBe(true);
+			expect(generateBar().parentElement).toBe(root);
 			// Video and image share a bar; audio and image-to-video have one each
 			expect(root.querySelectorAll(":scope > .ss-media-toolbar")).toHaveLength(3);
 		});
@@ -1525,6 +1546,190 @@ describe("properties sheet", () => {
 			expect(mediaBar()).not.toBeNull();
 			expect(modeTab(header(), "asset").classList.contains("active")).toBe(true);
 			expect(document.activeElement).toBe(document.body);
+		});
+	});
+
+	describe("with a generator connected", () => {
+		const model = (name: string) => ({ model: name.toLowerCase(), name, type: "image", optionNames: [], options: [], unsupported: [] });
+		const modelList = () => inGenerateBar("[data-model-popup]");
+		const modelButton = () => inGenerateBar<HTMLButtonElement>("[data-model-picker]");
+		const disclosure = () => [modelList().classList.contains("visible"), modelButton().getAttribute("aria-expanded")];
+		const body = () => sheet()!.querySelector(".ss-properties-body");
+
+		beforeEach(() => {
+			generator = true;
+			models = [model("Fast"), model("Fine")];
+			clips = { "clip-0": { asset: { prompt: "A red fox", model: "fast" } } };
+		});
+
+		it("opens the generate bar in the sheet from the launcher's generate tab, titled Generate, with the launcher still up", () => {
+			start({ coarse: true });
+			select(0);
+
+			modeTab(launcher()!, "generate").click();
+
+			expect([sheet()?.hidden, launcher()?.hidden]).toEqual([false, false]);
+			expect([generateBar().parentElement, generateBar().classList.contains("visible"), mediaBar()]).toEqual([body(), true, null]);
+			expect([title().textContent, sheet()?.getAttribute("aria-label")]).toEqual(["Generate", "Generate"]);
+			expect(inGenerateBar<HTMLInputElement>("[data-prompt-input]").value).toBe("A red fox");
+			expect(document.activeElement).toBe(sheet());
+		});
+
+		it("selects a clip still to generate on its generate tab, and Properties opens the sheet on its generate bar", () => {
+			start({ coarse: true });
+			assetType = "text-to-image";
+			clips = { ...GENERATED_CLIP["text-to-image"] };
+			select(0);
+			expect([launcher()?.hidden, sheet()?.hidden]).toEqual([false, true]);
+			expect(modeTab(launcher()!, "generate").classList.contains("active")).toBe(true);
+
+			properties().click();
+
+			expect([generateBar().parentElement, generateBar().classList.contains("visible")]).toEqual([body(), true]);
+			expect(title().textContent).toBe("Generate");
+		});
+
+		it("lists the models under the model button in the sheet, a tap opening and closing the list and a pick or another tab closing it", () => {
+			start({ coarse: true });
+			select(0);
+			modeTab(launcher()!, "generate").click();
+			expect(disclosure()).toEqual([false, "false"]);
+			expect([modelButton().getAttribute("aria-haspopup"), modelList().getAttribute("role")]).toEqual([null, "group"]);
+
+			modelButton().click();
+			expect(disclosure()).toEqual([true, "true"]);
+			modelButton().click();
+			expect(disclosure()).toEqual([false, "false"]);
+
+			modelButton().click();
+			modelList().querySelector<HTMLButtonElement>('[data-model-value="fine"]')!.click();
+			expect(updateClip).toHaveBeenLastCalledWith(0, 0, { asset: expect.objectContaining({ model: "fine" }) });
+			expect(disclosure()).toEqual([false, "false"]);
+
+			modelButton().click();
+			modeTab(launcher()!, "asset").click();
+			modeTab(launcher()!, "generate").click();
+			expect(disclosure()).toEqual([false, "false"]);
+		});
+
+		it("brings the model list into view as a tap opens it, since a landscape phone's short sheet would open it below the fold", () => {
+			const scrollIntoView = jest.spyOn(HTMLElement.prototype, "scrollIntoView");
+			start({ coarse: true });
+			select(0);
+			modeTab(launcher()!, "generate").click();
+			scrollIntoView.mockClear();
+
+			modelButton().click();
+			expect(scrollIntoView.mock.contexts).toEqual([modelList()]);
+			expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+
+			modelButton().click();
+			expect(scrollIntoView).toHaveBeenCalledTimes(1);
+			scrollIntoView.mockRestore();
+		});
+
+		it("drops a prompt still waiting to apply when an undo or redo lands in the sheet, showing the clip's prompt and committing nothing", () => {
+			jest.useFakeTimers();
+			start({ coarse: true });
+			select(0);
+			modeTab(launcher()!, "generate").click();
+			const prompt = inGenerateBar<HTMLInputElement>("[data-prompt-input]");
+			const typeIn = (text: string) => {
+				prompt.value = text;
+				prompt.dispatchEvent(new Event("input"));
+			};
+			prompt.focus();
+
+			["undo:setUpdatedClip", "redo:setUpdatedClip"].forEach(source => {
+				typeIn("A red fox at dusk");
+				events.emit(EditEvent.EditChanged, { source });
+				jest.runOnlyPendingTimers();
+				expect([prompt.value, updateClip.mock.calls]).toEqual(["A red fox", []]);
+			});
+			expect(document.activeElement).toBe(prompt);
+		});
+
+		it("opens a generating clip on its generate bar on a double tap, the tap's click starting no generation", () => {
+			start({ coarse: true });
+			generation = { status: "generating" };
+			select(0);
+			modeTab(launcher()!, "generate").click();
+			done().click();
+
+			doubleTap();
+
+			const generate = inGenerateBar<HTMLButtonElement>('[data-action="generate"]');
+			expect([sheet()?.hidden, title().textContent, generate.disabled, generate.textContent?.trim()]).toEqual([
+				false,
+				"Generate",
+				true,
+				"Generating…"
+			]);
+			generate.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+			expect(generateClip).not.toHaveBeenCalled();
+		});
+
+		it("hands Options to the host from the sheet", () => {
+			start({ coarse: true });
+			select(0);
+			modeTab(launcher()!, "generate").click();
+
+			inGenerateBar<HTMLButtonElement>("[data-options-picker]").click();
+
+			expect(generationSettings).toHaveBeenCalledWith({ clipId: "clip-0", model: "fast" });
+		});
+
+		it.each([
+			["generating", EditEvent.ClipGenerationStarted, { status: "generating" }, undefined, [true, "Generating…", true, ""]],
+			["failed", EditEvent.ClipGenerationFailed, { status: "failed", error: "The model timed out" }, undefined, [false, "Retry", false, ""]],
+			["pending", InternalEvent.GenerationStatusChanged, undefined, { text: "Uploading", pending: true }, [true, "Generate", true, "Uploading"]]
+		] as const)("shows a %s generation in the sheet as it changes", (_, event, state, pendingStatus, expected) => {
+			start({ coarse: true });
+			select(0);
+			modeTab(launcher()!, "generate").click();
+			const generate = inGenerateBar<HTMLButtonElement>('[data-action="generate"]');
+			expect(generate.disabled).toBe(false);
+
+			generation = state;
+			status = pendingStatus;
+			events.emit(event, { clipId: "clip-0" });
+
+			const error = inGenerateBar("[data-generate-error]");
+			expect([generate.disabled, generate.textContent?.trim(), error.hidden, inGenerateBar("[data-generate-note]").textContent]).toEqual(expected);
+			if (!error.hidden) expect(error.textContent).toBe("The model timed out");
+		});
+
+		it("shows the generate bar in the docked pane from the header's generate tab", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			select(0);
+
+			modeTab(header(), "generate").click();
+
+			expect([sheet()?.hidden, docked(), launcher()]).toEqual([false, true, null]);
+			expect([generateBar().parentElement, generateBar().classList.contains("visible"), tabs()?.hidden]).toEqual([body(), true, false]);
+		});
+
+		it("with a mouse, floats the generate bar in the canvas, its model list toggling with no disclosure state, and keeps a prompt typed through an undo", () => {
+			jest.useFakeTimers();
+			start({ coarse: false, height: 900 });
+			select(0);
+
+			modeTab(root.querySelector(".ss-media-toolbar.visible")!, "generate").click();
+			expect([generateBar().parentElement, generateBar().classList.contains("visible")]).toEqual([root, true]);
+			expect([modelButton().getAttribute("aria-haspopup"), modelList().getAttribute("role")]).toEqual(["menu", "menu"]);
+
+			modelButton().click();
+			expect(modelList().classList.contains("visible")).toBe(true);
+			document.body.click();
+			expect(modelList().classList.contains("visible")).toBe(false);
+			expect(modelButton().hasAttribute("aria-expanded")).toBe(false);
+
+			const prompt = inGenerateBar<HTMLInputElement>("[data-prompt-input]");
+			prompt.value = "A red fox at dusk";
+			prompt.dispatchEvent(new Event("input"));
+			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+			jest.runOnlyPendingTimers();
+			expect(updateClip).toHaveBeenLastCalledWith(0, 0, { asset: expect.objectContaining({ prompt: "A red fox at dusk" }) });
 		});
 	});
 

@@ -33,9 +33,10 @@ const TOOLBAR_MIN_Y = 80; // Minimum Y to avoid overlapping with top navigation
 /** Which pane the top toolbar shows. */
 type ToolbarMode = "asset" | "clip" | "generate";
 
-/** The clip mode and the asset types whose bars move into the properties panel on touch screens. */
+/** The clip and generate modes and the asset types whose bars move into the properties panel on touch screens. */
 const PANEL_HOSTED = new Set<string>([
 	"clip",
+	"generate",
 	"video",
 	"image",
 	"audio",
@@ -560,7 +561,8 @@ export class UIController {
 
 	/** The hosted bars' containers, the clip bar first. Video and image share one bar. */
 	private hostedBars(): HTMLElement[] {
-		const bars = new Set([...PANEL_HOSTED].map(type => (type === "clip" ? this.clipToolbar : this.toolbars.get(type))));
+		const modeBars: Record<string, BaseToolbar | null> = { clip: this.clipToolbar, generate: this.generateToolbar };
+		const bars = new Set([...PANEL_HOSTED].map(type => modeBars[type] ?? this.toolbars.get(type)));
 		return [...bars].flatMap(bar => (bar instanceof BaseToolbar && bar.getContainer()) || []);
 	}
 
@@ -576,6 +578,7 @@ export class UIController {
 		let title = "Asset properties";
 		if (settings) title = "Canvas settings";
 		else if (mode === "clip") title = "Clip timing and position";
+		else if (mode === "generate") title = "Generate";
 		this.panel.setTitle(title);
 	}
 
@@ -951,9 +954,9 @@ export class UIController {
 	/** Switches the tab before the bars hear the double tap, so a text bar finds its field showing and focuses it. */
 	private onClipDoubleClicked = (): void => {
 		const { panel } = this;
-		// Desktop never attaches the panel and keeps its double click; the generate bar stays outside the panel
-		if (!panel?.element.isConnected || this.effectiveMode() === "generate") return;
-		const mode = this.doubleTapMode();
+		// Desktop never attaches the panel and keeps its double click
+		if (!panel?.element.isConnected) return;
+		const mode = this.effectiveMode() === "generate" ? "generate" : this.doubleTapMode();
 		if (this.effectiveMode() !== mode) this.setToolbarMode(mode);
 		panel.open();
 		this.swallowTapEcho();

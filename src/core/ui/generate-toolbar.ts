@@ -133,7 +133,9 @@ export class GenerateToolbar extends BaseToolbar {
 				if (e.key !== "Enter") return;
 				e.preventDefault();
 				this.commitPrompt();
-				this.requestGeneration();
+				// In the sheet Return is how a phone's keyboard is put away, and Generate has its own button
+				if (this.inPanel) this.promptInput?.blur();
+				else this.requestGeneration();
 			},
 			{ signal }
 		);
@@ -150,7 +152,8 @@ export class GenerateToolbar extends BaseToolbar {
 
 		this.modelBtn?.addEventListener("click", e => {
 			e.stopPropagation();
-			this.togglePopup(this.modelPopup);
+			if (this.inPanel) this.showModels(!this.isPopupOpen(this.modelPopup));
+			else this.togglePopup(this.modelPopup);
 		}, { signal });
 		this.optionsBtn?.addEventListener("click", e => {
 			e.stopPropagation();
@@ -206,7 +209,14 @@ export class GenerateToolbar extends BaseToolbar {
 		events.on(InternalEvent.AssetGeneratorChanged, onGeneratorChanged);
 		this.generationUnsubscribers.push(() => events.off(InternalEvent.AssetGeneratorChanged, onGeneratorChanged));
 
-		const onEditChanged = (): void => this.syncState();
+		const onEditChanged = ({ source }: { source: string }): void => {
+			// The panel keeps the prompt focused through its Undo and Redo, and text still waiting would land after them as a new edit
+			if (this.inPanel && /^(undo|redo):/.test(source) && this.promptDebounceTimer) {
+				clearTimeout(this.promptDebounceTimer);
+				this.promptDebounceTimer = null;
+			}
+			this.syncState();
+		};
 		this.edit.events.on(EditEvent.EditChanged, onEditChanged);
 		this.generationUnsubscribers.push(() => this.edit.events.off(EditEvent.EditChanged, onEditChanged));
 	}
@@ -259,7 +269,15 @@ export class GenerateToolbar extends BaseToolbar {
 			options["imageUrls"] = [rawAsset["src"]];
 		}
 		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, { asset: { model: model.model, options } } as never);
-		this.closeAllPopups();
+		this.showModels(false);
+	}
+
+	private showModels(open: boolean): void {
+		this.modelPopup?.classList.toggle("visible", open);
+		if (this.inPanel) this.modelBtn?.setAttribute("aria-expanded", String(open));
+		else this.modelBtn?.removeAttribute("aria-expanded");
+		// A landscape phone's short sheet would open the list below its fold
+		if (open && this.inPanel) this.modelPopup?.scrollIntoView({ block: "nearest" });
 	}
 
 	private renderModelPopup(models: readonly GenerationModelDefinition[], selected: string | undefined): void {
@@ -291,6 +309,10 @@ export class GenerateToolbar extends BaseToolbar {
 		const selectedModel = models?.find(model => model.model === selected);
 
 		if (this.modelBtn) {
+			// The panel's list is a disclosure of plain buttons, not a menu with arrow keys
+			if (this.inPanel) this.modelBtn.removeAttribute("aria-haspopup");
+			else this.modelBtn.setAttribute("aria-haspopup", "menu");
+			this.modelPopup?.setAttribute("role", this.inPanel ? "group" : "menu");
 			this.modelBtn.hidden = models === undefined;
 			this.modelBtn.disabled = models?.length === 0;
 			this.modelBtn.classList.toggle("is-unavailable", selected !== undefined && selectedModel === undefined);
@@ -376,6 +398,12 @@ export class GenerateToolbar extends BaseToolbar {
 
 	protected override getPopupList(): (HTMLElement | null)[] {
 		return [this.modelPopup];
+	}
+
+	override hide(): void {
+		super.hide();
+		// Closing popups does nothing in the panel, so the list would still be open for the next clip
+		this.showModels(false);
 	}
 
 	override dispose(): void {

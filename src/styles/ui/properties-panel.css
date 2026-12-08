@@ -152,7 +152,8 @@
 	.ss-properties .ss-media-toolbar,
 	.ss-properties .ss-toolbar,
 	.ss-properties .ss-tti-toolbar,
-	.ss-properties .ss-tts-toolbar {
+	.ss-properties .ss-tts-toolbar,
+	.ss-properties .ss-generate-toolbar {
 		position: static;
 		transform: none !important;
 		width: auto;
@@ -420,6 +421,80 @@
 		white-space: normal;
 	}
 
+	/* Model, Options and Generate share a line, so a landscape phone's short side sheet shows them */
+	.ss-properties .ss-generate-toolbar {
+		flex-wrap: wrap;
+	}
+
+	.ss-properties .ss-ai-prompt-input {
+		flex: 1 0 100%;
+		width: auto;
+		height: 44px;
+	}
+
+	/* The model gives way first, its name shortening */
+	.ss-properties .ss-ai-picker-wrap {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+
+	/* An open list needs the line's width */
+	.ss-properties .ss-ai-picker-wrap:has(> .visible) {
+		flex-basis: 100%;
+	}
+
+	.ss-properties .ss-ai-picker {
+		max-width: 100%;
+	}
+
+	.ss-properties .ss-ai-error {
+		box-sizing: border-box;
+		flex: 1 0 100%;
+	}
+
+	/* These open or run something, unlike the labels the panel makes of other bars' triggers */
+	.ss-properties .ss-generate-toolbar .ss-media-toolbar-btn {
+		flex-wrap: nowrap;
+		height: 44px;
+		padding: 0 12px;
+		pointer-events: auto;
+	}
+
+	.ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:enabled:not(.has-error) {
+		background: rgba(255, 255, 255, 0.08);
+	}
+
+	/* A touch can't hover for Options' missing settings, so its red is all that says why Generate is dimmed */
+	.ss-properties .ss-generate-toolbar .ss-ai-picker.has-error {
+		background: rgba(248, 113, 113, 0.12);
+	}
+
+	/* Their titles are tooltips, not a locked section's reason */
+	.ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:disabled::after {
+		content: none;
+	}
+
+	/* A long list of models would push Generate out of view, so it stays shut until its button opens it */
+	.ss-properties .ss-ai-model-popup:not(.visible) {
+		display: none;
+	}
+
+	.ss-properties .ss-ai-picker .chevron {
+		display: inline;
+	}
+
+	/* A touch can't hover for the rest of a cut-off status or error */
+	.ss-properties .ss-ai-note,
+	.ss-properties .ss-ai-error {
+		max-width: none;
+		white-space: normal;
+	}
+
+	.ss-properties .ss-ai-generate-group.has-status > .ss-ai-note:not([hidden]) {
+		height: auto;
+		min-height: 44px;
+	}
+
 	.ss-properties .ss-toolbar-weight-item,
 	.ss-properties .ss-toolbar-font-item,
 	.ss-properties .ss-animation-preset,
@@ -501,6 +576,7 @@
 	.ss-properties .ss-toolbar :focus-visible,
 	.ss-properties .ss-tti-toolbar :focus-visible,
 	.ss-properties .ss-tts-toolbar :focus-visible,
+	.ss-properties .ss-generate-toolbar :focus-visible,
 	.ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider {
 		outline: 2px solid #2563eb;
 		outline-offset: -2px;

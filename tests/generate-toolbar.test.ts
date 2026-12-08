@@ -347,6 +347,32 @@ describe("GenerateToolbar", () => {
 		toolbar.dispose();
 	});
 
+	// On a phone Return is how the keyboard is put away, so in the sheet it must not spend a generation.
+	it.each([
+		["in the properties sheet, commits the prompt and puts the keyboard away without generating", "ss-properties", false],
+		["in the toolbar, commits the prompt and generates, keeping focus", "", true]
+	])("on Return, %s", (_name, parentClass, generates) => {
+		const edit = createMockEdit();
+		const parent = document.createElement("div");
+		parent.className = parentClass;
+		document.body.appendChild(parent);
+		const toolbar = new GenerateToolbar(edit as unknown as Edit);
+		toolbar.mount(parent);
+		toolbar.show(0, 0);
+
+		const input = parent.querySelector<HTMLInputElement>("[data-prompt-input]")!;
+		input.focus();
+		input.value = "a dog instead";
+		input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+		expect(edit.updateClip).toHaveBeenCalledWith(0, 0, expect.objectContaining({ asset: expect.objectContaining({ prompt: "a dog instead" }) }));
+		expect(edit.generateClip).toHaveBeenCalledTimes(generates ? 1 : 0);
+		expect(document.activeElement === input).toBe(generates);
+
+		toolbar.dispose();
+		parent.remove();
+	});
+
 	it("edits the legacy text-to-speech text property", () => {
 		const document = {
 			setClipBinding: jest.fn(),
