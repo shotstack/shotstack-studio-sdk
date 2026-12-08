@@ -13,8 +13,9 @@ jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.a
 jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: jest.fn() }));
 jest.mock("../src/core/edit-session", () => ({}));
 
-import { EditEvent } from "../src/core/events/edit-events";
+import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
+import { GOOGLE_FONTS } from "../src/core/fonts/google-fonts";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
 
@@ -23,8 +24,21 @@ const ORIENTATION = "(orientation: landscape)";
 // Offsets are fractions of the 1920 px output width, so X reads 192 and 480
 const OFFSETS: Record<string, number> = { "clip-0": 0.1, "clip-1": 0.25 };
 const MEDIA = ["video", "image", "audio", "image-to-video"];
+const TEXT = ["text", "rich-text", "rich-caption"];
+// The two clips differ in every value a text section shows, so a section still showing the other clip's fails
+const TEXT_ASSET: Record<string, object> = {
+	"clip-0": { text: "Hello", src: "alias://interview", font: { family: "Brand Sans", weight: 700, size: 48, color: "#ff0000" } },
+	"clip-1": { text: "World", font: { family: "Brand Serif", weight: 300, size: 72, color: "#00ff00" } }
+};
+const SOURCE = { alias: "interview", asset: { type: "video", src: "https://cdn.example/interview.mp4" } };
 // The stylesheet hides a locked section with this selector, which jsdom matches but doesn't apply
 const LOCKED = ".ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup";
+
+global.IntersectionObserver = jest.fn(() => ({
+	observe: jest.fn(),
+	unobserve: jest.fn(),
+	disconnect: jest.fn()
+})) as unknown as typeof IntersectionObserver;
 
 describe("properties sheet", () => {
 	let coarse: boolean;
@@ -43,6 +57,9 @@ describe("properties sheet", () => {
 	let output: { width: number; height: number };
 	let assetType: string;
 	let duck: unknown;
+	// What each text clip holds now, which a test changes as an undo or the host would
+	let texts: Record<string, object>;
+	let sources: object[];
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties");
 	const launcher = () => root.querySelector<HTMLElement>(".ss-properties-launcher");
@@ -68,6 +85,12 @@ describe("properties sheet", () => {
 	};
 	const modeTab = (scope: Element, mode: string) => scope.querySelector<HTMLButtonElement>(`.ss-toolbar-mode-btn[data-mode="${mode}"]`)!;
 	const mediaBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .ss-media-toolbar.visible") ?? null;
+	const textBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .ss-toolbar.visible") ?? null;
+	const assetBar = () => mediaBar() ?? textBar();
+	const textField = () => textBar()!.querySelector<HTMLTextAreaElement>("[data-text-edit-area]")!;
+	/** Each trigger that only labels its section in the panel, with the popup after it. */
+	const textSections = () =>
+		[...textBar()!.querySelectorAll<HTMLButtonElement>('[data-action$="-toggle"]')].map(label => [label, label.nextElementSibling!] as const);
 
 	function start(options: { coarse: boolean; width?: number; height?: number; maxPixels?: number }): void {
 		coarse = options.coarse;
@@ -87,11 +110,16 @@ describe("properties sheet", () => {
 		};
 		events = new EventEmitter();
 		setOutputSize = jest.fn();
-		updateClip = jest.fn();
+		// The session applies each write to the clip and echoes it back as an edit
+		updateClip = jest.fn((_track: number, clipIndex: number, { asset }: { asset?: { font?: object } }) => {
+			const id = `clip-${clipIndex}`;
+			if (TEXT.includes(assetType)) texts[id] = { ...texts[id], ...asset, font: { ...(texts[id] as { font?: object }).font, ...asset?.font } };
+			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
+		});
 		commitClipUpdate = jest.fn();
 		output = { width: 1920, height: 1080 };
 		const clip = (id: string) => ({
-			asset: { type: assetType, src: "https://cdn.example/a.png", duck },
+			asset: { type: assetType, src: "https://cdn.example/a.png", duck, ...(TEXT.includes(assetType) ? texts[id] : {}) },
 			start: 0,
 			length: 4,
 			offset: { x: OFFSETS[id], y: 0 }
@@ -111,12 +139,21 @@ describe("properties sheet", () => {
 			setTimelineBackground: jest.fn(),
 			getResolvedClip: (_track: number, clipIndex: number) => clip(`clip-${clipIndex}`),
 			getResolvedClipById: clip,
-			getDocumentClip: () => ({ start: 0, length: 4 }),
+			// A caption's src in the document names its source clip
+			getDocumentClip: (_track: number, clipIndex: number) => (assetType === "rich-caption" ? clip(`clip-${clipIndex}`) : { start: 0, length: 4 }),
 			getClipId: (_track: number, clipIndex: number) => `clip-${clipIndex}`,
 			getClipGenerationState: () => undefined,
 			getPlayerClip: () => null,
 			getClip: () => null,
-			getDocument: () => ({ getFonts: () => [], getClipBinding: () => null, getTrackCount: () => 0 }),
+			getDocument: () => ({
+				getFonts: () => [],
+				addFont: jest.fn(),
+				getClipBinding: () => null,
+				removeClipBinding: jest.fn(),
+				getTrackCount: () => 2,
+				getClipsInTrack: (track: number) => (track === 1 ? sources : [])
+			}),
+			getTemplateClipText: () => undefined,
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
 			getDuckLevels: () => ({ whenSettled: async () => {}, levelsFor: () => undefined }),
 			getGenerationModels: () => undefined,
@@ -127,9 +164,10 @@ describe("properties sheet", () => {
 			commitClipUpdate,
 			isPlaying: false,
 			getFontMetadata: () => new Map(),
+			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => false,
-			mergeFields: { getAll: () => [] },
+			mergeFields: { getAll: () => [], resolve: (text: string) => text, isMergeFieldTemplate: () => false },
 			canDeleteClip: () => true,
 			// The delete command clears the selection before it removes the clip
 			deleteClip: jest.fn(async () => events.emit(EditEvent.SelectionCleared))
@@ -155,6 +193,8 @@ describe("properties sheet", () => {
 		landscape = false;
 		assetType = "image";
 		duck = undefined;
+		texts = { ...TEXT_ASSET };
+		sources = [SOURCE];
 		mediaListeners = new Map();
 		window.matchMedia = jest.fn(
 			(media: string) =>
@@ -177,6 +217,7 @@ describe("properties sheet", () => {
 		ui.dispose();
 		observer.dispose();
 		document.body.innerHTML = "";
+		jest.useRealTimers();
 	});
 
 	describe("on a phone", () => {
@@ -292,7 +333,7 @@ describe("properties sheet", () => {
 			expect(clipBar().classList.contains("visible")).toBe(false);
 		});
 
-		it.each(MEDIA)("opens %s properties in the sheet from Properties, titled as the asset tab", type => {
+		it.each([...MEDIA, ...TEXT])("opens %s properties in the sheet from Properties, titled as the asset tab", type => {
 			start({ coarse: true });
 			selectAsset(type);
 			expect([launcher()?.hidden, sheet()?.hidden]).toEqual([false, true]);
@@ -300,8 +341,69 @@ describe("properties sheet", () => {
 			properties().click();
 
 			expect(sheet()?.hidden).toBe(false);
-			expect(mediaBar()).not.toBeNull();
+			expect(assetBar()).not.toBeNull();
 			expect([title().textContent, sheet()?.getAttribute("aria-label")]).toEqual(["Asset properties", "Asset properties"]);
+		});
+
+		it.each(["text", "rich-text"])("opens the sheet on a double tap on the %s, its text field taking focus with the clip's text", type => {
+			start({ coarse: true });
+			selectAsset(type);
+			expect(sheet()?.hidden).toBe(true);
+
+			events.emit(InternalEvent.CanvasClipDoubleClicked, { player: null as never });
+
+			expect(sheet()?.hidden).toBe(false);
+			expect([document.activeElement, textField().value]).toEqual([textField(), "Hello"]);
+		});
+
+		it.each(TEXT)(
+			"takes each %s section's label out of the tab order and the accessibility tree in the sheet, naming the section for it, and drops all of it with a mouse",
+			type => {
+				start({ coarse: true });
+				selectAsset(type);
+				const labelled = textSections();
+				expect(labelled.length).toBeGreaterThan(0);
+				expect(
+					labelled.filter(
+						([label, popup]) =>
+							label.getAttribute("tabindex") !== "-1" ||
+							label.getAttribute("aria-hidden") !== "true" ||
+							popup.getAttribute("role") !== "group" ||
+							popup.getAttribute("aria-label") !== label.title
+					)
+				).toEqual([]);
+
+				coarse = false;
+				changed(POINTER);
+
+				const named = ["tabindex", "aria-hidden", "role", "aria-label"];
+				expect(labelled.flat().filter(el => named.some(name => el.hasAttribute(name)))).toEqual([]);
+			}
+		);
+
+		it.each([
+			["text", ""],
+			["rich-text", ""],
+			["text", ", even once the pointer changed while another clip was shown"],
+			["rich-text", ", even once the pointer changed while another clip was shown"]
+		])("puts the %s field first in the sheet, so it is the first stop for Tab too, and puts it back with a mouse%s", (type, away) => {
+			start({ coarse: true });
+			// The rich text bar is hosted ahead of the caption bar, which extends it
+			const bar = sheet()!.querySelector<HTMLElement>(type === "text" ? ".ss-text-toolbar" : ".ss-toolbar:not(.ss-text-toolbar)")!;
+			const desktop = [...bar.children];
+			selectAsset(type);
+			const stops = () =>
+				[...bar.querySelectorAll<HTMLElement>("button, input, textarea")].filter(el => el.tabIndex >= 0 && !el.closest(".ss-toolbar-mode-toggle"));
+
+			expect(stops()[0]).toBe(textField());
+
+			if (away) selectAsset("image");
+			coarse = false;
+			changed(POINTER);
+			if (away) selectAsset(type);
+
+			expect(bar.children).toHaveLength(desktop.length);
+			desktop.forEach((child, index) => expect(bar.children[index]).toBe(child));
 		});
 
 		it("takes each section's label out of the tab order and the accessibility tree in the sheet, and gives both back with a mouse", () => {
@@ -590,23 +692,26 @@ describe("properties sheet", () => {
 			expect(setStageInset).not.toHaveBeenCalledWith(false);
 		});
 
-		it.each(MEDIA)("swaps the edit's settings for %s properties in the docked pane, and back on deselect, with the stage held", type => {
-			start({ coarse: true, width: 1180, height: 820 });
-			setStageInset.mockClear();
+		it.each([...MEDIA, ...TEXT])(
+			"swaps the edit's settings for %s properties in the docked pane, and back on deselect, with the stage held",
+			type => {
+				start({ coarse: true, width: 1180, height: 820 });
+				setStageInset.mockClear();
 
-			selectAsset(type);
-			expect([canvasSettings().hidden, tabs()?.hidden, title().hidden, sheet()?.getAttribute("aria-label")]).toEqual([
-				true,
-				false,
-				true,
-				"Asset properties"
-			]);
-			expect(mediaBar()).not.toBeNull();
+				selectAsset(type);
+				expect([canvasSettings().hidden, tabs()?.hidden, title().hidden, sheet()?.getAttribute("aria-label")]).toEqual([
+					true,
+					false,
+					true,
+					"Asset properties"
+				]);
+				expect(assetBar()).not.toBeNull();
 
-			events.emit(EditEvent.SelectionCleared);
-			expect([canvasSettings().hidden, mediaBar()]).toEqual([false, null]);
-			expect(setStageInset).not.toHaveBeenCalled();
-		});
+				events.emit(EditEvent.SelectionCleared);
+				expect([canvasSettings().hidden, assetBar()]).toEqual([false, null]);
+				expect(setStageInset).not.toHaveBeenCalled();
+			}
+		);
 
 		it("lays every section open, so tapping a section's label opens or closes nothing", () => {
 			start({ coarse: true, width: 1180, height: 820 });
@@ -617,6 +722,172 @@ describe("properties sheet", () => {
 				.forEach(label => label.click());
 
 			expect(mediaBar()!.querySelectorAll(".ss-media-toolbar-popup.visible").length).toBe(0);
+		});
+
+		it.each(TEXT)("lays every %s section open, so tapping a section's label opens or closes nothing", type => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset(type);
+
+			textSections().forEach(([label]) => label.click());
+
+			expect(textBar()!.querySelectorAll(".ss-toolbar-popup.visible").length).toBe(0);
+		});
+
+		it.each(["text", "rich-text"])("keeps the %s field on each selected clip as it changes elsewhere, never losing what the user typed", type => {
+			jest.useFakeTimers();
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset(type);
+			expect(textField().value).toBe("Hello");
+			select(1);
+			expect(textField().value).toBe("World");
+			const typeIn = (text: string) => {
+				textField().value = text;
+				textField().dispatchEvent(new Event("input"));
+			};
+			const change = (text: string, source: string) => {
+				texts["clip-1"] = { ...TEXT_ASSET["clip-1"], text };
+				events.emit(EditEvent.EditChanged, { source });
+			};
+
+			change("Hi", "updateTextContent");
+			expect(textField().value).toBe("Hi");
+
+			// A tap that takes focus, as on Android, makes an edit whose echo lands while the typing waits to apply
+			typeIn("Hi!");
+			textBar()!.querySelector<HTMLButtonElement>('[data-action="size-up"]')!.click();
+			expect(textField().value).toBe("Hi!");
+			jest.runOnlyPendingTimers();
+			expect(updateClip).toHaveBeenLastCalledWith(0, 1, expect.objectContaining({ asset: expect.objectContaining({ text: "Hi!" }) }));
+
+			textField().focus();
+			change("Hi", "setUpdatedClip");
+			expect(textField().value).toBe("Hi!");
+
+			// iOS keeps focus in the field through a tap on Undo, which drops the typing still waiting, or it would land after and clear the redo
+			typeIn("Hi!?");
+			updateClip.mockClear();
+			change("Hello", "undo:setUpdatedClip");
+			jest.runOnlyPendingTimers();
+			expect([textField().value, updateClip.mock.calls]).toEqual(["Hello", []]);
+			expect(document.activeElement).toBe(textField());
+		});
+
+		it("marks an undone weight and colour in the pane, keeping the colour tab the user chose until the clip gains or loses a gradient or another shows, and rebuilding the font list only for a font it doesn't mark", () => {
+			const gradient = { style: { gradient: { type: "linear", angle: 0, stops: [] } } };
+			texts = { "clip-0": { ...TEXT_ASSET["clip-0"], ...gradient }, "clip-1": { ...TEXT_ASSET["clip-1"], ...gradient } };
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("rich-text");
+			const bar = textBar()!;
+			const marked = () => [...bar.querySelectorAll<HTMLElement>(".ss-toolbar-weight-item.active")].map(item => item.dataset["weight"]);
+			const colour = () => bar.querySelector<HTMLInputElement>("[data-font-color-popup] [data-color-input]")!.value;
+			const tab = () => bar.querySelector<HTMLElement>(".ss-font-color-tab.active")!.dataset["tab"];
+			const picker = () => bar.querySelector("[data-font-popup] .ss-font-picker");
+			const built = picker();
+			expect(tab()).toBe("gradient");
+
+			bar.querySelector<HTMLButtonElement>('[data-tab="color"]')!.click();
+			const highlight = bar.querySelector<HTMLInputElement>("[data-highlight-toggle]")!;
+			highlight.checked = true;
+			highlight.dispatchEvent(new Event("change"));
+			expect([updateClip.mock.calls.length, tab()]).toEqual([1, "color"]);
+			expect(picker()).toBe(built);
+
+			select(1);
+			const shown = picker();
+			expect(tab()).toBe("gradient");
+
+			texts["clip-1"] = TEXT_ASSET["clip-0"];
+			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+
+			expect([marked(), colour(), tab()]).toEqual([["700"], "#ff0000", "color"]);
+			expect(picker()).not.toBe(shown);
+		});
+
+		it("rebuilds a caption's source list in the pane only as its sources change, never on a slider's step", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("rich-caption");
+			const item = () => textBar()!.querySelector(".ss-source-item");
+			const listed = item();
+			const slider = textBar()!.querySelector<HTMLInputElement>("[data-active-font-opacity]")!;
+
+			slider.value = "50";
+			slider.dispatchEvent(new Event("input"));
+			expect(updateClip).toHaveBeenCalledTimes(1);
+			expect(item()).toBe(listed);
+
+			texts["clip-0"] = { ...TEXT_ASSET["clip-0"], src: undefined };
+			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
+			const unlinked = item();
+			expect(unlinked).not.toBe(listed);
+
+			sources.push({ asset: { type: "text-to-speech" } });
+			events.emit(EditEvent.EditChanged, { source: "addClip" });
+			expect(item()).not.toBe(unlinked);
+		});
+
+		it("marks the current weight, font and source for a screen reader in the pane, the font's mark following its row as the list recycles, and drops them with a mouse", async () => {
+			const [first, second] = GOOGLE_FONTS;
+			texts["clip-0"] = { ...TEXT_ASSET["clip-0"], font: { family: first.filename, weight: 700 } };
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("rich-caption");
+			await new Promise(requestAnimationFrame);
+			const bar = textBar()!;
+			const current = (selector: string) => [...bar.querySelectorAll<HTMLElement>(`${selector}[aria-current="true"]`)];
+			const font = () => current(".ss-font-item").map(row => row.dataset["fontFamily"]);
+			expect(current(".ss-toolbar-weight-item").map(item => item.dataset["weight"])).toEqual(["700"]);
+			expect(current(".ss-source-item").map(item => item.textContent)).toEqual(["interview · Video · Track 2 · Clip 1"]);
+			expect(font()).toEqual([first.displayName]);
+
+			bar.querySelector<HTMLElement>('.ss-font-item[data-index="1"]')!.click();
+			expect(font()).toEqual([second.displayName]);
+
+			const viewport = bar.querySelector<HTMLElement>(".ss-font-list-viewport")!;
+			viewport.scrollTop = 4000;
+			viewport.dispatchEvent(new Event("scroll"));
+			expect(bar.querySelector('.ss-font-item[data-index="1"]')).toBeNull();
+			viewport.scrollTop = 0;
+			viewport.dispatchEvent(new Event("scroll"));
+			expect(font()).toEqual([second.displayName]);
+
+			coarse = false;
+			changed(POINTER);
+			["weight-toggle", "caption-source-toggle", "font-toggle"].forEach(action =>
+				bar.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click()
+			);
+			await new Promise(requestAnimationFrame);
+
+			expect(bar.querySelectorAll(".ss-font-item")).not.toHaveLength(0);
+			expect(bar.querySelectorAll("[aria-current]")).toHaveLength(0);
+		});
+
+		it("fills each selected caption's weight, size, sources, font list and colour in the pane without opening them, focusing none", async () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("rich-caption");
+			const bar = textBar()!;
+			const shown = () => [
+				[...bar.querySelectorAll<HTMLElement>(".ss-toolbar-weight-item.active")].map(item => item.dataset["weight"]),
+				bar.querySelector<HTMLInputElement>("[data-size-input]")!.value,
+				[...bar.querySelectorAll(".ss-source-item.active")].map(item => item.textContent),
+				bar.querySelector<HTMLInputElement>("[data-font-color-popup] [data-color-input]")!.value
+			];
+			expect(bar.querySelector("[data-font-popup] .ss-font-picker")).not.toBeNull();
+			expect(shown()).toEqual([["700"], "48", ["interview · Video · Track 2 · Clip 1"], "#ff0000"]);
+
+			select(1);
+			await new Promise(requestAnimationFrame);
+
+			expect(shown()).toEqual([["300"], "72", ["None (placeholder)"], "#00ff00"]);
+			expect(document.activeElement).toBe(document.body);
+		});
+
+		it("holds the pane docked and the text field's focus while a keyboard shortens the viewport", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("rich-text");
+			textField().focus();
+
+			turn(1180, 400);
+
+			expect([sheet()?.dataset["position"], docked(), document.activeElement]).toEqual(["side", true, textField()]);
 		});
 
 		it("commits a scale drag in the pane as one history entry", () => {
@@ -724,6 +995,20 @@ describe("properties sheet", () => {
 		document.body.click();
 		expect(popup.classList.contains("visible")).toBe(false);
 		expect(fit.hasAttribute("tabindex")).toBe(false);
+	});
+
+	it("with a mouse, keeps the rich text bar in the canvas, filling the text field and building the font list only as each opens", () => {
+		start({ coarse: false, height: 900 });
+		selectAsset("rich-text");
+		const bar = root.querySelector<HTMLElement>(".ss-toolbar.visible")!;
+		const fonts = bar.querySelector<HTMLElement>("[data-font-popup]")!;
+		const field = bar.querySelector<HTMLTextAreaElement>("[data-text-edit-area]")!;
+		expect([bar.parentElement, field.value, fonts.childElementCount]).toEqual([root, "", 0]);
+
+		bar.querySelector<HTMLButtonElement>('[data-action="text-edit-toggle"]')!.click();
+		bar.querySelector<HTMLButtonElement>('[data-action="font-toggle"]')!.click();
+
+		expect([field.value, fonts.querySelectorAll(".ss-font-picker").length]).toEqual(["Hello", 1]);
 	});
 
 	it("with a mouse, floats the clip bar in the canvas with no panel or launcher", () => {

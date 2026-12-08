@@ -398,6 +398,17 @@ export class TextToolbar extends BaseToolbar {
 			this.openTextEditPopup();
 		});
 
+		this.followEditsInPanel(historyStep => {
+			if (historyStep && this.textEditDebounceTimer) {
+				clearTimeout(this.textEditDebounceTimer);
+				this.textEditDebounceTimer = null;
+			}
+			// Text still waiting to apply is newer than the clip's, and saves over it
+			const typed = this.textEditDebounceTimer ? this.textEditArea?.value : undefined;
+			this.syncState();
+			if (typed !== undefined && this.textEditArea) this.textEditArea.value = typed;
+		});
+
 		// Mount composite panels
 		this.mountCompositePanels();
 
@@ -586,6 +597,7 @@ export class TextToolbar extends BaseToolbar {
 			}
 
 			this.updateAssetProperty({ text: resolvedText });
+			this.textEditDebounceTimer = null;
 		}, 150);
 	}
 
@@ -774,6 +786,8 @@ export class TextToolbar extends BaseToolbar {
 		// Sync composite panels
 		this.transitionPanel?.setFromClip(clip?.transition as { in?: string; out?: string } | undefined);
 		this.effectPanel?.setFromClip((clip?.effect as string) ?? "");
+		this.leadInPanel(this.textEditPopup?.parentElement);
+		this.syncSectionLabels();
 	}
 
 	override dispose(): void {

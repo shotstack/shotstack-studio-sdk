@@ -18,6 +18,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 	private activeWordPopup: HTMLDivElement | null = null;
 	private sourcePopup: HTMLDivElement | null = null;
 	private sourceListContainer: HTMLDivElement | null = null;
+	private sourceListShown = "";
 	private sourceDot: HTMLSpanElement | null = null;
 
 	// Word Animation refs
@@ -267,6 +268,11 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		}
 	}
 
+	protected override fillPanel(): void {
+		super.fillPanel();
+		this.populateSourceList();
+	}
+
 	// ─── Caption Asset Helper ──────────────────────────────────────────
 
 	private getCaptionAsset(): RichCaptionAsset | null {
@@ -502,6 +508,10 @@ export class RichCaptionToolbar extends RichTextToolbar {
 
 		const eligible = findEligibleSourceClips(this.edit);
 		const current = findCurrentSource(this.edit, this.selectedTrackIdx, this.selectedClipIdx);
+		// The panel fills the list on every edit, which a slider makes each step, so it rebuilds only when what it shows changes
+		const shown = JSON.stringify([this.inPanel, current?.clipId, eligible]);
+		if (this.inPanel && shown === this.sourceListShown) return;
+		this.sourceListShown = shown;
 
 		this.sourceListContainer.innerHTML = "";
 
@@ -514,6 +524,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 			const isActive = current?.clipId === info.clipId;
 			const item = document.createElement("button");
 			item.className = `ss-source-item${isActive ? " active" : ""}`;
+			this.markCurrent(item, isActive);
 			item.innerHTML = `<span>${info.displayLabel}</span><span class="ss-source-item-check"></span>`;
 			item.addEventListener("click", () => this.selectSource(info.trackIndex, info.clipIndex));
 			item.addEventListener("mouseenter", () => this.focusSourceClip(info.trackIndex, info.clipIndex));
@@ -529,6 +540,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		const isNone = !current;
 		const noneItem = document.createElement("button");
 		noneItem.className = `ss-source-item${isNone ? " active" : ""}`;
+		this.markCurrent(noneItem, isNone);
 		noneItem.innerHTML = `<span>None (placeholder)</span><span class="ss-source-item-check"></span>`;
 		noneItem.addEventListener("click", () => this.clearSource());
 		this.sourceListContainer.appendChild(noneItem);
