@@ -1,6 +1,7 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge";
+import { deepMerge } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import type { ResolvedClip, RichTextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
@@ -570,11 +571,11 @@ export class RichTextToolbar extends BaseToolbar {
 					const asset = this.getCurrentAsset();
 					if (!asset) return;
 
-					const updatedAsset = { ...asset, stroke: strokeValue };
+					const updatedAsset = deepMerge(asset, this.strokeUpdate(asset, strokeValue));
 					this.edit.updateClipInDocument(clipId, { asset: updatedAsset as ResolvedClip["asset"] });
 					this.edit.resolveClip(clipId);
 				} else {
-					this.updateClipProperty({ stroke: strokeValue });
+					this.updateClipProperty(this.strokeUpdate(this.getCurrentAsset(), strokeValue));
 				}
 			});
 
@@ -673,6 +674,9 @@ export class RichTextToolbar extends BaseToolbar {
 									opacity: finalState.stroke.opacity / 100
 								}
 							: undefined;
+					const font = asset["font"] as { stroke?: unknown } | undefined;
+					// font.stroke outranks asset.stroke, so drop it with the write above.
+					if (font) delete font.stroke;
 					// Note: fill is handled by BackgroundColorPicker, not StylePanel
 				}
 
@@ -1675,6 +1679,11 @@ export class RichTextToolbar extends BaseToolbar {
 		});
 	}
 
+	/** font.stroke outranks asset.stroke in preview and export, so a stroke edit clears it. */
+	private strokeUpdate(asset: RichTextAsset | null, stroke: RichTextAsset["stroke"]): Record<string, unknown> {
+		return asset?.font?.stroke ? { stroke, font: { stroke: undefined } } : { stroke };
+	}
+
 	protected updateClipProperty(assetUpdates: Record<string, unknown>): void {
 		// Do not write schema-invalid `style` onto text (or other) assets.
 		if ("style" in assetUpdates && !this.assetSupportsStyle(this.getCurrentAsset())) {
@@ -1798,7 +1807,7 @@ export class RichTextToolbar extends BaseToolbar {
 			});
 
 			// Stroke
-			const { stroke } = asset;
+			const stroke = asset.font?.stroke ?? asset.stroke;
 			this.stylePanel.setStrokeState({
 				width: stroke?.width ?? 0,
 				color: stroke?.color ?? "#000000",
