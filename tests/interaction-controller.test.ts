@@ -1620,6 +1620,56 @@ describe("InteractionController", () => {
 			expect(controller.isDragging(0, 0)).toBe(true);
 		});
 
+		describe("slop on the selected clip", () => {
+			const rightHandle = () => firstClip().querySelector(".ss-clip-resize-handle.right") as HTMLElement;
+			const resized = () =>
+				mockEdit.executeEditCommand.mock.calls
+					.map(([cmd]) => cmd as { type: string; length?: number })
+					.filter(cmd => cmd.type === "ResizeClipCommand");
+
+			beforeEach(() => {
+				// Alone on its track, so no neighbour's edge snaps a trim back; its right edge sits at client x 216
+				mockStateManager.setTestTracks([createMockTrack(0, [{ start: 0, length: 2 }])] as MockTrack[]);
+				firstClip().classList.add("selected");
+			});
+
+			it("drags it by touch only past 8 px", () => {
+				pointer("pointerdown", 50, "touch", firstClip());
+				pointer("pointermove", 58, "touch");
+				expect(controller.isDragging(0, 0)).toBe(false);
+
+				pointer("pointermove", 59, "touch");
+				expect(controller.isDragging(0, 0)).toBe(true);
+			});
+
+			it("trims by touch past 8 px, by the whole distance from the press, then follows it back inside", () => {
+				pointer("pointerdown", 210, "touch", rightHandle());
+				pointer("pointermove", 202, "touch");
+				expect(firstClip().style.getPropertyValue("--clip-length")).toBe("");
+
+				pointer("pointermove", 190, "touch");
+				expect(Number(firstClip().style.getPropertyValue("--clip-length"))).toBeCloseTo(1.8);
+
+				pointer("pointermove", 206, "touch");
+				pointer("pointerup", 206, "touch");
+				expect(resized()).toHaveLength(1);
+				expect(resized()[0].length).toBeCloseTo(1.96);
+			});
+
+			it.each(["mouse", "pen"])("drags it with a %s at 3 px and trims it on a 2 px move, as before", pointerType => {
+				pointer("pointerdown", 50, pointerType, firstClip());
+				pointer("pointermove", 53, pointerType);
+				expect(controller.isDragging(0, 0)).toBe(true);
+				controller.cancelInteraction();
+
+				pointer("pointerdown", 210, pointerType, rightHandle());
+				pointer("pointermove", 208, pointerType);
+				pointer("pointerup", 208, pointerType);
+				expect(resized()).toHaveLength(1);
+				expect(resized()[0].length).toBeCloseTo(1.98);
+			});
+		});
+
 		describe("double tap", () => {
 			let coarse: boolean;
 
@@ -1678,7 +1728,8 @@ describe("InteractionController", () => {
 					},
 					() => {
 						pointer("pointerdown", 50, "touch", firstClip().querySelector(".ss-clip-resize-handle.right")!);
-						pointer("pointerup", 50);
+						pointer("pointermove", 30);
+						pointer("pointerup", 30);
 					}
 				];
 
@@ -1689,6 +1740,31 @@ describe("InteractionController", () => {
 				});
 
 				expect(opened()).toHaveLength(0);
+			});
+
+			it("opens properties when the second tap, on the now selected clip, drifts 5 px", () => {
+				tap();
+				firstClip().classList.add("selected");
+				pointer("pointerdown", 50, "touch", firstClip());
+				pointer("pointermove", 55);
+				expect(controller.isDragging(0, 0)).toBe(false);
+				pointer("pointerup", 55);
+
+				expect(opened()).toHaveLength(1);
+				expect(mockEdit.executeEditCommand).not.toHaveBeenCalled();
+			});
+
+			it("trims nothing for a touch that stays within 8 px of a trim handle, and counts it as a tap", () => {
+				// Alone on its track, so no neighbour's edge snaps the trim back
+				mockStateManager.setTestTracks([createMockTrack(0, [{ start: 0, length: 2 }])] as MockTrack[]);
+				firstClip().classList.add("selected");
+				pointer("pointerdown", 50, "touch", firstClip().querySelector(".ss-clip-resize-handle.right")!);
+				pointer("pointermove", 42);
+				pointer("pointerup", 42);
+				tap();
+
+				expect(mockEdit.executeEditCommand).not.toHaveBeenCalled();
+				expect(opened()).toHaveLength(1);
 			});
 
 			it("starts over after a double tap", () => {
@@ -1932,6 +2008,37 @@ describe("InteractionController", () => {
 				const commands = mockEdit.executeEditCommand.mock.calls.map(([cmd]) => cmd as { type: string; newTime?: number });
 				expect(commands.map(cmd => cmd.type)).toEqual(["MoveClipCommand"]);
 				expect(commands[0]?.newTime).toBeCloseTo(3);
+			});
+
+			it.each([
+				[94, [1.28]],
+				[82, []]
+			])("judges a selected clip lifted 7 px into its slop from the press: let go at %d, it moves to %j", (releaseX, moves) => {
+				// Clip at 1 s for 2 s starts at view x 66 (16px padding, 50 px/s)
+				mockStateManager.setTestTracks([createMockTrack(0, [{ start: 1, length: 2 }])] as MockTrack[]);
+				mockStateManager.getViewport.mockReturnValue({ scrollX: 0, scrollY: 0, pixelsPerSecond: 50 });
+				firstClip().getBoundingClientRect = () => ({
+					left: 66,
+					top: 0,
+					width: 100,
+					height: 40,
+					right: 166,
+					bottom: 40,
+					x: 66,
+					y: 0,
+					toJSON: () => ({})
+				});
+				firstClip().classList.add("selected");
+
+				touch("pointerdown", 80, { target: firstClip() });
+				touch("pointermove", 87);
+				jest.advanceTimersByTime(450);
+				expect(controller.isDragging(0, 0)).toBe(true);
+				touch("pointermove", releaseX);
+				touch("pointerup", releaseX);
+
+				const commands = mockEdit.executeEditCommand.mock.calls.map(([cmd]) => cmd as { type: string; newTime: number });
+				expect(commands.map(cmd => cmd.newTime)).toEqual(moves.map(time => expect.closeTo(time)));
 			});
 
 			it.each(["mouse", "pen"])("doesn't lift for a %s held on the selected clip", pointerType => {
