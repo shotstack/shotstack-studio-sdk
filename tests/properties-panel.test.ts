@@ -91,6 +91,7 @@ describe("properties sheet", () => {
 	const xField = () => sheet()!.querySelector<HTMLInputElement>(".ss-value-field__input")!;
 	const changed = (media: string) => mediaListeners.get(media)?.forEach(listener => listener());
 	const select = (clipIndex: number) => events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
+	const doubleTap = () => events.emit(InternalEvent.CanvasClipDoubleClicked, { player: null as never });
 	const docked = () => setStageInset.mock.calls.at(-1)?.[0];
 	const header = () => sheet()!.querySelector<HTMLElement>(".ss-properties-header")!;
 	const title = () => header().querySelector<HTMLElement>(".ss-properties-title")!;
@@ -386,6 +387,105 @@ describe("properties sheet", () => {
 
 			expect(sheet()?.hidden).toBe(false);
 			expect([document.activeElement, textField().value]).toEqual([textField(), "Hello"]);
+		});
+
+		it.each(["image", "audio", "svg"])("opens the sheet on the asset tab on a double tap on the %s, even from the clip tab", type => {
+			start({ coarse: true });
+			selectAsset(type);
+			modeTab(launcher()!, "clip").click();
+			done().click();
+
+			doubleTap();
+
+			expect(sheet()?.hidden).toBe(false);
+			expect(assetBar()).not.toBeNull();
+			expect(clipBar().classList.contains("visible")).toBe(false);
+			expect([title().textContent, document.activeElement]).toEqual(["Asset properties", sheet()]);
+		});
+
+		it("opens the clip tab on a double tap on a clip with no asset bar", () => {
+			start({ coarse: true });
+			selectAsset("html");
+			expect(launcher()?.hidden).toBe(true);
+
+			doubleTap();
+
+			expect(sheet()?.hidden).toBe(false);
+			expect(clipBar().classList.contains("visible")).toBe(true);
+			expect(title().textContent).toBe("Clip timing and position");
+		});
+
+		it("leaves a clip still to generate on its generate bar on a double tap", () => {
+			start({ coarse: true });
+			assetType = "text-to-image";
+			clips = { ...GENERATED_CLIP["text-to-image"] };
+			select(0);
+
+			doubleTap();
+
+			expect(sheet()?.hidden).toBe(true);
+			expect(root.querySelector(".ss-generate-toolbar.visible")).not.toBeNull();
+		});
+
+		const mousedown = () => {
+			const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+			root.querySelector("canvas")!.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+
+		it.each(["dblclick", "pointerdown", "keydown"])(
+			"keeps the text field's focus through the double tap's mousedown, its click pressing nothing under the sheet, until a %s",
+			type => {
+				start({ coarse: true });
+				selectAsset("text");
+
+				doubleTap();
+				expect(mousedown()).toBe(true);
+				done().click();
+				expect([sheet()?.hidden, document.activeElement]).toEqual([false, textField()]);
+				expect(mousedown()).toBe(true);
+
+				document.body.dispatchEvent(new Event(type, { bubbles: true }));
+				expect(mousedown()).toBe(false);
+				done().click();
+				expect(sheet()?.hidden).toBe(true);
+			}
+		);
+
+		it("swallows the double tap's dblclick, so a timing field under the finger doesn't start editing", () => {
+			start({ coarse: true });
+			selectAsset("html");
+			const heard = jest.fn();
+			clipBar().addEventListener("dblclick", heard);
+
+			doubleTap();
+			clipBar().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+			expect(heard).not.toHaveBeenCalled();
+
+			clipBar().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+			expect(heard).toHaveBeenCalledTimes(1);
+		});
+
+		it("cancels the double tap's click, so a checkbox under the finger doesn't toggle", () => {
+			start({ coarse: true });
+			selectAsset("image");
+			const box = root.appendChild(Object.assign(document.createElement("input"), { type: "checkbox" }));
+
+			doubleTap();
+			box.click();
+
+			expect(box.checked).toBe(false);
+		});
+
+		it("keeps one guard at a time, so dispose drops the guard of every double tap", () => {
+			start({ coarse: true });
+			selectAsset("image");
+
+			doubleTap();
+			doubleTap();
+			ui.dispose();
+
+			expect(mousedown()).toBe(false);
 		});
 
 		it.each(TEXT)(
@@ -1210,6 +1310,18 @@ describe("properties sheet", () => {
 
 			expect(sheet()?.hidden).toBe(false);
 		});
+
+		it("switches the docked pane to the asset tab on a double tap, leaving focus where it was", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectInClipMode();
+
+			doubleTap();
+
+			expect(sheet()?.hidden).toBe(false);
+			expect(mediaBar()).not.toBeNull();
+			expect(modeTab(header(), "asset").classList.contains("active")).toBe(true);
+			expect(document.activeElement).toBe(document.body);
+		});
 	});
 
 	it("with a mouse, keeps the media bar in the canvas, its popups toggling as before", () => {
@@ -1280,5 +1392,18 @@ describe("properties sheet", () => {
 		expect(clipBar().parentElement).toBe(root);
 		expect(clipBar().classList.contains("visible")).toBe(true);
 		expect(setStageInset).not.toHaveBeenCalled();
+	});
+
+	it("with a mouse, a double click changes no tab, shows no panel and cancels no mousedown", () => {
+		start({ coarse: false, height: 900 });
+		selectInClipMode();
+
+		doubleTap();
+		const mousedown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+		root.querySelector("canvas")!.dispatchEvent(mousedown);
+
+		expect(clipBar().classList.contains("visible")).toBe(true);
+		expect(root.querySelector(".ss-properties, .ss-properties-launcher")).toBeNull();
+		expect(mousedown.defaultPrevented).toBe(false);
 	});
 });
