@@ -5,9 +5,12 @@ import type { ClipMove, Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "@core/ui/base-toolbar";
 
+import { formatTime } from "../toolbar/toolbar-component";
+
 import { MoreMenu } from "./more-menu";
 
 export type ActionBarPlacement = "bottom" | "toolbar" | "hidden";
+export type TracksToggle = "hidden" | "show" | "hide";
 
 const ANNOUNCE_MS = 4000;
 const PLAYING_REFRESH_MS = 250;
@@ -87,6 +90,9 @@ const MOVES = [
 const MORE_ACTIONS = [DUPLICATE, ...MOVES];
 const MORE_ITEMS = [DUPLICATE, { name: "paste", label: "Paste" }, ...MOVES];
 
+const buttonFace = (label: string, icon: keyof typeof TOOLBAR_ICONS): string =>
+	`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TOOLBAR_ICONS[icon]}</svg><span class="ss-action-label">${label}</span>`;
+
 /** Touch-sized editing buttons for the timeline, with a line for saying what a tap did */
 export class ActionBar {
 	public readonly element: HTMLElement;
@@ -95,6 +101,9 @@ export class ActionBar {
 	private readonly pasteButton: HTMLButtonElement;
 	private readonly clipButtons = new Map<ClipAction, HTMLButtonElement>();
 	private readonly moreButton: HTMLButtonElement;
+	private readonly playButton: HTMLButtonElement;
+	private readonly timeDisplay: HTMLElement;
+	private readonly tracksButton: HTMLButtonElement;
 	private readonly menu: MoreMenu;
 	/** The clip the menu was opened for, which it closes on losing */
 	private menuClip: Player | null = null;
@@ -105,9 +114,14 @@ export class ActionBar {
 	private frame: number | null = null;
 	private playTimer: ReturnType<typeof setInterval> | null = null;
 	private hasSelection = false;
+	private folded = false;
+	private tracksToggle: TracksToggle = "hidden";
 	private disposed = false;
 
-	constructor(private readonly edit: Edit) {
+	constructor(
+		private readonly edit: Edit,
+		private readonly onTracks?: () => void
+	) {
 		this.element = document.createElement("div");
 		this.element.className = "ss-action-bar";
 
@@ -126,6 +140,15 @@ export class ActionBar {
 		this.moreButton.hidden = true;
 		this.menu = new MoreMenu(this.moreButton, MORE_ITEMS, name => this.choose(name));
 
+		// The three below belong to a folded timeline, whose toolbar is hidden: setFolded and setTracksToggle show them
+		this.playButton = this.createButton("play", "Play", "play", () => (this.edit.isPlaying ? this.edit.pause() : this.edit.play()));
+		this.timeDisplay = document.createElement("span");
+		this.timeDisplay.className = "ss-action-time";
+		this.tracksButton = this.createButton("tracks", "Tracks", "chevronUp", () => this.onTracks?.());
+		this.playButton.hidden = true;
+		this.timeDisplay.hidden = true;
+		this.tracksButton.hidden = true;
+
 		this.status = document.createElement("span");
 		this.status.className = "ss-action-status";
 		// Stays rendered and empty when idle: a live region announces text written into it, not one revealed by display.
@@ -133,7 +156,16 @@ export class ActionBar {
 
 		this.row = document.createElement("div");
 		this.row.className = "ss-action-buttons";
-		this.row.append(this.undoButton, this.redoButton, this.pasteButton, ...this.clipButtons.values(), this.moreButton);
+		this.row.append(
+			this.undoButton,
+			this.redoButton,
+			this.playButton,
+			this.timeDisplay,
+			this.pasteButton,
+			...this.clipButtons.values(),
+			this.moreButton,
+			this.tracksButton
+		);
 		this.element.append(this.row, this.status);
 		this.edit.events.on(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.on(EditEvent.EditChanged, this.schedule);
@@ -149,6 +181,32 @@ export class ActionBar {
 		this.element.dataset["placement"] = placement;
 		this.menu.setPlacement(placement);
 		if (placement === "hidden") this.element.remove();
+	}
+
+	/** A folded timeline has no toolbar, so the bar carries Play and the time */
+	public setFolded(folded: boolean): void {
+		if (folded === this.folded) return;
+		this.folded = folded;
+		const focused = document.activeElement;
+		this.playButton.hidden = !folded;
+		this.timeDisplay.hidden = !folded;
+		if (folded) this.showTransport();
+		else if (focused === this.playButton) this.undoButton.focus();
+	}
+
+	public setTracksToggle(state: TracksToggle): void {
+		if (state === this.tracksToggle) return;
+		this.tracksToggle = state;
+		const focused = document.activeElement;
+		this.tracksButton.hidden = state === "hidden";
+		if (state === "hidden") {
+			if (focused === this.tracksButton) this.undoButton.focus();
+			return;
+		}
+		const open = state === "hide";
+		this.tracksButton.setAttribute("aria-label", open ? "Hide tracks" : "Show tracks");
+		this.tracksButton.innerHTML = buttonFace(open ? "Hide tracks" : "Tracks", open ? "chevronDown" : "chevronUp");
+		this.tracksButton.setAttribute("aria-expanded", String(open));
 	}
 
 	/** Shows `message` in the status line for a few seconds; the latest message replaces any earlier one */
@@ -197,7 +255,7 @@ export class ActionBar {
 	private readonly onPlay = (): void => {
 		// The playhead moves without an event, so enabled states are re-read while it does
 		this.playTimer ??= setInterval(() => {
-			if (this.hasSelection) this.schedule();
+			if (this.hasSelection || this.folded) this.schedule();
 		}, PLAYING_REFRESH_MS);
 		this.schedule();
 	};
@@ -235,7 +293,18 @@ export class ActionBar {
 		else if (this.menu.isOpen) this.menu.update(this.dimmedMoves(selected, at));
 		// A button that hides while focused would leave focus on the page
 		if (focused instanceof HTMLElement && focused.hidden && this.element.contains(focused)) this.undoButton.focus();
+		if (this.folded) this.showTransport();
 	};
+
+	private showTransport(): void {
+		const { isPlaying } = this.edit;
+		const label = isPlaying ? "Pause" : "Play";
+		if (this.playButton.getAttribute("aria-label") !== label) {
+			this.playButton.setAttribute("aria-label", label);
+			this.playButton.innerHTML = buttonFace(label, isPlaying ? "pause" : "play");
+		}
+		this.timeDisplay.textContent = `${formatTime(this.edit.playbackTime)} / ${formatTime(this.edit.totalDuration)}`;
+	}
 
 	private dimmedMoves(clip: ClipRef, at: number): Set<string> {
 		return new Set(MORE_ACTIONS.filter(action => action.refusal(this.edit, clip, at) !== null).map(({ name }) => name));
@@ -301,7 +370,7 @@ export class ActionBar {
 		button.className = "ss-toolbar-btn";
 		button.dataset["action"] = name;
 		button.setAttribute("aria-label", label);
-		button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TOOLBAR_ICONS[icon]}</svg><span class="ss-action-label">${label}</span>`;
+		button.innerHTML = buttonFace(label, icon);
 		button.addEventListener("click", onTap);
 		return button;
 	}

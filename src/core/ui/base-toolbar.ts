@@ -50,6 +50,10 @@ export const TOOLBAR_ICONS = {
 	redo: `<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>`,
 	trimStart: `<path d="M5 4v16"/><rect x="9" y="7" width="11" height="10" rx="1.5"/>`,
 	trimEnd: `<path d="M19 4v16"/><rect x="4" y="7" width="11" height="10" rx="1.5"/>`,
+	play: `<polygon points="7 4 20 12 7 20 7 4" fill="currentColor"/>`,
+	pause: `<rect x="6" y="4" width="4" height="16" fill="currentColor"/><rect x="14" y="4" width="4" height="16" fill="currentColor"/>`,
+	chevronUp: `<path d="m6 15 6-6 6 6"/>`,
+	chevronDown: `<path d="m6 9 6 6 6-6"/>`,
 	paste: `<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>`,
 	more: `<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>`
 };

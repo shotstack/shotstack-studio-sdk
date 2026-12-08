@@ -4,6 +4,12 @@ import { type Seconds, sec } from "@core/timing/types";
 // Short preparations, such as cache hits, are over before anyone could read the line.
 const PREPARING_DELAY_MS = 500;
 
+export function formatTime(seconds: number): string {
+	const minutes = Math.floor(seconds / 60);
+	const secs = seconds % 60;
+	return `${minutes.toString().padStart(2, "0")}:${secs.toFixed(1).padStart(4, "0")}`;
+}
+
 export interface ToolbarOptions {
 	onPlay: () => void;
 	onPause: () => void;
@@ -44,7 +50,7 @@ export class ToolbarComponent {
 
 		// Update time display
 		if (this.timeDisplayElement) {
-			this.timeDisplayElement.textContent = `${this.formatTime(this.currentTime)} / ${this.formatTime(this.duration)}`;
+			this.timeDisplayElement.textContent = `${formatTime(this.currentTime)} / ${formatTime(this.duration)}`;
 		}
 	}
 
@@ -201,12 +207,6 @@ export class ToolbarComponent {
 		if (this.zoomSlider) {
 			this.zoomSlider.value = String(Math.round(pixelsPerSecond));
 		}
-	}
-
-	private formatTime(seconds: number): string {
-		const minutes = Math.floor(seconds / 60);
-		const secs = seconds % 60;
-		return `${minutes.toString().padStart(2, "0")}:${secs.toFixed(1).padStart(4, "0")}`;
 	}
 
 	// Icon SVGs - pointer-events:none ensures clicks pass through to button

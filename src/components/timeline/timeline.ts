@@ -8,7 +8,7 @@ import { type LayoutTier, LayoutTierObserver } from "@core/ui/layout-tier";
 import { injectShotstackStyles } from "@styles/inject";
 import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 
-import { ActionBar, type ActionBarPlacement, fitsToolbar } from "./components/action-bar/action-bar";
+import { ActionBar, type ActionBarPlacement, type TracksToggle, fitsToolbar } from "./components/action-bar/action-bar";
 import { ClipContextMenu } from "./components/clip/clip-context-menu";
 import { PlayheadComponent } from "./components/playhead/playhead-component";
 import { RulerComponent } from "./components/ruler/ruler-component";
@@ -27,6 +27,9 @@ const DEFAULT_SNAP_THRESHOLD = 10;
 const HOLD_SETTLE_MS = 150;
 /** Phones start a pan once a finger has moved about this far, so a smaller move is still a tap and shows no direction */
 const SCRUB_SLOP_PX = 10;
+/** A compact timeline shorter than this has no room for its toolbar, ruler, bar and a 52px row */
+const FOLD_HEIGHT = 212;
+const TRACKS_HEIGHT = 250;
 
 function actionBarPlacement(tier: LayoutTier | undefined, option: TimelineOptions["actionBar"], toolbarWidth: number): ActionBarPlacement {
 	if (tier === "compact") return "bottom";
@@ -85,6 +88,10 @@ export class Timeline {
 	private unsubscribeTier: (() => void) | null = null;
 	private toolbarObserver: ResizeObserver | null = null;
 	private scrollerObserver: ResizeObserver | null = null;
+	private landscape: MediaQueryList | null = null;
+	private folded = false;
+	/** While Tracks is open: the container's inline height from before ("" when the host styles it) and the one Tracks wrote */
+	private tracks: { restore: string; wrote: string } | null = null;
 	private step: HistoryStep | null = null;
 	/**
 	 * From a touch or key on the tracks, or a wheel on them or the ruler, until their scroll settles. `scrub` is null until the input
@@ -816,13 +823,18 @@ export class Timeline {
 		if (placement === "hidden") {
 			delete this.element.dataset["ssActionBar"];
 			this.actionBar?.setPlacement(placement);
+			this.placeFold();
 			return;
 		}
 		if (!this.actionBar) {
-			this.actionBar = new ActionBar(this.edit);
+			this.actionBar = new ActionBar(this.edit, this.toggleTracks);
 			// The tier observer fires only at its own thresholds, and whether the bar fits the toolbar changes between them
 			this.toolbarObserver = new ResizeObserver(() => this.placeActionBar());
 			if (this.toolbar) this.toolbarObserver.observe(this.toolbar.element);
+			// The container's height changes within a tier, and the fold follows it
+			this.toolbarObserver.observe(this.container);
+			this.landscape = window.matchMedia("(orientation: landscape)");
+			this.landscape.addEventListener("change", this.onOrientation);
 		}
 		const { element } = this.actionBar;
 		this.actionBar.setPlacement(placement);
@@ -831,7 +843,66 @@ export class Timeline {
 		const host = placement === "bottom" ? this.element : this.toolbar?.leftSection;
 		// Re-attaching a bar that is already in place would drop its focus and cancel a tap in progress
 		if (host && element.parentElement !== host) host.insertBefore(element, placement === "bottom" ? null : host.firstChild);
+		this.placeFold();
 	}
+
+	/** Compact and too short for its toolbar, ruler, bar and a row: the toolbar folds away and the bar takes over the transport */
+	private placeFold(): void {
+		const compact = this.layoutTier?.tier === "compact";
+		if (this.tracks && this.container.style.height !== this.tracks.wrote) this.tracks = null;
+		const closed = !compact && this.closeTracks();
+		const { height } = this.container.getBoundingClientRect();
+		// A zero height is a host that hasn't laid the timeline out, as `resize()` takes it. Tracks keeps the fold, so the height it adds goes to the tracks.
+		const folded = compact && height > 0 && (height < FOLD_HEIGHT || this.tracks !== null);
+		if (folded !== this.folded) {
+			this.folded = folded;
+			if (folded) this.element.dataset["ssFolded"] = "";
+			else delete this.element.dataset["ssFolded"];
+			this.actionBar?.setFolded(folded);
+		}
+		let toggle: TracksToggle = "hidden";
+		if (folded) toggle = this.tracks ? "hide" : "show";
+		this.actionBar?.setTracksToggle(toggle);
+		if (closed) this.announceHeight();
+	}
+
+	/** The fold follows the container's height, so Tracks changes that height as the divider does */
+	private readonly toggleTracks = (): void => {
+		let changed = true;
+		if (this.tracks) {
+			changed = this.closeTracks();
+		} else {
+			const restore = this.container.style.height;
+			// Never under the fold's own height, or the toggle would open nothing
+			const height = Math.max(FOLD_HEIGHT, Math.min(TRACKS_HEIGHT, window.innerHeight * 0.7));
+			this.container.style.height = `${height}px`;
+			this.tracks = { restore, wrote: this.container.style.height };
+		}
+		this.placeFold();
+		if (changed) this.announceHeight();
+	};
+
+	private closeTracks(): boolean {
+		const { tracks } = this;
+		this.tracks = null;
+		// A height written since is the host's or the divider's, and stays
+		if (!tracks || this.container.style.height !== tracks.wrote) return false;
+		this.container.style.height = tracks.restore;
+		return true;
+	}
+
+	/** A host that lays out around the timeline's height hears of a change as it does of the divider's, after the fold has settled */
+	private announceHeight(): void {
+		this.resize();
+		this.edit.getInternalEvents().emit(EditEvent.TimelineResized, { height: this.container.getBoundingClientRect().height });
+	}
+
+	/** The height written for one orientation would hold the timeline at that size in the other */
+	private readonly onOrientation = (): void => {
+		const closed = this.closeTracks();
+		this.placeFold();
+		if (closed) this.announceHeight();
+	};
 
 	private bottomRowHeight(): number {
 		const bar = this.actionBar?.element;
@@ -845,6 +916,11 @@ export class Timeline {
 		this.toolbarObserver = null;
 		this.scrollerObserver?.disconnect();
 		this.scrollerObserver = null;
+		this.landscape?.removeEventListener("change", this.onOrientation);
+		this.landscape = null;
+		this.closeTracks();
+		this.folded = false;
+		delete this.element.dataset["ssFolded"];
 		if (this.scrubFrame !== null) cancelAnimationFrame(this.scrubFrame);
 		this.scrubFrame = null;
 		this.listenForHolds(false);

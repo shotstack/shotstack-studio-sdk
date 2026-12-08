@@ -3,7 +3,7 @@ import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
-import { Timeline } from "@timeline/timeline";
+import { Timeline, type TimelineOptions } from "@timeline/timeline";
 
 type Tier = "compact" | "touch-wide" | "desktop";
 
@@ -73,6 +73,7 @@ function pinch(target: HTMLElement): void {
 let coarse: boolean;
 let width: number;
 let layoutHeight: number;
+let containerHeight: number;
 let pointerListeners: Set<() => void>;
 let observers: ResizeObserverCallback[];
 let frames: Map<number, FrameRequestCallback>;
@@ -120,6 +121,7 @@ beforeEach(() => {
 	coarse = true;
 	width = WIDTHS.compact;
 	layoutHeight = 800;
+	containerHeight = 300;
 	pointerListeners = new Set();
 	observers = [];
 	frames = new Map();
@@ -179,14 +181,14 @@ afterEach(() => {
 	jest.useRealTimers();
 });
 
-async function mount(tier: Tier, duration = 40) {
+async function mount(tier: Tier, duration = 40, options: TimelineOptions = { actionBar: "never" }) {
 	coarse = tier !== "desktop";
 	width = tier === "compact" ? width : WIDTHS[tier];
 	const edit = createEdit(duration);
 	const container = document.createElement("div");
-	container.getBoundingClientRect = () => ({ width, height: 300 }) as DOMRect;
+	container.getBoundingClientRect = () => ({ width, height: parseFloat(container.style.height) || containerHeight }) as DOMRect;
 	document.body.append(container);
-	const timeline = new Timeline(edit as never, container, { actionBar: "never" });
+	const timeline = new Timeline(edit as never, container, options);
 	timeline.registerClipRenderer("html5", { render: () => {} });
 	await timeline.load();
 	mounted.push(timeline);
@@ -617,5 +619,30 @@ describe.each<Tier>(["touch-wide", "desktop"])("%s timeline: the playhead rides 
 
 		// Midpoint x 150 at scrollLeft 100 is (150 + 100 - 16) / 50 = 4.68 s
 		expect(tracks.scrollLeft).toBe(Math.round(16 + 4.68 * 100 - 150));
+	});
+});
+
+describe("folding a compact timeline", () => {
+	const control = (timeline: Timeline, name: string) => timeline.element.querySelector<HTMLButtonElement>(`.ss-action-bar [data-action="${name}"]`)!;
+
+	it("moves neither the scroll, the origin nor the time as it folds, opens its tracks and hides them", async () => {
+		const { edit, timeline, tracks, origin } = await mount("compact", 40, { actionBar: "auto" });
+		edit.seek(12);
+		const at = { scroll: tracks.scrollLeft, origin: origin() };
+		expect(at.scroll).toBe(600);
+		edit.seek.mockClear();
+
+		containerHeight = 105;
+		resize();
+		expect(timeline.element.hasAttribute("data-ss-folded")).toBe(true);
+		control(timeline, "tracks").click();
+		expect(timeline.element.hasAttribute("data-ss-folded")).toBe(true);
+		control(timeline, "tracks").click();
+		frame();
+		frame();
+
+		expect(timeline.element.hasAttribute("data-ss-folded")).toBe(true);
+		expect({ scroll: tracks.scrollLeft, origin: origin() }).toEqual(at);
+		expect(edit.seek).not.toHaveBeenCalled();
 	});
 });

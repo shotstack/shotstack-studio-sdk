@@ -127,6 +127,37 @@
 		width: 44px;
 		height: 44px;
 	}
+
+	.ss-action-time {
+		flex: none;
+		padding: 0 8px;
+		font-size: 13px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	/* The row scrolls when the buttons don't fit, and the way back to the tracks stays in reach */
+	.ss-action-bar[data-placement="bottom"] .ss-toolbar-btn[data-action="tracks"] {
+		position: sticky;
+		right: 0;
+		flex: 0 0 auto;
+		max-width: none;
+		padding: 0 10px;
+		border: 1px solid #e5e7eb;
+		border-radius: 8px;
+		background: #f3f4f6;
+	}
+
+	.ss-action-bar .ss-toolbar-btn[data-action="tracks"][aria-expanded="true"] {
+		background: #e5e7eb;
+	}
+
+	/* A landscape phone's notch and home indicator sit beside the row */
+	[data-ss-folded] .ss-action-bar[data-placement="bottom"] .ss-action-buttons {
+		padding-left: max(12px, env(safe-area-inset-left, 0px));
+		padding-right: max(12px, env(safe-area-inset-right, 0px));
+	}
 }
 
 /* The More menu is the clip context menu, opened by touch. An aria-disabled item stays tappable, to say why it can't act. */
