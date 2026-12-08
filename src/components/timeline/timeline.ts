@@ -315,6 +315,7 @@ export class Timeline {
 
 		// Listen for selection changes (from canvas or other sources)
 		this.edit.events.on(EditEvent.ClipSelected, this.handleClipSelected);
+		this.edit.events.on(EditEvent.SelectionCleared, this.handleClipSelected);
 
 		// Listen for clip updates
 		this.edit.events.on(EditEvent.ClipUpdated, this.handleClipUpdated);
@@ -364,6 +365,7 @@ export class Timeline {
 		this.edit.events.off(EditEvent.PlaybackPlay, this.handlePlaybackPlay);
 		this.edit.events.off(EditEvent.PlaybackPause, this.handlePlaybackPause);
 		this.edit.events.off(EditEvent.ClipSelected, this.handleClipSelected);
+		this.edit.events.off(EditEvent.SelectionCleared, this.handleClipSelected);
 		this.edit.events.off(EditEvent.ClipUpdated, this.handleClipUpdated);
 		this.edit.events.off(EditEvent.ClipLoadFailed, this.handleClipLoadFailed);
 		this.edit.assetLoader.loadTracker.off("onAssetLoadInfoUpdated", this.handleClipLoadFailed);
