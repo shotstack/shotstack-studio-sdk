@@ -264,8 +264,41 @@ describe("properties sheet and pane", () => {
 		});
 	});
 
-	it("centres the launcher on the stage the pane and the vertical strip leave", () => {
-		expect(coarse(".ss-properties-launcher")["left"]).toBe("calc((100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2)");
+	it("centres the launcher on the stage the pane and the vertical strip leave, no wider than it less a margin", () => {
+		expect(coarse(".ss-properties-launcher")).toMatchObject({
+			left: "calc((100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2)",
+			"box-sizing": "border-box",
+			"max-width": "calc(100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px) - 16px)"
+		});
+	});
+
+	it("hides a section the current tool doesn't hold, over the section's own display", () => {
+		expect(coarse(".ss-properties [data-ss-off]")).toEqual({ display: "none !important" });
+	});
+
+	it("lets each wrapper round several sections give way, so one whose sections are all off leaves no gap, while a hidden one stays hidden", () => {
+		[
+			".ss-properties .ss-media-toolbar-visual:not(.hidden)",
+			".ss-properties .ss-media-toolbar-volume:not(.hidden)",
+			".ss-properties .ss-media-toolbar-speed:not(.hidden)",
+			".ss-properties .ss-media-toolbar-audio:not(.hidden)",
+			".ss-properties .ss-tti-prompt-section",
+			".ss-properties .ss-tti-dimensions-section",
+			".ss-properties .ss-tti-visual-section"
+		].forEach(selector => expect(coarse(selector)).toEqual({ display: "contents" }));
+	});
+
+	it("scrolls a tool row that doesn't fit sideways with no scrollbar, and gives it a line of its own in the pane's header", () => {
+		expect(coarse(".ss-properties-tools")).toMatchObject({
+			display: "flex",
+			gap: "4px",
+			"min-width": "0",
+			"overflow-x": "auto",
+			"scrollbar-width": "none"
+		});
+		expect(coarse(".ss-properties-tools::-webkit-scrollbar")).toEqual({ display: "none" });
+		expect(coarse(".ss-properties-tools[hidden]")).toEqual({ display: "none" });
+		expect(coarse(".ss-properties-header .ss-properties-tools")).toEqual({ flex: "1 0 100%" });
 	});
 
 	it("hides a hosted bar's own mode toggle and drag handle, and undoes its floating position", () => {
@@ -323,13 +356,7 @@ describe("properties sheet and pane", () => {
 	});
 
 	it("lays a hosted media bar out as one column of open sections, each label only naming its own", () => {
-		[
-			".ss-properties .ss-media-toolbar",
-			".ss-properties .ss-media-toolbar-visual",
-			".ss-properties .ss-media-toolbar-volume",
-			".ss-properties .ss-media-toolbar-speed",
-			".ss-properties .ss-media-toolbar-audio"
-		].forEach(selector => expect(coarse(selector)).toMatchObject({ "flex-direction": "column", "align-items": "stretch" }));
+		expect(coarse(".ss-properties .ss-media-toolbar")).toMatchObject({ "flex-direction": "column", "align-items": "stretch" });
 		expect(coarse(".ss-properties .ss-media-toolbar-popup")).toMatchObject({
 			position: "static",
 			display: "block",
@@ -477,21 +504,12 @@ describe("properties sheet and pane", () => {
 		expect(coarse(".ss-properties .ss-toolbar :focus-visible")).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" });
 	});
 
-	it("lays the SVG and generated bars out as one column of open sections with 44px targets, a voice list shorter than the phone sheet, and no label that is only an icon or a preview", () => {
-		[
-			".ss-properties .ss-tti-toolbar",
-			".ss-properties .ss-tts-toolbar",
-			".ss-properties .ss-tti-prompt-section",
-			".ss-properties .ss-tti-dimensions-section",
-			".ss-properties .ss-tti-visual-section"
-		].forEach(selector => expect(coarse(selector)).toMatchObject({ "flex-direction": "column", "align-items": "stretch" }));
+	it("lays the SVG and generated bars out as one column of open sections with 44px targets, a voice list shorter than the phone sheet, and no label that is only an icon", () => {
+		[".ss-properties .ss-tti-toolbar", ".ss-properties .ss-tts-toolbar"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ "flex-direction": "column", "align-items": "stretch" })
+		);
 		expect(coarse(".ss-properties .ss-toolbar > .ss-media-toolbar-dropdown")).toMatchObject({ "flex-basis": "100%", "min-width": "0" });
-		[
-			".ss-properties .ss-tti-dim-icon",
-			".ss-properties .ss-tti-dim-separator",
-			".ss-properties .ss-tti-prompt-btn",
-			".ss-properties .ss-tts-text-btn"
-		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
+		[".ss-properties .ss-tti-dim-icon", ".ss-properties .ss-tti-dim-separator"].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
 		expect(coarse(".ss-properties .ss-scrollable-list")["max-height"]).toBe("max(20vh, 168px)");
 		expect(coarse(".ss-properties .ss-tts-voice-popup .ss-media-toolbar-popup-header")["padding"]).toBe("0");
 		[".ss-properties .ss-media-toolbar-popup-item", ".ss-properties .ss-scrollable-list-item"].forEach(selector =>
@@ -508,20 +526,25 @@ describe("properties sheet and pane", () => {
 			".ss-properties .ss-generate-toolbar :focus-visible"
 		].forEach(selector => expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" }));
 		[
-			".ss-properties .ss-tti-prompt-hint",
 			".ss-properties .ss-tti-dim-description",
 			".ss-properties .ss-media-toolbar-popup-item-sublabel",
 			".ss-properties .ss-scrollable-list-group-header",
-			".ss-properties .ss-scrollable-list-group-detail",
-			".ss-properties .ss-tti-prompt-textarea::placeholder",
-			".ss-properties .ss-tts-textarea::placeholder"
+			".ss-properties .ss-scrollable-list-group-detail"
 		].forEach(selector => expect(coarse(selector)["color"]).toBe("rgba(255, 255, 255, 0.6)"));
 	});
 
-	it("gives the launcher, the pane's tabs and Done 44px targets", () => {
-		expect(coarse(".ss-properties-launcher .ss-toolbar-mode-btn")).toMatchObject({ width: "44px", height: "44px" });
-		expect(coarse(".ss-properties-header .ss-toolbar-mode-btn")).toMatchObject({ width: "44px", height: "44px" });
-		expect(coarse(".ss-properties-open")).toMatchObject({ height: "44px" });
+	it("gives each tool a labelled column no narrower than a finger, as the action bar's, and Done a 44px target", () => {
+		expect(coarse(".ss-properties-tool")).toMatchObject({
+			flex: "1 0 44px",
+			"flex-direction": "column",
+			"min-width": "44px",
+			"max-width": "64px",
+			height: "52px"
+		});
+		expect(coarse(".ss-properties-tool span")).toMatchObject({ "font-size": "10px", "white-space": "nowrap" });
+		expect(coarse('.ss-properties-tools[data-generating] [data-tool="prompt"]')).toEqual({
+			animation: "ss-generate-pulse 1.4s ease-in-out infinite"
+		});
 		expect(coarse(".ss-properties-done")).toMatchObject({ "min-width": "44px", height: "44px" });
 	});
 
@@ -547,10 +570,6 @@ describe("properties sheet and pane", () => {
 		});
 		expect(coarse('.ss-properties[data-position="bottom"] .ss-properties-title')["flex-basis"]).toBe("0");
 		expect(coarse(".ss-properties-actions")["margin-left"]).toBe("auto");
-	});
-
-	it("hides the pane's tabs while it holds nothing of the selection's, over the toggle's own display", () => {
-		expect(coarse(".ss-properties-header .ss-toolbar-mode-toggle[hidden]")["display"]).toBe("none");
 	});
 
 	it("gives the canvas settings 44px targets, styled only where the primary pointer is coarse", () => {

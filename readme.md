@@ -306,9 +306,9 @@ On a touch screen the canvas refits itself when the screen rotates or folds, and
 
 On a touch screen the canvas tools and the zoom buttons form one strip along the bottom edge of the canvas, or down its right edge on a landscape phone. Buttons from `registerButton` go into a More menu on that strip.
 
-On a phone, a Properties button at the top of the canvas opens a selected clip's timing and position in a sheet along the bottom of the screen, or down the canvas's right edge while the phone is landscape. The bottom sheet is `position: fixed` inside the `data-shotstack-studio` element, so an ancestor with a transform, filter or other containing-block property docks it to that ancestor instead of the screen.
+On a phone, a row of the selected clip's tools sits at the top of the canvas, and a tool opens its properties in a sheet along the bottom of the screen, or down the canvas's right edge while the phone is landscape. The bottom sheet is `position: fixed` inside the `data-shotstack-studio` element, so an ancestor with a transform, filter or other containing-block property docks it to that ancestor instead of the screen.
 
-On a tablet, a pane stays docked inside the canvas's right edge. It shows the same properties while a clip is in clip mode, and otherwise the edit's size, background and frame rate, which then leave the canvas strip. An edit shown at fit refits into the space beside the pane, and a zoom the user chose is kept.
+On a tablet, a pane stays docked inside the canvas's right edge. It shows the selected clip's tools and properties, and with nothing selected the edit's size, background and frame rate, which then leave the canvas strip. An edit shown at fit refits into the space beside the pane, and a zoom the user chose is kept.
 
 ### UIController
 

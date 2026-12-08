@@ -786,7 +786,6 @@ export class TextToolbar extends BaseToolbar {
 		// Sync composite panels
 		this.transitionPanel?.setFromClip(clip?.transition as { in?: string; out?: string } | undefined);
 		this.effectPanel?.setFromClip((clip?.effect as string) ?? "");
-		this.leadInPanel(this.textEditPopup?.parentElement);
 		this.syncSectionLabels();
 	}
 

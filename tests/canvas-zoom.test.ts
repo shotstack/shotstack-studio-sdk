@@ -122,10 +122,13 @@ describe("Ctrl+wheel zoom", () => {
 		expect(event.preventDefault).toHaveBeenCalled();
 	});
 
-	it("leaves the wheel to the properties sheet, which scrolls", () => {
+	it.each([
+		["the properties sheet", "ss-properties"],
+		["the tool row, which sits outside the sheet on phones", "ss-properties-launcher"]
+	])("leaves the wheel to %s, which scrolls", (_name, className) => {
 		const { canvas, read } = canvasAt({ zoom: 1.5, x: 100, y: 50 });
 		const field = document.createElement("div").appendChild(document.createElement("div"));
-		field.parentElement!.className = "ss-properties";
+		field.parentElement!.className = className;
 
 		const event = wheel(canvas, { deltaY: 30, target: field });
 

@@ -272,7 +272,7 @@ export class GenerateToolbar extends BaseToolbar {
 		this.showModels(false);
 	}
 
-	private showModels(open: boolean): void {
+	showModels(open: boolean): void {
 		this.modelPopup?.classList.toggle("visible", open);
 		if (this.inPanel) this.modelBtn?.setAttribute("aria-expanded", String(open));
 		else this.modelBtn?.removeAttribute("aria-expanded");

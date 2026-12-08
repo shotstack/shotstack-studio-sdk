@@ -2,7 +2,7 @@ import { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
-import { canCarryPrompt, isAiAsset, isPendingAiAsset } from "@core/shared/ai-asset-utils";
+import { canCarryPrompt, isAiAsset, isPendingAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import type * as pixi from "pixi.js";
 
@@ -15,7 +15,7 @@ import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
 import { isEditable } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
-import { PropertiesPanel, type PropertiesLayout } from "./properties-panel";
+import { PropertiesPanel, type PropertiesLayout, type PropertiesTool } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
 import { SelectionHandles } from "./selection-handles";
@@ -33,21 +33,62 @@ const TOOLBAR_MIN_Y = 80; // Minimum Y to avoid overlapping with top navigation
 /** Which pane the top toolbar shows. */
 type ToolbarMode = "asset" | "clip" | "generate";
 
-/** The clip and generate modes and the asset types whose bars move into the properties panel on touch screens. */
-const PANEL_HOSTED = new Set<string>([
-	"clip",
-	"generate",
-	"video",
-	"image",
-	"audio",
-	"image-to-video",
-	"text",
-	"rich-text",
-	"rich-caption",
-	"svg",
-	"text-to-image",
-	"text-to-speech"
-]);
+/** The controls each tool shows in the panel, as selectors. A bare name is a data-action. */
+const TOOL_HOOKS: Record<PropertiesTool, string[]> = {
+	prompt: [".ss-generate-toolbar", "width", "height", "voice"],
+	edit: ["text-edit-toggle"],
+	style: [
+		"size-down",
+		"bold",
+		"weight-toggle",
+		"font-toggle",
+		"font-color-toggle",
+		"spacing-toggle",
+		"align-cycle",
+		"vertical-align-cycle",
+		"transform",
+		"underline",
+		"linethrough",
+		"background-toggle",
+		"stroke-toggle",
+		"style-toggle",
+		"[data-fill-color]",
+		"[data-corner-radius-input]",
+		'.ss-svg-toolbar [data-action="opacity"]'
+	],
+	volume: ["volume"],
+	fade: ["audio-fade"],
+	duck: ["duck"],
+	fit: ["fit", "advanced", '.ss-media-toolbar [data-action="opacity"]', '.ss-tti-toolbar [data-action="opacity"]'],
+	animate: ["transition-toggle", "effect-toggle", "animation-toggle", "caption-word-anim-toggle", "active-word-toggle", "transition", "effect"],
+	source: ["caption-source-toggle"],
+	position: ["[data-transform-mount]", "scale"],
+	timing: ["[data-start-mount]", "[data-length-mount]", "speed"]
+};
+
+/** The deprecated types' own prompt fields, which the generate bar's prompt stands in for. Both write the same property. */
+const NEVER_SHOWN = ['.ss-tti-toolbar [data-action="prompt"]', '.ss-tts-toolbar [data-action="text"]'];
+
+/** What a hook hides with it: the section around it, or the hook itself. */
+const SECTION =
+	".ss-toolbar-dropdown, .ss-media-toolbar-dropdown, .ss-toolbar-group, .ss-toolbar-color-wrap, .ss-toolbar-slider-group--inline, .ss-clip-toolbar-section";
+
+const IMAGE_TOOLS: PropertiesTool[] = ["fit", "animate", "position", "timing"];
+const TEXT_TOOLS: PropertiesTool[] = ["edit", "style", "animate", "position", "timing"];
+
+/** Each asset type's own tools, in order. Prompt leads where the clip can be generated. */
+const TOOL_ROWS: Record<string, PropertiesTool[]> = {
+	video: ["volume", "fit", "animate", "position", "timing"],
+	image: IMAGE_TOOLS,
+	"image-to-video": IMAGE_TOOLS,
+	"text-to-image": IMAGE_TOOLS,
+	audio: ["volume", "fade", "duck", "timing"],
+	"text-to-speech": ["volume", "fade", "timing"],
+	text: TEXT_TOOLS,
+	"rich-text": TEXT_TOOLS,
+	"rich-caption": ["style", "animate", "source", "position", "timing"],
+	svg: ["style", "animate", "position", "timing"]
+};
 
 /** The stage edge each canvas toolbar layout sits along, which the edit has to stay clear of */
 const STRIP_EDGE = { sidebar: null, strip: "bottom", "strip-vertical": "right" } as const;
@@ -161,6 +202,10 @@ export class UIController {
 	private tapEcho: AbortController | null = null;
 	private canvasSettings: CanvasSettings | null = null;
 	private toolbarMode: ToolbarMode = "asset";
+	// The tool last picked on a touch screen, which outlasts a clip whose row lacks it
+	private tool: PropertiesTool | null = null;
+	// A clip still to generate opens on Prompt, and a double tap on its target, until the next selection or a tool picked from the row
+	private selectionTool: PropertiesTool | null = null;
 	private generationListeners: Array<() => void> = [];
 	private currentAssetType: string | null = null;
 	private currentTrackIndex = -1;
@@ -308,7 +353,14 @@ export class UIController {
 
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
-		this.panel = new PropertiesPanel(this.edit, docked => this.canvas?.setStageInset(docked));
+		this.panel = new PropertiesPanel(
+			this.edit,
+			docked => this.canvas?.setStageInset(docked),
+			tool => {
+				this.tool = tool;
+				this.showTool(null);
+			}
+		);
 	}
 
 	// ─── Public API ─────────────────────────────────────────────────────────────
@@ -554,32 +606,70 @@ export class UIController {
 			root.prepend(...bars);
 			panel.setLayout(null);
 		}
-		// A newly attached launcher's tabs need the selected clip's state; with no selection, selecting syncs them
-		if (this.hasVisibleToolbar()) this.syncGenerateSegments();
 		this.updateToolbarVisibility();
 	}
 
 	/** The hosted bars' containers, the clip bar first. Video and image share one bar. */
 	private hostedBars(): HTMLElement[] {
-		const modeBars: Record<string, BaseToolbar | null> = { clip: this.clipToolbar, generate: this.generateToolbar };
-		const bars = new Set([...PANEL_HOSTED].map(type => modeBars[type] ?? this.toolbars.get(type)));
+		const bars = new Set([this.clipToolbar, this.generateToolbar, ...Object.keys(TOOL_ROWS).map(type => this.toolbars.get(type))]);
 		return [...bars].flatMap(bar => (bar instanceof BaseToolbar && bar.getContainer()) || []);
 	}
 
-	/** The launcher stands in for a hosted toolbar. With nothing hosted the sheet closes, and the docked pane shows the edit's settings in the strip's place. */
+	/** The selected clip's tools stand in for the hosted toolbars. With no clip the sheet closes, and the docked pane shows the edit's settings in the strip's place. */
 	private syncLauncher(): void {
-		if (!this.panel) return;
-		const mode = this.hasVisibleToolbar() ? this.effectiveMode() : null;
-		const hosted = PANEL_HOSTED.has((mode === "asset" ? this.currentAssetType : mode) ?? "");
-		this.panel.setHosted(hosted);
-		const settings = this.panel.isOpen && !hosted;
+		const { panel } = this;
+		if (!panel) return;
+		const row = this.toolRow();
+		panel.setHosted(row.length > 0);
+		panel.setTools(row, this.currentTool(row));
+		const settings = panel.isOpen && row.length === 0;
 		this.canvasSettings?.element.toggleAttribute("hidden", !settings);
 		this.canvasToolbar?.setSettingsHidden(settings);
-		let title = "Asset properties";
-		if (settings) title = "Canvas settings";
-		else if (mode === "clip") title = "Clip timing and position";
-		else if (mode === "generate") title = "Generate";
-		this.panel.setTitle(title);
+	}
+
+	private toolRow(): PropertiesTool[] {
+		if (!this.hasVisibleToolbar()) return [];
+		const own = TOOL_ROWS[this.currentAssetType ?? ""] ?? ["position", "timing"];
+		return this.isGenerateModeAvailable() ? ["prompt", ...own] : own;
+	}
+
+	/** The tool picked last while this row has it, as `effectiveMode` keeps generate. */
+	private currentTool(row: PropertiesTool[]): PropertiesTool | null {
+		if (this.selectionTool && row.includes(this.selectionTool)) return this.selectionTool;
+		return this.tool && row.includes(this.tool) ? this.tool : this.defaultTool(row);
+	}
+
+	private defaultTool(row: PropertiesTool[]): PropertiesTool | null {
+		const asset = this.edit.getResolvedClip(this.currentTrackIndex, this.currentClipIndex)?.asset;
+		const prompt: unknown = asset && Reflect.get(asset, promptProperty(asset));
+		if (row[0] === "prompt" && typeof prompt === "string" && prompt.trim()) return "prompt";
+		return row.find(tool => tool !== "prompt") ?? null;
+	}
+
+	private isHosting(): boolean {
+		const bar = this.clipToolbar?.getContainer();
+		return !!bar && !!this.panel?.body.contains(bar);
+	}
+
+	/** Leaves the bars showing, so text still waiting to apply and a font search outlast the switch. */
+	private showTool(selectionTool: PropertiesTool | null): void {
+		this.selectionTool = selectionTool;
+		this.generateToolbar?.showModels(false);
+		this.syncLauncher();
+		this.applyTool();
+	}
+
+	private applyTool(): void {
+		this.hostedBars().forEach(bar => [bar, ...bar.querySelectorAll("[data-ss-off]")].forEach(el => el.removeAttribute("data-ss-off")));
+		const body = this.panel?.body;
+		if (!body || !this.isHosting()) return;
+		const sections = (hooks: string[]): Element[] =>
+			hooks.flatMap(hook =>
+				[...body.querySelectorAll(/^[a-z-]+$/.test(hook) ? `[data-action="${hook}"]` : hook)].map(el => el.closest(SECTION) ?? el)
+			);
+		const tool = this.currentTool(this.toolRow());
+		const shown = new Set(tool ? sections(TOOL_HOOKS[tool]) : []);
+		sections([...Object.values(TOOL_HOOKS).flat(), ...NEVER_SHOWN]).forEach(section => section.toggleAttribute("data-ss-off", !shown.has(section)));
 	}
 
 	private syncHostButtons(): void {
@@ -835,17 +925,19 @@ export class UIController {
 		this.syncLauncher();
 
 		// No selection = nothing to show
-		if (this.currentTrackIndex < 0 || this.currentClipIndex < 0) return;
-
-		const mode = this.effectiveMode();
-		if (mode === "generate") {
-			this.generateToolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
-		} else if (mode === "clip") {
-			this.clipToolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
-		} else if (this.currentAssetType) {
-			const toolbar = this.toolbars.get(this.currentAssetType);
-			toolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
+		if (this.currentTrackIndex < 0 || this.currentClipIndex < 0) {
+			this.applyTool();
+			return;
 		}
+
+		// The panel holds all of the clip's bars, and its tool picks the sections that show
+		const hosting = this.isHosting();
+		const mode = this.effectiveMode();
+		const show = (toolbar: UIRegistration | null | undefined): void => toolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
+		if (hosting ? this.isGenerateModeAvailable() : mode === "generate") show(this.generateToolbar);
+		if (hosting || mode === "clip") show(this.clipToolbar);
+		if ((hosting || mode === "asset") && this.currentAssetType) show(this.toolbars.get(this.currentAssetType));
+		this.applyTool();
 	}
 
 	private isGenerateModeAvailable(): boolean {
@@ -876,6 +968,7 @@ export class UIController {
 				if (btn.dataset["mode"] === "generate") btn.classList.toggle("is-generating", generating);
 			});
 		});
+		this.panel?.tools.toggleAttribute("data-generating", generating);
 	}
 
 	/**
@@ -914,8 +1007,6 @@ export class UIController {
 		const mode = btn?.dataset["mode"] as ToolbarMode | undefined;
 		if (mode) {
 			this.setToolbarMode(mode);
-			// A launcher tab picks the closed sheet's content, so it opens the sheet unless that content isn't hosted
-			if (this.panel && !this.panel.launcher.hidden && this.panel.launcher.contains(btn)) this.panel.open();
 		}
 	};
 
@@ -930,7 +1021,9 @@ export class UIController {
 
 		// A prompt-bearing clip with no output yet opens on generate: until it has been
 		// generated there is nothing for the other modes to act on.
-		if (isPendingAiAsset(clip?.asset)) {
+		const pending = isPendingAiAsset(clip?.asset);
+		this.selectionTool = pending ? "prompt" : null;
+		if (pending) {
 			this.setToolbarMode("generate");
 			return;
 		}
@@ -951,21 +1044,15 @@ export class UIController {
 		this.syncLauncher();
 	};
 
-	/** Switches the tab before the bars hear the double tap, so a text bar finds its field showing and focuses it. */
+	/** Picks the tool before the bars hear the double tap, so a text bar finds its field showing and focuses it. */
 	private onClipDoubleClicked = (): void => {
 		const { panel } = this;
 		// Desktop never attaches the panel and keeps its double click
 		if (!panel?.element.isConnected) return;
-		const mode = this.effectiveMode() === "generate" ? "generate" : this.doubleTapMode();
-		if (this.effectiveMode() !== mode) this.setToolbarMode(mode);
+		this.showTool(this.defaultTool(this.toolRow()));
 		panel.open();
 		this.swallowTapEcho();
 	};
-
-	/** The clip's own properties, or its timing for a type with no bar of its own. */
-	private doubleTapMode(): ToolbarMode {
-		return PANEL_HOSTED.has(this.currentAssetType ?? "") ? "asset" : "clip";
-	}
 
 	/** The tap's compatibility mousedown, click and dblclick follow the double tap, and would blur what it focused or press or edit what the sheet now covers. */
 	private swallowTapEcho(): void {
