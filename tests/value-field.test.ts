@@ -56,7 +56,7 @@ describe("ValueField", () => {
 	const step = (dir: -1 | 1): HTMLButtonElement => host.querySelector(`.ss-step-btn[data-step="${dir}"]`) as HTMLButtonElement;
 
 	// jsdom has no PointerEvent, so a MouseEvent carries the pointer id the handlers read.
-	function pointer(kind: "pointerdown" | "pointerup" | "pointercancel" | "lostpointercapture", id = 1): void {
+	function pointer(kind: "pointerdown" | "pointerup" | "pointercancel", id = 1): void {
 		const event = new MouseEvent(kind, { bubbles: true });
 		Object.assign(event, { pointerId: id });
 		range().dispatchEvent(event);
@@ -217,13 +217,13 @@ describe("ValueField", () => {
 		expect(onCommit).toHaveBeenCalledTimes(1);
 	});
 
-	it("takes pointer capture on press so the release always arrives", () => {
+	it("leaves the pointer uncaptured on press, so WebKit's thumb keeps following it", () => {
 		const capture = jest.fn();
 		range().setPointerCapture = capture;
 
 		pointer("pointerdown", 7);
 
-		expect(capture).toHaveBeenCalledWith(7);
+		expect(capture).not.toHaveBeenCalled();
 	});
 
 	it("commits a drag once on pointerup, without a change event, and ignores a change that follows", () => {
@@ -236,7 +236,6 @@ describe("ValueField", () => {
 		expect(onCommit).toHaveBeenCalledWith(140);
 
 		range().dispatchEvent(new Event("change", { bubbles: true }));
-		pointer("lostpointercapture");
 		expect(onCommit).toHaveBeenCalledTimes(1);
 	});
 
@@ -248,15 +247,6 @@ describe("ValueField", () => {
 		expect(onCommit).not.toHaveBeenCalled();
 		expect(onCancel).toHaveBeenCalledTimes(1);
 		expect(text().value).toBe("100%");
-	});
-
-	it("ends a drag released outside the range", () => {
-		pointer("pointerdown");
-		slide(150);
-		pointer("lostpointercapture");
-
-		expect(onCommit).toHaveBeenCalledTimes(1);
-		expect(onCommit).toHaveBeenCalledWith(150);
 	});
 
 	it("starts the next drag cleanly after one has ended", () => {
