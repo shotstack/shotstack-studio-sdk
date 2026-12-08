@@ -854,29 +854,6 @@ describe("MediaToolbar", () => {
 		});
 	});
 
-	describe("scale", () => {
-		beforeEach(() => {
-			setupMockClip(mockEdit, "video");
-		});
-
-		it("scale slider calls updateClip", () => {
-			toolbar.mount(container);
-			toolbar.show(0, 0);
-
-			// Open scale popup
-			const scaleBtn = container.querySelector('[data-action="scale"]');
-			simulateClick(scaleBtn);
-
-			const slider = container.querySelector("[data-scale-slider]") as HTMLInputElement;
-			if (slider) {
-				simulateInput(slider, 150);
-
-				// Scale is at clip level, not nested in asset
-				expect(mockEdit.updateClip).toHaveBeenCalledWith(0, 0, expect.objectContaining({ scale: 1.5 }));
-			}
-		});
-	});
-
 	describe("volume", () => {
 		beforeEach(() => {
 			setupMockClip(mockEdit, "video");

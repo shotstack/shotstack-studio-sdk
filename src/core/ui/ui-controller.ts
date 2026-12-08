@@ -62,7 +62,7 @@ const TOOL_HOOKS: Record<PropertiesTool, string[]> = {
 	fit: ["fit", "advanced", '.ss-media-toolbar [data-action="opacity"]', '.ss-tti-toolbar [data-action="opacity"]'],
 	animate: ["transition-toggle", "effect-toggle", "animation-toggle", "caption-word-anim-toggle", "active-word-toggle", "transition", "effect"],
 	source: ["caption-source-toggle"],
-	position: ["[data-transform-mount]", "scale"],
+	position: ["[data-transform-mount]"],
 	timing: ["[data-start-mount]", "[data-length-mount]", "speed"]
 };
 
