@@ -13,7 +13,7 @@ import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
 import { isEditable } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
-import { PropertiesPanel } from "./properties-panel";
+import { PropertiesPanel, type PropertiesLayout } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
 import { SelectionHandles } from "./selection-handles";
@@ -156,6 +156,7 @@ export class UIController {
 	private canvasToolbar: CanvasToolbar | null = null;
 	private zoomControls: CanvasZoomControls | null = null;
 	private layout: CanvasToolbarLayout = "sidebar";
+	private layoutWidth = 0;
 	private stopWatchingLayout: Array<() => void> = [];
 
 	// Track auto-calculated positions for sidebar offset computation
@@ -285,7 +286,7 @@ export class UIController {
 
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
-		this.panel = new PropertiesPanel();
+		this.panel = new PropertiesPanel(docked => this.canvas?.setStageInset(docked));
 		this.panel.setTitle("Clip timing and position");
 	}
 
@@ -454,6 +455,8 @@ export class UIController {
 		// Some WebViews shrink the layout viewport for the keyboard, which can turn a portrait phone landscape
 		const sync = (focused: EventTarget | null): void => {
 			if (!isEditable(focused)) this.syncCanvasLayout(root, landscape.matches);
+			// A keyboard changes only the height. A turn or a fold changes the width too, and docking moves no node, so typing goes on.
+			else if (root.getBoundingClientRect().width !== this.layoutWidth) this.syncPanel(root, this.panelLayout(landscape.matches), true);
 		};
 		const onChange = (): void => sync(document.activeElement);
 		const onFocusOut = (e: FocusEvent): void => sync(e.relatedTarget ?? document.activeElement);
@@ -473,7 +476,7 @@ export class UIController {
 	private syncCanvasLayout(root: HTMLElement, landscape: boolean): void {
 		const { canvasToolbar } = this;
 		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
-		this.syncPanel(root, tier === "compact");
+		this.syncPanel(root, this.panelLayout(landscape));
 		let layout: CanvasToolbarLayout = "strip";
 		if (tier === "desktop") layout = "sidebar";
 		else if (tier === "compact" && landscape) layout = "strip-vertical";
@@ -486,14 +489,29 @@ export class UIController {
 		this.updateToolbarPositions();
 	}
 
-	/** Moves the hosted toolbars only when the tier crosses into or out of compact, because a move blurs a focused field. */
-	private syncPanel(root: HTMLElement, compact: boolean): void {
+	/** Tablets keep a pane docked to the side; a phone docks its sheet to the side while wider than tall. */
+	private panelLayout(landscape: boolean): PropertiesLayout | null {
+		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
+		if (tier === "desktop") return null;
+		return { position: tier === "touch-wide" || landscape ? "side" : "bottom", persistent: tier === "touch-wide" };
+	}
+
+	/** Moves the hosted toolbars only when the panel comes or goes, because a move blurs a focused field, so while held only the layout follows. */
+	private syncPanel(root: HTMLElement, layout: PropertiesLayout | null, held = false): void {
 		const { panel } = this;
 		const clipBar = this.clipToolbar?.getContainer();
-		if (!panel || !clipBar || compact === panel.body.contains(clipBar)) return;
+		if (!panel || !clipBar) return;
+		this.layoutWidth = root.getBoundingClientRect().width;
+		const hosting = panel.body.contains(clipBar);
+		if (!!layout === hosting) {
+			if (layout) panel.setLayout(layout);
+			this.syncLauncher();
+			return;
+		}
+		if (held) return;
 
-		if (compact) {
-			panel.setLayout({ position: "bottom", persistent: false });
+		if (layout) {
+			panel.setLayout(layout);
 			panel.body.append(clipBar);
 		} else {
 			root.prepend(clipBar);
@@ -508,9 +526,7 @@ export class UIController {
 	private syncLauncher(): void {
 		if (!this.panel) return;
 		const mode = this.hasVisibleToolbar() ? this.effectiveMode() : null;
-		const hosted = PANEL_HOSTED.has((mode === "asset" ? this.currentAssetType : mode) ?? "");
-		this.panel.launcher.hidden = !hosted;
-		if (!hosted) this.panel.close();
+		this.panel.setHosted(PANEL_HOSTED.has((mode === "asset" ? this.currentAssetType : mode) ?? ""));
 	}
 
 	private syncHostButtons(): void {

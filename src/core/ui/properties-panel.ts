@@ -10,31 +10,35 @@ export class PropertiesPanel {
 	readonly element = document.createElement("div");
 	readonly body = document.createElement("div");
 	readonly launcher = document.createElement("div");
+	private readonly header = document.createElement("div");
 	private readonly title = document.createElement("span");
+	private readonly done = document.createElement("button");
+	private readonly modeToggle: HTMLElement;
 	private readonly openButton: HTMLButtonElement;
 	private root: HTMLElement | null = null;
+	private persistent = false;
 
-	constructor() {
+	/** `onDock` hears whether the panel is showing docked to the side, which takes room from the stage. */
+	constructor(private readonly onDock: (docked: boolean) => void) {
 		this.element.className = "ss-properties";
 		this.element.setAttribute("role", "region");
 		this.element.tabIndex = -1;
 		this.element.hidden = true;
 
-		const header = document.createElement("div");
-		header.className = "ss-properties-header";
+		this.header.className = "ss-properties-header";
 		this.title.className = "ss-properties-title";
-		const done = document.createElement("button");
-		done.type = "button";
-		done.className = "ss-properties-done";
-		done.textContent = "Done";
-		done.addEventListener("click", () => this.close());
-		header.append(this.title, done);
+		this.done.type = "button";
+		this.done.className = "ss-properties-done";
+		this.done.textContent = "Done";
+		this.done.addEventListener("click", () => this.close());
+		this.header.append(this.title, this.done);
 		this.body.className = "ss-properties-body";
-		this.element.append(header, this.body);
+		this.element.append(this.header, this.body);
 
 		this.launcher.className = "ss-properties-launcher";
 		this.launcher.hidden = true;
 		this.launcher.innerHTML = `${MODE_TOGGLE}<button type="button" class="ss-properties-open" aria-expanded="false">Properties</button>`;
+		this.modeToggle = this.launcher.querySelector(".ss-toolbar-mode-toggle")!;
 		this.openButton = this.launcher.querySelector(".ss-properties-open")!;
 		this.openButton.addEventListener("click", () => (this.isOpen ? this.close() : this.open()));
 	}
@@ -54,10 +58,24 @@ export class PropertiesPanel {
 			this.launcher.remove();
 			return;
 		}
+		this.persistent = layout.persistent;
 		this.element.dataset["position"] = layout.position;
+		// A persistent pane shows whenever it has content, so it has no launcher and nothing to close
+		const tabsHost = layout.persistent ? this.header : this.launcher;
+		if (this.modeToggle.parentElement !== tabsHost) tabsHost.prepend(this.modeToggle);
+		this.title.hidden = layout.persistent;
+		this.done.hidden = layout.persistent;
 		if (!this.element.isConnected) this.root?.append(this.element);
 		if (layout.persistent) this.launcher.remove();
 		else if (!this.launcher.isConnected) this.root?.append(this.launcher);
+		this.syncDock();
+	}
+
+	/** Whether a selected clip's active content is hosted here. Without any the panel closes; a persistent pane shows with it. */
+	setHosted(hosted: boolean): void {
+		this.launcher.hidden = !hosted;
+		if (!hosted) this.close();
+		else if (this.persistent) this.open();
 	}
 
 	open(): void {
@@ -65,8 +83,9 @@ export class PropertiesPanel {
 		this.element.hidden = false;
 		this.openButton.setAttribute("aria-expanded", "true");
 		document.addEventListener("keydown", this.onKeyDown);
-		// The region, not a field, so a phone raises no keyboard
-		this.element.focus({ preventScroll: true });
+		// The region, not a field, so a phone raises no keyboard. A persistent pane opens with a selection, not a tap, so focus stays put.
+		if (!this.persistent) this.element.focus({ preventScroll: true });
+		this.syncDock();
 	}
 
 	close(): void {
@@ -76,6 +95,7 @@ export class PropertiesPanel {
 		this.openButton.setAttribute("aria-expanded", "false");
 		document.removeEventListener("keydown", this.onKeyDown);
 		if (hadFocus) this.openButton.focus({ preventScroll: true });
+		this.syncDock();
 	}
 
 	setTitle(title: string): void {
@@ -88,8 +108,12 @@ export class PropertiesPanel {
 		this.root = null;
 	}
 
+	private syncDock(): void {
+		this.onDock(this.isOpen && this.element.dataset["position"] === "side");
+	}
+
 	// A field takes Esc to revert what was typed, and that Esc must not close the sheet too
 	private readonly onKeyDown = (e: KeyboardEvent): void => {
-		if (e.key === "Escape" && !e.defaultPrevented) this.close();
+		if (e.key === "Escape" && !e.defaultPrevented && !this.persistent) this.close();
 	};
 }

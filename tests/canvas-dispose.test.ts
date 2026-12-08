@@ -352,6 +352,83 @@ describe("Canvas dispose", () => {
 			canvas.dispose();
 		});
 
+		describe("with a pane docked over the right edge", () => {
+			const root = (): HTMLElement => document.querySelector<HTMLElement>("[data-shotstack-studio]")!;
+			const inset = (): string => root().style.getPropertyValue("--ss-stage-inset");
+
+			it.each([
+				[1180, 370],
+				[820, 296]
+			])("narrows the stage of a %i px root by %i px and fits the edit in what is left", async (width, right) => {
+				size = { width, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+
+				canvas.setStageInset(true);
+
+				expect(renderer).toHaveBeenLastCalledWith(width - right, 820);
+				expect((canvas.application.stage.hitArea as pixi.Rectangle).width).toBe(width - right);
+				expect(canvas.getZoom()).toBeCloseTo(fitZoom(width - right, 820));
+				expect(inset()).toBe(`${right}px`);
+				canvas.dispose();
+			});
+
+			it("follows the root's width with no other event, leaves the view alone while the root keeps its size, and clears the property on dispose", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+				canvas.setStageInset(true);
+				renderer.mockClear();
+
+				fire();
+				frame();
+				expect(renderer).not.toHaveBeenCalled();
+
+				size = { width: 820, height: 820 };
+				fire();
+				frame();
+
+				expect(inset()).toBe("296px");
+				expect(renderer).toHaveBeenLastCalledWith(524, 820);
+				canvas.resize();
+				expect(renderer).toHaveBeenLastCalledWith(524, 820);
+
+				canvas.dispose();
+				expect(inset()).toBe("");
+			});
+
+			it("gives the stage back and drops the property when the pane goes", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+				canvas.setStageInset(true);
+
+				canvas.setStageInset(false);
+
+				expect(renderer).toHaveBeenLastCalledWith(1180, 820);
+				expect(canvas.getZoom()).toBeCloseTo(fitZoom(1180, 820));
+				expect(inset()).toBe("");
+				canvas.dispose();
+			});
+
+			it("keeps a zoom and pan the user chose as the pane comes and goes", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+				const stage = canvas.getViewportContainer();
+				canvas.setZoom(1);
+				stage.position.set(40, 50);
+
+				canvas.setStageInset(true);
+				expect(renderer).toHaveBeenLastCalledWith(810, 820);
+				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
+
+				canvas.setStageInset(false);
+				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
+				canvas.dispose();
+			});
+		});
+
 		it("keeps the selection and the toolbar mode", async () => {
 			const edit = Object.assign(makeEdit(0), { selectClip: jest.fn(), clearSelection: jest.fn() });
 			const canvas = await load(true, edit);
