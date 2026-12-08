@@ -5,6 +5,7 @@ import { timeToViewX, viewXToTime } from "../../interaction/interaction-calculat
 export interface PlayheadOptions {
 	onSeek: (time: Seconds) => void;
 	getScrollX?: () => number;
+	getOrigin: () => number;
 }
 
 /** Playhead indicator with drag support */
@@ -57,7 +58,7 @@ export class PlayheadComponent {
 			// Get current scroll from callback or stored value
 			const scrollX = this.options.getScrollX?.() ?? this.currentScrollX;
 			const x = e.clientX - this.containerRect.left + scrollX;
-			const time = viewXToTime(x, this.pixelsPerSecond);
+			const time = viewXToTime(x, this.pixelsPerSecond, this.options.getOrigin());
 
 			// Update position immediately for smooth feedback
 			this.setPosition(time);
@@ -84,7 +85,7 @@ export class PlayheadComponent {
 		if (!this.needsUpdate) return;
 		this.needsUpdate = false;
 
-		const x = timeToViewX(this.currentTime, this.pixelsPerSecond);
+		const x = timeToViewX(this.currentTime, this.pixelsPerSecond, this.options.getOrigin());
 
 		this.element.style.setProperty("--playhead-time", String(this.currentTime));
 		this.element.style.left = `${x}px`;

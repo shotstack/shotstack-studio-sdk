@@ -4,7 +4,15 @@ import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { type Seconds, sec } from "@core/timing/types";
 import type { ResolvedClip, ResolvedTrack } from "@schemas";
 
-import type { TrackState, ClipState, ViewportState, PlaybackState, ClipVisualState, InteractionQuery } from "./timeline.types";
+import {
+	TIMELINE_PADDING,
+	type TrackState,
+	type ClipState,
+	type ViewportState,
+	type PlaybackState,
+	type ClipVisualState,
+	type InteractionQuery
+} from "./timeline.types";
 
 export class TimelineStateManager {
 	private viewport: ViewportState;
@@ -23,6 +31,7 @@ export class TimelineStateManager {
 			scrollX: 0,
 			scrollY: 0,
 			pixelsPerSecond: initialViewport.pixelsPerSecond ?? 50,
+			origin: initialViewport.origin ?? TIMELINE_PADDING,
 			width: initialViewport.width ?? 800,
 			height: initialViewport.height ?? 400
 		};

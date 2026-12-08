@@ -5,6 +5,7 @@ import { isTouchPointer, viewXToTime } from "../../interaction/interaction-calcu
 interface RulerOptions {
 	onSeek?: (time: Seconds) => void;
 	onWheel?: (e: WheelEvent) => void;
+	getOrigin?: () => number;
 }
 
 /** Time ruler component for the timeline */
@@ -52,7 +53,7 @@ export class RulerComponent {
 
 		const rect = this.element.getBoundingClientRect();
 		const x = e.clientX - rect.left + this.scrollX;
-		const time = viewXToTime(x, this.currentPixelsPerSecond);
+		const time = viewXToTime(x, this.currentPixelsPerSecond, this.options.getOrigin?.());
 
 		this.options.onSeek(time);
 	}

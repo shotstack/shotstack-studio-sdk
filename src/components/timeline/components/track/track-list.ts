@@ -1,5 +1,4 @@
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
-import { TIMELINE_PADDING } from "../../timeline.types";
 
 import { TrackComponent } from "./track-component";
 
@@ -156,7 +155,7 @@ export class TrackListComponent {
 		return this.trackComponents[trackIndex];
 	}
 
-	public findClipAtPosition(x: number, y: number, _trackHeight: number, pixelsPerSecond: number): ClipState | null {
+	public findClipAtPosition(x: number, y: number, _trackHeight: number, pixelsPerSecond: number, origin: number): ClipState | null {
 		const scrollY = this.element.scrollTop;
 		const relativeY = y + scrollY;
 
@@ -178,7 +177,7 @@ export class TrackListComponent {
 		}
 
 		const scrollX = this.element.scrollLeft;
-		const relativeX = x + scrollX - TIMELINE_PADDING;
+		const relativeX = x + scrollX - origin;
 
 		return this.trackComponents[trackIndex].getClipAtPosition(relativeX, pixelsPerSecond);
 	}
