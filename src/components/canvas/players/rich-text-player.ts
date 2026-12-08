@@ -135,7 +135,8 @@ export class RichTextPlayer extends Player {
 			width,
 			height,
 			font: richTextAsset.font ? { ...richTextAsset.font, family: resolvedFamily || "Open Sans", weight: fontWeight } : undefined,
-			stroke: richTextAsset.font?.stroke,
+			// font.stroke wins over the asset stroke, as in exported renders.
+			stroke: richTextAsset.font?.stroke ?? richTextAsset.stroke,
 			...(customFonts && { customFonts })
 		};
 	}
