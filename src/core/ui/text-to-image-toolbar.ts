@@ -251,10 +251,7 @@ export class TextToImageToolbar extends BaseToolbar {
 				clearTimeout(this.promptDebounceTimer);
 				this.promptDebounceTimer = null;
 			}
-			// A prompt still waiting to apply is newer than the clip's, and saves over it
-			const typed = this.promptDebounceTimer ? this.promptTextarea?.value : undefined;
 			this.syncState();
-			if (typed !== undefined && this.promptTextarea) this.promptTextarea.value = typed;
 		});
 	}
 
@@ -459,7 +456,6 @@ export class TextToImageToolbar extends BaseToolbar {
 
 			this.updateAssetProperty({ prompt: resolvedText });
 			this.updatePromptButtonText(rawText);
-			this.promptDebounceTimer = null;
 		}, PROMPT_DEBOUNCE_MS);
 	}
 

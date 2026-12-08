@@ -280,10 +280,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 				clearTimeout(this.textDebounceTimer);
 				this.textDebounceTimer = null;
 			}
-			// Text still waiting to apply is newer than the clip's, and saves over it
-			const typed = this.textDebounceTimer ? this.textArea?.value : undefined;
 			this.syncState();
-			if (typed !== undefined && this.textArea) this.textArea.value = typed;
 		});
 	}
 
@@ -456,7 +453,6 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		// Audio fade
 		this.audioFadeEffect = (asset.effect as "" | "fadeIn" | "fadeOut" | "fadeInFadeOut") || "";
 		this.updateAudioFadeUI();
-		this.leadInPanel(this.textPopup?.parentElement);
 		this.syncSectionLabels();
 	}
 
@@ -488,7 +484,6 @@ export class TextToSpeechToolbar extends BaseToolbar {
 			const text = this.textArea?.value ?? "";
 			this.updateTextPreview(text);
 			this.updateAssetProperty({ text });
-			this.textDebounceTimer = null;
 		}, TEXT_DEBOUNCE_MS);
 	}
 

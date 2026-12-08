@@ -95,7 +95,6 @@ export abstract class BaseToolbar {
 	protected dragResult: ToolbarDragHandle | null = null;
 	private deleteBtn: HTMLButtonElement | null = null;
 	private clipCountListener: (() => void) | null = null;
-	private leadHome: Comment | null = null;
 	private unsubPanelEdits: (() => void) | null = null;
 
 	constructor(edit: Edit) {
@@ -280,20 +279,6 @@ export abstract class BaseToolbar {
 				// A media trigger's title can carry a lock or blocker reason, so it names a section only when nothing else does
 				set(popup, "aria-label", inPanel && (label.getAttribute("aria-label") || label.dataset["tooltip"] || label.title));
 			}
-		}
-	}
-
-	/** @internal Leads the panel's long column with a section, and puts it back in its place outside; Tab follows the source, so the node moves. */
-	protected leadInPanel(section: Element | null | undefined): void {
-		const { container, inPanel } = this;
-		if (!section || !container || inPanel === Boolean(this.leadHome)) return;
-		if (inPanel) {
-			this.leadHome = document.createComment("");
-			section.replaceWith(this.leadHome);
-			container.prepend(section);
-		} else {
-			this.leadHome?.replaceWith(section);
-			this.leadHome = null;
 		}
 	}
 

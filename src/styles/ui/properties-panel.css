@@ -71,26 +71,30 @@
 		flex-basis: 0;
 	}
 
-	/* At the right of whichever row it lands on: beside the title or tabs, or under them where the side panel is too narrow */
+	/* At the right of whichever row it lands on: beside the title, or under it where the side panel is too narrow */
 	.ss-properties-actions {
 		display: flex;
 		gap: 4px;
 		margin-left: auto;
 	}
 
-	/* The action bar's labelled buttons, at Done's height */
-	.ss-properties-action {
+	.ss-properties-action,
+	.ss-properties-tool {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
 		gap: 2px;
 		min-width: 44px;
-		height: 44px;
 		padding: 0 2px;
 		border: none;
-		border-radius: 8px;
 		background: none;
+	}
+
+	/* The action bar's labelled buttons, at Done's height */
+	.ss-properties-action {
+		height: 44px;
+		border-radius: 8px;
 		color: inherit;
 		font: inherit;
 	}
@@ -167,16 +171,27 @@
 		-webkit-backdrop-filter: none;
 	}
 
-	/* The launcher or the pane's header carries the mode tabs, and the panel isn't dragged */
+	/* The tool row picks what shows, and the panel isn't dragged */
 	.ss-properties-body .ss-toolbar-mode-toggle,
 	.ss-properties-body .ss-toolbar-mode-divider,
 	.ss-properties-body .ss-toolbar-drag-handle {
 		display: none;
 	}
 
-	/* The toggle's own display would beat [hidden] */
-	.ss-properties-header .ss-toolbar-mode-toggle[hidden] {
-		display: none;
+	/* Over each section's own display */
+	.ss-properties [data-ss-off] {
+		display: none !important;
+	}
+
+	/* A wrapper whose sections are all off would still take a gap in its bar's column */
+	.ss-properties .ss-media-toolbar-visual:not(.hidden),
+	.ss-properties .ss-media-toolbar-volume:not(.hidden),
+	.ss-properties .ss-media-toolbar-speed:not(.hidden),
+	.ss-properties .ss-media-toolbar-audio:not(.hidden),
+	.ss-properties .ss-tti-prompt-section,
+	.ss-properties .ss-tti-dimensions-section,
+	.ss-properties .ss-tti-visual-section {
+		display: contents;
 	}
 
 	.ss-properties-launcher {
@@ -185,6 +200,8 @@
 		left: calc((100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2);
 		transform: translateX(-50%);
 		z-index: 10;
+		box-sizing: border-box;
+		max-width: calc(100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px) - 16px);
 		align-items: center;
 		gap: 4px;
 		padding: 4px;
@@ -200,24 +217,65 @@
 		display: flex;
 	}
 
-	.ss-properties-launcher .ss-toolbar-mode-btn,
-	.ss-properties-launcher .ss-toolbar-mode-indicator,
-	.ss-properties-header .ss-toolbar-mode-btn,
-	.ss-properties-header .ss-toolbar-mode-indicator {
-		width: 44px;
-		height: 44px;
+	/* The action bar's scroll: a row too long for the launcher or the pane slides sideways */
+	.ss-properties-tools {
+		display: flex;
+		gap: 4px;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
 	}
 
-	.ss-properties-open {
-		height: 44px;
-		padding: 0 14px;
-		border: none;
+	.ss-properties-tools::-webkit-scrollbar {
+		display: none;
+	}
+
+	.ss-properties-tools[hidden] {
+		display: none;
+	}
+
+	/* The pane's title names the tool under the row */
+	.ss-properties-header .ss-properties-tools {
+		flex: 1 0 100%;
+	}
+
+	/* The action bar's labelled columns */
+	.ss-properties-tool {
+		flex: 1 0 44px;
+		max-width: 64px;
+		height: 52px;
 		border-radius: 6px;
-		background: rgba(255, 255, 255, 0.08);
-		color: rgba(255, 255, 255, 0.95);
+		color: rgba(255, 255, 255, 0.6);
 		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-		font-size: 14px;
-		font-weight: 600;
+	}
+
+	.ss-properties-tool svg {
+		width: 18px;
+		height: 18px;
+		pointer-events: none;
+	}
+
+	.ss-properties-tool span {
+		font-size: 10px;
+		line-height: 1.15;
+		white-space: nowrap;
+	}
+
+	.ss-properties-tool[aria-current="true"] {
+		background: rgba(255, 255, 255, 0.1);
+		color: rgba(255, 255, 255, 0.95);
+	}
+
+	.ss-properties-tools[data-generating] [data-tool="prompt"] {
+		animation: ss-generate-pulse 1.4s ease-in-out infinite;
+	}
+
+	/* Sets Prompt apart from the clip's own tools */
+	.ss-properties-tools-divider {
+		flex: none;
+		width: 1px;
+		margin: 8px 2px;
+		background: rgba(255, 255, 255, 0.14);
 	}
 
 	/* The edit's settings, in a docked pane that holds nothing of the selection's */
@@ -327,25 +385,16 @@
 
 	/* A hosted media bar: one column of sections, each popup laid open under its trigger */
 	.ss-properties .ss-media-toolbar,
-	.ss-properties .ss-media-toolbar-visual,
-	.ss-properties .ss-media-toolbar-volume,
-	.ss-properties .ss-media-toolbar-speed,
-	.ss-properties .ss-media-toolbar-audio,
 	.ss-properties .ss-tti-toolbar,
-	.ss-properties .ss-tts-toolbar,
-	.ss-properties .ss-tti-prompt-section,
-	.ss-properties .ss-tti-dimensions-section,
-	.ss-properties .ss-tti-visual-section {
+	.ss-properties .ss-tts-toolbar {
 		flex-direction: column;
 		align-items: stretch;
 		gap: 16px;
 	}
 
-	/* The icon and × only joined width and height into one row. The prompt and speech fields show what their triggers preview. */
+	/* The icon and × only joined width and height into one row */
 	.ss-properties .ss-tti-dim-icon,
-	.ss-properties .ss-tti-dim-separator,
-	.ss-properties .ss-tti-prompt-btn,
-	.ss-properties .ss-tts-text-btn {
+	.ss-properties .ss-tti-dim-separator {
 		display: none;
 	}
 
@@ -359,13 +408,10 @@
 	}
 
 	/* Secondary text at its floating bar's alpha reads under 4.5:1 on the panel */
-	.ss-properties .ss-tti-prompt-hint,
 	.ss-properties .ss-tti-dim-description,
 	.ss-properties .ss-media-toolbar-popup-item-sublabel,
 	.ss-properties .ss-scrollable-list-group-header,
-	.ss-properties .ss-scrollable-list-group-detail,
-	.ss-properties .ss-tti-prompt-textarea::placeholder,
-	.ss-properties .ss-tts-textarea::placeholder {
+	.ss-properties .ss-scrollable-list-group-detail {
 		color: rgba(255, 255, 255, 0.6);
 	}
 
@@ -571,7 +617,8 @@
 		inset: -12px 0 -12px -8px;
 	}
 
-	/* Inset, because the scrolling pane body clips a ring that leaves a control's box */
+	/* Inset, because the scrolling pane body and tool row clip a ring that leaves a control's box */
+	.ss-properties-tool:focus-visible,
 	.ss-properties .ss-media-toolbar :focus-visible,
 	.ss-properties .ss-toolbar :focus-visible,
 	.ss-properties .ss-tti-toolbar :focus-visible,

@@ -1910,7 +1910,6 @@ export class RichTextToolbar extends BaseToolbar {
 		if (this.showMergeFields && this.mergeFieldManager?.hasLabels) {
 			this.mergeFieldManager.sync();
 		}
-		this.leadInPanel(this.textEditPopup?.parentElement);
 		this.syncSectionLabels();
 	}
 
