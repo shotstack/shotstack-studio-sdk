@@ -1005,6 +1005,47 @@ describe("Timeline action bar", () => {
 		expect(container.querySelectorAll(".ss-action-bar")).toHaveLength(1);
 	});
 
+	describe("action bar mark", () => {
+		const mark = (timeline: Timeline) => timeline.element.getAttribute("data-ss-action-bar");
+
+		it("says where the bar sits, through every tier change", async () => {
+			const { timeline } = await mount("compact");
+			expect(mark(timeline)).toBe("bottom");
+
+			setTier("touch-wide");
+			expect(mark(timeline)).toBe("toolbar");
+
+			setTier("desktop");
+			expect(mark(timeline)).toBeNull();
+
+			setTier("compact");
+			expect(mark(timeline)).toBe("bottom");
+		});
+
+		it("marks a desktop timeline only when the bar is always shown", async () => {
+			expect(mark((await mount("desktop", { actionBar: "always" })).timeline)).toBe("toolbar");
+			expect(mark((await mount("desktop", { actionBar: "auto" })).timeline)).toBeNull();
+		});
+
+		it("is never written for never, whatever the tier", async () => {
+			const { timeline } = await mount("compact", { actionBar: "never" });
+			expect(mark(timeline)).toBeNull();
+
+			(["touch-wide", "desktop", "compact"] as const).forEach(tier => {
+				setTier(tier);
+				expect(mark(timeline)).toBeNull();
+			});
+		});
+
+		it("is cleared on dispose", async () => {
+			const { timeline } = await mount("compact");
+
+			timeline.dispose();
+
+			expect(mark(timeline)).toBeNull();
+		});
+	});
+
 	describe("toolbar fit", () => {
 		it("puts a 640px touch-wide bar in the bottom row, where all its buttons fit", async () => {
 			const { timeline } = await mount("touch-wide", undefined, 640);

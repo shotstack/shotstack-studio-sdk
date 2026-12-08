@@ -399,3 +399,23 @@ describe("action menu", () => {
 		expect(declared(all, `${item}[aria-disabled="true"]`)["color"]).toBe(declared(all, ".ss-clip-context-menu-item:disabled")["color"]);
 	});
 });
+
+describe("clip menu button while the action bar shows", () => {
+	const marked = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("data-ss-action-bar"));
+	const trigger = ".ss-html-timeline[data-ss-action-bar] .ss-clip-menu-trigger";
+	const content = ".ss-html-timeline[data-ss-action-bar] .ss-clip.selected .ss-clip-content";
+
+	it("hides the button and reclaims its room, only where the primary pointer is coarse", () => {
+		expect(declared(primaryCoarse, trigger)["display"]).toBe("none");
+		expect(declared(primaryCoarse, content)["padding-right"]).toBe("var(--ss-touch-edge)");
+		expect(marked(rulesIn([styles]))).toEqual(marked(primaryCoarse));
+	});
+
+	it("leaves the button and its room alone without the action bar", () => {
+		expect(declared(primaryCoarse, ".ss-clip-menu-trigger")["display"]).toBeUndefined();
+		expect(declared(primaryCoarse, ".ss-clip.selected .ss-clip-content")["padding-right"]).toBe("calc(var(--ss-touch-edge) + 24px)");
+		expect(
+			rulesIn([styles]).filter(rule => rule.selector.endsWith(".ss-clip-content") && rule.declarations["padding-right"] === "var(--ss-touch-edge)")
+		).toEqual(marked(primaryCoarse).filter(rule => rule.selector === content));
+	});
+});
