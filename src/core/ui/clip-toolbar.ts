@@ -9,6 +9,7 @@ import { injectShotstackStyles } from "@styles/inject";
 import { BaseToolbar, MODE_TOGGLE } from "./base-toolbar";
 import { TimingControl } from "./composites/TimingControl";
 import { TransformFields } from "./composites/TransformFields";
+import { ARRAY_VALUE_DISABLED_REASON } from "./merge-field-label-manager";
 import { MergeFieldLabel } from "./primitives/MergeFieldLabel";
 
 const toSeconds = <T extends string>(value: Milliseconds | T | undefined): Seconds | T | undefined =>
@@ -32,6 +33,7 @@ export class ClipToolbar extends BaseToolbar {
 	// Merge field labels
 	private startMergeLabel: MergeFieldLabel | null = null;
 	private lengthMergeLabel: MergeFieldLabel | null = null;
+	private scaleMergeLabel: MergeFieldLabel | null = null;
 
 	override mount(parent: HTMLElement): void {
 		injectShotstackStyles();
@@ -99,24 +101,21 @@ export class ClipToolbar extends BaseToolbar {
 			this.transformFields.mount(transformMount as HTMLElement);
 		}
 
-		// Mount MergeFieldLabel into each timing control's merge mount point
 		if (this.getShotstackEdit()) {
-			const startMergeMount = this.startControl?.getMergeMountPoint();
-			if (startMergeMount) {
-				this.startMergeLabel = new MergeFieldLabel({ label: "", propertyPath: "start", namePrefix: "START" });
-				this.startMergeLabel.mount(startMergeMount);
-				this.wireBindCallback(this.startMergeLabel, "start");
-				this.wireClearCallback(this.startMergeLabel, "start");
-			}
-
-			const lengthMergeMount = this.lengthControl?.getMergeMountPoint();
-			if (lengthMergeMount) {
-				this.lengthMergeLabel = new MergeFieldLabel({ label: "", propertyPath: "length", namePrefix: "LENGTH" });
-				this.lengthMergeLabel.mount(lengthMergeMount);
-				this.wireBindCallback(this.lengthMergeLabel, "length");
-				this.wireClearCallback(this.lengthMergeLabel, "length");
-			}
+			this.startMergeLabel = this.mountMergeLabel(this.startControl?.getMergeMountPoint(), "start", "START");
+			this.lengthMergeLabel = this.mountMergeLabel(this.lengthControl?.getMergeMountPoint(), "length", "LENGTH");
+			this.scaleMergeLabel = this.mountMergeLabel(this.transformFields?.getMergeMountPoint("scale"), "scale", "SCALE");
 		}
+	}
+
+	private mountMergeLabel(mount: HTMLElement | null | undefined, propertyPath: string, namePrefix: string): MergeFieldLabel | null {
+		if (!mount) return null;
+
+		const label = new MergeFieldLabel({ label: "", propertyPath, namePrefix });
+		label.mount(mount);
+		this.wireBindCallback(label, propertyPath);
+		this.wireClearCallback(label, propertyPath);
+		return label;
 	}
 
 	private applyTimingUpdate(params: TimingUpdateParams): void {
@@ -156,7 +155,8 @@ export class ClipToolbar extends BaseToolbar {
 				fieldName = shotstackEdit.mergeFields.generateUniqueName(nameOrPrefix);
 				const resolvedClip = this.edit.getResolvedClipById(clipId);
 				const currentValue = resolvedClip ? getNestedValue(resolvedClip, propertyPath) : null;
-				value = currentValue != null ? String(currentValue) : "0";
+				// A clip renders an unset scale at 1; binding it at 0 would hide the clip.
+				value = String(currentValue ?? (propertyPath === "scale" ? 1 : 0));
 			}
 
 			shotstackEdit.applyMergeField(clipId, propertyPath, fieldName, value).then(() => {
@@ -215,6 +215,7 @@ export class ClipToolbar extends BaseToolbar {
 
 		const startFieldName = clipId && shotstackEdit ? shotstackEdit.getMergeFieldForProperty(clipId, "start") : null;
 		const lengthFieldName = clipId && shotstackEdit ? shotstackEdit.getMergeFieldForProperty(clipId, "length") : null;
+		const scaleFieldName = clipId && shotstackEdit ? shotstackEdit.getMergeFieldForProperty(clipId, "scale") : null;
 
 		// When a property is merge-field-bound, the document clip holds the placeholder
 		// string (e.g. "{{start}}") which isn't a valid timing value. Use the resolved
@@ -237,12 +238,15 @@ export class ClipToolbar extends BaseToolbar {
 			const allFields = shotstackEdit.mergeFields.getAll();
 			this.syncMergeLabel(this.startMergeLabel, allFields, "start", clipId, startFieldName, shotstackEdit);
 			this.syncMergeLabel(this.lengthMergeLabel, allFields, "length", clipId, lengthFieldName, shotstackEdit);
+			this.syncMergeLabel(this.scaleMergeLabel, allFields, "scale", clipId, scaleFieldName, shotstackEdit);
+			this.scaleMergeLabel?.setEnabled(!Array.isArray(resolvedClip?.scale), ARRAY_VALUE_DISABLED_REASON);
 		} else {
 			this.startControl?.setMergeFieldBound(null);
 			this.lengthControl?.setMergeFieldBound(null);
 
 			this.startMergeLabel?.setState(false);
 			this.lengthMergeLabel?.setState(false);
+			this.scaleMergeLabel?.setState(false);
 		}
 
 		if (clipId) this.transformFields?.show(clipId);
@@ -264,6 +268,7 @@ export class ClipToolbar extends BaseToolbar {
 
 		this.startMergeLabel?.dispose();
 		this.lengthMergeLabel?.dispose();
+		this.scaleMergeLabel?.dispose();
 		this.startControl?.dispose();
 		this.lengthControl?.dispose();
 		this.transformFields?.dispose();
@@ -272,6 +277,7 @@ export class ClipToolbar extends BaseToolbar {
 
 		this.startMergeLabel = null;
 		this.lengthMergeLabel = null;
+		this.scaleMergeLabel = null;
 		this.startControl = null;
 		this.lengthControl = null;
 		this.transformFields = null;

@@ -343,4 +343,8 @@ describe("ValueField", () => {
 
 		expect(range()).toBeNull();
 	});
+
+	it("puts the merge mount point beside the label", () => {
+		expect(field.getMergeMountPoint()?.previousElementSibling?.classList.contains("ss-value-field__label")).toBe(true);
+	});
 });

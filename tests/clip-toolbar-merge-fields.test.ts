@@ -950,6 +950,114 @@ describe("ClipToolbar merge field integration", () => {
 
 		toolbar.dispose();
 	});
+
+	// ────────────────────────────────────────────────────────────────────────
+	// Scale
+	// ────────────────────────────────────────────────────────────────────────
+
+	const scaleField = (): HTMLElement =>
+		[...container.querySelectorAll<HTMLElement>(".ss-transform-fields .ss-value-field")].find(
+			el => el.querySelector(".ss-value-field__label")?.textContent === "Scale"
+		) as HTMLElement;
+	const scaleIcon = (): HTMLButtonElement => scaleField().querySelector(".ss-merge-label__icon") as HTMLButtonElement;
+	const scaleInput = (): HTMLInputElement => scaleField().querySelector(".ss-value-field__input") as HTMLInputElement;
+
+	function mountScale(overrides: Record<string, unknown> = {}) {
+		const edit = createMockShotstackEdit(overrides);
+		const toolbar = new ClipToolbar(edit as never);
+		toolbar.mount(container);
+		toolbar.show(0, 0);
+		return { edit, toolbar };
+	}
+
+	function chooseCreate(): void {
+		scaleIcon().click();
+		(scaleField().querySelector(".ss-merge-label__create") as HTMLElement).click();
+	}
+
+	it("mounts a merge field label on Scale and on no other transform field", () => {
+		const { toolbar } = mountScale();
+
+		const labelled = [...container.querySelectorAll(".ss-transform-fields .ss-value-field")].filter(el => el.querySelector(".ss-merge-label"));
+		expect(labelled).toEqual([scaleField()]);
+		toolbar.dispose();
+	});
+
+	it.each(["image", "video", "text", "rich-text", "svg", "shape", "html", "text-to-image"])("offers the Scale binding on %s clips", type => {
+		const { toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, asset: { type } })) });
+
+		expect(scaleIcon().disabled).toBe(false);
+		toolbar.dispose();
+	});
+
+	it("binds Scale under the SCALE prefix, starting from the clip's current scale", async () => {
+		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 0.5 })) });
+		(edit.mergeFields.generateUniqueName as jest.Mock).mockReturnValue("SCALE_1");
+
+		chooseCreate();
+		await Promise.resolve();
+
+		expect(edit.mergeFields.generateUniqueName).toHaveBeenCalledWith("SCALE");
+		expect(edit.applyMergeField).toHaveBeenCalledWith("test-clip-id", "scale", "SCALE_1", "0.5");
+		toolbar.dispose();
+	});
+
+	it("binds a clip with no scale at 1, never at 0", async () => {
+		const { edit, toolbar } = mountScale();
+
+		chooseCreate();
+		await Promise.resolve();
+
+		expect(edit.applyMergeField).toHaveBeenCalledWith("test-clip-id", "scale", "SCALE", "1");
+		toolbar.dispose();
+	});
+
+	it("clears the Scale binding, restoring the field's value", async () => {
+		const bound = { name: "SIZE", defaultValue: "1.5" };
+		mockGetMergeFieldForProperty.mockImplementation((_clipId, path) => (path === "scale" ? "SIZE" : null));
+		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 1.5 })) });
+		(edit.mergeFields.get as jest.Mock).mockImplementation((...args: unknown[]) => (args[0] === "SIZE" ? bound : null));
+		(edit.mergeFields.getAll as jest.Mock).mockReturnValue([bound]);
+		edit.events.emit(EditEvent.MergeFieldChanged, {});
+
+		scaleIcon().click();
+		(scaleField().querySelector(".ss-merge-label__clear") as HTMLElement).click();
+		await Promise.resolve();
+
+		expect(edit.removeMergeField).toHaveBeenCalledWith("test-clip-id", "scale", "1.5");
+		toolbar.dispose();
+	});
+
+	it("shows a bound Scale as locked under its field name, whatever prefix named the field", () => {
+		mockGetMergeFieldForProperty.mockImplementation((_clipId, path) => (path === "scale" ? "MEDIA_SCALE_2" : null));
+		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 0.8 })) });
+
+		expect(scaleField().querySelector(".ss-merge-label__bound-name")?.textContent).toContain("{{ MEDIA_SCALE_2 }}");
+		expect(scaleInput().value).toBe("80%");
+		expect(scaleInput().disabled).toBe(true);
+		expect(scaleField().querySelector(".ss-value-field__reason")?.textContent).toBe("Merge field: {{ MEDIA_SCALE_2 }}");
+
+		mockGetMergeFieldForProperty.mockReturnValue(null);
+		edit.events.emit(EditEvent.MergeFieldChanged, {});
+
+		expect(scaleField().querySelector(".ss-merge-label__bound-name")).toBeNull();
+		expect(scaleInput().disabled).toBe(false);
+		toolbar.dispose();
+	});
+
+	it("disables the Scale binding while Scale is keyframed", () => {
+		const keyframes = [{ start: 0, length: 1, from: 1, to: 2 }];
+		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: keyframes })) });
+
+		expect(scaleIcon().disabled).toBe(true);
+		expect(scaleIcon().title).toBe("Remove keyframes before using a merge field");
+
+		(edit.getResolvedClipById as jest.Mock).mockReturnValue({ start: 0, length: 5, scale: 1 });
+		edit.events.emit(EditEvent.MergeFieldChanged, {});
+
+		expect(scaleIcon().disabled).toBe(false);
+		toolbar.dispose();
+	});
 });
 
 describe("ClipToolbar timing updates", () => {
@@ -1031,6 +1139,15 @@ describe("ClipToolbar transform fields", () => {
 
 		expect(valueOf("X")).toBe("960");
 		expect(valueOf("Scale")).toBe("50%");
+		toolbar.dispose();
+	});
+
+	it("shows no merge field label on an edit without merge fields", () => {
+		const toolbar = new ClipToolbar(createEdit({ scale: 1 }) as never);
+		toolbar.mount(container);
+		toolbar.show(0, 0);
+
+		expect(container.querySelector(".ss-transform-fields .ss-merge-label")).toBeNull();
 		toolbar.dispose();
 	});
 });
