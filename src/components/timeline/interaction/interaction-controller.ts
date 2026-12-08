@@ -23,6 +23,7 @@ import {
 	determineDragBehavior,
 	determineDropAction,
 	distance,
+	edgeScrollStep,
 	exceedsDragThreshold,
 	findContentClipAtPosition,
 	findNearestSnapPoint,
@@ -127,8 +128,14 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private liftEvent: PointerEvent | null = null;
 	/** The held clip's id, so a lift never picks up a clip removed or reordered during the hold */
 	private liftClipId: string | null = null;
-	/** Where the clip was lifted; set only while a lifted clip is held */
+	/** Where the clip was lifted, y in the tracks' content so rows scrolled under it count as a move; set only while a lifted clip is held */
 	private liftPoint: { x: number; y: number } | null = null;
+
+	private edgeMove: PointerEvent | null = null;
+	private edgeStep = 0;
+	private edgeFrame: number | null = null;
+	/** A clip picked up near an edge scrolls only once it leaves that band or crosses the edge, so a drag along the top or bottom row stays on it */
+	private edgeArmed = false;
 
 	constructor(
 		private readonly edit: Edit,
@@ -250,7 +257,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 			this.config.onRequestRender?.();
 		}
 		// touch-action is fixed when a touch starts, so only cancelling its touchmoves stops the browser scrolling a lifted clip
-		this.liftPoint = { x: e.clientX, y: e.clientY };
+		this.liftPoint = { x: e.clientX, y: e.clientY + this.tracksContainer.scrollTop };
 		this.transitionToDragging(e, pending);
 	}
 
@@ -432,7 +439,29 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 		// 7. Update ghost position
 		this.updateGhostPosition(updatedState, clipTime, feedbackConfig);
+		this.scrollNearEdge(e, rect);
 	}
+
+	private scrollNearEdge(e: PointerEvent, rect: DOMRect): void {
+		// The scroll area, as the target clamp sees it, so a horizontal scrollbar takes none of the bottom band
+		const top = rect.top + this.tracksContainer.clientTop;
+		const bottom = top + this.tracksContainer.clientHeight;
+		const step = edgeScrollStep(e.clientY, top, bottom);
+		this.edgeArmed ||= step === 0 || e.clientY < top || e.clientY > bottom;
+		this.edgeMove = e;
+		this.edgeStep = this.edgeArmed ? step : 0;
+		if (this.edgeStep !== 0) this.edgeFrame ??= requestAnimationFrame(this.stepEdgeScroll);
+	}
+
+	private readonly stepEdgeScroll = (): void => {
+		this.edgeFrame = null;
+		const { state, edgeMove, tracksContainer } = this;
+		if (state.type !== "dragging" || !edgeMove) return;
+		const before = tracksContainer.scrollTop;
+		tracksContainer.scrollTop = before + this.edgeStep;
+		// A still pointer sends no moves, so its last one is replayed to retarget the ghost at the rows scrolled under it
+		if (tracksContainer.scrollTop !== before) this.handleDragMove(edgeMove, state);
+	};
 
 	// ─── Drag Behavior Helpers ─────────────────────────────────────────────────
 
@@ -603,7 +632,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 				break;
 			case "dragging":
 				// A lifted clip let go where it was lifted stays put; layout rounding would otherwise read as a small move
-				if (this.liftPoint && distance(e.clientX - this.liftPoint.x, e.clientY - this.liftPoint.y) <= LIFT_SLOP_PX) this.cancelInteraction();
+				if (this.liftPoint && distance(e.clientX - this.liftPoint.x, e.clientY + this.tracksContainer.scrollTop - this.liftPoint.y) <= LIFT_SLOP_PX)
+					this.cancelInteraction();
 				else this.completeDrag(e, this.state);
 				break;
 			case "resizing":
@@ -658,6 +688,11 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.liftEvent = null;
 		this.liftClipId = null;
 		this.liftPoint = null;
+		if (this.edgeFrame !== null) cancelAnimationFrame(this.edgeFrame);
+		this.edgeFrame = null;
+		this.edgeMove = null;
+		this.edgeStep = 0;
+		this.edgeArmed = false;
 	}
 
 	private completeDrag(_e: PointerEvent, state: DraggingState): void {
@@ -1000,7 +1035,9 @@ export class InteractionController implements TimelineInteractionRegistration {
 	/** Get drag target at Y position (delegates to pure function) */
 	private getDragTargetAtYPosition(y: number): DragTarget {
 		const tracks = this.stateManager.getTracks();
-		return getDragTargetAtY(y, tracks, this.getHeights());
+		const { scrollTop, clientHeight } = this.tracksContainer;
+		// A pointer pushed past an edge to scroll aims at the row coming into view, not one still hidden
+		return getDragTargetAtY(Math.min(Math.max(y, scrollTop), scrollTop + clientHeight), tracks, this.getHeights());
 	}
 
 	private getTrackYPosition(trackIndex: number): number {

@@ -216,7 +216,8 @@ function createMockDOM() {
 	});
 
 	Object.defineProperty(tracksContainer, "scrollLeft", { value: 0, writable: true });
-	Object.defineProperty(tracksContainer, "scrollTop", { value: 0, writable: true });
+	Object.defineProperty(tracksContainer, "scrollTop", { value: 0, writable: true, configurable: true });
+	Object.defineProperty(tracksContainer, "clientHeight", { value: 200 });
 
 	return { tracksContainer, feedbackLayer, addClipElement };
 }
@@ -1251,11 +1252,20 @@ describe("InteractionController", () => {
 		});
 	});
 
+	const box = (left: number, top: number, width: number, height: number) =>
+		({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+	const px = (el: HTMLElement | null, side: "left" | "top") => parseFloat(el?.style[side] ?? "");
+	const ghost = () => mockDOM.feedbackLayer.querySelector<HTMLElement>(".ss-drag-ghost");
+	// The feedback layer spans the ruler (32px) and the tracks below it, from the same left edge
+	const layOutFeedback = () => {
+		const wrapper = document.createElement("div");
+		wrapper.getBoundingClientRect = () => box(0, 0, 800, 232);
+		wrapper.appendChild(mockDOM.feedbackLayer);
+		mockDOM.tracksContainer.getBoundingClientRect = () => box(0, 32, 800, 200);
+		mockDOM.tracksContainer.setPointerCapture = jest.fn();
+	};
+
 	describe("drag feedback in a scrolled timeline", () => {
-		const box = (left: number, top: number, width: number, height: number) =>
-			({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
-		const px = (el: HTMLElement | null, side: "left" | "top") => parseFloat(el?.style[side] ?? "");
-		const ghost = () => mockDOM.feedbackLayer.querySelector<HTMLElement>(".ss-drag-ghost");
 		const clipElement = () => mockDOM.tracksContainer.querySelector<HTMLElement>(".ss-clip")!;
 
 		beforeEach(() => {
@@ -1266,12 +1276,7 @@ describe("InteractionController", () => {
 			] as MockTrack[]);
 			mockStateManager.getViewport.mockReturnValue({ scrollX: 0, scrollY: 0, pixelsPerSecond: 50 });
 			Object.assign(mockStateManager, { findAttachedLuma: jest.fn(() => null) });
-			// The feedback layer spans the ruler (32px) and the tracks below it, from the same left edge
-			const wrapper = document.createElement("div");
-			wrapper.getBoundingClientRect = () => box(0, 0, 800, 232);
-			wrapper.appendChild(mockDOM.feedbackLayer);
-			mockDOM.tracksContainer.getBoundingClientRect = () => box(0, 32, 800, 200);
-			mockDOM.tracksContainer.setPointerCapture = jest.fn();
+			layOutFeedback();
 			controller = new InteractionController(
 				mockEdit as never,
 				mockStateManager as never,
@@ -1337,6 +1342,211 @@ describe("InteractionController", () => {
 
 			// Content y 72 + 4px inset, moved up by the scroll and down by the ruler
 			expect(px(ghost(), "top")).toBe(72 + 4 - 40 + 32);
+		});
+	});
+
+	describe("edge scroll while dragging", () => {
+		const clipElement = () => mockDOM.tracksContainer.querySelector<HTMLElement>(".ss-clip")!;
+		const twoRows = mockTrackList.getEffectiveHeights;
+		let frames: Map<number, FrameRequestCallback>;
+		let scrollTop: number;
+
+		// One frame per count; a frame queued while one runs waits for the next
+		const flush = (count = 1) => {
+			for (let i = 0; i < count; i += 1) {
+				const queued = [...frames.values()];
+				frames.clear();
+				queued.forEach(callback => callback(0));
+			}
+		};
+		const pickUp = (clientY: number, pointerType = "mouse") => {
+			clipElement().dispatchEvent(createPointerEvent("pointerdown", { clientX: 50, clientY, pointerType }));
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 100, clientY, pointerType }));
+		};
+		const moveTo = (clientY: number, clientX = 100, pointerType = "mouse") =>
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX, clientY, pointerType }));
+
+		beforeEach(() => {
+			frames = new Map();
+			let nextFrame = 1;
+			jest.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
+				frames.set(nextFrame, callback);
+				nextFrame += 1;
+				return nextFrame - 1;
+			});
+			jest.spyOn(window, "cancelAnimationFrame").mockImplementation(id => {
+				frames.delete(id);
+			});
+
+			// Five 72px rows under a 32px ruler, in a 200px scroller: 160px of scroll
+			mockStateManager.setTestTracks([
+				createMockTrack(0, [
+					{ start: 0, length: 2 },
+					{ start: 2, length: 3 }
+				]),
+				...[1, 2, 3, 4].map(i => createMockTrack(i, []))
+			] as MockTrack[]);
+			mockTrackList.getEffectiveHeights = () => [72, 72, 72, 72, 72];
+			Object.assign(mockStateManager, { findAttachedLuma: jest.fn(() => null) });
+			layOutFeedback();
+			scrollTop = 0;
+			// A browser clamps a scroll write to the content
+			Object.defineProperty(mockDOM.tracksContainer, "scrollTop", {
+				get: () => scrollTop,
+				set: (value: number) => {
+					scrollTop = Math.min(Math.max(value, 0), 160);
+				}
+			});
+
+			controller = new InteractionController(
+				mockEdit as never,
+				mockStateManager as never,
+				mockTrackList as never,
+				mockDOM.tracksContainer,
+				mockDOM.feedbackLayer
+			);
+			controller.mount();
+		});
+
+		afterEach(() => {
+			mockTrackList.getEffectiveHeights = twoRows;
+			jest.useRealTimers();
+			jest.restoreAllMocks();
+		});
+
+		it("scrolls 4px a frame 12px into the bottom band and moves the ghost to the row now under it", () => {
+			pickUp(60);
+			moveTo(220);
+			flush(10);
+
+			expect(scrollTop).toBe(40);
+			// Content y 220 - 32 + 40 = 228 is in row 3 (216 to 288), drawn 40px higher and 32px below the ruler
+			expect(px(ghost(), "top")).toBe(216 + 4 - 40 + 32);
+		});
+
+		it("aims at the visible bottom row with the pointer past the edge", () => {
+			pickUp(60);
+			moveTo(300);
+			flush();
+
+			expect(scrollTop).toBe(8);
+			// The visible foot, content y 8 + 200, is in row 2; the pointer's own y would aim at hidden row 3
+			expect(px(ghost(), "top")).toBe(144 + 4 - 8 + 32);
+		});
+
+		it("stops at the end and drops onto a new track below the last", () => {
+			pickUp(60);
+			moveTo(300);
+			flush(20);
+			expect(scrollTop).toBe(160);
+
+			flush();
+			expect(frames.size).toBe(0);
+
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 100, clientY: 300 }));
+			expect(mockEdit.executeEditCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "CreateTrackAndMoveClipCommand", insertionIndex: 5 }));
+		});
+
+		it("stops once the pointer leaves the band", () => {
+			pickUp(60);
+			moveTo(220);
+			flush(2);
+			moveTo(120);
+			flush();
+
+			expect(scrollTop).toBe(8);
+			expect(frames.size).toBe(0);
+		});
+
+		it("waits for a clip picked up in a band to leave it or cross the edge", () => {
+			scrollTop = 100;
+			pickUp(40);
+			moveTo(38, 150);
+			flush();
+			expect(scrollTop).toBe(100);
+
+			moveTo(20, 150);
+			flush();
+			expect(scrollTop).toBe(92);
+		});
+
+		it("never scrolls while trimming, even past an edge", () => {
+			const handle = clipElement().querySelector(".ss-clip-resize-handle.right") as HTMLElement;
+			handle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 195, clientY: 60 }));
+			moveTo(300, 300);
+			flush();
+
+			expect(controller.isResizing(0, 0)).toBe(true);
+			expect(window.requestAnimationFrame).not.toHaveBeenCalled();
+			expect(scrollTop).toBe(0);
+		});
+
+		it("drops a lifted clip let go at its lift point once the tracks have scrolled under it", () => {
+			jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+			clipElement().dispatchEvent(createPointerEvent("pointerdown", { clientX: 50, clientY: 80, pointerType: "touch" }));
+			jest.advanceTimersByTime(450);
+			moveTo(220, 50, "touch");
+			flush(10);
+			// Back at the lift point on screen, which is now over row 1
+			moveTo(80, 50, "touch");
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 50, clientY: 80, pointerType: "touch" }));
+
+			expect(scrollTop).toBe(40);
+			expect(mockEdit.executeEditCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "MoveClipCommand", toTrack: 1 }));
+		});
+
+		it("keeps a lifted clip let go in place on an already-scrolled timeline", () => {
+			scrollTop = 100;
+			jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+			clipElement().dispatchEvent(createPointerEvent("pointerdown", { clientX: 50, clientY: 120, pointerType: "touch" }));
+			jest.advanceTimersByTime(450);
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 50, clientY: 120, pointerType: "touch" }));
+
+			expect(mockEdit.executeEditCommand).not.toHaveBeenCalled();
+		});
+
+		it("keeps one frame queued however many moves arrive in the band before it runs", () => {
+			pickUp(60);
+			moveTo(220);
+			moveTo(220, 110);
+			moveTo(220, 120);
+			flush();
+
+			expect(scrollTop).toBe(4);
+			expect(frames.size).toBe(1);
+		});
+
+		it("aims at the visible top row with the pointer past the top edge", () => {
+			scrollTop = 100;
+			pickUp(120);
+			moveTo(0);
+			flush();
+
+			// The visible top, content y 92, is in row 1; the pointer's own y would aim at hidden row 0
+			expect(px(ghost(), "top")).toBe(72 + 4 - 92 + 32);
+		});
+
+		it("measures the bottom band from the scroll area, clear of a horizontal scrollbar", () => {
+			// A 16px scrollbar below the 200px scroll area
+			mockDOM.tracksContainer.getBoundingClientRect = () => box(0, 32, 800, 216);
+			pickUp(60);
+			moveTo(232);
+			flush();
+
+			expect(scrollTop).toBe(8);
+		});
+
+		it("stops scrolling on a drop", () => {
+			clipElement().classList.add("selected");
+			pickUp(60, "touch");
+			moveTo(220, 100, "touch");
+			flush();
+			expect(scrollTop).toBe(4);
+
+			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 100, clientY: 220, pointerType: "touch" }));
+			expect(frames.size).toBe(0);
+			flush();
+			expect(scrollTop).toBe(4);
 		});
 	});
 
