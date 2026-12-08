@@ -279,8 +279,47 @@ describe("properties sheet and pane", () => {
 			".ss-properties .ss-media-toolbar",
 			".ss-properties .ss-toolbar",
 			".ss-properties .ss-tti-toolbar",
-			".ss-properties .ss-tts-toolbar"
+			".ss-properties .ss-tts-toolbar",
+			".ss-properties .ss-generate-toolbar"
 		].forEach(selector => expect(coarse(selector)).toMatchObject({ position: "static", transform: "none !important" }));
+	});
+
+	it("lays a hosted generate bar out as the prompt across the line, then the model giving way to Options and Generate, all 44px buttons a tap reaches", () => {
+		expect(coarse(".ss-properties .ss-generate-toolbar")).toMatchObject({ "flex-wrap": "wrap" });
+		expect(coarse(".ss-properties .ss-ai-prompt-input")).toMatchObject({ flex: "1 0 100%", width: "auto", height: "44px" });
+		expect(coarse(".ss-properties .ss-ai-picker-wrap")).toMatchObject({ flex: "1 1 0", "min-width": "0" });
+		expect(coarse(".ss-properties .ss-ai-picker-wrap:has(> .visible)")).toMatchObject({ "flex-basis": "100%" });
+		expect(coarse(".ss-properties .ss-ai-picker")).toMatchObject({ "max-width": "100%" });
+		expect(coarse(".ss-properties .ss-generate-toolbar .ss-media-toolbar-btn")).toMatchObject({
+			"flex-wrap": "nowrap",
+			height: "44px",
+			"pointer-events": "auto"
+		});
+		// A disabled Options would otherwise show its tooltip as a label
+		expect(coarse(".ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:disabled::after")["content"]).toBe("none");
+	});
+
+	it("keeps Options red in the sheet while the model lacks a setting, the only sign a touch gets of why Generate is dimmed", () => {
+		expect(coarse(".ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:enabled:not(.has-error)")["background"]).toBe(
+			"rgba(255, 255, 255, 0.08)"
+		);
+		expect(coarse(".ss-properties .ss-generate-toolbar .ss-ai-picker.has-error")["background"]).toBe("rgba(248, 113, 113, 0.12)");
+	});
+
+	it("keeps the model list shut in the sheet until its button opens it, the chevron showing it can", () => {
+		expect(coarse(".ss-properties .ss-ai-model-popup:not(.visible)")["display"]).toBe("none");
+		expect(coarse(".ss-properties .ss-ai-picker .chevron")["display"]).toBe("inline");
+	});
+
+	it("wraps a generation's status and error in the sheet, where a touch can't hover for the rest, and gives the status's action 44px", () => {
+		[".ss-properties .ss-ai-note", ".ss-properties .ss-ai-error"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ "max-width": "none", "white-space": "normal" })
+		);
+		expect(coarse(".ss-properties .ss-ai-error")).toMatchObject({ "box-sizing": "border-box", flex: "1 0 100%" });
+		expect(coarse(".ss-properties .ss-ai-generate-group.has-status > .ss-ai-note:not([hidden])")).toMatchObject({
+			height: "auto",
+			"min-height": "44px"
+		});
 	});
 
 	it("lays a hosted media bar out as one column of open sections, each label only naming its own", () => {
@@ -463,9 +502,11 @@ describe("properties sheet and pane", () => {
 	});
 
 	it("rings each focused SVG and generated control inside its own box, and lifts their secondary text, media's fit sublabels included, to 4.5:1", () => {
-		[".ss-properties .ss-tti-toolbar :focus-visible", ".ss-properties .ss-tts-toolbar :focus-visible"].forEach(selector =>
-			expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" })
-		);
+		[
+			".ss-properties .ss-tti-toolbar :focus-visible",
+			".ss-properties .ss-tts-toolbar :focus-visible",
+			".ss-properties .ss-generate-toolbar :focus-visible"
+		].forEach(selector => expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" }));
 		[
 			".ss-properties .ss-tti-prompt-hint",
 			".ss-properties .ss-tti-dim-description",
