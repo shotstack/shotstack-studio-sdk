@@ -317,7 +317,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 			this.tapPending = e.type === "pointerup";
 			return;
 		}
-		this.emit(this.state);
+		if (this.state.value !== this.dragStartValue) this.emit(this.state);
 	};
 
 	// ─── Edit Mode (Double-Click, Touch Tap) ─────────────────────────────────────
@@ -333,9 +333,10 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	private exitEditMode(): void {
 		if (!this.valueInput) return;
 
-		// Parse and validate input
-		const parsed = this.parseTimeString(this.valueInput.value);
-		if (parsed !== null && parsed >= 0) {
+		// The display is coarser than the stored value, so untouched text is not parsed back.
+		const text = this.valueInput.value;
+		const parsed = text === this.formatTime(this.state.value) ? null : this.parseTimeString(text);
+		if (parsed !== null && parsed >= 0 && (parsed !== this.state.value || this.linked)) {
 			this.state.value = ms(parsed);
 			this.emit(this.state);
 		}
@@ -389,7 +390,10 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	}
 
 	private nudge(delta: number): void {
-		this.state.value = ms(Math.max(0, this.state.value + delta));
+		const next = ms(Math.max(0, this.state.value + delta));
+		if (next === this.state.value) return;
+
+		this.state.value = next;
 		this.updateValueDisplay();
 		this.emit(this.state);
 	}
@@ -511,7 +515,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 			this.state.mode = "end";
 		} else {
 			this.state.mode = "manual";
-			this.state.value = typeof value === "number" ? ms(value) : ms(0);
+			this.state.value = typeof value === "number" ? ms(Math.round(value)) : ms(0);
 		}
 		this.updateUI();
 	}

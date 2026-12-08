@@ -305,11 +305,29 @@ describe("TimingControl scrub and steppers", () => {
 		expect(control.getState().value).toBe(88900);
 	});
 
-	it("emits on release even when the pointer did not move", () => {
+	it("emits nothing on release when the pointer did not move or came back to where it started", () => {
 		scrub(0);
+		fire(input, "pointerdown", { clientX: 100 });
+		fire(input, "pointermove", { clientX: 110 });
+		fire(input, "pointermove", { clientX: 100 });
+		fire(input, "pointerup", { clientX: 100 });
 
 		expect(control.getState().value).toBe(1000);
-		expect(onChange).toHaveBeenCalledTimes(1);
+		expect(onChange).not.toHaveBeenCalled();
+	});
+
+	// A clip dragged on the timeline lands between milliseconds, and 2.01 s is 2009.9999999999998 ms.
+	it.each([2345.67, 2.01 * 1000])("emits nothing for a press or a drag back on a start of %p ms", start => {
+		control.setFromClip(start);
+		fire(input, "pointerdown", { clientX: 100 });
+		fire(input, "pointermove", { clientX: 100.4 });
+		fire(input, "pointerup", { clientX: 100.4 });
+		fire(input, "pointerdown", { clientX: 100 });
+		fire(input, "pointermove", { clientX: 110 });
+		fire(input, "pointermove", { clientX: 100 });
+		fire(input, "pointerup", { clientX: 100 });
+
+		expect(onChange).not.toHaveBeenCalled();
 	});
 
 	it("stops tracking after release", () => {
@@ -427,6 +445,82 @@ describe("TimingControl scrub and steppers", () => {
 		stepper(-1).click();
 		expect(control.getState().value).toBe(1000);
 		expect(onChange).toHaveBeenCalledTimes(2);
+	});
+
+	describe("leaving the text field", () => {
+		const press = (key: string): void => {
+			input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+		};
+		const typeInto = (text: string, leave: () => void = () => input.blur()): void => {
+			fire(input, "dblclick");
+			input.value = text;
+			leave();
+		};
+
+		it("emits once when the value changed, on blur and on Enter", () => {
+			typeInto("2.5");
+			expect(control.getState().value).toBe(2500);
+			expect(onChange).toHaveBeenCalledTimes(1);
+
+			typeInto("3", () => press("Enter"));
+			expect(control.getState().value).toBe(3000);
+			expect(onChange).toHaveBeenCalledTimes(2);
+		});
+
+		it("emits nothing when the text is untouched or parses to the same value", () => {
+			typeInto("1.0s");
+			typeInto("1");
+			typeInto("1", () => press("Enter"));
+
+			expect(onChange).not.toHaveBeenCalled();
+			expect(input.readOnly).toBe(true);
+			expect(input.value).toBe("1.0s");
+		});
+
+		it.each([
+			[1250, "1.3s"],
+			[754500, "12:34"]
+		])("leaves %p ms alone when the text it displays as %p is untouched", (start, shown) => {
+			control.setFromClip(start);
+			typeInto(shown);
+
+			expect(control.getState().value).toBe(start);
+			expect(onChange).not.toHaveBeenCalled();
+		});
+
+		// A linked value holds 0 only as a stand-in, so a typed 0 is a real edit.
+		it("emits a typed time on a linked value even when it equals the stand-in, but not for untouched text", () => {
+			control.setFromClip("alias://a" as never);
+			typeInto(input.value);
+			expect(onChange).not.toHaveBeenCalled();
+
+			typeInto("0");
+			expect(control.getState().value).toBe(0);
+			expect(onChange).toHaveBeenCalledTimes(1);
+		});
+
+		it("emits nothing when the typed time is the one a fractional-millisecond start rounds to", () => {
+			control.setFromClip(2.01 * 1000);
+			typeInto("2.01");
+
+			expect(onChange).not.toHaveBeenCalled();
+		});
+
+		it("emits nothing for text that is not a time, and keeps the value", () => {
+			typeInto("soon");
+
+			expect(control.getState().value).toBe(1000);
+			expect(onChange).not.toHaveBeenCalled();
+			expect(input.value).toBe("1.0s");
+		});
+	});
+
+	it("emits nothing when an arrow key cannot move the value", () => {
+		control.setFromClip(0);
+		input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+
+		expect(control.getState().value).toBe(0);
+		expect(onChange).not.toHaveBeenCalled();
 	});
 
 	it("disables − at zero and both steppers in auto mode or when merge-bound", () => {
