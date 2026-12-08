@@ -11,6 +11,7 @@
 
 import { InteractionController } from "../src/components/timeline/interaction/interaction-controller";
 import type { ClipState, TrackState } from "../src/components/timeline/timeline.types";
+import { InternalEvent } from "../src/core/events/edit-events";
 
 // Mock pixi.js before any imports that use it
 jest.mock("pixi.js", () => ({
@@ -145,12 +146,14 @@ function createMockStateManager(tracks: MockTrack[] = []) {
 
 function createMockEdit() {
 	const executedCommands: unknown[] = [];
+	const internalEvents = { emit: jest.fn() };
 
 	return {
 		executeEditCommand: jest.fn((cmd: unknown) => {
 			executedCommands.push(cmd);
 		}),
 		getPlayerClip: jest.fn(() => ({ id: "player-1", getMaxLength: () => null, getStartTrim: (): unknown => null })),
+		getInternalEvents: () => internalEvents,
 		findClipIndices: jest.fn((player: unknown) => {
 			if (!player) return null;
 			return { trackIndex: 0, clipIndex: 0 };
@@ -257,7 +260,9 @@ function createPointerEvent(
 		button: { value: options.button ?? 0, writable: false },
 		buttons: { value: options.buttons ?? defaultButtons, writable: false },
 		pointerId: { value: options.pointerId ?? 1, writable: false },
-		pointerType: { value: options.pointerType, writable: false }
+		pointerType: { value: options.pointerType, writable: false },
+		// jsdom stamps events from the real clock, which jest's fake timers don't reach
+		timeStamp: { value: performance.now(), writable: false }
 	});
 
 	// Override target if provided
@@ -1570,6 +1575,8 @@ describe("InteractionController", () => {
 			target.dispatchEvent(createPointerEvent("pointerdown", { clientX: 50, clientY: 20, pointerType }));
 			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 100, clientY: 20, pointerType }));
 		};
+		const pointer = (type: string, clientX: number, pointerType = "touch", target: EventTarget = document) =>
+			target.dispatchEvent(createPointerEvent(type, { clientX, clientY: 20, pointerType }));
 
 		it.each(["touch", "pen"])("leaves a %s pan on an unselected clip to the browser", pointerType => {
 			press(firstClip(), pointerType);
@@ -1611,6 +1618,121 @@ describe("InteractionController", () => {
 			firstClip().classList.toggle("selected", selected);
 			press(firstClip(), "mouse");
 			expect(controller.isDragging(0, 0)).toBe(true);
+		});
+
+		describe("double tap", () => {
+			let coarse: boolean;
+
+			beforeEach(() => {
+				jest.useFakeTimers();
+				coarse = true;
+				window.matchMedia = ((media: string) => ({ matches: coarse && media === "(pointer: coarse)" })) as unknown as typeof window.matchMedia;
+			});
+
+			afterEach(() => {
+				jest.useRealTimers();
+				delete (window as Partial<Window>).matchMedia;
+			});
+
+			const tap = (clip = firstClip(), pointerType = "touch") => {
+				pointer("pointerdown", 50, pointerType, clip);
+				pointer("pointerup", 50, pointerType);
+			};
+			const opened = () => mockEdit.getInternalEvents().emit.mock.calls.filter(([name]) => name === InternalEvent.CanvasClipDoubleClicked);
+
+			it.each([false, true])("opens a clip's properties on two touch taps 500 ms apart (selected: %s)", selected => {
+				firstClip().classList.toggle("selected", selected);
+				tap();
+				jest.advanceTimersByTime(500);
+				tap();
+
+				expect(opened()).toEqual([[InternalEvent.CanvasClipDoubleClicked, { player: expect.objectContaining({ id: "player-1" }) }]]);
+				expect(mockEdit.getPlayerClip).toHaveBeenLastCalledWith(0, 0);
+			});
+
+			it("takes taps 501 ms apart, or on two clips, as single taps", () => {
+				tap();
+				jest.advanceTimersByTime(501);
+				tap();
+				jest.advanceTimersByTime(100);
+				tap(mockDOM.tracksContainer.querySelectorAll<HTMLElement>(".ss-clip")[1]);
+
+				expect(opened()).toHaveLength(0);
+			});
+
+			it("counts no drag, lift, pan or trim as a tap", () => {
+				firstClip().classList.add("selected");
+				const gestures = [
+					() => {
+						press(firstClip(), "touch");
+						pointer("pointerup", 100);
+					},
+					() => {
+						pointer("pointerdown", 50, "touch", firstClip());
+						jest.advanceTimersByTime(450);
+						pointer("pointerup", 50);
+					},
+					() => {
+						pointer("pointerdown", 50, "touch", firstClip());
+						pointer("pointercancel", 50);
+					},
+					() => {
+						pointer("pointerdown", 50, "touch", firstClip().querySelector(".ss-clip-resize-handle.right")!);
+						pointer("pointerup", 50);
+					}
+				];
+
+				gestures.forEach(gesture => {
+					gesture();
+					tap();
+					jest.advanceTimersByTime(600);
+				});
+
+				expect(opened()).toHaveLength(0);
+			});
+
+			it("starts over after a double tap", () => {
+				tap();
+				tap();
+				tap();
+
+				expect(opened()).toHaveLength(1);
+			});
+
+			it("times a tap by when the finger lifted, so a stall before the second is handled can't eat the window", () => {
+				tap();
+				jest.advanceTimersByTime(150);
+				const lift = createPointerEvent("pointerup", { clientX: 50, clientY: 20, pointerType: "touch" });
+				jest.advanceTimersByTime(600);
+				pointer("pointerdown", 50, "touch", firstClip());
+				document.dispatchEvent(lift);
+
+				expect(opened()).toHaveLength(1);
+			});
+
+			it("leaves a double tap alone on a touchscreen whose primary pointer is a mouse, as that layout has no panel", () => {
+				coarse = false;
+				tap();
+				tap();
+
+				expect(opened()).toHaveLength(0);
+			});
+
+			it.each(["mouse", "pen"])("leaves a %s double click alone", pointerType => {
+				firstClip().classList.add("selected");
+				tap(firstClip(), pointerType);
+				tap(firstClip(), pointerType);
+
+				expect(opened()).toHaveLength(0);
+			});
+
+			it("leaves a double tap alone on a host without matchMedia, such as jsdom", () => {
+				delete (window as Partial<Window>).matchMedia;
+				tap();
+				tap();
+
+				expect(opened()).toHaveLength(0);
+			});
 		});
 
 		describe("long-press lift", () => {

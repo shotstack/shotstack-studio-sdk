@@ -157,6 +157,7 @@ export class UIController {
 	private clipToolbar: ClipToolbar | null = null;
 	private generateToolbar: GenerateToolbar | null = null;
 	private panel: PropertiesPanel | null = null;
+	private tapEcho: AbortController | null = null;
 	private canvasSettings: CanvasSettings | null = null;
 	private toolbarMode: ToolbarMode = "asset";
 	private generationListeners: Array<() => void> = [];
@@ -652,6 +653,7 @@ export class UIController {
 		this.generateToolbar?.dispose();
 		this.panel?.dispose();
 		this.panel = null;
+		this.tapEcho?.abort();
 		this.canvasSettings?.dispose();
 		this.canvasSettings = null;
 
@@ -946,8 +948,43 @@ export class UIController {
 		this.syncLauncher();
 	};
 
-	/** A text bar answers a double tap by focusing its field, which a closed sheet hides. */
+	/** Switches the tab before the bars hear the double tap, so a text bar finds its field showing and focuses it. */
 	private onClipDoubleClicked = (): void => {
-		if (this.effectiveMode() === "asset" && (this.currentAssetType === "text" || this.currentAssetType === "rich-text")) this.panel?.open();
+		const { panel } = this;
+		// Desktop never attaches the panel and keeps its double click; the generate bar stays outside the panel
+		if (!panel?.element.isConnected || this.effectiveMode() === "generate") return;
+		const mode = this.doubleTapMode();
+		if (this.effectiveMode() !== mode) this.setToolbarMode(mode);
+		panel.open();
+		this.swallowTapEcho();
 	};
+
+	/** The clip's own properties, or its timing for a type with no bar of its own. */
+	private doubleTapMode(): ToolbarMode {
+		return PANEL_HOSTED.has(this.currentAssetType ?? "") ? "asset" : "clip";
+	}
+
+	/** The tap's compatibility mousedown, click and dblclick follow the double tap, and would blur what it focused or press or edit what the sheet now covers. */
+	private swallowTapEcho(): void {
+		this.tapEcho?.abort();
+		const echo = new AbortController();
+		this.tapEcho = echo;
+		const options = { capture: true, signal: echo.signal };
+		const swallow = (e: Event): void => {
+			e.preventDefault();
+			e.stopPropagation();
+		};
+		document.addEventListener("mousedown", e => e.preventDefault(), options);
+		document.addEventListener("click", swallow, options);
+		document.addEventListener(
+			"dblclick",
+			e => {
+				swallow(e);
+				echo.abort();
+			},
+			options
+		);
+		// The next gesture or keystroke is the user's own
+		for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => echo.abort(), options);
+	}
 }

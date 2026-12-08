@@ -6,6 +6,7 @@ import { MoveClipWithPushCommand } from "@core/commands/move-clip-with-push-comm
 import { ResizeClipCommand } from "@core/commands/resize-clip-command";
 import { type StartTrimTarget, TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import type { Edit } from "@core/edit-session";
+import { InternalEvent } from "@core/events/edit-events";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
 import type { ClipState } from "@timeline/timeline.types";
@@ -89,6 +90,8 @@ const DEFAULT_CONFIG: ResolvedConfig = {
 const LIFT_HOLD_MS = 450;
 /** Movement past this before the hold completes is a pan or a drag, not a lift */
 const LIFT_SLOP_PX = 8;
+/** The stage's double-tap window, so a double tap feels the same on both */
+const DOUBLE_TAP_MS = 500;
 
 // ─── Lifecycle Interface ───────────────────────────────────────────────────
 
@@ -130,6 +133,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private liftClipId: string | null = null;
 	/** Where the clip was lifted, y in the tracks' content so rows scrolled under it count as a move; set only while a lifted clip is held */
 	private liftPoint: { x: number; y: number } | null = null;
+	private lastTap: { clipId: string; at: number } | null = null;
 
 	private edgeMove: PointerEvent | null = null;
 	private edgeStep = 0;
@@ -629,6 +633,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		switch (this.state.type) {
 			case "pending":
 				// Was just a click, selection already handled
+				if (e.pointerType === "touch") this.countTap(this.state.clipRef, e.timeStamp);
 				this.setIdle();
 				break;
 			case "dragging":
@@ -651,6 +656,16 @@ export class InteractionController implements TimelineInteractionRegistration {
 		// A pinch cancels its fingers' lifts
 		if (!isTouchPointer(e) || e.defaultPrevented || this.state.type !== "idle" || (e.target as HTMLElement).closest(".ss-clip")) return;
 		this.stateManager.clearSelection();
+	}
+
+	/** A drag, lift, pan or trim leaves pending before pointerup, so only a tap is counted */
+	private countTap({ trackIndex, clipIndex }: ClipRef, at: number): void {
+		const clipId = this.stateManager.getClipAt(trackIndex, clipIndex)?.id ?? null;
+		const double = clipId !== null && this.lastTap?.clipId === clipId && at - this.lastTap.at <= DOUBLE_TAP_MS;
+		this.lastTap = double || clipId === null ? null : { clipId, at };
+		// A mouse-first touchscreen, or a host without matchMedia such as jsdom, has no properties panel, so the double tap would only flash a text bar's popup
+		const player = double && window.matchMedia?.("(pointer: coarse)").matches ? this.edit.getPlayerClip(trackIndex, clipIndex) : null;
+		if (player) this.edit.getInternalEvents().emit(InternalEvent.CanvasClipDoubleClicked, { player });
 	}
 
 	private onPointerCancel(e: PointerEvent): void {
