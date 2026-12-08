@@ -397,6 +397,12 @@
 	touch-action: none;
 }
 
+/* A pick drags nothing, so the selected clip scrolls like the rest */
+.ss-timeline-tracks[data-picking] .ss-clip.selected,
+.ss-timeline-tracks[data-picking] .ss-clip.selected * {
+	touch-action: pan-x pan-y;
+}
+
 .ss-clip.selected {
 	/* Solid selection ring - professional, non-distracting */
 	outline: 2px solid var(--clip-border, #3b82f6);

@@ -114,6 +114,23 @@
 	max-width: 320px;
 }
 
+/* While a clip to mask is picked, the prompt and Cancel stand in for the buttons */
+.ss-action-bar[data-picking] .ss-action-buttons {
+	flex: none;
+}
+
+.ss-action-bar[data-picking] .ss-toolbar-btn:not([data-action="cancel"]) {
+	display: none;
+}
+
+.ss-action-bar .ss-action-prompt:not(:empty) {
+	order: -1;
+	flex: 1 1 auto;
+	padding: 0 12px;
+	font-size: 13px;
+	color: #374151;
+}
+
 @media (hover: hover) {
 	.ss-action-bar .ss-toolbar-btn[aria-disabled="true"]:hover {
 		background: transparent;
@@ -151,6 +168,10 @@
 
 	.ss-action-bar .ss-toolbar-btn[data-action="tracks"][aria-expanded="true"] {
 		background: #e5e7eb;
+	}
+
+	.ss-action-bar[data-picking] .ss-toolbar-btn[data-action="tracks"]:not([hidden]) {
+		display: flex;
 	}
 
 	/* A landscape phone's notch and home indicator sit beside the row */

@@ -41,9 +41,10 @@ export class MoreMenu {
 		return !!this.menu?.contains(document.activeElement);
 	}
 
-	toggle(): void {
+	/** Opens without the items named in `hidden`, or closes */
+	toggle(hidden: ReadonlySet<string> = new Set()): void {
 		if (this.menu) this.close();
-		else this.open();
+		else this.open(hidden);
 	}
 
 	/** Items named in `dimmed` look unavailable but still act when chosen, as the check behind them is made again on the tap. */
@@ -76,11 +77,11 @@ export class MoreMenu {
 		if (restoreFocus) this.trigger.focus(NO_SCROLL);
 	}
 
-	private open(): void {
+	private open(hidden: ReadonlySet<string>): void {
 		const menu = document.createElement("div");
 		menu.className = "ss-clip-context-menu ss-action-menu";
 		menu.setAttribute("role", "menu");
-		menu.append(...this.items.map(item => this.createItem(item)));
+		menu.append(...this.items.filter(item => !hidden.has(item.name)).map(item => this.createItem(item)));
 		menu.addEventListener("keydown", this.onKeyDown);
 		document.body.append(menu);
 		this.menu = menu;

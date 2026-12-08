@@ -917,6 +917,10 @@ describe("folded timeline", () => {
 		expect(declared(primaryCoarse, tracks)["flex"]).toBe("0 0 auto");
 	});
 
+	it("keeps the Tracks toggle shown while a clip to mask is picked", () => {
+		expect(declared(primaryCoarse, '.ss-action-bar[data-picking] .ss-toolbar-btn[data-action="tracks"]:not([hidden])')).toEqual({ display: "flex" });
+	});
+
 	// A compact timeline's scroll is its time, so a fold that narrowed the scroller would seek
 	it("sets nothing horizontal outside the bar's own row, so the scroller keeps its width", () => {
 		const horizontal = /^(width|min-width|max-width|margin(-left|-right)?|padding(-left|-right)?|left|right|inset|border(-.*)?|box-sizing)$/;

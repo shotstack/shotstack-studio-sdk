@@ -1,3 +1,4 @@
+import type { Player } from "@canvas/players/player";
 import { CreateTrackAndMoveClipCommand } from "@core/commands/create-track-and-move-clip-command";
 import { DetachLumaCommand } from "@core/commands/detach-luma-command";
 import { MoveAndAttachLumaCommand } from "@core/commands/move-and-attach-luma-command";
@@ -6,7 +7,7 @@ import { MoveClipWithPushCommand } from "@core/commands/move-clip-with-push-comm
 import { ResizeClipCommand } from "@core/commands/resize-clip-command";
 import { type StartTrimTarget, TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import type { Edit } from "@core/edit-session";
-import { InternalEvent } from "@core/events/edit-events";
+import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
 import type { ClipState } from "@timeline/timeline.types";
@@ -93,6 +94,19 @@ const LIFT_SLOP_PX = 8;
 /** The stage's double-tap window, so a double tap feels the same on both */
 const DOUBLE_TAP_MS = 500;
 
+/** A mask on these has nothing to show on */
+const UNMASKABLE = new Set(["audio", "text-to-speech"]);
+/** The pick places the selected clip, so a new selection or any edit makes it stale */
+const PICK_ENDERS = [EditEvent.ClipSelected, EditEvent.SelectionCleared, EditEvent.EditChanged] as const;
+/** The click a tap makes follows its lift within this */
+const CLICK_AFTER_LIFT_MS = 500;
+
+const swallow = (e: Event): void => {
+	e.stopPropagation();
+	e.preventDefault();
+};
+const clipRefOf = (el: HTMLElement): ClipRef => ({ trackIndex: Number(el.dataset["trackIndex"]), clipIndex: Number(el.dataset["clipIndex"]) });
+
 // ─── Lifecycle Interface ───────────────────────────────────────────────────
 
 /**
@@ -142,6 +156,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private edgeFrame: number | null = null;
 	/** A clip picked up near an edge scrolls only once it leaves that band or crosses the edge, so a drag along the top or bottom row stays on it */
 	private edgeArmed = false;
+
+	private maskPick: { mask: Player; done: () => void; press?: { x: number; y: number } } | null = null;
 
 	constructor(
 		private readonly edit: Edit,
@@ -1073,6 +1089,114 @@ export class InteractionController implements TimelineInteractionRegistration {
 		return getTrackYPosition(trackIndex, positions);
 	}
 
+	// ========== Mask Pick ==========
+
+	/** Whether `mask` is an image or video with a clip on the timeline to mask */
+	public canPickMask(mask: Player): boolean {
+		return this.maskTargets(mask).length > 0;
+	}
+
+	/** Highlights the clips `mask` can mask and attaches it to the next one tapped or clicked. `done` runs however the pick ends. */
+	public pickMaskTarget(mask: Player, done: () => void): () => void {
+		this.endMaskPick();
+		this.maskPick = { mask, done };
+		this.lastTap = null;
+		this.maskTargets(mask).forEach(el => el.classList.add("ss-clip-luma-target"));
+		this.tracksContainer.toggleAttribute("data-picking", true);
+		// Captured, so a press, lift or right-click on a clip never reaches its select, drag, lift or menu handlers
+		this.tracksContainer.addEventListener("pointerdown", this.onPickPress, true);
+		this.tracksContainer.addEventListener("pointerup", this.onPickLift, true);
+		this.tracksContainer.addEventListener("contextmenu", swallow, true);
+		document.addEventListener("pointerup", this.onLiftElsewhere, true);
+		document.addEventListener("keydown", this.onPickKey, true);
+		PICK_ENDERS.forEach(name => this.edit.events.on(name, this.endMaskPick));
+		return this.endMaskPick;
+	}
+
+	private readonly endMaskPick = (): void => {
+		const pick = this.maskPick;
+		if (!pick) return;
+		this.maskPick = null;
+		this.tracksContainer.toggleAttribute("data-picking", false);
+		this.tracksContainer.removeEventListener("pointerdown", this.onPickPress, true);
+		this.tracksContainer.removeEventListener("pointerup", this.onPickLift, true);
+		this.tracksContainer.removeEventListener("contextmenu", swallow, true);
+		document.removeEventListener("pointerup", this.onLiftElsewhere, true);
+		document.removeEventListener("keydown", this.onPickKey, true);
+		PICK_ENDERS.forEach(name => this.edit.events.off(name, this.endMaskPick));
+		this.tracksContainer.querySelectorAll(".ss-clip-luma-target").forEach(el => el.classList.remove("ss-clip-luma-target"));
+		pick.done();
+	};
+
+	private readonly onPickPress = (e: PointerEvent): void => {
+		e.stopPropagation();
+		if (this.maskPick) this.maskPick.press = { x: e.clientX, y: e.clientY };
+	};
+
+	/** A lift where it was pressed is a tap or a click: a pan ends in pointercancel */
+	private readonly onPickLift = (e: PointerEvent): void => {
+		e.stopPropagation();
+		// A pinch cancels its fingers' lifts
+		if (!this.maskPick || e.defaultPrevented || e.button !== 0) return;
+		// The click this lift makes would otherwise reach a badge or menu button under it
+		const disarm = () => this.tracksContainer.removeEventListener("click", swallow, true);
+		this.tracksContainer.addEventListener("click", swallow, { capture: true, once: true });
+		document.addEventListener("pointerdown", disarm, { capture: true, once: true });
+		setTimeout(disarm, CLICK_AFTER_LIFT_MS);
+
+		// A swipe the browser doesn't pan still lifts
+		const { press } = this.maskPick;
+		if (!press || distance(e.clientX - press.x, e.clientY - press.y) > LIFT_SLOP_PX) return;
+		const target = (e.target as HTMLElement).closest<HTMLElement>(".ss-clip-luma-target");
+		const maskRef = this.edit.findClipIndices(this.maskPick.mask);
+		this.endMaskPick();
+
+		const ref = target && clipRefOf(target);
+		const clip = ref && this.stateManager.getClipAt(ref.trackIndex, ref.clipIndex);
+		if (!target || !clip || !maskRef) return;
+		const { trackIndex, clipIndex, config } = clip;
+		this.edit.executeEditCommand(
+			new MoveAndAttachLumaCommand(maskRef.trackIndex, maskRef.clipIndex, trackIndex, trackIndex, clipIndex, sec(config.start))
+		);
+		this.feedbackElements.lumaTargetClipElement = target;
+		this.playLumaAttachAnimation();
+		this.config.onRequestRender?.();
+	};
+
+	/** The tracks decide their own lifts, and in the action bar only Cancel ends a pick */
+	private readonly onLiftElsewhere = (e: PointerEvent): void => {
+		const target = e.target as Element;
+		if (!this.tracksContainer.contains(target) && !target.closest(".ss-action-bar")) this.endMaskPick();
+	};
+
+	private readonly onPickKey = (e: KeyboardEvent): void => {
+		if (e.key === "Escape") this.endMaskPick();
+	};
+
+	/** The rendered clips `mask` could mask by the Alt-drop rules, less those a mask has nothing to show on */
+	private maskTargets(mask: Player): HTMLElement[] {
+		const maskRef = this.edit.findClipIndices(mask);
+		const maskType = maskRef && this.stateManager.getClipAt(maskRef.trackIndex, maskRef.clipIndex)?.config.asset?.type;
+		if (!maskRef || (maskType !== "image" && maskType !== "video")) return [];
+
+		return [...this.tracksContainer.querySelectorAll<HTMLElement>(".ss-clip")].filter(el => {
+			const { trackIndex, clipIndex } = clipRefOf(el);
+			const clip = this.stateManager.getClipAt(trackIndex, clipIndex);
+			if (!clip || UNMASKABLE.has(clip.config.asset?.type ?? "")) return false;
+			// The tapped clip's start stands in for where a dragged mask would be dropped
+			const targetClip = this.findContentClipAtPositionOnTrack(trackIndex, sec(clip.config.start), maskRef);
+			const behavior = determineDragBehavior({
+				dragTarget: { type: "track", trackIndex },
+				draggedAssetType: maskType,
+				altKeyHeld: true,
+				targetClip,
+				existingLumaRef: this.stateManager.findAttachedLuma(trackIndex, clipIndex),
+				draggedClipRef: maskRef
+			});
+			return targetClip === clip && behavior.type === "luma-attach";
+		});
+	}
+
 	// ========== Visual State Queries ==========
 
 	public isDragging(trackIndex: number, clipIndex: number): boolean {
@@ -1086,6 +1210,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	public dispose(): void {
+		this.endMaskPick();
 		this.cancelInteraction();
 
 		this.tracksContainer.removeEventListener("pointerdown", this.handlePointerDown);

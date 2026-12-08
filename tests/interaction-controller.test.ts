@@ -11,7 +11,9 @@
 
 import { InteractionController } from "../src/components/timeline/interaction/interaction-controller";
 import type { ClipState, TrackState } from "../src/components/timeline/timeline.types";
-import { InternalEvent } from "../src/core/events/edit-events";
+import { MoveAndAttachLumaCommand } from "../src/core/commands/move-and-attach-luma-command";
+import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
+import { EventEmitter } from "../src/core/events/event-emitter";
 
 // Mock pixi.js before any imports that use it
 jest.mock("pixi.js", () => ({
@@ -2259,6 +2261,249 @@ describe("InteractionController", () => {
 
 			expect(clipElement.style.position).toBe("");
 			expect(mockDOM.feedbackLayer.querySelector(".ss-drag-ghost")).toBeNull();
+		});
+	});
+
+	describe("mask pick", () => {
+		const realMatchMedia = window.matchMedia;
+		const mask = { clipId: "mask" };
+		let done: jest.Mock;
+		let cancel: () => void;
+		let events: EventEmitter;
+
+		const pick = () => {
+			cancel = controller.pickMaskTarget(mask as never, done);
+		};
+		// A video with its luma, and audio
+		const maskedAndAudio = () =>
+			createMockTrack(1, [
+				{ start: 0, length: 3 },
+				{ start: 0, length: 3, assetType: "luma" },
+				{ start: 3, length: 2, assetType: "audio" }
+			]);
+		const clipAt = (trackIndex: number, clipIndex: number) =>
+			mockDOM.tracksContainer.querySelector<HTMLElement>(`[data-track-index="${trackIndex}"][data-clip-index="${clipIndex}"]`)!;
+		const highlighted = () => [...mockDOM.tracksContainer.querySelectorAll(".ss-clip-luma-target")];
+		const tap = (target: Element, pointerType = "touch") => {
+			target.dispatchEvent(createPointerEvent("pointerdown", { pointerType }));
+			target.dispatchEvent(createPointerEvent("pointerup", { pointerType }));
+		};
+		const attached = () => mockEdit.executeEditCommand.mock.calls.map(([command]) => command);
+
+		beforeEach(() => {
+			done = jest.fn();
+			events = new EventEmitter();
+			Object.assign(mockEdit, { events });
+			mockEdit.findClipIndices.mockImplementation(player => (player === mask ? { trackIndex: 0, clipIndex: 0 } : null));
+			Object.assign(mockStateManager, {
+				findAttachedLuma: jest.fn((trackIndex: number, clipIndex: number) =>
+					trackIndex === 1 && clipIndex === 0 ? { trackIndex: 1, clipIndex: 1 } : null
+				)
+			});
+			// The image mask and a video; then text, and speech
+			const tracks = [
+				createMockTrack(0, [
+					{ start: 0, length: 2, assetType: "image" },
+					{ start: 2, length: 3 }
+				]),
+				maskedAndAudio(),
+				createMockTrack(2, [
+					{ start: 0, length: 2, assetType: "text" },
+					{ start: 2, length: 2, assetType: "text-to-speech" }
+				])
+			];
+			mockStateManager.setTestTracks(tracks as unknown as MockTrack[]);
+			tracks.slice(1).forEach(({ clips }) => clips.forEach(clip => mockDOM.addClipElement(clip.trackIndex, clip.clipIndex)));
+			document.body.append(mockDOM.tracksContainer);
+
+			controller = new InteractionController(
+				mockEdit as never,
+				mockStateManager as never,
+				mockTrackList as never,
+				mockDOM.tracksContainer,
+				mockDOM.feedbackLayer
+			);
+			controller.mount();
+		});
+
+		afterEach(() => {
+			jest.useRealTimers();
+			window.matchMedia = realMatchMedia;
+			document.body.innerHTML = "";
+		});
+
+		it("highlights only the clips a mask shows on, by the Alt-drop rules", () => {
+			pick();
+
+			expect(highlighted()).toEqual([clipAt(0, 1), clipAt(2, 0)]);
+			expect(mockDOM.tracksContainer.hasAttribute("data-picking")).toBe(true);
+		});
+
+		it("offers a pick only to an image or video with a clip to mask", () => {
+			expect(controller.canPickMask(mask as never)).toBe(true);
+
+			mockEdit.findClipIndices.mockReturnValue({ trackIndex: 2, clipIndex: 0 });
+			expect(controller.canPickMask(mask as never)).toBe(false);
+
+			mockEdit.findClipIndices.mockReturnValue({ trackIndex: 0, clipIndex: 0 });
+			mockStateManager.setTestTracks([createMockTrack(0, [{ start: 0, length: 2, assetType: "image" }]), maskedAndAudio()] as unknown as MockTrack[]);
+			expect(controller.canPickMask(mask as never)).toBe(false);
+		});
+
+		it("attaches the mask to a tapped clip as one command onto that clip's track, without selecting it", () => {
+			const clipHandler = jest.fn();
+			clipAt(2, 0).addEventListener("pointerdown", clipHandler);
+			clipAt(2, 0).addEventListener("pointerup", clipHandler);
+			pick();
+
+			tap(clipAt(2, 0));
+
+			expect(attached()).toHaveLength(1);
+			expect(attached()[0]).toBeInstanceOf(MoveAndAttachLumaCommand);
+			expect(attached()[0]).toMatchObject({
+				fromTrackIndex: 0,
+				fromClipIndex: 0,
+				toTrackIndex: 2,
+				contentTrackIndex: 2,
+				contentClipIndex: 0,
+				targetStart: 0
+			});
+			expect(clipHandler).not.toHaveBeenCalled();
+			expect(clipAt(2, 0).classList.contains("ss-clip-luma-attached")).toBe(true);
+			expect(highlighted()).toEqual([]);
+			expect(done).toHaveBeenCalledTimes(1);
+		});
+
+		it("takes a mouse press and release as a click, and drags nothing", () => {
+			pick();
+			clipAt(0, 1).dispatchEvent(createPointerEvent("pointerdown", { clientX: 250, clientY: 20 }));
+			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 300, clientY: 20 }));
+			expect(controller.isDragging(0, 1)).toBe(false);
+
+			clipAt(0, 1).dispatchEvent(createPointerEvent("pointerup", { clientX: 254, clientY: 20 }));
+
+			expect(attached()).toHaveLength(1);
+			expect(attached()[0]).toMatchObject({ toTrackIndex: 0, contentTrackIndex: 0, contentClipIndex: 1, targetStart: 2 });
+		});
+
+		it("ends with no change on a tap on the mask itself", () => {
+			pick();
+
+			tap(clipAt(0, 0));
+
+			expect(attached()).toEqual([]);
+			expect(mockStateManager.clearSelection).not.toHaveBeenCalled();
+			expect(highlighted()).toEqual([]);
+			expect(done).toHaveBeenCalledTimes(1);
+		});
+
+		it("keeps picking through a pan, a swipe on the mask, a pinch's lift, and a tap in the action bar", () => {
+			const bar = document.body.appendChild(document.createElement("div"));
+			bar.className = "ss-action-bar";
+			pick();
+			clipAt(0, 1).dispatchEvent(createPointerEvent("pointerdown", { pointerType: "touch" }));
+			document.dispatchEvent(createPointerEvent("pointercancel", { pointerType: "touch" }));
+			// A swipe the browser doesn't pan still lifts
+			clipAt(0, 0).dispatchEvent(createPointerEvent("pointerdown", { clientX: 100, pointerType: "touch" }));
+			clipAt(0, 0).dispatchEvent(createPointerEvent("pointerup", { clientX: 40, pointerType: "touch" }));
+
+			// A pinch cancels its fingers' lifts before they reach the tracks
+			document.body.addEventListener("pointerup", e => e.preventDefault(), { capture: true, once: true });
+			tap(clipAt(0, 1));
+			tap(bar.appendChild(document.createElement("span")));
+
+			expect(attached()).toEqual([]);
+			expect(done).not.toHaveBeenCalled();
+			expect(highlighted()).toEqual([clipAt(0, 1), clipAt(2, 0)]);
+		});
+
+		it("pairs no tap in a pick, or either side of one, into a double tap", () => {
+			window.matchMedia = ((media: string) => ({ matches: media === "(pointer: coarse)" })) as unknown as typeof window.matchMedia;
+			const opened = () => mockEdit.getInternalEvents().emit.mock.calls.filter(([name]) => name === InternalEvent.CanvasClipDoubleClicked);
+			tap(clipAt(2, 0));
+			tap(clipAt(2, 0));
+			expect(opened()).toHaveLength(1);
+
+			// A double tap whose first tap attaches, then one on the mask that the pick splits
+			pick();
+			tap(clipAt(2, 0));
+			tap(clipAt(2, 0));
+			tap(clipAt(0, 0));
+			pick();
+			tap(clipAt(0, 0));
+			tap(clipAt(0, 0));
+
+			expect(attached()).toHaveLength(1);
+			expect(opened()).toHaveLength(1);
+		});
+
+		it("opens no clip menu while picking", () => {
+			const menu = jest.fn();
+			mockDOM.tracksContainer.addEventListener("contextmenu", menu);
+			const rightClick = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+			pick();
+
+			clipAt(0, 1).dispatchEvent(rightClick);
+
+			expect(menu).not.toHaveBeenCalled();
+			expect(rightClick.defaultPrevented).toBe(true);
+			expect(done).not.toHaveBeenCalled();
+		});
+
+		it("swallows the click each lift in the pick makes, and only that one", () => {
+			jest.useFakeTimers();
+			const badge = clipAt(1, 0).appendChild(document.createElement("div"));
+			const detach = jest.fn();
+			badge.addEventListener("click", detach);
+			pick();
+
+			// A mouse press that slides past the tap slop still clicks where it started
+			badge.dispatchEvent(createPointerEvent("pointerdown", { clientX: 0 }));
+			badge.dispatchEvent(createPointerEvent("pointerup", { clientX: 10 }));
+			badge.click();
+			expect(detach).not.toHaveBeenCalled();
+			expect(done).not.toHaveBeenCalled();
+
+			tap(badge);
+			badge.click();
+			expect(detach).not.toHaveBeenCalled();
+			expect(done).toHaveBeenCalledTimes(1);
+
+			tap(badge);
+			badge.click();
+			expect(detach).toHaveBeenCalledTimes(1);
+
+			// A lift with no click after it, as a long press makes, leaves a later keyboard click alone
+			pick();
+			tap(badge);
+			jest.advanceTimersByTime(500);
+			badge.click();
+			expect(detach).toHaveBeenCalledTimes(2);
+		});
+
+		it.each([
+			["Cancel", () => cancel()],
+			["Escape", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))],
+			["a tap outside the timeline", () => tap(document.body.appendChild(document.createElement("button")))],
+			["a clip selected", () => events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex: 1 } as never)],
+			["the selection cleared", () => events.emit(EditEvent.SelectionCleared)],
+			["an edit or a reload", () => events.emit(EditEvent.EditChanged, { source: "loadEdit:granular", timestamp: 0 })],
+			["dispose", () => controller.dispose()]
+		])("ends with no change on %s, once, and stops listening", (_label, end) => {
+			const clipHandler = jest.fn();
+			["pointerdown", "pointerup", "contextmenu"].forEach(type => clipAt(0, 1).addEventListener(type, clipHandler));
+			pick();
+
+			end();
+			cancel();
+			tap(clipAt(0, 1));
+			clipAt(0, 1).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+
+			expect(attached()).toEqual([]);
+			expect(highlighted()).toEqual([]);
+			expect(clipHandler).toHaveBeenCalledTimes(3);
+			expect(mockDOM.tracksContainer.hasAttribute("data-picking")).toBe(false);
+			expect(done).toHaveBeenCalledTimes(1);
 		});
 	});
 });

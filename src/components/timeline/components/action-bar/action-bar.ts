@@ -3,8 +3,10 @@ import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { type CommandResult, CommandSuccess } from "@core/commands/types";
 import type { ClipMove, Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import { generateUuid } from "@core/shared/utils";
 import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "@core/ui/base-toolbar";
 
+import type { InteractionController } from "../../interaction/interaction-controller";
 import { formatTime } from "../toolbar/toolbar-component";
 
 import { MoreMenu } from "./more-menu";
@@ -88,7 +90,11 @@ const MOVES = [
 	move("move-down", "Move down a track", { kind: "track", direction: 1 })
 ];
 const MORE_ACTIONS = [DUPLICATE, ...MOVES];
-const MORE_ITEMS = [DUPLICATE, { name: "paste", label: "Paste" }, ...MOVES];
+const USE_AS_MASK = "use-as-mask";
+const MORE_ITEMS = [DUPLICATE, { name: "paste", label: "Paste" }, ...MOVES, { name: USE_AS_MASK, label: "Use as mask" }];
+const NO_MASK_ITEM: ReadonlySet<string> = new Set([USE_AS_MASK]);
+
+type MaskPicker = Pick<InteractionController, "canPickMask" | "pickMaskTarget">;
 
 const buttonFace = (label: string, icon: keyof typeof TOOLBAR_ICONS): string =>
 	`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TOOLBAR_ICONS[icon]}</svg><span class="ss-action-label">${label}</span>`;
@@ -110,6 +116,9 @@ export class ActionBar {
 	private pasting: Promise<void> | null = null;
 	private readonly row: HTMLElement;
 	private readonly status: HTMLElement;
+	private readonly prompt: HTMLElement;
+	private readonly cancelButton: HTMLButtonElement;
+	private endPick: (() => void) | null = null;
 	private announceTimer: ReturnType<typeof setTimeout> | null = null;
 	private frame: number | null = null;
 	private playTimer: ReturnType<typeof setInterval> | null = null;
@@ -120,7 +129,8 @@ export class ActionBar {
 
 	constructor(
 		private readonly edit: Edit,
-		private readonly onTracks?: () => void
+		private readonly onTracks?: () => void,
+		private readonly masks?: MaskPicker
 	) {
 		this.element = document.createElement("div");
 		this.element.className = "ss-action-bar";
@@ -154,6 +164,16 @@ export class ActionBar {
 		// Stays rendered and empty when idle: a live region announces text written into it, not one revealed by display.
 		this.status.setAttribute("role", "status");
 
+		// Like the status line, a live region that stays rendered while empty
+		this.prompt = document.createElement("span");
+		this.prompt.className = "ss-action-prompt";
+		this.prompt.setAttribute("role", "status");
+		this.prompt.id = `ss-action-prompt-${generateUuid()}`;
+		this.cancelButton = this.createButton("cancel", "Cancel", "close", () => this.endPick?.());
+		this.cancelButton.hidden = true;
+		// Focus lands on Cancel as the prompt appears, and a screen reader reads the focus over the live region
+		this.cancelButton.setAttribute("aria-describedby", this.prompt.id);
+
 		this.row = document.createElement("div");
 		this.row.className = "ss-action-buttons";
 		this.row.append(
@@ -164,9 +184,10 @@ export class ActionBar {
 			this.pasteButton,
 			...this.clipButtons.values(),
 			this.moreButton,
-			this.tracksButton
+			this.tracksButton,
+			this.cancelButton
 		);
-		this.element.append(this.row, this.status);
+		this.element.append(this.row, this.status, this.prompt);
 		this.edit.events.on(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.on(EditEvent.EditChanged, this.schedule);
 		this.edit.events.on(EditEvent.ClipSelected, this.schedule);
@@ -180,7 +201,10 @@ export class ActionBar {
 	public setPlacement(placement: ActionBarPlacement): void {
 		this.element.dataset["placement"] = placement;
 		this.menu.setPlacement(placement);
-		if (placement === "hidden") this.element.remove();
+		if (placement !== "hidden") return;
+		// A pick needs its Cancel in view
+		this.endPick?.();
+		this.element.remove();
 	}
 
 	/** A folded timeline has no toolbar, so the bar carries Play and the time */
@@ -315,7 +339,7 @@ export class ActionBar {
 		if (!selected) return;
 		this.menuClip = selected.player;
 		this.menu.update(this.dimmedMoves(selected, this.edit.playbackTime));
-		this.menu.toggle();
+		this.menu.toggle(this.masks?.canPickMask(selected.player) ? undefined : NO_MASK_ITEM);
 	}
 
 	private choose(name: string): void {
@@ -323,8 +347,33 @@ export class ActionBar {
 			this.paste();
 			return;
 		}
+		if (name === USE_AS_MASK) {
+			this.pickMask();
+			return;
+		}
 		const action = MORE_ACTIONS.find(candidate => candidate.name === name);
 		if (action) this.tap(action);
+	}
+
+	/** The controller ends the pick on a tap, a selection change or an edit, and calls back to restore the buttons */
+	private pickMask(): void {
+		const selected = this.selected();
+		if (!selected || !this.masks) return;
+		this.endPick = this.masks.pickMaskTarget(selected.player, () => this.showPick(false));
+		this.showPick(true);
+	}
+
+	private showPick(picking: boolean): void {
+		const hadFocus = document.activeElement === this.cancelButton;
+		this.element.toggleAttribute("data-picking", picking);
+		this.prompt.textContent = picking ? "Choose the clip to mask" : "";
+		this.cancelButton.hidden = !picking;
+		// The menu handed focus back to More, which picking hides
+		if (picking) this.cancelButton.focus({ preventScroll: true });
+		else {
+			this.endPick = null;
+			if (hadFocus) this.moreButton.focus({ preventScroll: true });
+		}
 	}
 
 	private paste(): void {
