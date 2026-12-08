@@ -306,6 +306,8 @@ On a touch screen the canvas refits itself when the screen rotates or folds, and
 
 On a touch screen the canvas tools and the zoom buttons form one strip along the bottom edge of the canvas, or down its right edge on a landscape phone. Buttons from `registerButton` go into a More menu on that strip.
 
+On a phone, a Properties button at the top of the canvas opens a selected clip's timing and position in a sheet along the bottom of the screen. The sheet is `position: fixed` inside the `data-shotstack-studio` element, so an ancestor with a transform, filter or other containing-block property docks it to that ancestor instead of the screen.
+
 ### UIController
 
 `UIController` manages built-in UI wiring and extensible button events.

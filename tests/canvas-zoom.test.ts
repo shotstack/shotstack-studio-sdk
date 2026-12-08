@@ -64,7 +64,10 @@ function canvasAt({ zoom, x, y }: State) {
 	};
 }
 
-function wheel(canvas: Canvas, init: { deltaY: number; deltaX?: number; ctrlKey?: boolean; shiftKey?: boolean }): { preventDefault: jest.Mock } {
+function wheel(
+	canvas: Canvas,
+	init: { deltaY: number; deltaX?: number; ctrlKey?: boolean; shiftKey?: boolean; target?: Element }
+): { preventDefault: jest.Mock } {
 	const event = {
 		target: document.createElement("div"),
 		deltaX: 0,
@@ -117,6 +120,17 @@ describe("Ctrl+wheel zoom", () => {
 
 		expect(read()).toEqual({ zoom: 1.5, x: 90, y: 20 });
 		expect(event.preventDefault).toHaveBeenCalled();
+	});
+
+	it("leaves the wheel to the properties sheet, which scrolls", () => {
+		const { canvas, read } = canvasAt({ zoom: 1.5, x: 100, y: 50 });
+		const field = document.createElement("div").appendChild(document.createElement("div"));
+		field.parentElement!.className = "ss-properties";
+
+		const event = wheel(canvas, { deltaY: 30, target: field });
+
+		expect(event.preventDefault).not.toHaveBeenCalled();
+		expect(read()).toEqual({ zoom: 1.5, x: 100, y: 50 });
 	});
 });
 

@@ -13,6 +13,7 @@ import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
 import { isEditable } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
+import { PropertiesPanel } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
 import { SelectionHandles } from "./selection-handles";
@@ -29,6 +30,9 @@ const TOOLBAR_MIN_Y = 80; // Minimum Y to avoid overlapping with top navigation
 
 /** Which pane the top toolbar shows. */
 type ToolbarMode = "asset" | "clip" | "generate";
+
+/** Modes the launcher opens in the properties sheet. The clip bar is the only toolbar moved there. */
+const PANEL_HOSTED = new Set<string>(["clip"]);
 
 /**
  * Configuration for a toolbar button.
@@ -135,6 +139,7 @@ export class UIController {
 	// Toolbar mode switching
 	private clipToolbar: ClipToolbar | null = null;
 	private generateToolbar: GenerateToolbar | null = null;
+	private panel: PropertiesPanel | null = null;
 	private toolbarMode: ToolbarMode = "asset";
 	private generationListeners: Array<() => void> = [];
 	private currentAssetType: string | null = null;
@@ -280,6 +285,8 @@ export class UIController {
 
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
+		this.panel = new PropertiesPanel();
+		this.panel.setTitle("Clip timing and position");
 	}
 
 	// ─── Public API ─────────────────────────────────────────────────────────────
@@ -371,6 +378,7 @@ export class UIController {
 			}
 		}
 
+		this.panel?.mount(canvasContainer);
 		this.watchLayout(canvasContainer);
 
 		// Toolbars mount to canvasContainer, not this.container, so that is where the buttons live.
@@ -465,6 +473,7 @@ export class UIController {
 	private syncCanvasLayout(root: HTMLElement, landscape: boolean): void {
 		const { canvasToolbar } = this;
 		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
+		this.syncPanel(root, tier === "compact");
 		let layout: CanvasToolbarLayout = "strip";
 		if (tier === "desktop") layout = "sidebar";
 		else if (tier === "compact" && landscape) layout = "strip-vertical";
@@ -475,6 +484,33 @@ export class UIController {
 		this.zoomControls?.dispose();
 		this.zoomControls?.mount(canvasToolbar.getZoomMount() ?? root, layout === "strip-vertical");
 		this.updateToolbarPositions();
+	}
+
+	/** Moves the hosted toolbars only when the tier crosses into or out of compact, because a move blurs a focused field. */
+	private syncPanel(root: HTMLElement, compact: boolean): void {
+		const { panel } = this;
+		const clipBar = this.clipToolbar?.getContainer();
+		if (!panel || !clipBar || compact === panel.body.contains(clipBar)) return;
+
+		if (compact) {
+			panel.setLayout({ position: "bottom", persistent: false });
+			panel.body.append(clipBar);
+		} else {
+			root.prepend(clipBar);
+			panel.setLayout(null);
+		}
+		// A newly attached launcher's tabs need the selected clip's state; with no selection, selecting syncs them
+		if (this.hasVisibleToolbar()) this.syncGenerateSegments();
+		this.updateToolbarVisibility();
+	}
+
+	/** The launcher stands in for a hosted toolbar; with nothing hosted to show, the sheet closes. */
+	private syncLauncher(): void {
+		if (!this.panel) return;
+		const mode = this.hasVisibleToolbar() ? this.effectiveMode() : null;
+		const hosted = PANEL_HOSTED.has((mode === "asset" ? this.currentAssetType : mode) ?? "");
+		this.panel.launcher.hidden = !hosted;
+		if (!hosted) this.panel.close();
 	}
 
 	private syncHostButtons(): void {
@@ -548,6 +584,8 @@ export class UIController {
 
 		this.clipToolbar?.dispose();
 		this.generateToolbar?.dispose();
+		this.panel?.dispose();
+		this.panel = null;
 
 		for (const off of this.generationListeners) off();
 		this.generationListeners = [];
@@ -721,6 +759,7 @@ export class UIController {
 	 */
 	private updateToolbarVisibility(): void {
 		this.hideAllToolbars();
+		this.syncLauncher();
 
 		// No selection = nothing to show
 		if (this.currentTrackIndex < 0 || this.currentClipIndex < 0) return;
@@ -802,6 +841,8 @@ export class UIController {
 		const mode = btn?.dataset["mode"] as ToolbarMode | undefined;
 		if (mode) {
 			this.setToolbarMode(mode);
+			// A launcher tab picks the closed sheet's content, so it opens the sheet unless that content isn't hosted
+			if (this.panel && !this.panel.launcher.hidden && this.panel.launcher.contains(btn)) this.panel.open();
 		}
 	};
 
@@ -834,5 +875,6 @@ export class UIController {
 
 		// Hide all toolbars
 		this.hideAllToolbars();
+		this.syncLauncher();
 	};
 }

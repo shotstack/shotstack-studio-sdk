@@ -99,7 +99,8 @@ const CONTRACT = {
 		"export declare class AssetToolbar",
 		"export declare class ActionBar",
 		"export declare class ValueField",
-		"export declare class TransformFields"
+		"export declare class TransformFields",
+		"export declare class PropertiesPanel"
 	],
 	dtsForbiddenRootExports: [
 		"export declare const EditEvent:",

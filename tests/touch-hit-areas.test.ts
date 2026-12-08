@@ -205,6 +205,53 @@ describe("canvas strip in the touch tiers", () => {
 	});
 });
 
+describe("properties sheet on a phone", () => {
+	const panel = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-properties"));
+	const coarse = (selector: string) => declared(primaryCoarse, selector);
+
+	it("styles the sheet and its launcher only where the primary pointer is coarse", () => {
+		expect(panel(primaryCoarse).length).toBeGreaterThan(0);
+		expect(panel(rulesIn([styles]))).toEqual(panel(primaryCoarse));
+	});
+
+	// The controller attaches the panel only where it hosts, and a held layout can outlast the tier, so the panel styles itself
+	it("keys on the panel, not the tier", () => {
+		expect(panel(primaryCoarse).filter(rule => rule.selector.includes("data-ss-tier"))).toEqual([]);
+	});
+
+	it("caps a value field at the panel's width, so its range wraps under the input", () => {
+		expect(coarse(".ss-properties .ss-value-field")).toEqual({ "box-sizing": "border-box", "max-width": "100%" });
+	});
+
+	it("pins the sheet to the screen's bottom edge, out of the canvas's flow, clear of the home indicator", () => {
+		expect(coarse('.ss-properties[data-position="bottom"]')).toMatchObject({
+			position: "fixed",
+			left: "0",
+			right: "0",
+			bottom: "0",
+			height: "35vh",
+			"max-height": "50vh",
+			"padding-bottom": "env(safe-area-inset-bottom)",
+			"border-radius": "12px 12px 0 0"
+		});
+		expect(coarse(".ss-properties-body")).toMatchObject({ "overflow-y": "auto" });
+		expect(coarse(".ss-properties-launcher")).toMatchObject({ position: "absolute", top: "8px" });
+	});
+
+	it("hides a hosted bar's own mode toggle and drag handle, and undoes its floating position", () => {
+		[".ss-properties .ss-toolbar-mode-toggle", ".ss-properties .ss-toolbar-mode-divider", ".ss-properties .ss-toolbar-drag-handle"].forEach(
+			selector => expect(coarse(selector)["display"]).toBe("none")
+		);
+		expect(coarse(".ss-properties .ss-clip-toolbar")).toMatchObject({ position: "static", transform: "none !important" });
+	});
+
+	it("gives the launcher and Done 44px targets", () => {
+		expect(coarse(".ss-properties-launcher .ss-toolbar-mode-btn")).toMatchObject({ width: "44px", height: "44px" });
+		expect(coarse(".ss-properties-open")).toMatchObject({ height: "44px" });
+		expect(coarse(".ss-properties-done")).toMatchObject({ "min-width": "44px", height: "44px" });
+	});
+});
+
 describe("compact timeline", () => {
 	const compact = (selector: string) => declared(primaryCoarse, `[data-ss-tier="compact"] ${selector}`);
 
