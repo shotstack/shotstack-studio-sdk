@@ -1,5 +1,7 @@
 import { injectShotstackStyles } from "@styles/inject";
 
+import { trackRangeDrag } from "./range-drag";
+
 type ColorChangeCallback = (controlId: string, enabled: boolean, color: string, opacity: number) => void;
 type DragCallback = (controlId: string) => void;
 
@@ -63,41 +65,38 @@ export class BackgroundColorPicker {
 
 	/**
 	 * Wire up two-phase drag pattern for any input control.
-	 * Handles pointerdown (drag start), input (live updates), and blur (drag end).
+	 * A range drags from its first input to its release; the colour picker from pointerdown to blur.
 	 */
 	private setupDragPattern(element: HTMLInputElement, controlId: string, onInput: (e: Event) => void): void {
 		const { signal } = this.abortController;
 
-		// Start: pointerdown (for range) or click/input (for color picker)
-		element.addEventListener(
-			"pointerdown",
-			() => {
-				const wasInactive = this.currentControlId === null;
-				this.dragActive = true;
-				this.currentControlId = controlId;
-				if (wasInactive) {
-					this.dragStartCallback?.(controlId);
-				}
-			},
-			{ signal }
-		);
+		const start = (): void => {
+			const wasInactive = this.currentControlId === null;
+			this.dragActive = true;
+			this.currentControlId = controlId;
+			if (wasInactive) {
+				this.dragStartCallback?.(controlId);
+			}
+		};
+		const end = (): void => {
+			// Only end the drag if THIS specific control is the active one
+			if (this.dragActive && this.currentControlId === controlId) {
+				this.dragActive = false;
+				this.currentControlId = null;
+				this.dragEndCallback?.(controlId);
+			}
+		};
+
+		if (element.type === "range") {
+			trackRangeDrag(element, (type, handler, options) => element.addEventListener(type, handler, { ...options, signal }), start, end);
+		} else {
+			element.addEventListener("pointerdown", start, { signal });
+			// Blur fires when the picker closes, whether or not the value changed
+			element.addEventListener("blur", end, { signal });
+		}
 
 		// During: input events (live updates)
 		element.addEventListener("input", onInput, { signal });
-
-		// End: blur event (drag complete - fires when picker closes regardless of value change)
-		element.addEventListener(
-			"blur",
-			() => {
-				// Only end the drag if THIS specific control is the active one
-				if (this.dragActive && this.currentControlId === controlId) {
-					this.dragActive = false;
-					this.currentControlId = null;
-					this.dragEndCallback?.(controlId);
-				}
-			},
-			{ signal }
-		);
 	}
 
 	constructor() {

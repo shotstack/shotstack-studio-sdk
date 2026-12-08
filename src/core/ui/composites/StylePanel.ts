@@ -1,4 +1,5 @@
 import { UIComponent } from "../primitives/UIComponent";
+import { trackRangeDrag } from "../range-drag";
 
 /**
  * State for all style properties.
@@ -426,24 +427,36 @@ export class StylePanel extends UIComponent<StyleState> {
 		if (el) el.textContent = String(this.state.shadow[property]);
 	}
 
-	private setupBorderEvents(): void {
-		// Phase 1: Save state on pointerdown (parent will handle initial state capture)
-		const setupBorderPointerdown = (element: HTMLInputElement | null): void => {
-			if (element) {
-				this.events.on(element, "pointerdown", () => {
-					const wasInactive = !this.borderDragActive;
-					this.borderDragActive = true;
-					if (wasInactive) {
-						this.dragStartCallback?.();
-					}
-				});
+	/** A group's sliders drag from their first input to their release, its colour input from pointerdown to change. */
+	private setupDragGroup(
+		group: "border" | "stroke" | "padding" | "shadow",
+		sliders: (HTMLInputElement | null)[],
+		colorInput: HTMLInputElement | null = null
+	): void {
+		const active = `${group}DragActive` as const;
+		const start = (): void => {
+			const wasInactive = !this[active];
+			this[active] = true;
+			if (wasInactive) {
+				this.dragStartCallback?.();
 			}
 		};
+		const end = (): void => {
+			if (this[active]) {
+				this[active] = false;
+				this.dragEndCallback?.();
+			}
+		};
+		for (const slider of sliders) {
+			trackRangeDrag(slider, (type, handler, options) => this.events.on(slider, type, handler, options), start, end);
+		}
+		this.events.on(colorInput, "pointerdown", start);
+		this.events.on(colorInput, "change", end);
+	}
 
-		setupBorderPointerdown(this.borderWidthSlider);
-		setupBorderPointerdown(this.borderColorInput);
-		setupBorderPointerdown(this.borderOpacitySlider);
-		setupBorderPointerdown(this.borderRadiusSlider);
+	private setupBorderEvents(): void {
+		// Phases 1 and 3: the parent captures the initial state at drag start and commits at its end
+		this.setupDragGroup("border", [this.borderWidthSlider, this.borderOpacitySlider, this.borderRadiusSlider], this.borderColorInput);
 
 		// Phase 2: Live update during drag (emit on every input for visual feedback)
 		if (this.borderWidthSlider) {
@@ -473,38 +486,10 @@ export class StylePanel extends UIComponent<StyleState> {
 				this.emitBorderChange();
 			});
 		}
-
-		// Phase 3: Mark drag complete on release
-		const onBorderDragEnd = (): void => {
-			if (this.borderDragActive) {
-				this.borderDragActive = false;
-				this.dragEndCallback?.();
-			}
-		};
-
-		if (this.borderWidthSlider) this.events.on(this.borderWidthSlider, "change", onBorderDragEnd);
-		if (this.borderColorInput) this.events.on(this.borderColorInput, "change", onBorderDragEnd);
-		if (this.borderOpacitySlider) this.events.on(this.borderOpacitySlider, "change", onBorderDragEnd);
-		if (this.borderRadiusSlider) this.events.on(this.borderRadiusSlider, "change", onBorderDragEnd);
 	}
 
 	private setupStrokeEvents(): void {
-		// Phase 1: Mark drag active on pointerdown
-		const setupStrokePointerdown = (element: HTMLInputElement | null): void => {
-			if (element) {
-				this.events.on(element, "pointerdown", () => {
-					const wasInactive = !this.strokeDragActive;
-					this.strokeDragActive = true;
-					if (wasInactive) {
-						this.dragStartCallback?.();
-					}
-				});
-			}
-		};
-
-		setupStrokePointerdown(this.strokeWidthSlider);
-		setupStrokePointerdown(this.strokeColorInput);
-		setupStrokePointerdown(this.strokeOpacitySlider);
+		this.setupDragGroup("stroke", [this.strokeWidthSlider, this.strokeOpacitySlider], this.strokeColorInput);
 
 		// Phase 2: Live update during drag
 		if (this.strokeWidthSlider) {
@@ -527,18 +512,6 @@ export class StylePanel extends UIComponent<StyleState> {
 				this.emitStrokeChange();
 			});
 		}
-
-		// Phase 3: Mark drag complete on release
-		const onStrokeDragEnd = (): void => {
-			if (this.strokeDragActive) {
-				this.strokeDragActive = false;
-				this.dragEndCallback?.();
-			}
-		};
-
-		if (this.strokeWidthSlider) this.events.on(this.strokeWidthSlider, "change", onStrokeDragEnd);
-		if (this.strokeColorInput) this.events.on(this.strokeColorInput, "change", onStrokeDragEnd);
-		if (this.strokeOpacitySlider) this.events.on(this.strokeOpacitySlider, "change", onStrokeDragEnd);
 	}
 
 	private setupPaddingEvents(): void {
@@ -549,18 +522,10 @@ export class StylePanel extends UIComponent<StyleState> {
 			{ slider: this.paddingLeftSlider, key: "left" as const }
 		];
 
-		// Phase 1: Mark drag active on pointerdown
-		sliders.forEach(({ slider }) => {
-			if (slider) {
-				this.events.on(slider, "pointerdown", () => {
-					const wasInactive = !this.paddingDragActive;
-					this.paddingDragActive = true;
-					if (wasInactive) {
-						this.dragStartCallback?.();
-					}
-				});
-			}
-		});
+		this.setupDragGroup(
+			"padding",
+			sliders.map(({ slider }) => slider)
+		);
 
 		// Phase 2: Live update during drag (emit on every input for visual feedback)
 		sliders.forEach(({ slider, key }) => {
@@ -570,18 +535,6 @@ export class StylePanel extends UIComponent<StyleState> {
 					this.state.padding[key] = value;
 					this.updatePaddingDisplay(key);
 					this.emitPaddingChange();
-				});
-			}
-		});
-
-		// Phase 3: Mark drag complete on release
-		sliders.forEach(({ slider }) => {
-			if (slider) {
-				this.events.on(slider, "change", () => {
-					if (this.paddingDragActive) {
-						this.paddingDragActive = false;
-						this.dragEndCallback?.();
-					}
 				});
 			}
 		});
@@ -601,23 +554,7 @@ export class StylePanel extends UIComponent<StyleState> {
 			this.emitShadowChange();
 		};
 
-		// Phase 1: Mark drag active on pointerdown
-		const setupShadowPointerdown = (element: HTMLInputElement | null): void => {
-			if (element) {
-				this.events.on(element, "pointerdown", () => {
-					const wasInactive = !this.shadowDragActive;
-					this.shadowDragActive = true;
-					if (wasInactive) {
-						this.dragStartCallback?.();
-					}
-				});
-			}
-		};
-
-		setupShadowPointerdown(this.shadowOffsetXSlider);
-		setupShadowPointerdown(this.shadowOffsetYSlider);
-		setupShadowPointerdown(this.shadowColorInput);
-		setupShadowPointerdown(this.shadowOpacitySlider);
+		this.setupDragGroup("shadow", [this.shadowOffsetXSlider, this.shadowOffsetYSlider, this.shadowOpacitySlider], this.shadowColorInput);
 
 		// Toggle is a discrete action - emit immediately (no dragging involved)
 		if (this.shadowToggle) {
@@ -663,19 +600,6 @@ export class StylePanel extends UIComponent<StyleState> {
 				autoEnableAndEmit();
 			});
 		}
-
-		// Phase 3: Mark drag complete on release
-		const onShadowDragEnd = (): void => {
-			if (this.shadowDragActive) {
-				this.shadowDragActive = false;
-				this.dragEndCallback?.();
-			}
-		};
-
-		if (this.shadowOffsetXSlider) this.events.on(this.shadowOffsetXSlider, "change", onShadowDragEnd);
-		if (this.shadowOffsetYSlider) this.events.on(this.shadowOffsetYSlider, "change", onShadowDragEnd);
-		if (this.shadowColorInput) this.events.on(this.shadowColorInput, "change", onShadowDragEnd);
-		if (this.shadowOpacitySlider) this.events.on(this.shadowOpacitySlider, "change", onShadowDragEnd);
 	}
 
 	// ─── Tab Switching ────────────────────────────────────────────────────────
@@ -720,14 +644,14 @@ export class StylePanel extends UIComponent<StyleState> {
 	}
 
 	/**
-	 * Register callback for drag start (when pointerdown occurs on any slider).
+	 * Register callback for drag start (the first input of a slider drag, or pointerdown on a colour input).
 	 */
 	onDragStart(callback: () => void): void {
 		this.dragStartCallback = callback;
 	}
 
 	/**
-	 * Register callback for drag end (when change event occurs on any slider).
+	 * Register callback for drag end (the release of a slider drag, or a colour input's change).
 	 */
 	onDragEnd(callback: () => void): void {
 		this.dragEndCallback = callback;

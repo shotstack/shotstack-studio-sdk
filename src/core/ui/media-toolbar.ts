@@ -23,6 +23,7 @@ import { TransitionPanel } from "./composites/TransitionPanel";
 import { DragStateManager } from "./drag-state-manager";
 import { MergeFieldLabelManager, type MergeFieldLabelHost } from "./merge-field-label-manager";
 import { SliderControl } from "./primitives/SliderControl";
+import { trackRangeDrag } from "./range-drag";
 
 type FitValue = "crop" | "cover" | "contain" | "none";
 
@@ -720,7 +721,12 @@ export class MediaToolbar extends BaseToolbar {
 		});
 
 		// Volume slider (two-phase: live preview during drag, single undo on release)
-		this.volumeSlider?.addEventListener("pointerdown", () => this.startSliderDrag("volume"), { signal });
+		trackRangeDrag(
+			this.volumeSlider,
+			(type, handler, options) => this.volumeSlider?.addEventListener(type, handler, { ...options, signal }),
+			() => this.startSliderDrag("volume"),
+			() => this.endSliderDrag("volume")
+		);
 		this.volumeSlider?.addEventListener(
 			"input",
 			() => {
@@ -729,7 +735,6 @@ export class MediaToolbar extends BaseToolbar {
 			},
 			{ signal }
 		);
-		this.volumeSlider?.addEventListener("change", () => this.endSliderDrag("volume"), { signal });
 
 		// Volume display input: commit on blur or Enter, revert on Escape
 		this.volumeDisplayInput?.addEventListener("blur", () => this.commitVolumeInputValue(), { signal });

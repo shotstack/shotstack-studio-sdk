@@ -280,13 +280,14 @@ describe("BackgroundColorPicker", () => {
 	// ── Two-Phase Drag Lifecycle ─────────────────────────────────────────────
 
 	describe("two-phase drag lifecycle", () => {
-		it("fires onDragStart on pointerdown of opacity slider", () => {
+		it("fires onDragStart on the first input of an opacity slider drag", () => {
 			const { picker, parent } = mountPicker();
 			const dragStart = jest.fn();
 			picker.onDragStart(dragStart);
 
 			const slider = getOpacitySlider(parent);
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(dragStart).toHaveBeenCalledWith("background-opacity");
 			expect(picker.isDragging()).toBe(true);
@@ -294,14 +295,15 @@ describe("BackgroundColorPicker", () => {
 			picker.dispose();
 		});
 
-		it("fires onDragEnd on blur of opacity slider", () => {
+		it("fires onDragEnd when an opacity slider drag is released", () => {
 			const { picker, parent } = mountPicker();
 			const dragEnd = jest.fn();
 			picker.onDragEnd(dragEnd);
 
 			const slider = getOpacitySlider(parent);
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-			slider.dispatchEvent(new Event("blur", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
+			slider.dispatchEvent(new Event("pointerup", { bubbles: true }));
 
 			expect(dragEnd).toHaveBeenCalledWith("background-opacity");
 			expect(picker.isDragging()).toBe(false);
@@ -372,7 +374,9 @@ describe("BackgroundColorPicker", () => {
 
 			const slider = getOpacitySlider(parent);
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 
 			// Only one start call since currentControlId is already set
 			expect(dragStart).toHaveBeenCalledTimes(1);
@@ -436,5 +440,22 @@ describe("BackgroundColorPicker", () => {
 			// Just verify no error is thrown
 			expect(callback).not.toHaveBeenCalled();
 		});
+	});
+
+	it("opens nothing for a cancelled opacity gesture, and opens a drag before the change it reports", () => {
+		const { picker, parent } = mountPicker();
+		const [dragStart, dragEnd] = [jest.fn(), jest.fn()];
+		const draggingAtChange: boolean[] = [];
+		picker.onDragStart(dragStart);
+		picker.onDragEnd(dragEnd);
+		picker.onChange(() => draggingAtChange.push(picker.isDragging()));
+		const slider = getOpacitySlider(parent);
+		const fire = (...types: string[]) => types.forEach(type => slider.dispatchEvent(new Event(type)));
+
+		fire("pointerdown", "pointercancel");
+		expect(dragStart).not.toHaveBeenCalled();
+		fire("pointerdown", "input", "pointerup");
+		expect([dragStart.mock.calls, dragEnd.mock.calls, draggingAtChange]).toEqual([[["background-opacity"]], [["background-opacity"]], [true]]);
+		picker.dispose();
 	});
 });

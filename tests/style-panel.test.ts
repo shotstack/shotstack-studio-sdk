@@ -419,9 +419,10 @@ describe("StylePanel", () => {
 
 		// ─── Border drag ─────────────────────────────────────────────
 
-		it("should fire onDragStart on border width slider pointerdown", () => {
+		it("should fire onDragStart on the first input of a border width drag", () => {
 			const slider = container.querySelector("[data-border-width-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(1);
 			expect(onDragEnd).not.toHaveBeenCalled();
@@ -430,6 +431,7 @@ describe("StylePanel", () => {
 		it("should fire onDragEnd on border width slider change", () => {
 			const slider = container.querySelector("[data-border-width-slider]") as HTMLInputElement;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(1);
@@ -448,6 +450,7 @@ describe("StylePanel", () => {
 		it("should fire drag lifecycle for border opacity slider", () => {
 			const slider = container.querySelector("[data-border-opacity-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(onDragStart).toHaveBeenCalledTimes(1);
 
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
@@ -457,25 +460,29 @@ describe("StylePanel", () => {
 		it("should fire drag lifecycle for border radius slider", () => {
 			const slider = container.querySelector("[data-border-radius-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(onDragStart).toHaveBeenCalledTimes(1);
 
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
 			expect(onDragEnd).toHaveBeenCalledTimes(1);
 		});
 
-		it("should not double-fire onDragStart for consecutive border pointerdowns", () => {
+		it("should not double-fire onDragStart for consecutive border gestures", () => {
 			const slider = container.querySelector("[data-border-width-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(1);
 		});
 
 		// ─── Padding drag ────────────────────────────────────────────
 
-		it("should fire onDragStart on padding top slider pointerdown", () => {
+		it("should fire onDragStart on the first input of a padding top drag", () => {
 			const slider = container.querySelector("[data-padding-top-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(1);
 			expect(onDragEnd).not.toHaveBeenCalled();
@@ -484,6 +491,7 @@ describe("StylePanel", () => {
 		it("should fire onDragEnd on padding right slider change", () => {
 			const slider = container.querySelector("[data-padding-right-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(1);
@@ -496,6 +504,7 @@ describe("StylePanel", () => {
 			selectors.forEach((sel, i) => {
 				const slider = container.querySelector(sel)!;
 				slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+				slider.dispatchEvent(new Event("input", { bubbles: true }));
 				slider.dispatchEvent(new Event("change", { bubbles: true }));
 
 				expect(onDragStart).toHaveBeenCalledTimes(i + 1);
@@ -505,9 +514,10 @@ describe("StylePanel", () => {
 
 		// ─── Shadow drag ─────────────────────────────────────────────
 
-		it("should fire onDragStart on shadow offsetX slider pointerdown", () => {
+		it("should fire onDragStart on the first input of a shadow offsetX drag", () => {
 			const slider = container.querySelector("[data-shadow-offset-x]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(1);
 			expect(onDragEnd).not.toHaveBeenCalled();
@@ -516,6 +526,7 @@ describe("StylePanel", () => {
 		it("should fire drag lifecycle for shadow offsetY slider", () => {
 			const slider = container.querySelector("[data-shadow-offset-y]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(1);
@@ -534,6 +545,7 @@ describe("StylePanel", () => {
 		it("should fire drag lifecycle for shadow opacity slider", () => {
 			const slider = container.querySelector("[data-shadow-opacity]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(1);
@@ -559,6 +571,7 @@ describe("StylePanel", () => {
 
 			// Start border drag
 			borderSlider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			borderSlider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(onDragStart).toHaveBeenCalledTimes(1);
 
 			// End border drag
@@ -567,6 +580,7 @@ describe("StylePanel", () => {
 
 			// Start padding drag (separate lifecycle)
 			paddingSlider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			paddingSlider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(onDragStart).toHaveBeenCalledTimes(2);
 
 			// End padding drag
@@ -580,10 +594,12 @@ describe("StylePanel", () => {
 
 			// Full shadow drag cycle
 			shadowSlider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			shadowSlider.dispatchEvent(new Event("input", { bubbles: true }));
 			shadowSlider.dispatchEvent(new Event("change", { bubbles: true }));
 
 			// Full border drag cycle
 			borderSlider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			borderSlider.dispatchEvent(new Event("input", { bubbles: true }));
 			borderSlider.dispatchEvent(new Event("change", { bubbles: true }));
 
 			expect(onDragStart).toHaveBeenCalledTimes(2);
@@ -597,6 +613,7 @@ describe("StylePanel", () => {
 
 			const slider = container.querySelector("[data-border-width-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(panel.isDragging()).toBe(true);
 
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
@@ -606,6 +623,7 @@ describe("StylePanel", () => {
 		it("should report isDragging() true during padding drag", () => {
 			const slider = container.querySelector("[data-padding-left-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(panel.isDragging()).toBe(true);
 
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
@@ -615,6 +633,7 @@ describe("StylePanel", () => {
 		it("should report isDragging() true during shadow drag", () => {
 			const slider = container.querySelector("[data-shadow-opacity]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(panel.isDragging()).toBe(true);
 
 			slider.dispatchEvent(new Event("change", { bubbles: true }));
@@ -626,10 +645,44 @@ describe("StylePanel", () => {
 		it("should clear drag state on dispose", () => {
 			const slider = container.querySelector("[data-border-width-slider]")!;
 			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(panel.isDragging()).toBe(true);
 
 			panel.dispose();
 			expect(panel.isDragging()).toBe(false);
 		});
+	});
+
+	it.each([
+		"[data-border-width-slider]",
+		"[data-border-opacity-slider]",
+		"[data-border-radius-slider]",
+		"[data-stroke-width-slider]",
+		"[data-stroke-opacity-slider]",
+		"[data-padding-top-slider]",
+		"[data-padding-right-slider]",
+		"[data-padding-bottom-slider]",
+		"[data-padding-left-slider]",
+		"[data-shadow-offset-x]",
+		"[data-shadow-offset-y]",
+		"[data-shadow-opacity]"
+	])("opens nothing for a cancelled gesture on %s, and opens a drag before the change it reports", selector => {
+		const [dragStart, dragEnd] = [jest.fn(), jest.fn()];
+		const draggingAtChange: boolean[] = [];
+		const record = () => draggingAtChange.push(panel.isDragging());
+		panel.onDragStart(dragStart);
+		panel.onDragEnd(dragEnd);
+		panel.onBorderChange(record);
+		panel.onStrokeChange(record);
+		panel.onPaddingChange(record);
+		panel.onShadowChange(record);
+		panel.mount(container);
+		const slider = container.querySelector(selector)!;
+		const fire = (...types: string[]) => types.forEach(type => slider.dispatchEvent(new Event(type)));
+
+		fire("pointerdown", "pointercancel");
+		expect(dragStart).not.toHaveBeenCalled();
+		fire("pointerdown", "input", "pointerup");
+		expect([dragStart.mock.calls.length, dragEnd.mock.calls.length, draggingAtChange]).toEqual([1, 1, [true]]);
 	});
 });
