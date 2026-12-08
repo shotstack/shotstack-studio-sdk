@@ -175,6 +175,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		internal.on(InternalEvent.ClipFocused, this.onClipFocusedBound);
 		internal.on(InternalEvent.ClipBlurred, this.onClipBlurredBound);
 		internal.on(InternalEvent.CanvasGestureStarted, this.onGestureStartedBound);
+		internal.on(InternalEvent.CanvasRefitted, this.onRefitted);
 	}
 
 	mount(parent: pixi.Container, app: pixi.Application): void {
@@ -250,6 +251,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		internal.off(InternalEvent.ClipFocused, this.onClipFocusedBound);
 		internal.off(InternalEvent.ClipBlurred, this.onClipBlurredBound);
 		internal.off(InternalEvent.CanvasGestureStarted, this.onGestureStartedBound);
+		internal.off(InternalEvent.CanvasRefitted, this.onRefitted);
 
 		if (this.app) {
 			this.app.stage.off("pointerdown", this.onPointerDownBound);
@@ -498,8 +500,9 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 		// Check if inside player bounds for drag
 		if (localPoint.x >= 0 && localPoint.x <= size.width && localPoint.y >= 0 && localPoint.y <= size.height) {
-			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
+			// Started first, so a refit the click sets off ends this drag too
 			this.startDrag(event);
+			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
 			return;
 		}
 
@@ -542,8 +545,9 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		else if (edge) this.startEdgeResize(event, edge);
 		else if (rotationCorner) this.startRotation(event, rotationCorner);
 		else {
-			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
+			// Started first, so a refit the click sets off ends this drag too
 			this.startDrag(event);
+			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
 		}
 	}
 
@@ -670,6 +674,9 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.resetDragState();
 		this.edit.clearAlignmentGuides();
 	}
+
+	/** A refit moves the stage under the finger, so the gesture's next point would read against a different layout. */
+	private readonly onRefitted = (): void => this.cancelInteraction();
 
 	/** The pinch is the clip's when the first finger landed on it; otherwise it zooms the canvas. */
 	private onGestureStarted(gesture: CanvasGesture): void {

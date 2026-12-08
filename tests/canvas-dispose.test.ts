@@ -411,6 +411,25 @@ describe("Canvas dispose", () => {
 				expect(inset()).toBe("");
 			});
 
+			it("tells the overlays each time the stage refits under a finger, but not when a host resizes it", async () => {
+				size = { width: 764, height: 443 };
+				const emit = jest.fn();
+				const canvas = await load(true, makeEdit(0, emit));
+				const refits = (): number => emit.mock.calls.filter(([name]) => name === InternalEvent.CanvasRefitted).length;
+
+				canvas.setStageInset(true);
+				expect(refits()).toBe(1);
+
+				size = { width: 443, height: 764 };
+				fire();
+				frame();
+				expect(refits()).toBe(2);
+
+				canvas.resize();
+				expect(refits()).toBe(2);
+				canvas.dispose();
+			});
+
 			it("gives the stage back and drops the property when the pane goes", async () => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();

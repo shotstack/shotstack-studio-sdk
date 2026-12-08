@@ -119,6 +119,7 @@ export const InternalEvent = {
 	CanvasClipDoubleClicked: "canvas:clipDoubleClicked",
 	CanvasBackgroundClicked: "canvas:backgroundClicked",
 	CanvasGestureStarted: "canvas:gestureStarted",
+	CanvasRefitted: "canvas:refitted",
 
 	// Font capability detection
 	FontCapabilitiesChanged: "font:capabilitiesChanged",
@@ -217,6 +218,7 @@ export type InternalEventMap = {
 	[InternalEvent.CanvasClipDoubleClicked]: { player: Player };
 	[InternalEvent.CanvasBackgroundClicked]: void;
 	[InternalEvent.CanvasGestureStarted]: CanvasGesture;
+	[InternalEvent.CanvasRefitted]: void;
 
 	// Font
 	[InternalEvent.FontCapabilitiesChanged]: { supportsBold: boolean };
