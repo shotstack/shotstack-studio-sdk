@@ -455,4 +455,43 @@ describe("RichTextPlayer font caching", () => {
 		expect(texture.source.update).toHaveBeenCalledTimes(2);
 		expect((player as unknown as { texture: unknown }).texture).toBe(texture);
 	});
+
+	describe("stroke payload", () => {
+		const assetStroke = { width: 4, color: "#ff0000", opacity: 1 };
+		const fontStroke = { width: 2, color: "#00ff00", opacity: 1 };
+
+		const withStroke = (stroke?: object, inFont?: object): RichTextAsset => {
+			const asset = createAsset(400);
+			return { ...asset, ...(stroke && { stroke }), font: { ...asset.font, ...inFont } } as RichTextAsset;
+		};
+		const lastPayload = (): { stroke?: unknown } => mockValidate.mock.calls[mockValidate.mock.calls.length - 1][0] as { stroke?: unknown };
+
+		it("passes the asset stroke to the canvas on load", async () => {
+			await new RichTextPlayer(createMockEdit({}), createClip(withStroke(assetStroke))).load();
+
+			expect(lastPayload().stroke).toEqual(assetStroke);
+		});
+
+		it("passes a stroke set after load to the canvas on reconfigure", async () => {
+			const player = new RichTextPlayer(createMockEdit({}), createClip(withStroke()));
+			await player.load();
+			expect(lastPayload().stroke).toBeUndefined();
+
+			await reconfigure(player, withStroke({ ...assetStroke, width: 9 }));
+
+			expect(lastPayload().stroke).toEqual({ ...assetStroke, width: 9 });
+		});
+
+		it("passes a font.stroke set without an asset stroke", async () => {
+			await new RichTextPlayer(createMockEdit({}), createClip(withStroke(undefined, { stroke: fontStroke }))).load();
+
+			expect(lastPayload().stroke).toEqual(fontStroke);
+		});
+
+		it("gives font.stroke precedence over the asset stroke, as export does", async () => {
+			await new RichTextPlayer(createMockEdit({}), createClip(withStroke(assetStroke, { stroke: fontStroke }))).load();
+
+			expect(lastPayload().stroke).toEqual(fontStroke);
+		});
+	});
 });
