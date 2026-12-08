@@ -172,6 +172,24 @@ describe("timeline toolbar in the touch tiers", () => {
 	});
 });
 
+describe("compact timeline", () => {
+	const compact = (selector: string) => declared(primaryCoarse, `[data-ss-tier="compact"] ${selector}`);
+
+	it("gives the content a right gutter as wide as the left, counted once whether or not an engine counts end margins", () => {
+		expect(compact(".ss-tracks-content")).toEqual({
+			"box-sizing": "content-box",
+			"margin-right": "0",
+			"padding-right": "var(--ss-timeline-padding)"
+		});
+	});
+
+	it("turns off the playhead's handle and the hover ghost, and stops the scroller bouncing past either end", () => {
+		expect(compact(".ss-playhead-handle")).toEqual({ "pointer-events": "none" });
+		expect(compact(".ss-playhead-ghost")).toEqual({ display: "none" });
+		expect(compact(".ss-timeline-tracks")).toEqual({ "overscroll-behavior-x": "none" });
+	});
+});
+
 describe("lifted clip look", () => {
 	const lifted = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-clip--lifted"));
 

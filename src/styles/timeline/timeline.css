@@ -934,6 +934,29 @@
 	opacity: 1;
 }
 
+/* A compact timeline scrubs by scrolling: the playhead holds the centre, between gutters half the scroller wide */
+@media (pointer: coarse) {
+	/* Engines differ on whether an overflowing block's end margin adds scroll room, and padding always does, so the right gutter is padding whatever the host's box-sizing */
+	[data-ss-tier="compact"] .ss-tracks-content {
+		box-sizing: content-box;
+		margin-right: 0;
+		padding-right: var(--ss-timeline-padding);
+	}
+
+	/* A bounce past either end would seek to the clamped time and be written back mid-bounce */
+	[data-ss-tier="compact"] .ss-timeline-tracks {
+		overscroll-behavior-x: none;
+	}
+
+	[data-ss-tier="compact"] .ss-playhead-handle {
+		pointer-events: none;
+	}
+
+	[data-ss-tier="compact"] .ss-playhead-ghost {
+		display: none;
+	}
+}
+
 /* Feedback layer */
 .ss-feedback-layer {
 	position: absolute;

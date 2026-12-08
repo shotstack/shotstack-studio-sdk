@@ -32,6 +32,7 @@ export class TimelineStateManager {
 			scrollY: 0,
 			pixelsPerSecond: initialViewport.pixelsPerSecond ?? 50,
 			origin: initialViewport.origin ?? TIMELINE_PADDING,
+			stationary: initialViewport.stationary ?? false,
 			width: initialViewport.width ?? 800,
 			height: initialViewport.height ?? 400
 		};
@@ -158,11 +159,14 @@ export class TimelineStateManager {
 	}
 
 	public getExtendedDuration(): Seconds {
-		return sec(Math.max(60, this.getTimelineDuration() * 1.5));
+		const duration = this.getTimelineDuration();
+		// A stationary playhead's scroll range is the edit, so the content stops where it does
+		return this.viewport.stationary ? duration : sec(Math.max(60, duration * 1.5));
 	}
 
 	public getTimelineWidth(): number {
-		return Math.max(this.getExtendedDuration() * this.viewport.pixelsPerSecond, this.viewport.width);
+		const width = this.getExtendedDuration() * this.viewport.pixelsPerSecond;
+		return this.viewport.stationary ? width : Math.max(width, this.viewport.width);
 	}
 
 	// ========== Luma Query Functions ==========
