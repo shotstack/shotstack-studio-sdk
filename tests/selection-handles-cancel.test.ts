@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 
+import { InternalEvent } from "@core/events/edit-events";
 import selectOnEdit from "./helpers/selection-handles-edit";
 
 describe("SelectionHandles when the browser cancels a pointer", () => {
@@ -46,6 +47,56 @@ describe("SelectionHandles when the browser cancels a pointer", () => {
 		expect(harness.player.clipConfiguration).toEqual(moved);
 		harness.drag(320, 260, drawing);
 		harness.lift(320, 260, drawing);
+		expect(harness.player.clipConfiguration.offset).not.toEqual(initial.offset);
+		expect(harness.history()).toBe(entries + 1);
+	});
+
+	it.each(["touch", "pen"])(
+		"drops the move a %s double tap's second press starts when the sheet it opens refits the stage, so a 1 px wobble records nothing",
+		async pointerType => {
+			harness = await selectOnEdit();
+			const internal = harness.edit.getInternalEvents();
+			const initial = structuredClone(harness.player.clipConfiguration);
+			const entries = harness.history();
+			const pointer = { pointerType };
+			// A landscape phone docks the sheet beside the stage, which narrows and refits it mid-press, so the same finger maps to a new point
+			let refit = 0;
+			internal.on(InternalEvent.CanvasClipDoubleClicked, () => {
+				refit = 120;
+				internal.emit(InternalEvent.CanvasRefitted);
+			});
+
+			harness.press(200, 150, pointer);
+			harness.lift(200, 150, pointer);
+			harness.press(200, 150, pointer);
+			harness.drag(201 + refit, 150, pointer);
+			harness.lift(201 + refit, 150, pointer);
+
+			expect(refit).toBe(120);
+			expect(harness.player.clipConfiguration).toEqual(initial);
+			expect(harness.history()).toBe(entries);
+		}
+	);
+
+	it("clicks, double-clicks and drags with a mouse as it always has, as nothing refits under one", async () => {
+		harness = await selectOnEdit();
+		const internal = harness.edit.getInternalEvents();
+		const initial = structuredClone(harness.player.clipConfiguration);
+		const entries = harness.history();
+		const mouse = { pointerType: "mouse" };
+		const heard: string[] = [];
+		internal.on(InternalEvent.CanvasClipClicked, () => heard.push("click"));
+		internal.on(InternalEvent.CanvasClipDoubleClicked, () => heard.push("double"));
+
+		harness.press(200, 150, mouse);
+		harness.lift(200, 150, mouse);
+		expect(harness.history()).toBe(entries);
+
+		harness.press(200, 150, mouse);
+		harness.drag(260, 190, mouse);
+		harness.lift(260, 190, mouse);
+
+		expect(heard).toEqual(["click", "double", "click"]);
 		expect(harness.player.clipConfiguration.offset).not.toEqual(initial.offset);
 		expect(harness.history()).toBe(entries + 1);
 	});

@@ -369,6 +369,7 @@ export class Canvas {
 		// A width change refits whatever the user chose; otherwise the canvas shrinks from its right and bottom edges, so a chosen view stays on screen
 		if (atFit || size.width !== rootWidth) this.zoomToFit();
 		else this.syncContentTransforms();
+		this.edit.getInternalEvents().emit(InternalEvent.CanvasRefitted);
 	}
 
 	private get stripReserve(): { right: number; bottom: number } {
