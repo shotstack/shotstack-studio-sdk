@@ -155,3 +155,25 @@ describe("Canvas.zoomBy", () => {
 		expect(canvas.getZoom()).toBe(0.1);
 	});
 });
+
+describe("Canvas.zoomToFit", () => {
+	const fitted = (tier: string | undefined, padding?: number): number => {
+		const { canvas } = canvasAt({ zoom: 1, x: 0, y: 0 });
+		Object.assign(canvas, { edit: { size: { width: 1000, height: 500 } }, layoutTier: tier && { tier } });
+		canvas.zoomToFit(padding);
+		return canvas.getZoom();
+	};
+
+	it.each(["compact", "touch-wide"])("leaves 16 px each side in the %s tier", tier => {
+		expect(fitted(tier)).toBeCloseTo((VIEWPORT.width - 32) / 1000);
+	});
+
+	it.each(["desktop", undefined])("leaves 40 px each side with a %s tier", tier => {
+		expect(fitted(tier)).toBeCloseTo((VIEWPORT.width - 80) / 1000);
+	});
+
+	it("uses a padding it is given, even 0, in any tier", () => {
+		expect(fitted("compact", 0)).toBeCloseTo(VIEWPORT.width / 1000);
+		expect(fitted("desktop", 100)).toBeCloseTo((VIEWPORT.width - 200) / 1000);
+	});
+});

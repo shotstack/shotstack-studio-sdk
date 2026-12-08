@@ -300,6 +300,8 @@ const zoom = canvas.getZoom();
 canvas.dispose();
 ```
 
+`zoomToFit(padding?)` defaults to 40 px around the edit, or 16 px when the primary pointer is touch.
+
 ### UIController
 
 `UIController` manages built-in UI wiring and extensible button events.

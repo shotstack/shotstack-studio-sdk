@@ -46,7 +46,8 @@ const CONTRACT = {
 			"updateViewportForSize(",
 			"pauseTicker(",
 			"resumeTicker(",
-			"zoomBy("
+			"zoomBy(",
+			"getLayoutTier("
 		],
 		Timeline: [
 			"draw(): void;",
