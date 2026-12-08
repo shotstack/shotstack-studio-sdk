@@ -69,6 +69,7 @@ function createMockEditSession() {
 		commitClipUpdate: jest.fn(),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
+		getInternalEvents: () => ({ on: jest.fn() }),
 		events: { on: jest.fn(), off: jest.fn() },
 		size: { width: 1920, height: 1080 }
 	};

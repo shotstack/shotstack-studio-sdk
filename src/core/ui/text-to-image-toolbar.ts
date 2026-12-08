@@ -93,7 +93,7 @@ export class TextToImageToolbar extends BaseToolbar {
 			<!-- Prompt Section -->
 			<div class="ss-tti-prompt-section">
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn ss-tti-prompt-btn" data-action="prompt">
+					<button class="ss-media-toolbar-btn ss-tti-prompt-btn" data-action="prompt" data-tooltip="Prompt">
 						${ICONS.prompt}
 						<span class="ss-tti-prompt-text" data-prompt-text>Prompt</span>
 					</button>
@@ -113,7 +113,7 @@ export class TextToImageToolbar extends BaseToolbar {
 			<div class="ss-tti-dimensions-section">
 				<span class="ss-tti-dim-icon" title="Size of the AI-generated image">${ICONS.dimensions}</span>
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn ss-tti-dim-btn" data-action="width">
+					<button class="ss-media-toolbar-btn ss-tti-dim-btn" data-action="width" data-tooltip="Generation width">
 						<span data-width-label>1024</span>
 						${ICONS.chevron}
 					</button>
@@ -134,7 +134,7 @@ export class TextToImageToolbar extends BaseToolbar {
 				</div>
 				<span class="ss-tti-dim-separator">×</span>
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn ss-tti-dim-btn" data-action="height">
+					<button class="ss-media-toolbar-btn ss-tti-dim-btn" data-action="height" data-tooltip="Generation height">
 						<span data-height-label>1024</span>
 						${ICONS.chevron}
 					</button>
@@ -161,7 +161,7 @@ export class TextToImageToolbar extends BaseToolbar {
 			<div class="ss-tti-visual-section">
 				<!-- Fit Dropdown -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="fit">
+					<button class="ss-media-toolbar-btn" data-action="fit" data-tooltip="Fit">
 						${ICONS.fit}
 						<span data-fit-label>Crop</span>
 						${ICONS.chevron}
@@ -185,7 +185,7 @@ export class TextToImageToolbar extends BaseToolbar {
 
 				<!-- Opacity -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="opacity">
+					<button class="ss-media-toolbar-btn" data-action="opacity" data-tooltip="Opacity">
 						${ICONS.opacity}
 						<span data-opacity-value>100%</span>
 					</button>
@@ -198,7 +198,7 @@ export class TextToImageToolbar extends BaseToolbar {
 
 				<!-- Scale -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="scale">
+					<button class="ss-media-toolbar-btn" data-action="scale" data-tooltip="Scale">
 						${ICONS.scale}
 						<span data-scale-value>100%</span>
 					</button>
@@ -211,7 +211,7 @@ export class TextToImageToolbar extends BaseToolbar {
 
 				<!-- Transition -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="transition">
+					<button class="ss-media-toolbar-btn" data-action="transition" data-tooltip="Transition">
 						${ICONS.transition}
 						<span>Transition</span>
 					</button>
@@ -224,7 +224,7 @@ export class TextToImageToolbar extends BaseToolbar {
 
 				<!-- Effect -->
 				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="effect">
+					<button class="ss-media-toolbar-btn" data-action="effect" data-tooltip="Effect">
 						${ICONS.effect}
 						<span>Effect</span>
 					</button>
@@ -246,6 +246,16 @@ export class TextToImageToolbar extends BaseToolbar {
 		this.setupOutsideClickHandler();
 		this.enableDrag();
 		this.appendDeleteButton();
+		this.followEditsInPanel(historyStep => {
+			if (historyStep && this.promptDebounceTimer) {
+				clearTimeout(this.promptDebounceTimer);
+				this.promptDebounceTimer = null;
+			}
+			// A prompt still waiting to apply is newer than the clip's, and saves over it
+			const typed = this.promptDebounceTimer ? this.promptTextarea?.value : undefined;
+			this.syncState();
+			if (typed !== undefined && this.promptTextarea) this.promptTextarea.value = typed;
+		});
 	}
 
 	private mountCompositeComponents(): void {
@@ -341,6 +351,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	// ─── Popup Management ─────────────────────────────────────────────────────────
 
 	private togglePopupByName(name: PopupName): void {
+		if (this.inPanel) return;
 		const popupEl = this.popup(name);
 		const isCurrentlyOpen = popupEl?.classList.contains("visible");
 		this.closeAllPopups();
@@ -417,6 +428,7 @@ export class TextToImageToolbar extends BaseToolbar {
 
 		// Effect
 		this.effectPanel?.setFromClip(clip.effect);
+		this.syncSectionLabels();
 	}
 
 	// ─── Prompt Handlers ──────────────────────────────────────────────────────────
@@ -447,6 +459,7 @@ export class TextToImageToolbar extends BaseToolbar {
 
 			this.updateAssetProperty({ prompt: resolvedText });
 			this.updatePromptButtonText(rawText);
+			this.promptDebounceTimer = null;
 		}, PROMPT_DEBOUNCE_MS);
 	}
 
@@ -498,12 +511,16 @@ export class TextToImageToolbar extends BaseToolbar {
 		this.popup("width")
 			?.querySelectorAll<HTMLElement>("[data-dim-width]")
 			.forEach(el => {
-				el.classList.toggle("active", el.dataset["dimWidth"] === String(this.currentWidth));
+				const current = el.dataset["dimWidth"] === String(this.currentWidth);
+				el.classList.toggle("active", current);
+				this.markCurrent(el, current);
 			});
 		this.popup("height")
 			?.querySelectorAll<HTMLElement>("[data-dim-height]")
 			.forEach(el => {
-				el.classList.toggle("active", el.dataset["dimHeight"] === String(this.currentHeight));
+				const current = el.dataset["dimHeight"] === String(this.currentHeight);
+				el.classList.toggle("active", current);
+				this.markCurrent(el, current);
 			});
 	}
 
@@ -622,7 +639,9 @@ export class TextToImageToolbar extends BaseToolbar {
 		this.popup("fit")
 			?.querySelectorAll<HTMLElement>("[data-fit]")
 			.forEach(el => {
-				el.classList.toggle("active", el.dataset["fit"] === this.currentFit);
+				const current = el.dataset["fit"] === this.currentFit;
+				el.classList.toggle("active", current);
+				this.markCurrent(el, current);
 			});
 	}
 

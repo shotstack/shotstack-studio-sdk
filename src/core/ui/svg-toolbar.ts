@@ -47,6 +47,7 @@ export class SvgToolbar extends BaseToolbar {
 	// Single DragStateManager for all controls: "fill", "corner", "opacity", "scale"
 	private dragManager = new DragStateManager();
 	private abortController: AbortController | null = null;
+	private radiusPreviewSrc: string | null = null;
 
 	override mount(parent: HTMLElement): void {
 		injectShotstackStyles();
@@ -88,7 +89,7 @@ export class SvgToolbar extends BaseToolbar {
 
 			<!-- Opacity -->
 			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn" data-action="opacity">
+				<button class="ss-media-toolbar-btn" data-action="opacity" data-tooltip="Opacity">
 					${ICONS.opacity}
 					<span data-opacity-value>100%</span>
 				</button>
@@ -101,7 +102,7 @@ export class SvgToolbar extends BaseToolbar {
 
 			<!-- Scale -->
 			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn" data-action="scale">
+				<button class="ss-media-toolbar-btn" data-action="scale" data-tooltip="Scale">
 					${ICONS.scale}
 					<span data-scale-value>100%</span>
 				</button>
@@ -114,7 +115,7 @@ export class SvgToolbar extends BaseToolbar {
 
 			<!-- Transition -->
 			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn" data-action="transition">
+				<button class="ss-media-toolbar-btn" data-action="transition" data-tooltip="Transition">
 					${ICONS.transition}
 					<span>Transition</span>
 				</button>
@@ -127,7 +128,7 @@ export class SvgToolbar extends BaseToolbar {
 
 			<!-- Effect -->
 			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn" data-action="effect">
+				<button class="ss-media-toolbar-btn" data-action="effect" data-tooltip="Effect">
 					${ICONS.effect}
 					<span>Effect</span>
 				</button>
@@ -160,6 +161,16 @@ export class SvgToolbar extends BaseToolbar {
 		this.setupOutsideClickHandler();
 		this.enableDrag();
 		this.appendDeleteButton();
+		this.followEditsInPanel(historyStep => {
+			// The radius field keeps focus through a tap on Undo, and its blur would commit the drag over the undone clip
+			const corner = historyStep ? this.dragManager.end("corner") : null;
+			// An undo that left this clip alone leaves the typed preview in the document, where no history entry would remove it
+			if (corner && (this.edit.getResolvedClipById(corner.clipId)?.asset as SvgAsset | undefined)?.src === this.radiusPreviewSrc) {
+				this.edit.updateClipInDocument(corner.clipId, { asset: corner.initialState.asset });
+				this.edit.resolveClip(corner.clipId);
+			}
+			this.syncState();
+		});
 	}
 
 	// ─── SVG Asset Control Setup ──────────────────────────────────────────────────
@@ -232,6 +243,7 @@ export class SvgToolbar extends BaseToolbar {
 				const updated = structuredClone(svgAsset);
 				updated.src = updateSvgAttribute(svgAsset.src, "rx", String(clampedRadius));
 				updated.src = updateSvgAttribute(updated.src, "ry", String(clampedRadius));
+				this.radiusPreviewSrc = updated.src;
 
 				this.edit.updateClipInDocument(clipId, { asset: updated as ResolvedClip["asset"] });
 				this.edit.resolveClip(clipId);
@@ -323,6 +335,7 @@ export class SvgToolbar extends BaseToolbar {
 	// ─── Popup Management ─────────────────────────────────────────────────────────
 
 	private togglePopupByName(name: PopupName): void {
+		if (this.inPanel) return;
 		const popupEl = this.popups.get(name);
 		const isCurrentlyOpen = popupEl?.classList.contains("visible");
 		this.closeAllPopups();
@@ -391,6 +404,7 @@ export class SvgToolbar extends BaseToolbar {
 
 		this.transitionPanel?.setFromClip(clip.transition);
 		this.effectPanel?.setFromClip(clip.effect);
+		this.syncSectionLabels();
 	}
 
 	// ─── Two-Phase Drag Helpers ──────────────────────────────────────────────────

@@ -25,6 +25,24 @@ const ORIENTATION = "(orientation: landscape)";
 const OFFSETS: Record<string, number> = { "clip-0": 0.1, "clip-1": 0.25 };
 const MEDIA = ["video", "image", "audio", "image-to-video"];
 const TEXT = ["text", "rich-text", "rich-caption"];
+const GENERATED = ["svg", "text-to-image", "text-to-speech"];
+const svg = (fill: string, rx: number) =>
+	`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" rx="${rx}" fill="${fill}"/></svg>`;
+// The two clips differ in every value these sections show
+const GENERATED_CLIP: Record<string, Record<string, { asset: object; [key: string]: unknown }>> = {
+	svg: {
+		"clip-0": { asset: { src: svg("#ff0000", 12) }, opacity: 0.5, transition: { in: "fade" } },
+		"clip-1": { asset: { src: svg("#00ff00", 4) }, effect: "zoomIn" }
+	},
+	"text-to-image": {
+		"clip-0": { asset: { prompt: "A red fox", width: 1024, height: 768 }, fit: "cover", opacity: 0.5 },
+		"clip-1": { asset: { prompt: "A blue whale", width: 512, height: 512 }, fit: "contain" }
+	},
+	"text-to-speech": {
+		"clip-0": { asset: { text: "Hello", voice: "Hala", effect: "fadeIn" } },
+		"clip-1": { asset: { text: "World", voice: "Lucia", volume: 0.5 } }
+	}
+};
 // The two clips differ in every value a text section shows, so a section still showing the other clip's fails
 const TEXT_ASSET: Record<string, object> = {
 	"clip-0": { text: "Hello", src: "alias://interview", font: { family: "Brand Sans", weight: 700, size: 48, color: "#ff0000" } },
@@ -39,6 +57,8 @@ global.IntersectionObserver = jest.fn(() => ({
 	unobserve: jest.fn(),
 	disconnect: jest.fn()
 })) as unknown as typeof IntersectionObserver;
+// The voice list finds its rows with CSS.escape, which jsdom lacks
+Object.defineProperty(global, "CSS", { value: { escape: (value: string) => value } });
 
 describe("properties sheet", () => {
 	let coarse: boolean;
@@ -59,6 +79,8 @@ describe("properties sheet", () => {
 	let duck: unknown;
 	// What each text clip holds now, which a test changes as an undo or the host would
 	let texts: Record<string, object>;
+	// What each SVG or generated clip holds now
+	let clips: Record<string, { asset?: object }>;
 	let sources: object[];
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties");
@@ -86,7 +108,7 @@ describe("properties sheet", () => {
 	const modeTab = (scope: Element, mode: string) => scope.querySelector<HTMLButtonElement>(`.ss-toolbar-mode-btn[data-mode="${mode}"]`)!;
 	const mediaBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .ss-media-toolbar.visible") ?? null;
 	const textBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .ss-toolbar.visible") ?? null;
-	const assetBar = () => mediaBar() ?? textBar();
+	const assetBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .visible:not(.ss-clip-toolbar)") ?? null;
 	const textField = () => textBar()!.querySelector<HTMLTextAreaElement>("[data-text-edit-area]")!;
 	/** Each trigger that only labels its section in the panel, with the popup after it. */
 	const textSections = () =>
@@ -111,18 +133,21 @@ describe("properties sheet", () => {
 		events = new EventEmitter();
 		setOutputSize = jest.fn();
 		// The session applies each write to the clip and echoes it back as an edit
-		updateClip = jest.fn((_track: number, clipIndex: number, { asset }: { asset?: { font?: object } }) => {
+		updateClip = jest.fn((_track: number, clipIndex: number, update: { asset?: { font?: object } }) => {
 			const id = `clip-${clipIndex}`;
+			const { asset } = update;
 			if (TEXT.includes(assetType)) texts[id] = { ...texts[id], ...asset, font: { ...(texts[id] as { font?: object }).font, ...asset?.font } };
+			if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update, asset: { ...clips[id].asset, ...asset } };
 			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
 		});
 		commitClipUpdate = jest.fn();
 		output = { width: 1920, height: 1080 };
 		const clip = (id: string) => ({
-			asset: { type: assetType, src: "https://cdn.example/a.png", duck, ...(TEXT.includes(assetType) ? texts[id] : {}) },
 			start: 0,
 			length: 4,
-			offset: { x: OFFSETS[id], y: 0 }
+			offset: { x: OFFSETS[id], y: 0 },
+			...clips[id],
+			asset: { type: assetType, src: "https://cdn.example/a.png", duck, ...(TEXT.includes(assetType) ? texts[id] : {}), ...clips[id]?.asset }
 		});
 		const edit = {
 			events,
@@ -139,8 +164,9 @@ describe("properties sheet", () => {
 			setTimelineBackground: jest.fn(),
 			getResolvedClip: (_track: number, clipIndex: number) => clip(`clip-${clipIndex}`),
 			getResolvedClipById: clip,
-			// A caption's src in the document names its source clip
-			getDocumentClip: (_track: number, clipIndex: number) => (assetType === "rich-caption" ? clip(`clip-${clipIndex}`) : { start: 0, length: 4 }),
+			// A caption's src in the document names its source clip, and a speech volume drag or an SVG radius snapshots the document's asset
+			getDocumentClip: (_track: number, clipIndex: number) =>
+				["rich-caption", "text-to-speech", "svg"].includes(assetType) ? clip(`clip-${clipIndex}`) : { start: 0, length: 4 },
 			getClipId: (_track: number, clipIndex: number) => `clip-${clipIndex}`,
 			getClipGenerationState: () => undefined,
 			getPlayerClip: () => null,
@@ -159,7 +185,10 @@ describe("properties sheet", () => {
 			getGenerationModels: () => undefined,
 			getGenerationStatus: () => undefined,
 			updateClip,
-			updateClipInDocument: jest.fn(),
+			// A drag's preview, which reaches the clip without an edit or a history entry
+			updateClipInDocument: jest.fn((id: string, update: object) => {
+				if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
+			}),
 			resolveClip: jest.fn(),
 			commitClipUpdate,
 			isPlaying: false,
@@ -182,11 +211,13 @@ describe("properties sheet", () => {
 		if (launcher()) done().click();
 	}
 
-	/** Select a clip of this type in asset mode. An image-to-video clip opens on generate, so take the generate bar's asset tab. */
-	function selectAsset(type: string): void {
+	/** Select a clip of this type in asset mode. A clip still to generate opens on generate, so take the generate bar's asset tab. */
+	function selectAsset(type: string, clipIndex = 0): void {
 		assetType = type;
-		select(0);
-		if (type === "image-to-video") modeTab(root.querySelector(".ss-generate-toolbar.visible")!, "asset").click();
+		clips = { ...GENERATED_CLIP[type] };
+		select(clipIndex);
+		if (["image-to-video", "text-to-image", "text-to-speech"].includes(type))
+			modeTab(root.querySelector(".ss-generate-toolbar.visible")!, "asset").click();
 	}
 
 	beforeEach(() => {
@@ -194,6 +225,7 @@ describe("properties sheet", () => {
 		assetType = "image";
 		duck = undefined;
 		texts = { ...TEXT_ASSET };
+		clips = {};
 		sources = [SOURCE];
 		mediaListeners = new Map();
 		window.matchMedia = jest.fn(
@@ -333,7 +365,7 @@ describe("properties sheet", () => {
 			expect(clipBar().classList.contains("visible")).toBe(false);
 		});
 
-		it.each([...MEDIA, ...TEXT])("opens %s properties in the sheet from Properties, titled as the asset tab", type => {
+		it.each([...MEDIA, ...TEXT, ...GENERATED])("opens %s properties in the sheet from Properties, titled as the asset tab", type => {
 			start({ coarse: true });
 			selectAsset(type);
 			expect([launcher()?.hidden, sheet()?.hidden]).toEqual([false, true]);
@@ -384,18 +416,24 @@ describe("properties sheet", () => {
 		it.each([
 			["text", ""],
 			["rich-text", ""],
+			["text-to-speech", ""],
 			["text", ", even once the pointer changed while another clip was shown"],
-			["rich-text", ", even once the pointer changed while another clip was shown"]
+			["rich-text", ", even once the pointer changed while another clip was shown"],
+			["text-to-speech", ", even once the pointer changed while another clip was shown"]
 		])("puts the %s field first in the sheet, so it is the first stop for Tab too, and puts it back with a mouse%s", (type, away) => {
 			start({ coarse: true });
 			// The rich text bar is hosted ahead of the caption bar, which extends it
-			const bar = sheet()!.querySelector<HTMLElement>(type === "text" ? ".ss-text-toolbar" : ".ss-toolbar:not(.ss-text-toolbar)")!;
+			const bar = sheet()!.querySelector<HTMLElement>(
+				{ text: ".ss-text-toolbar", "rich-text": ".ss-toolbar:not(.ss-text-toolbar)", "text-to-speech": ".ss-tts-toolbar" }[type]!
+			)!;
+			const field = bar.querySelector("[data-text-edit-area], [data-tts-textarea]");
 			const desktop = [...bar.children];
 			selectAsset(type);
 			const stops = () =>
 				[...bar.querySelectorAll<HTMLElement>("button, input, textarea")].filter(el => el.tabIndex >= 0 && !el.closest(".ss-toolbar-mode-toggle"));
 
-			expect(stops()[0]).toBe(textField());
+			expect(stops()[0]).toBe(field);
+			expect(bar.firstElementChild!.contains(field)).toBe(true);
 
 			if (away) selectAsset("image");
 			coarse = false;
@@ -692,7 +730,7 @@ describe("properties sheet", () => {
 			expect(setStageInset).not.toHaveBeenCalledWith(false);
 		});
 
-		it.each([...MEDIA, ...TEXT])(
+		it.each([...MEDIA, ...TEXT, ...GENERATED])(
 			"swaps the edit's settings for %s properties in the docked pane, and back on deselect, with the stage held",
 			type => {
 				start({ coarse: true, width: 1180, height: 820 });
@@ -732,6 +770,158 @@ describe("properties sheet", () => {
 
 			expect(textBar()!.querySelectorAll(".ss-toolbar-popup.visible").length).toBe(0);
 		});
+
+		it.each(GENERATED)(
+			"names each %s section in the pane for what it controls, its label inert and out of the tab order and the accessibility tree, and drops all of it with a mouse",
+			async type => {
+				start({ coarse: true, width: 1180, height: 820 });
+				selectAsset(type);
+				const bar = assetBar()!;
+				const popups = () => [...bar.querySelectorAll<HTMLElement>("[data-popup]")];
+				const names = {
+					svg: ["Opacity", "Scale", "Transition", "Effect"],
+					"text-to-image": ["Prompt", "Generation width", "Generation height", "Fit", "Opacity", "Scale", "Transition", "Effect"],
+					"text-to-speech": ["Speech text", "Voice", "Volume", "Fade"]
+				}[type]!;
+				expect(
+					popups().map(popup => [
+						popup.getAttribute("role"),
+						popup.getAttribute("aria-label"),
+						popup.previousElementSibling!.getAttribute("tabindex"),
+						popup.previousElementSibling!.getAttribute("aria-hidden")
+					])
+				).toEqual(names.map(name => ["group", name, "-1", "true"]));
+
+				popups().forEach(popup => (popup.previousElementSibling as HTMLElement).click());
+				await new Promise(requestAnimationFrame);
+				expect([bar.querySelectorAll("[data-popup].visible, [data-action].active").length, document.activeElement]).toEqual([0, document.body]);
+
+				coarse = false;
+				changed(POINTER);
+				expect(bar.querySelectorAll("[role], [aria-label], [tabindex], [aria-hidden]")).toHaveLength(0);
+			}
+		);
+
+		it.each(GENERATED)(
+			"follows an undo and a redo of the selected %s clip in the pane, each list keeping its nodes and the user's own edits their tab and marks",
+			type => {
+				start({ coarse: true, width: 1180, height: 820 });
+				selectAsset(type, 1);
+				const bar = assetBar()!;
+				const value = (selector: string) => bar.querySelector<HTMLInputElement>(selector)!.value;
+				const OPTION_KEYS = ["tab", "effect", "effectType", "dimWidth", "dimHeight", "fit", "value", "audioFade"];
+				const marked = (selector: string) =>
+					[...bar.querySelectorAll<HTMLElement>(selector)].map(el => OPTION_KEYS.map(key => el.dataset[key]).find(option => option !== undefined));
+				const opacity = '[data-popup="opacity"] input[type="range"]';
+				// What the sections show, a list's item, the clip's two states, what the picks leave, and a range
+				const [view, item, shown, undone, picks, picked, range] = (
+					{
+						svg: [
+							() => [
+								value("[data-fill-color]"),
+								value("[data-corner-radius-input]"),
+								value(opacity),
+								marked(".ss-transition-tab.active, .ss-transition-effect.active, .ss-effect-type.active")
+							],
+							".ss-transition-effect",
+							["#00ff00", "4", "100", ["in", "", "zoom"]],
+							["#ff0000", "12", "50", ["in", "fade", ""]],
+							['[data-tab="out"]', '[data-effect="wipe"]'],
+							["#00ff00", "4", "100", ["out", "wipe", "zoom"]],
+							opacity
+						],
+						"text-to-image": [
+							() => [value("[data-prompt-textarea]"), value(opacity), marked('[aria-current="true"]')],
+							"[data-fit]",
+							["A blue whale", "100", ["512", "512", "contain"]],
+							["A red fox", "50", ["1024", "768", "cover"]],
+							['[data-fit="none"]', '[data-dim-width="256"]'],
+							["A blue whale", "100", ["256", "512", "none"]],
+							opacity
+						],
+						"text-to-speech": [
+							() => [value("[data-tts-textarea]"), value("[data-volume-slider]"), marked('[aria-current="true"]')],
+							".ss-scrollable-list-item",
+							["World", "50", ["Lucia", ""]],
+							["Hello", "100", ["Hala", "fadeIn"]],
+							['[data-value="Hala"]', '[data-audio-fade="fadeOut"]'],
+							["World", "50", ["Hala", "fadeOut"]],
+							"[data-volume-slider]"
+						]
+					} as Record<string, [() => unknown[], string, unknown[], unknown[], string[], unknown[], string]>
+				)[type]!;
+				const listed = bar.querySelector(item);
+				expect(view()).toEqual(shown);
+
+				clips["clip-1"] = GENERATED_CLIP[type]["clip-0"];
+				events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+				expect(view()).toEqual(undone);
+				clips["clip-1"] = GENERATED_CLIP[type]["clip-1"];
+				events.emit(EditEvent.EditChanged, { source: "redo:setUpdatedClip" });
+				expect(view()).toEqual(shown);
+
+				picks.forEach(pick => bar.querySelector<HTMLElement>(pick)!.click());
+				expect(view()).toEqual(picked);
+				const slider = bar.querySelector<HTMLInputElement>(range)!;
+				const edits = updateClip.mock.calls.length;
+				slider.value = "30";
+				slider.dispatchEvent(new Event("input"));
+				expect(updateClip).toHaveBeenCalledTimes(edits + 1);
+				expect(bar.querySelector(item)).toBe(listed);
+
+				coarse = false;
+				changed(POINTER);
+				expect(bar.querySelectorAll("[aria-current]")).toHaveLength(0);
+			}
+		);
+
+		it.each([
+			["text-to-image", "[data-prompt-textarea]", "prompt", '[data-fit="none"]', '[data-dim-width="256"]'],
+			["text-to-speech", "[data-tts-textarea]", "text", '[data-audio-fade="fadeOut"]', '[data-value="Matthew"]']
+		])(
+			"keeps the %s field as the user typed it through the bar's own edits, refills it from others while unfocused, marks a pick made while focused, and drops typing still waiting on an undo",
+			(type, selector, key, button, pick) => {
+				jest.useFakeTimers();
+				start({ coarse: true, width: 1180, height: 820 });
+				selectAsset(type, 1);
+				const field = assetBar()!.querySelector<HTMLTextAreaElement>(selector)!;
+				const typeIn = (text: string) => {
+					field.value = text;
+					field.dispatchEvent(new Event("input"));
+				};
+
+				// With the field unfocused and its typing still waiting to apply, a button's edit echoes
+				typeIn("Hi");
+				assetBar()!.querySelector<HTMLElement>(button)!.click();
+				expect(field.value).toBe("Hi");
+				jest.runOnlyPendingTimers();
+				expect(updateClip).toHaveBeenLastCalledWith(0, 1, expect.objectContaining({ asset: expect.objectContaining({ [key]: "Hi" }) }));
+				const [own, other] = [GENERATED_CLIP[type]["clip-1"], GENERATED_CLIP[type]["clip-0"]].map(
+					clip => (clip.asset as Record<string, string>)[key]
+				);
+				clips["clip-1"] = GENERATED_CLIP[type]["clip-0"];
+				events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
+				expect(field.value).toBe(other);
+
+				field.focus();
+				clips["clip-1"] = GENERATED_CLIP[type]["clip-1"];
+				events.emit(EditEvent.EditChanged, { source: "commit:setUpdatedClip" });
+				expect(field.value).toBe(other);
+				// iOS keeps focus in the field through a tap on a row that can't take it
+				assetBar()!.querySelector<HTMLElement>(pick)!.click();
+				expect(assetBar()!.querySelector(pick)!.getAttribute("aria-current")).toBe("true");
+				expect(assetBar()!.querySelectorAll('[aria-current="true"]')).toHaveLength(type === "text-to-speech" ? 2 : 3);
+
+				// iOS keeps focus in the field through a tap on Undo, which drops the typing still waiting, or it would land after and clear the redo
+				typeIn("Hi!");
+				updateClip.mockClear();
+				clips["clip-1"] = GENERATED_CLIP[type]["clip-1"];
+				events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+				jest.runOnlyPendingTimers();
+				expect([field.value, updateClip.mock.calls]).toEqual([own, []]);
+				expect(document.activeElement).toBe(field);
+			}
+		);
 
 		it.each(["text", "rich-text"])("keeps the %s field on each selected clip as it changes elsewhere, never losing what the user typed", type => {
 			jest.useFakeTimers();
@@ -890,22 +1080,62 @@ describe("properties sheet", () => {
 			expect([sheet()?.dataset["position"], docked(), document.activeElement]).toEqual(["side", true, textField()]);
 		});
 
-		it("commits a scale drag in the pane as one history entry", () => {
+		it.each([
+			["image", "scale"],
+			["svg", "opacity"],
+			["text-to-image", "scale"],
+			["text-to-speech", "volume"]
+		])("commits a %s clip's %s drag in the pane as one history entry", (type, popup) => {
 			// The clip is JSON data; jsdom does not provide structuredClone.
 			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 			start({ coarse: true, width: 1180, height: 820 });
-			selectAsset("image");
-			const scale = mediaBar()!.querySelector<HTMLInputElement>('[data-popup="scale"] input[type="range"]')!;
+			selectAsset(type);
+			const range = assetBar()!.querySelector<HTMLInputElement>(`[data-popup="${popup}"] input[type="range"]`)!;
 
-			scale.dispatchEvent(new Event("pointerdown"));
-			["120", "140"].forEach(value => {
-				scale.value = value;
-				scale.dispatchEvent(new Event("input"));
+			range.dispatchEvent(new Event("pointerdown"));
+			["40", "60"].forEach(value => {
+				range.value = value;
+				range.dispatchEvent(new Event("input"));
 			});
-			scale.dispatchEvent(new Event("change"));
+			range.dispatchEvent(new Event("change"));
 
 			expect(commitClipUpdate).toHaveBeenCalledTimes(1);
 			expect(updateClip).not.toHaveBeenCalled();
+		});
+
+		it("drops an SVG corner radius being typed when an undo lands in the pane, showing the undone radius and committing nothing on blur", () => {
+			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("svg", 1);
+			const radius = assetBar()!.querySelector<HTMLInputElement>("[data-corner-radius-input]")!;
+
+			radius.focus();
+			radius.value = "30";
+			radius.dispatchEvent(new Event("input"));
+			clips["clip-1"] = GENERATED_CLIP["svg"]["clip-0"];
+			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+			radius.blur();
+
+			expect([radius.value, commitClipUpdate.mock.calls]).toEqual(["12", []]);
+		});
+
+		it("puts back an SVG corner radius being typed when an undo of another clip lands in the pane, committing nothing on blur", () => {
+			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("svg", 1);
+			const radius = assetBar()!.querySelector<HTMLInputElement>("[data-corner-radius-input]")!;
+
+			radius.focus();
+			radius.value = "30";
+			radius.dispatchEvent(new Event("input"));
+			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+			radius.blur();
+
+			expect([clips["clip-1"].asset, radius.value, commitClipUpdate.mock.calls]).toEqual([
+				expect.objectContaining({ src: svg("#00ff00", 4) }),
+				"4",
+				[]
+			]);
 		});
 
 		it("keeps an audio clip's duck section current in the pane without opening it", () => {
@@ -1010,6 +1240,37 @@ describe("properties sheet", () => {
 
 		expect([field.value, fonts.querySelectorAll(".ss-font-picker").length]).toEqual(["Hello", 1]);
 	});
+
+	it.each([
+		["svg", "opacity"],
+		["text-to-image", "prompt"],
+		["text-to-speech", "text"]
+	])(
+		"with a mouse, keeps the %s bar in the canvas, its %s popup toggling as before, with nothing of the panel's and no refill on an undo",
+		async (type, name) => {
+			start({ coarse: false, height: 900 });
+			selectAsset(type);
+			const bar = root.querySelector<HTMLElement>(".ss-svg-toolbar.visible, .ss-tti-toolbar.visible, .ss-tts-toolbar.visible")!;
+			const trigger = bar.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+			const popup = bar.querySelector<HTMLElement>(`[data-popup="${name}"]`)!;
+			const values = () => [...bar.querySelectorAll<HTMLInputElement>("input, textarea")].map(field => field.value);
+			expect(bar.parentElement).toBe(root);
+
+			trigger.click();
+			await new Promise(requestAnimationFrame);
+			expect([popup.classList.contains("visible"), trigger.classList.contains("active")]).toEqual([true, true]);
+			expect(document.activeElement).toBe(popup.querySelector("textarea") ?? document.body);
+
+			const shown = values();
+			clips["clip-0"] = GENERATED_CLIP[type]["clip-1"];
+			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+			expect(values()).toEqual(shown);
+
+			document.body.click();
+			expect(popup.classList.contains("visible")).toBe(false);
+			expect(bar.querySelectorAll("[role], [aria-label], [tabindex], [aria-hidden], [aria-current]")).toHaveLength(0);
+		}
+	);
 
 	it("with a mouse, floats the clip bar in the canvas with no panel or launcher", () => {
 		start({ coarse: false, height: 900 });
