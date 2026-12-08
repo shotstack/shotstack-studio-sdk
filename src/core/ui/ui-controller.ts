@@ -460,12 +460,22 @@ export class UIController {
 		};
 		const onChange = (): void => sync(document.activeElement);
 		const onFocusOut = (e: FocusEvent): void => sync(e.relatedTarget ?? document.activeElement);
+		// The strip's room follows the stage's size and the inset a docked pane writes on it; a field in focus holds it, as it holds the layout
+		const fit = (): void => {
+			if (!isEditable(document.activeElement)) this.canvasToolbar?.fitStrip();
+		};
+		const resizes = new ResizeObserver(fit);
+		const insets = new MutationObserver(fit);
+		resizes.observe(root);
+		insets.observe(root, { attributes: true, attributeFilter: ["style"] });
 
 		landscape.addEventListener("change", onChange);
 		document.addEventListener("focusout", onFocusOut);
 		this.stopWatchingLayout = [
 			() => landscape.removeEventListener("change", onChange),
 			() => document.removeEventListener("focusout", onFocusOut),
+			() => resizes.disconnect(),
+			() => insets.disconnect(),
 			this.canvas?.getLayoutTier()?.subscribe(onChange) ?? (() => {}),
 			this.onButtonsChanged(() => this.syncHostButtons())
 		];
@@ -480,13 +490,16 @@ export class UIController {
 		let layout: CanvasToolbarLayout = "strip";
 		if (tier === "desktop") layout = "sidebar";
 		else if (tier === "compact" && landscape) layout = "strip-vertical";
-		if (!canvasToolbar || layout === this.layout) return;
+		if (!canvasToolbar) return;
 
-		this.layout = layout;
-		canvasToolbar.setLayout(layout);
-		this.zoomControls?.dispose();
-		this.zoomControls?.mount(canvasToolbar.getZoomMount() ?? root, layout === "strip-vertical");
-		this.updateToolbarPositions();
+		if (layout !== this.layout) {
+			this.layout = layout;
+			canvasToolbar.setLayout(layout);
+			this.zoomControls?.dispose();
+			this.zoomControls?.mount(canvasToolbar.getZoomMount() ?? root, layout === "strip-vertical");
+			this.updateToolbarPositions();
+		}
+		canvasToolbar.fitStrip();
 	}
 
 	/** Tablets keep a pane docked to the side; a phone docks its sheet to the side while wider than tall. */

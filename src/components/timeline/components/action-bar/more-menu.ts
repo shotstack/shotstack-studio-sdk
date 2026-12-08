@@ -22,6 +22,7 @@ export class MoreMenu {
 	private menu: HTMLElement | null = null;
 	private placement: MoreMenuPlacement = "bottom";
 	private dimmed: ReadonlySet<string> = new Set();
+	private bounds: (() => DOMRect | null) | null = null;
 
 	constructor(
 		private readonly trigger: HTMLButtonElement,
@@ -34,6 +35,10 @@ export class MoreMenu {
 
 	get isOpen(): boolean {
 		return this.menu !== null;
+	}
+
+	get holdsFocus(): boolean {
+		return !!this.menu?.contains(document.activeElement);
 	}
 
 	toggle(): void {
@@ -55,13 +60,18 @@ export class MoreMenu {
 		this.close();
 	}
 
+	/** Holds a menu placed `above` or `left` of its trigger inside a rectangle, scrolling its list when it is longer than the room */
+	setBounds(bounds: () => DOMRect | null): void {
+		this.bounds = bounds;
+	}
+
 	close(restoreFocus = false): void {
 		if (!this.menu) return;
 		this.menu.remove();
 		this.menu = null;
 		document.removeEventListener("pointerdown", this.onPointerDown);
 		window.removeEventListener("resize", this.dismiss);
-		window.removeEventListener("scroll", this.dismiss, true);
+		window.removeEventListener("scroll", this.onScroll, true);
 		this.trigger.setAttribute("aria-expanded", "false");
 		if (restoreFocus) this.trigger.focus(NO_SCROLL);
 	}
@@ -81,7 +91,7 @@ export class MoreMenu {
 		document.addEventListener("pointerdown", this.onPointerDown);
 		window.addEventListener("resize", this.dismiss);
 		// Captured, as a scroll doesn't bubble and any scrolling container moves what the menu is anchored to
-		window.addEventListener("scroll", this.dismiss, true);
+		window.addEventListener("scroll", this.onScroll, true);
 		this.focusables()[0]?.focus(NO_SCROLL);
 	}
 
@@ -110,8 +120,17 @@ export class MoreMenu {
 		const { menu, placement } = this;
 		if (!menu) return;
 		const rect = this.trigger.getBoundingClientRect();
+		const area = this.bounds?.();
+		const [from, to] = area ? [Math.max(0, area.top), Math.min(window.innerHeight, area.bottom)] : [0, window.innerHeight];
+		if (area) {
+			menu.style.maxHeight = `${Math.max(0, placement === "above" ? rect.top - GAP - from - MARGIN : to - from - 2 * MARGIN)}px`;
+			// The menu's padding and border count towards the cap
+			menu.style.boxSizing = "border-box";
+			menu.style.overflowY = "auto";
+			menu.style.overscrollBehavior = "contain";
+		}
 		const { offsetWidth: width, offsetHeight: height } = menu;
-		const inside = (at: number, size: number, limit: number) => Math.max(MARGIN, Math.min(at, limit - size - MARGIN));
+		const inside = (at: number, size: number, lo: number, hi: number) => Math.max(lo + MARGIN, Math.min(at, hi - size - MARGIN));
 		let left = rect.left + rect.width / 2 - width / 2;
 		let top = rect.top - height - BOTTOM_GAP;
 		if (placement === "toolbar") top = rect.bottom + GAP;
@@ -121,11 +140,16 @@ export class MoreMenu {
 			top = rect.top + rect.height / 2 - height / 2;
 		}
 
-		menu.style.left = `${inside(left, width, window.innerWidth)}px`;
-		menu.style.top = `${inside(top, height, window.innerHeight)}px`;
+		menu.style.left = `${inside(left, width, 0, window.innerWidth)}px`;
+		menu.style.top = `${inside(top, height, from, to)}px`;
 	}
 
 	private readonly dismiss = (): void => this.close();
+
+	// The menu's own list scrolling is not the page moving out from under it
+	private readonly onScroll = (event: Event): void => {
+		if (!this.menu?.contains(event.target as Node)) this.close();
+	};
 
 	private readonly onPointerDown = (event: Event): void => {
 		const target = event.target as Node;
@@ -152,6 +176,8 @@ export class MoreMenu {
 		} else if (to[event.key] !== undefined) {
 			event.preventDefault();
 			items[to[event.key]].focus(NO_SCROLL);
+			// Focusing without scrolling leaves an item past the end of a capped list out of view
+			if (this.bounds) items[to[event.key]].scrollIntoView({ block: "nearest" });
 		}
 	};
 }

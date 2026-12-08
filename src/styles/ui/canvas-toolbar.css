@@ -588,17 +588,18 @@
 		bottom: 8px;
 		box-sizing: border-box;
 		width: max-content;
-		/* Capped at the stage, so a strip too long for it wraps and stays clear of a docked pane */
+		/* The cap is what the toolbar measures against to decide what moves into More, so the row never wraps */
 		max-width: calc(100% - var(--ss-stage-inset, 0px) - 16px);
 		transform: translateX(-50%);
-		flex-flow: row wrap;
-		justify-content: center;
+		flex-flow: row nowrap;
 		align-items: center;
 	}
 
 	.ss-canvas-toolbar[data-layout="strip-vertical"] {
 		right: calc(var(--ss-stage-inset, 0px) + 8px);
 		top: 50%;
+		box-sizing: border-box;
+		max-height: calc(100% - 16px);
 	}
 
 	[data-ss-tier="compact"] .ss-canvas-toolbar-btn,
