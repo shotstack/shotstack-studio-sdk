@@ -60,10 +60,9 @@ export class PropertiesPanel {
 		}
 		this.persistent = layout.persistent;
 		this.element.dataset["position"] = layout.position;
-		// A persistent pane shows whenever it has content, so it has no launcher and nothing to close
+		// A persistent pane always shows, so it has no launcher and nothing to close
 		const tabsHost = layout.persistent ? this.header : this.launcher;
 		if (this.modeToggle.parentElement !== tabsHost) tabsHost.prepend(this.modeToggle);
-		this.title.hidden = layout.persistent;
 		this.done.hidden = layout.persistent;
 		if (!this.element.isConnected) this.root?.append(this.element);
 		if (layout.persistent) this.launcher.remove();
@@ -71,11 +70,14 @@ export class PropertiesPanel {
 		this.syncDock();
 	}
 
-	/** Whether a selected clip's active content is hosted here. Without any the panel closes; a persistent pane shows with it. */
+	/** Whether a selected clip's active content is hosted here. Without any a sheet closes; a persistent pane always shows, titled in place of its tabs. */
 	setHosted(hosted: boolean): void {
 		this.launcher.hidden = !hosted;
-		if (!hosted) this.close();
-		else if (this.persistent) this.open();
+		// The tabs switch the selection's content, so they show only with it
+		this.modeToggle.hidden = !hosted;
+		this.title.hidden = this.persistent && hosted;
+		if (this.persistent) this.open();
+		else if (!hosted) this.close();
 	}
 
 	open(): void {
@@ -83,7 +85,7 @@ export class PropertiesPanel {
 		this.element.hidden = false;
 		this.openButton.setAttribute("aria-expanded", "true");
 		document.addEventListener("keydown", this.onKeyDown);
-		// The region, not a field, so a phone raises no keyboard. A persistent pane opens with a selection, not a tap, so focus stays put.
+		// The region, not a field, so a phone raises no keyboard. A persistent pane opens by itself, not from a tap, so focus stays put.
 		if (!this.persistent) this.element.focus({ preventScroll: true });
 		this.syncDock();
 	}

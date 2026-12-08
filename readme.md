@@ -308,7 +308,7 @@ On a touch screen the canvas tools and the zoom buttons form one strip along the
 
 On a phone, a Properties button at the top of the canvas opens a selected clip's timing and position in a sheet along the bottom of the screen, or down the canvas's right edge while the phone is landscape. The bottom sheet is `position: fixed` inside the `data-shotstack-studio` element, so an ancestor with a transform, filter or other containing-block property docks it to that ancestor instead of the screen.
 
-On a tablet, the same properties show in a pane docked inside the canvas's right edge while a clip is in clip mode. An edit shown at fit refits into the space beside the pane, and a zoom the user chose is kept.
+On a tablet, a pane stays docked inside the canvas's right edge. It shows the same properties while a clip is in clip mode, and otherwise the edit's size, background and frame rate, which then leave the canvas strip. An edit shown at fit refits into the space beside the pane, and a zoom the user chose is kept.
 
 ### UIController
 

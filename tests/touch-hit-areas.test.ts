@@ -283,6 +283,35 @@ describe("properties sheet and pane", () => {
 		expect(coarse(".ss-properties-open")).toMatchObject({ height: "44px" });
 		expect(coarse(".ss-properties-done")).toMatchObject({ "min-width": "44px", height: "44px" });
 	});
+
+	it("hides the pane's tabs while it holds nothing of the selection's, over the toggle's own display", () => {
+		expect(coarse(".ss-properties-header .ss-toolbar-mode-toggle[hidden]")["display"]).toBe("none");
+	});
+
+	it("gives the canvas settings 44px targets, styled only where the primary pointer is coarse", () => {
+		const settings = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-canvas-settings"));
+		expect(settings(primaryCoarse).length).toBeGreaterThan(0);
+		expect(settings(rulesIn([styles]))).toEqual(settings(primaryCoarse));
+		expect(coarse(".ss-canvas-settings-option")).toMatchObject({ "min-height": "44px" });
+		expect(coarse(".ss-canvas-settings .ss-canvas-toolbar-custom-input")).toMatchObject({ height: "44px" });
+		[".ss-canvas-settings-swatch", ".ss-canvas-settings-color"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ width: "44px", height: "44px" })
+		);
+	});
+
+	it("borders the pane's size fields at 3:1 and rings them inside their own box, leaving the popup's error border alone", () => {
+		const field = ".ss-canvas-settings .ss-canvas-toolbar-custom-input";
+		expect(coarse(`${field}:not(.error)`)["border-color"]).toBe("rgba(255, 255, 255, 0.4)");
+		expect(coarse(`${field}:focus-visible`)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" });
+		expect(coarse(field)["border-color"]).toBeUndefined();
+	});
+
+	it("rings a swatch outside its box, where a ring of the swatch's own colour still shows, with room for it inside the pane body", () => {
+		expect(coarse(".ss-canvas-settings-swatches")["padding"]).toBe("0 4px");
+		[".ss-canvas-settings-swatch:checked", ".ss-canvas-settings-swatch:focus-visible"].forEach(selector =>
+			expect(coarse(selector)["outline-offset"]).toBe("2px")
+		);
+	});
 });
 
 describe("compact timeline", () => {

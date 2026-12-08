@@ -168,8 +168,8 @@ describe("canvas strip overflow", () => {
 	});
 
 	afterEach(() => {
-		ui.dispose();
-		observer.dispose();
+		ui?.dispose();
+		observer?.dispose();
 		Element.prototype.getBoundingClientRect = originalRect;
 		globalThis.ResizeObserver = originalObserver;
 		document.body.innerHTML = "";
@@ -313,7 +313,8 @@ describe("canvas strip overflow", () => {
 		});
 
 		it("folds when a docked pane writes its inset on the root, and unfolds when it takes it away", async () => {
-			start({ width: 640 });
+			// Under 640 px, so the strip still holds the settings a tablet's pane would take
+			start({ width: 639 });
 			expect(toolsShown()).toHaveLength(4);
 
 			root.style.setProperty("--ss-stage-inset", "296px");
@@ -398,6 +399,33 @@ describe("canvas strip overflow", () => {
 			expect(menuItems()).toHaveLength(0);
 			expect(moreLabels()).toEqual(["Frame rate", "Merge Fields", "Add title", "Add logo"]);
 		});
+	});
+
+	describe("with the settings in a docked pane", () => {
+		it.each(["strip", "strip-vertical"] as const)(
+			"leaves them out of the %s, its Canvas settings button and More, even once nothing else fits",
+			layout => {
+				rootWidth = 60;
+				rootHeight = 60;
+				const edit = {
+					events: new EventEmitter<never>(),
+					size: { width: 1920, height: 1080 },
+					getOutputFps: () => 25,
+					getTimelineBackground: () => "#000000"
+				};
+				const bar = new CanvasToolbar(edit as never, { mergeFields: true });
+				bar.mount(root);
+				bar.setLayout(layout);
+				bar.setHostButtons([{ name: "title", label: "Add title" }], jest.fn());
+
+				bar.setSettingsHidden(true);
+
+				expect([toolsShown(), shown(label("Canvas settings"))]).toEqual([[], false]);
+				expect(moreLabels()).toEqual(["Merge Fields", "Add title"]);
+				expect(orphans()).toBe(0);
+				bar.dispose();
+			}
+		);
 	});
 
 	describe("once disposed", () => {

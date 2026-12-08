@@ -34,6 +34,8 @@ describe("properties sheet", () => {
 	let events: EventEmitter;
 	let ui: UIController;
 	let setStageInset: jest.Mock;
+	let setOutputSize: jest.Mock;
+	let output: { width: number; height: number };
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties");
 	const launcher = () => root.querySelector<HTMLElement>(".ss-properties-launcher");
@@ -45,6 +47,11 @@ describe("properties sheet", () => {
 	const select = (clipIndex: number) => events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
 	const docked = () => setStageInset.mock.calls.at(-1)?.[0];
 	const header = () => sheet()!.querySelector<HTMLElement>(".ss-properties-header")!;
+	const title = () => header().querySelector<HTMLElement>(".ss-properties-title")!;
+	const tabs = () => header().querySelector<HTMLElement>(".ss-toolbar-mode-toggle");
+	const canvasSettings = () => sheet()!.querySelector<HTMLElement>(".ss-canvas-settings")!;
+	const stripSettings = () =>
+		["resolution", "background", "fps"].filter(action => !root.querySelector<HTMLElement>(`.ss-canvas-toolbar [data-action="${action}"]`)!.hidden);
 	const turn = (width: number, height: number) => {
 		rootWidth = width;
 		viewportHeight = height;
@@ -54,7 +61,7 @@ describe("properties sheet", () => {
 	};
 	const modeTab = (scope: Element, mode: string) => scope.querySelector<HTMLButtonElement>(`.ss-toolbar-mode-btn[data-mode="${mode}"]`)!;
 
-	function start(options: { coarse: boolean; width?: number; height?: number }): void {
+	function start(options: { coarse: boolean; width?: number; height?: number; maxPixels?: number }): void {
 		coarse = options.coarse;
 		rootWidth = options.width ?? 390;
 		viewportHeight = options.height ?? 844;
@@ -71,6 +78,8 @@ describe("properties sheet", () => {
 			overlayContainer: {}
 		};
 		events = new EventEmitter();
+		setOutputSize = jest.fn();
+		output = { width: 1920, height: 1080 };
 		const clip = (id: string) => ({
 			asset: { type: "image", src: "https://cdn.example/a.png" },
 			start: 0,
@@ -80,12 +89,14 @@ describe("properties sheet", () => {
 		const edit = {
 			events,
 			getInternalEvents: () => events,
-			size: { width: 1920, height: 1080 },
+			get size() {
+				return output;
+			},
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
 			getSelectedClipInfo: () => null,
 			playbackTime: 0,
-			setOutputSize: jest.fn(),
+			setOutputSize,
 			setOutputFps: jest.fn(),
 			setTimelineBackground: jest.fn(),
 			getResolvedClip: (_track: number, clipIndex: number) => clip(`clip-${clipIndex}`),
@@ -104,7 +115,7 @@ describe("properties sheet", () => {
 			// The delete command clears the selection before it removes the clip
 			deleteClip: jest.fn(async () => events.emit(EditEvent.SelectionCleared))
 		};
-		ui = UIController.create(edit as never, canvas as never, { selectionHandles: false });
+		ui = UIController.create(edit as never, canvas as never, { selectionHandles: false, maxPixels: options.maxPixels });
 	}
 
 	/** Select an image and switch to clip mode from its own asset bar, as a user would. */
@@ -407,19 +418,93 @@ describe("properties sheet", () => {
 			expect(document.activeElement).toBe(document.body);
 		});
 
-		it("hides the pane on deselect and on its header's asset tab, giving the stage back each time", () => {
+		it("shows the edit's size, background and frame rate in the docked pane while nothing is selected, titled in place of the tabs", () => {
 			start({ coarse: true, width: 1180, height: 820 });
+
+			expect([sheet()?.dataset["position"], sheet()?.hidden, docked(), canvasSettings().hidden]).toEqual(["side", false, true, false]);
+			expect([...canvasSettings().querySelectorAll<HTMLInputElement>("input:checked")].map(input => input.value)).toEqual([
+				"1920x1080",
+				"#000000",
+				"25"
+			]);
+			expect([tabs()?.hidden, title().hidden, title().textContent, sheet()?.getAttribute("aria-label")]).toEqual([
+				true,
+				false,
+				"Canvas settings",
+				"Canvas settings"
+			]);
+			expect(stripSettings()).toEqual([]);
+		});
+
+		it("swaps the settings for the clip bar while a clip is in clip mode, giving the strip its settings back, and swaps back on deselect", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+
+			selectInClipMode();
+			expect([canvasSettings().hidden, clipBar().classList.contains("visible"), tabs()?.hidden, title().hidden]).toEqual([true, true, false, true]);
+			expect(sheet()?.getAttribute("aria-label")).toBe("Clip timing and position");
+			expect(stripSettings()).toEqual(["resolution", "background", "fps"]);
+
+			events.emit(EditEvent.SelectionCleared);
+			expect([canvasSettings().hidden, clipBar().classList.contains("visible"), tabs()?.hidden]).toEqual([false, false, true]);
+			expect(stripSettings()).toEqual([]);
+		});
+
+		it("keeps the pane docked on deselect and on its header's asset tab, showing the edit's settings, so the stage never moves", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			expect(docked()).toBe(true);
+			setStageInset.mockClear();
 			selectInClipMode();
 
 			events.emit(EditEvent.SelectionCleared);
-			expect([sheet()?.hidden, docked()]).toEqual([true, false]);
+			expect([sheet()?.hidden, canvasSettings().hidden]).toEqual([false, false]);
 
 			select(0);
-			expect([sheet()?.hidden, docked()]).toEqual([false, true]);
+			expect([sheet()?.hidden, canvasSettings().hidden]).toEqual([false, true]);
 
 			modeTab(header(), "asset").click();
-			expect([sheet()?.hidden, docked()]).toEqual([true, false]);
+			expect([sheet()?.hidden, canvasSettings().hidden, title().hidden, title().textContent]).toEqual([false, false, false, "Canvas settings"]);
 			expect(root.querySelector(".ss-media-toolbar.visible")).not.toBeNull();
+			expect(setStageInset).not.toHaveBeenCalledWith(false);
+		});
+
+		it("gives the strip its settings and the stage its room back when the tablet narrows to a phone's layout", () => {
+			start({ coarse: true, width: 820, height: 1180 });
+
+			turn(600, 1180);
+
+			expect(root.dataset["ssTier"]).toBe("compact");
+			expect([sheet()?.hidden, docked(), canvasSettings().hidden]).toEqual([true, false, true]);
+			expect(stripSettings()).toEqual(["resolution", "background", "fps"]);
+		});
+
+		it("commits a size typed in the pane through the strip's custom-size check, marking both fields when it's over the pixel limit", () => {
+			start({ coarse: true, width: 1180, height: 820, maxPixels: 1920 * 1080 });
+			const [width, height] = canvasSettings().querySelectorAll<HTMLInputElement>('input[type="number"]');
+
+			width.value = "1280";
+			height.value = "720";
+			height.dispatchEvent(new Event("change", { bubbles: true }));
+			expect(setOutputSize).toHaveBeenCalledWith(1280, 720);
+
+			setOutputSize.mockClear();
+			width.value = "4096";
+			width.dispatchEvent(new Event("change", { bubbles: true }));
+			expect(setOutputSize).not.toHaveBeenCalled();
+			[width, height].forEach(field => {
+				expect(field.classList.contains("error")).toBe(true);
+				expect(field.title).toMatch(/^Exceeds limit/);
+			});
+		});
+
+		it("stops the pane's settings following the edit once disposed", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			const width = canvasSettings().querySelector<HTMLInputElement>('input[aria-label="Width"]')!;
+
+			ui.dispose();
+			output = { width: 1080, height: 1920 };
+			events.emit(EditEvent.OutputResized, output);
+
+			expect(width.value).toBe("1920");
 		});
 
 		it("stays docked on Esc", () => {

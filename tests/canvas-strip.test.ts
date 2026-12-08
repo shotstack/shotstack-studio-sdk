@@ -126,11 +126,16 @@ describe("canvas strip", () => {
 		expect(toolbar().querySelector<HTMLElement>('[data-action="fps"]')?.hidden).toBe(false);
 	});
 
-	it("keeps every control in the strip on a tablet", () => {
+	it("shows only zoom in the strip on a tablet with nothing selected, as the pane holds the settings", () => {
 		start({ coarse: true, width: 820, height: 1180 });
 
 		expect(observer.tier).toBe("touch-wide");
 		expect(toolbar().dataset["layout"]).toBe("strip");
+		expect(["resolution", "background", "fps"].filter(action => !toolbar().querySelector<HTMLElement>(`[data-action="${action}"]`)?.hidden)).toEqual(
+			[]
+		);
+		expect(zoomLabels()).toEqual(["Zoom out", "Fit to screen", "Zoom in"]);
+		expect([label("More")?.hidden, dividers()]).toEqual([true, []]);
 	});
 
 	it("goes vertical on a landscape phone, with + on top and one settings button that opens the popups", () => {

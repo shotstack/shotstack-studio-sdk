@@ -108,6 +108,11 @@
 		display: none;
 	}
 
+	/* The toggle's own display would beat [hidden] */
+	.ss-properties-header .ss-toolbar-mode-toggle[hidden] {
+		display: none;
+	}
+
 	.ss-properties-launcher {
 		position: absolute;
 		top: 8px;
@@ -147,5 +152,110 @@
 		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 		font-size: 14px;
 		font-weight: 600;
+	}
+
+	/* The edit's settings, in a docked pane that holds nothing of the selection's */
+	.ss-canvas-settings:not([hidden]) {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+
+	.ss-canvas-settings-group {
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: none;
+	}
+
+	.ss-canvas-settings-group legend {
+		padding: 0 0 4px;
+		color: rgba(255, 255, 255, 0.6);
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	.ss-canvas-settings-option {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 44px;
+		font-size: 14px;
+	}
+
+	.ss-canvas-settings-option input {
+		width: 20px;
+		height: 20px;
+		margin: 0;
+		accent-color: #2563eb;
+	}
+
+	.ss-canvas-settings-detail {
+		margin-left: auto;
+		color: rgba(255, 255, 255, 0.5);
+		font-size: 12px;
+	}
+
+	.ss-canvas-settings-custom {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	/* The popup's field, recoloured for the dark pane; its .error border still shows */
+	.ss-canvas-settings .ss-canvas-toolbar-custom-input {
+		box-sizing: border-box;
+		flex: 1;
+		width: auto;
+		min-width: 0;
+		height: 44px;
+		background: rgba(255, 255, 255, 0.08);
+		color: inherit;
+	}
+
+	.ss-canvas-settings .ss-canvas-toolbar-custom-input:not(.error) {
+		border-color: rgba(255, 255, 255, 0.4);
+	}
+
+	.ss-canvas-settings .ss-canvas-toolbar-custom-input:focus-visible {
+		outline: 2px solid #2563eb;
+		outline-offset: -2px;
+	}
+
+	/* Room for the swatches' outset rings, which the scrolling body would clip; an inset ring vanishes on a swatch of its own colour */
+	.ss-canvas-settings-swatches {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		padding: 0 4px;
+	}
+
+	.ss-canvas-settings-swatch,
+	.ss-canvas-settings-color {
+		width: 44px;
+		height: 44px;
+		margin: 0;
+		padding: 0;
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		border-radius: 8px;
+	}
+
+	.ss-canvas-settings-swatch {
+		-webkit-appearance: none;
+		appearance: none;
+	}
+
+	.ss-canvas-settings-swatch:checked {
+		outline: 2px solid #ffffff;
+		outline-offset: 2px;
+	}
+
+	.ss-canvas-settings-swatch:focus-visible {
+		outline: 2px solid #2563eb;
+		outline-offset: 2px;
+	}
+
+	.ss-canvas-settings-color {
+		background: none;
 	}
 }
