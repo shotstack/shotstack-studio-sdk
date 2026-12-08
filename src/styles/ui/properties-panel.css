@@ -111,7 +111,7 @@
 	.ss-properties-launcher {
 		position: absolute;
 		top: 8px;
-		left: calc((100% - var(--ss-stage-inset, 0px)) / 2);
+		left: calc((100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2);
 		transform: translateX(-50%);
 		z-index: 10;
 		align-items: center;

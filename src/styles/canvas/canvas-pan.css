@@ -4,11 +4,18 @@
 }
 
 /* An inline canvas leaves a descender gap that a root sized by its canvas grows by on every refit.
-   The margin keeps the canvas's box as wide as the root while a docked pane narrows the stage, for the same reason. */
+   The margin keeps the canvas's box as wide as the root while a docked pane or the strip narrows the stage, for the same reason.
+   A bottom margin would collapse through a root sized by its canvas, so the room below it is a block of its own. */
 @media (pointer: coarse) {
 	[data-shotstack-studio] > canvas {
 		display: block;
-		margin-right: var(--ss-stage-inset, 0px);
+		margin-right: calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px));
+	}
+
+	[data-shotstack-studio]::after {
+		content: "";
+		display: block;
+		height: var(--ss-stage-reserve-bottom, 0px);
 	}
 }
 

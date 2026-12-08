@@ -264,6 +264,10 @@ describe("properties sheet and pane", () => {
 		});
 	});
 
+	it("centres the launcher on the stage the pane and the vertical strip leave", () => {
+		expect(coarse(".ss-properties-launcher")["left"]).toBe("calc((100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2)");
+	});
+
 	it("hides a hosted bar's own mode toggle and drag handle, and undoes its floating position", () => {
 		[
 			".ss-properties-body .ss-toolbar-mode-toggle",
@@ -517,11 +521,24 @@ describe("canvas root", () => {
 	const canvas = "[data-shotstack-studio] > canvas";
 	const rootCanvas = (rules: Rule[]): Rule[] => rules.filter(rule => rule.selector === canvas);
 
-	it("makes the canvas a block that keeps its box beside a docked pane, only where the primary pointer is coarse, the one place the canvas refits itself", () => {
+	it("makes the canvas a block that keeps its box beside a docked pane and the strip, only where the primary pointer is coarse, the one place the canvas refits itself", () => {
 		expect(rootCanvas(primaryCoarse)).toEqual([
-			{ selector: canvas, declarations: { display: "block", "margin-right": "var(--ss-stage-inset, 0px)" } }
+			{
+				selector: canvas,
+				declarations: { display: "block", "margin-right": "calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px))" }
+			}
 		]);
 		expect(rootCanvas(rulesIn([styles]))).toHaveLength(1);
+	});
+
+	it("holds the room under the canvas in a block of its own, as a bottom margin would collapse through a root sized by its canvas", () => {
+		const below = (rules: Rule[]) => rules.filter(rule => rule.selector === "[data-shotstack-studio]::after");
+
+		expect(below(primaryCoarse)).toEqual([
+			{ selector: "[data-shotstack-studio]::after", declarations: { content: '""', display: "block", height: "var(--ss-stage-reserve-bottom, 0px)" } }
+		]);
+		expect(below(rulesIn([styles]))).toHaveLength(1);
+		expect(rootCanvas(rulesIn([styles])).flatMap(rule => Object.keys(rule.declarations))).not.toContain("margin-bottom");
 	});
 });
 
