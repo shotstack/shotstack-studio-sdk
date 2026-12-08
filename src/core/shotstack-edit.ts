@@ -388,15 +388,6 @@ export class ShotstackEdit extends Edit {
 			opacity: textAsset.font?.opacity ?? 1
 		};
 
-		// Nest stroke inside font if present
-		if (textAsset.stroke?.width && textAsset.stroke.width > 0) {
-			font.stroke = {
-				width: textAsset.stroke.width,
-				color: textAsset.stroke.color ?? "#000000",
-				opacity: 1
-			};
-		}
-
 		// Build style object
 		const style: RichTextAsset["style"] = {
 			letterSpacing: 0,
@@ -417,6 +408,15 @@ export class ShotstackEdit extends Edit {
 				vertical: this.mapVerticalAlign(textAsset.alignment?.vertical)
 			}
 		};
+
+		// asset.stroke is the field the toolbar edits and the canvas reads.
+		if (textAsset.stroke?.width && textAsset.stroke.width > 0) {
+			richTextAsset.stroke = {
+				width: textAsset.stroke.width,
+				color: textAsset.stroke.color ?? "#000000",
+				opacity: 1
+			};
+		}
 
 		// Map background
 		if (textAsset.background) {

@@ -2460,3 +2460,58 @@ describe("duck references", () => {
 		});
 	});
 });
+
+describe("rich text stroke", () => {
+	const stroke = { width: 3, color: "#112233", opacity: 1 };
+	type RichAsset = { stroke?: unknown; font?: { stroke?: unknown } };
+
+	const load = async (asset: Record<string, unknown>): Promise<ShotstackEdit> => {
+		const e = new ShotstackEdit({
+			timeline: { tracks: [{ clips: [{ start: 0, length: 4, asset }] }] },
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		} as never);
+		await e.load();
+		return e;
+	};
+
+	const convert = async (asset: Record<string, unknown>): Promise<RichAsset> => {
+		const e = await load(asset);
+		const log = jest.spyOn(console, "log").mockImplementation();
+		await e.convertAllTextAssets();
+		const converted = JSON.parse(log.mock.calls[1][0] as string).timeline.tracks[0].clips[0].asset as RichAsset;
+		log.mockRestore();
+		e.dispose();
+		return converted;
+	};
+
+	it("converts a text clip's stroke to the asset stroke, where the toolbar edits it", async () => {
+		const converted = await convert({ type: "text", text: "Hi", stroke: { width: 3, color: "#112233" } });
+
+		expect(converted.stroke).toEqual(stroke);
+		expect(converted.font).not.toHaveProperty("stroke");
+	});
+
+	it("converts a text clip with no stroke to a rich text clip with none", async () => {
+		const converted = await convert({ type: "text", text: "Hi", stroke: { width: 0 } });
+
+		expect(converted).not.toHaveProperty("stroke");
+		expect(converted.font).not.toHaveProperty("stroke");
+	});
+
+	it("swaps a font stroke for the asset stroke in one update that undo reverses", async () => {
+		const e = await load({ type: "rich-text", text: "Hi", font: { family: "Open Sans", size: 32, stroke } });
+
+		await e.updateClip(0, 0, { asset: { stroke: { ...stroke, width: 8 }, font: { stroke: undefined } } } as never);
+
+		let asset = e.getClip(0, 0)?.asset as RichAsset;
+		expect(asset.stroke).toEqual({ ...stroke, width: 8 });
+		expect(asset.font?.stroke).toBeUndefined();
+
+		await e.undo();
+
+		asset = e.getClip(0, 0)?.asset as RichAsset;
+		expect(asset.font?.stroke).toEqual(stroke);
+		expect(asset.stroke).toBeUndefined();
+		e.dispose();
+	});
+});
