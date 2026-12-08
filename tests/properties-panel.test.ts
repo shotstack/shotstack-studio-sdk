@@ -16,6 +16,7 @@ jest.mock("../src/core/edit-session", () => ({}));
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { GOOGLE_FONTS } from "../src/core/fonts/google-fonts";
+import { DELETE_DISABLED_REASON } from "../src/core/ui/base-toolbar";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
 
@@ -74,14 +75,21 @@ describe("properties sheet", () => {
 	let setOutputSize: jest.Mock;
 	let updateClip: jest.Mock;
 	let commitClipUpdate: jest.Mock;
+	let updateClipInDocument: jest.Mock;
 	let output: { width: number; height: number };
 	let assetType: string;
 	let duck: unknown;
 	// What each text clip holds now, which a test changes as an undo or the host would
 	let texts: Record<string, object>;
 	// What each SVG or generated clip holds now
-	let clips: Record<string, { asset?: object }>;
+	let clips: Record<string, { asset?: object; offset?: object }>;
 	let sources: object[];
+	let history: { canUndo: boolean; canRedo: boolean };
+	let undo: jest.Mock;
+	let redo: jest.Mock;
+	let selected: number | null;
+	let deletable: boolean;
+	let deleteClip: jest.Mock;
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties");
 	const launcher = () => root.querySelector<HTMLElement>(".ss-properties-launcher");
@@ -90,12 +98,17 @@ describe("properties sheet", () => {
 	const clipBar = () => root.querySelector<HTMLElement>(".ss-clip-toolbar")!;
 	const xField = () => sheet()!.querySelector<HTMLInputElement>(".ss-value-field__input")!;
 	const changed = (media: string) => mediaListeners.get(media)?.forEach(listener => listener());
-	const select = (clipIndex: number) => events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
+	const select = (clipIndex: number) => {
+		selected = clipIndex;
+		events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
+	};
 	const doubleTap = () => events.emit(InternalEvent.CanvasClipDoubleClicked, { player: null as never });
 	const docked = () => setStageInset.mock.calls.at(-1)?.[0];
 	const header = () => sheet()!.querySelector<HTMLElement>(".ss-properties-header")!;
 	const title = () => header().querySelector<HTMLElement>(".ss-properties-title")!;
 	const tabs = () => header().querySelector<HTMLElement>(".ss-toolbar-mode-toggle");
+	const actions = () => [...header().querySelectorAll<HTMLButtonElement>(".ss-properties-action")];
+	const headerButton = (name: string) => header().querySelector<HTMLButtonElement>(`.ss-properties-action[data-action="${name}"]`)!;
 	const canvasSettings = () => sheet()!.querySelector<HTMLElement>(".ss-canvas-settings")!;
 	const stripSettings = () =>
 		["resolution", "background", "fps"].filter(action => !root.querySelector<HTMLElement>(`.ss-canvas-toolbar [data-action="${action}"]`)!.hidden);
@@ -142,6 +155,18 @@ describe("properties sheet", () => {
 			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
 		});
 		commitClipUpdate = jest.fn();
+		// A history step reaches the bars as an edit named for it
+		undo = jest.fn(async () => events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" }));
+		redo = jest.fn(async () => events.emit(EditEvent.EditChanged, { source: "redo:setUpdatedClip" }));
+		// The delete command clears the selection before it removes the clip
+		deleteClip = jest.fn(async () => {
+			selected = null;
+			events.emit(EditEvent.SelectionCleared);
+		});
+		// A drag's preview, which reaches the clip without an edit or a history entry
+		updateClipInDocument = jest.fn((id: string, update: object) => {
+			if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
+		});
 		output = { width: 1920, height: 1080 };
 		const clip = (id: string) => ({
 			start: 0,
@@ -158,7 +183,15 @@ describe("properties sheet", () => {
 			},
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
-			getSelectedClipInfo: () => null,
+			getSelectedClipInfo: () => (selected === null ? null : { trackIndex: 0, clipIndex: selected, player: {} }),
+			get canUndo() {
+				return history.canUndo;
+			},
+			get canRedo() {
+				return history.canRedo;
+			},
+			undo,
+			redo,
 			playbackTime: 0,
 			setOutputSize,
 			setOutputFps: jest.fn(),
@@ -178,7 +211,9 @@ describe("properties sheet", () => {
 				getClipBinding: () => null,
 				removeClipBinding: jest.fn(),
 				getTrackCount: () => 2,
-				getClipsInTrack: (track: number) => (track === 1 ? sources : [])
+				getClipsInTrack: (track: number) => (track === 1 ? sources : []),
+				// X, Y, Scale and Rotation snapshot the document's clip around each commit
+				getClipById: (id: string) => ({ clip: clip(id), trackIndex: 0, clipIndex: Number(id.slice("clip-".length)) })
 			}),
 			getTemplateClipText: () => undefined,
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
@@ -186,10 +221,7 @@ describe("properties sheet", () => {
 			getGenerationModels: () => undefined,
 			getGenerationStatus: () => undefined,
 			updateClip,
-			// A drag's preview, which reaches the clip without an edit or a history entry
-			updateClipInDocument: jest.fn((id: string, update: object) => {
-				if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
-			}),
+			updateClipInDocument,
 			resolveClip: jest.fn(),
 			commitClipUpdate,
 			isPlaying: false,
@@ -198,9 +230,8 @@ describe("properties sheet", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => false,
 			mergeFields: { getAll: () => [], resolve: (text: string) => text, isMergeFieldTemplate: () => false },
-			canDeleteClip: () => true,
-			// The delete command clears the selection before it removes the clip
-			deleteClip: jest.fn(async () => events.emit(EditEvent.SelectionCleared))
+			canDeleteClip: () => deletable,
+			deleteClip
 		};
 		ui = UIController.create(edit as never, canvas as never, { selectionHandles: false, maxPixels: options.maxPixels });
 	}
@@ -228,6 +259,9 @@ describe("properties sheet", () => {
 		texts = { ...TEXT_ASSET };
 		clips = {};
 		sources = [SOURCE];
+		history = { canUndo: false, canRedo: false };
+		selected = null;
+		deletable = true;
 		mediaListeners = new Map();
 		window.matchMedia = jest.fn(
 			(media: string) =>
@@ -343,15 +377,157 @@ describe("properties sheet", () => {
 			expect([sheet()?.hidden, launcher()?.hidden]).toEqual([true, true]);
 		});
 
-		it("closes when the clip is deleted from inside it, leaving no stale content", () => {
+		it("deletes the selected clip from the header's Delete, which closes the sheet, leaving no stale content", () => {
 			start({ coarse: true });
 			selectInClipMode();
 			properties().click();
 
-			sheet()!.querySelector<HTMLButtonElement>(".ss-toolbar-delete-btn")!.click();
+			headerButton("delete").click();
 
+			expect(deleteClip).toHaveBeenCalledWith(0, 0);
 			expect([sheet()?.hidden, launcher()?.hidden]).toEqual([true, true]);
 			expect(root.querySelector(".ss-clip-toolbar.visible")).toBeNull();
+		});
+
+		it("dims Delete for the only clip, giving a screen reader the reason, following a new selection, and deletes nothing", () => {
+			start({ coarse: true });
+			selectInClipMode();
+			properties().click();
+			expect([headerButton("delete").getAttribute("aria-disabled"), headerButton("delete").hasAttribute("aria-describedby")]).toEqual([
+				"false",
+				false
+			]);
+
+			// A new selection changes nothing in the edit, so no edit event follows it
+			deletable = false;
+			select(1);
+
+			const reason = document.getElementById(headerButton("delete").getAttribute("aria-describedby")!);
+			expect([headerButton("delete").getAttribute("aria-disabled"), reason?.textContent, reason?.hidden]).toEqual([
+				"true",
+				DELETE_DISABLED_REASON,
+				true
+			]);
+			headerButton("delete").click();
+			expect(deleteClip).not.toHaveBeenCalled();
+			expect(sheet()?.hidden).toBe(false);
+		});
+
+		it("puts Undo, Redo and Delete between the sheet's title and Done, each named by its label", () => {
+			start({ coarse: true });
+			selectInClipMode();
+			properties().click();
+
+			expect([...header().children].map(child => child.className)).toEqual(["ss-properties-title", "ss-properties-actions", "ss-properties-done"]);
+			expect(actions().map(button => [button.type, button.textContent, button.querySelector("svg")?.getAttribute("aria-hidden")])).toEqual([
+				["button", "Undo", "true"],
+				["button", "Redo", "true"],
+				["button", "Delete", "true"]
+			]);
+		});
+
+		it("dims Undo and Redo while there is nothing to undo or redo, following each edit, and a dimmed tap does nothing", () => {
+			start({ coarse: true });
+			selectInClipMode();
+			properties().click();
+			const dimmed = () => [headerButton("undo"), headerButton("redo")].map(button => [button.getAttribute("aria-disabled"), button.disabled]);
+			expect(dimmed()).toEqual([
+				["true", false],
+				["true", false]
+			]);
+			headerButton("undo").click();
+			headerButton("redo").click();
+			expect([undo.mock.calls.length, redo.mock.calls.length]).toEqual([0, 0]);
+
+			history = { canUndo: true, canRedo: false };
+			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
+
+			expect(dimmed()).toEqual([
+				["false", false],
+				["true", false]
+			]);
+		});
+
+		it("runs the edit's undo and redo from the header without taking focus from the text field, which refills from each", () => {
+			start({ coarse: true });
+			selectAsset("text");
+			properties().click();
+			history = { canUndo: true, canRedo: true };
+			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
+			textField().focus();
+			// Android focuses a tapped button in its compatibility mousedown's default action, which drops the keyboard; jsdom has no default action, so the tap plays it
+			const tap = (name: string, text: string) => {
+				texts["clip-0"] = { ...TEXT_ASSET["clip-0"], text };
+				const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+				if (headerButton(name).dispatchEvent(down)) headerButton(name).focus();
+				headerButton(name).click();
+			};
+
+			tap("undo", "Hi");
+			expect([undo.mock.calls.length, document.activeElement, textField().value]).toEqual([1, textField(), "Hi"]);
+
+			tap("redo", "Hello");
+			expect([redo.mock.calls.length, document.activeElement, textField().value]).toEqual([1, textField(), "Hello"]);
+		});
+
+		it("drops X's typed text when the header's Undo lands, so leaving the field records nothing and Redo stays", () => {
+			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
+			start({ coarse: true });
+			// A commit lands in the clip and, as a new history step, clears Redo
+			updateClipInDocument.mockImplementation((id: string, update: object) => {
+				clips[id] = { ...clips[id], ...update };
+			});
+			commitClipUpdate.mockImplementation(() => {
+				history = { canUndo: true, canRedo: false };
+				events.emit(EditEvent.EditChanged, { source: "commitClipUpdate" });
+			});
+			selectInClipMode();
+			properties().click();
+			history = { canUndo: true, canRedo: false };
+			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
+			xField().focus();
+			xField().value = "120";
+			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
+			expect(xField().value).toBe("120");
+
+			// The undo moves the clip back to 480 px
+			clips["clip-0"] = { offset: { x: 0.25, y: 0 } };
+			history = { canUndo: false, canRedo: true };
+			headerButton("undo").click();
+			expect([document.activeElement, xField().value]).toEqual([xField(), "480"]);
+
+			xField().blur();
+			expect([
+				updateClipInDocument.mock.calls,
+				commitClipUpdate.mock.calls,
+				xField().value,
+				headerButton("redo").getAttribute("aria-disabled")
+			]).toEqual([[], [], "480", "false"]);
+		});
+
+		it("keeps the sheet open when the edit refuses the delete", () => {
+			start({ coarse: true });
+			selectInClipMode();
+			properties().click();
+			deleteClip.mockImplementationOnce(async () => ({ status: "noop", message: "Can't delete" }));
+
+			headerButton("delete").click();
+
+			expect(deleteClip).toHaveBeenCalledWith(0, 0);
+			expect([sheet()?.hidden, headerButton("delete").hidden]).toEqual([false, false]);
+		});
+
+		it("stops following the edit once disposed", () => {
+			start({ coarse: true });
+			selectInClipMode();
+			properties().click();
+			const undoButton = headerButton("undo");
+
+			ui.dispose();
+			history = { canUndo: true, canRedo: true };
+			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
+
+			expect(undoButton.getAttribute("aria-disabled")).toBe("true");
 		});
 
 		it("keeps the sheet open on its asset tab, swapping the clip bar for the image's properties", () => {
@@ -762,6 +938,34 @@ describe("properties sheet", () => {
 	});
 
 	describe("on a tablet", () => {
+		it("puts the actions after the pane's tabs, keeping Undo and Redo while nothing is selected and Delete only while a clip's properties show", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			const shown = () => actions().map(button => !button.hidden);
+			expect([title().textContent, shown()]).toEqual(["Canvas settings", [true, true, false]]);
+
+			selectInClipMode();
+			expect([...header().children].map(child => child.classList[0])).toEqual([
+				"ss-toolbar-mode-toggle",
+				"ss-properties-title",
+				"ss-properties-actions",
+				"ss-properties-done"
+			]);
+			expect(shown()).toEqual([true, true, true]);
+
+			events.emit(EditEvent.SelectionCleared);
+			expect(shown()).toEqual([true, true, false]);
+		});
+
+		it("hands focus from a focused Delete to Undo as the selection clears, so it isn't lost", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectInClipMode();
+			headerButton("delete").focus();
+
+			headerButton("delete").click();
+
+			expect(document.activeElement).toBe(headerButton("undo"));
+		});
+
 		it.each([
 			[1180, 820],
 			[820, 1180]
@@ -1322,6 +1526,31 @@ describe("properties sheet", () => {
 			expect(modeTab(header(), "asset").classList.contains("active")).toBe(true);
 			expect(document.activeElement).toBe(document.body);
 		});
+	});
+
+	it("with a mouse, adds no header actions and keeps each bar's own trash", () => {
+		start({ coarse: false, height: 900 });
+		selectInClipMode();
+
+		expect(document.querySelector(".ss-properties-action")).toBeNull();
+		root.querySelector<HTMLButtonElement>(".ss-clip-toolbar.visible .ss-toolbar-delete-btn")!.click();
+		expect(deleteClip).toHaveBeenCalledWith(0, 0);
+	});
+
+	it("with a mouse, keeps X's typed text through an undo and commits it on blur", () => {
+		globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
+		start({ coarse: false, height: 900 });
+		selectInClipMode();
+		const x = root.querySelector<HTMLInputElement>(".ss-clip-toolbar.visible .ss-value-field__input")!;
+		x.focus();
+		x.value = "120";
+
+		clips["clip-0"] = { offset: { x: 0.25, y: 0 } };
+		events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
+		expect(x.value).toBe("120");
+
+		x.blur();
+		expect(updateClipInDocument).toHaveBeenCalledWith("clip-0", { offset: { x: 120 / 1920, y: 0 } });
 	});
 
 	it("with a mouse, keeps the media bar in the canvas, its popups toggling as before", () => {

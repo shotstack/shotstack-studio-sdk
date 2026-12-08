@@ -307,7 +307,7 @@ export class UIController {
 
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
-		this.panel = new PropertiesPanel(docked => this.canvas?.setStageInset(docked));
+		this.panel = new PropertiesPanel(this.edit, docked => this.canvas?.setStageInset(docked));
 	}
 
 	// ─── Public API ─────────────────────────────────────────────────────────────

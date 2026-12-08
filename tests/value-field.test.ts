@@ -307,6 +307,24 @@ describe("ValueField", () => {
 		text().blur();
 	});
 
+	it("drops typed text on request, so leaving commits nothing, even for a value it only rounds for display", () => {
+		text().focus();
+		text().value = "77";
+		field.setValue(33.4);
+		field.dropTyped();
+		expect(text().value).toBe("33%");
+		text().blur();
+
+		expect(onCommit).not.toHaveBeenCalled();
+	});
+
+	it("leaves a drag's preview on screen when asked to drop typed text", () => {
+		slide(150);
+		field.dropTyped();
+
+		expect(text().value).toBe("150%");
+	});
+
 	it("disables every control with a visible reason and re-enables on null", () => {
 		field.setDisabled("Scale is keyframed");
 

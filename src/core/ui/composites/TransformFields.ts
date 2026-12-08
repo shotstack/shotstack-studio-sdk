@@ -109,6 +109,10 @@ export class TransformFields {
 		});
 	}
 
+	dropTyped(): void {
+		this.rows.forEach(row => row.field.dropTyped());
+	}
+
 	dispose(): void {
 		this.endDrags();
 		this.clipId = null;

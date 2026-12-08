@@ -26,7 +26,7 @@ export class ClipToolbar extends BaseToolbar {
 	private startControl: TimingControl | null = null;
 	private lengthControl: TimingControl | null = null;
 	private transformFields: TransformFields | null = null;
-	private editChangedListener: (() => void) | null = null;
+	private editChangedListener: ((event: { source: string }) => void) | null = null;
 	private mergeFieldChangedListener: (() => void) | null = null;
 
 	// Merge field labels
@@ -58,9 +58,11 @@ export class ClipToolbar extends BaseToolbar {
 	}
 
 	private setupEventListeners(): void {
-		this.editChangedListener = () => {
+		this.editChangedListener = ({ source }) => {
 			if (this.selectedTrackIdx >= 0 && this.selectedClipIdx >= 0) {
 				this.syncState();
+				// The panel keeps a field focused through its Undo and Redo, and text left in it would land after them as a new edit
+				if (this.inPanel && /^(undo|redo):/.test(source)) this.transformFields?.dropTyped();
 			}
 		};
 		this.edit.events.on(EditEvent.EditChanged, this.editChangedListener);
