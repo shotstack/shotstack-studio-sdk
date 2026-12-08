@@ -172,6 +172,39 @@ describe("timeline toolbar in the touch tiers", () => {
 	});
 });
 
+describe("canvas strip in the touch tiers", () => {
+	const strip = (selector = "") => declared(primaryCoarse, `.ss-canvas-toolbar${selector}`);
+
+	it("docks the strip 8px up from the stage, centred on it, or 8px in from its right edge when vertical", () => {
+		expect(strip('[data-layout="strip"]')).toMatchObject({
+			left: "calc((100% - var(--ss-stage-inset, 0px)) / 2)",
+			bottom: "8px",
+			transform: "translateX(-50%)"
+		});
+		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({ right: "calc(var(--ss-stage-inset, 0px) + 8px)", top: "50%" });
+	});
+
+	it.each(["compact", "touch-wide"])("gives %s 44px buttons, 1 by 24 dividers, and popups that open upward", tier => {
+		const rule = (selector: string) => declared(primaryCoarse, `[data-ss-tier="${tier}"] ${selector}`);
+
+		expect(rule(".ss-canvas-toolbar-btn")).toEqual({ width: "44px", height: "44px" });
+		expect(strip('[data-layout="strip"] .ss-canvas-toolbar-divider')).toMatchObject({ width: "1px", height: "24px" });
+		expect(strip('[data-layout="strip"] .ss-canvas-toolbar-popup')).toMatchObject({ bottom: "calc(100% + 10px)", top: "auto" });
+		expect(strip("[data-layout] .ss-canvas-toolbar-popup")).toMatchObject({
+			"box-sizing": "border-box",
+			"max-height": "min(240px, var(--ss-popup-room, 240px))"
+		});
+		expect(rule(".ss-asset-toolbar")["display"]).toMatch(/^none/);
+	});
+
+	it("shapes the strip only where the primary pointer is coarse", () => {
+		const shaped = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("data-layout"));
+
+		expect(shaped(primaryCoarse).length).toBeGreaterThan(0);
+		expect(shaped(rulesIn([styles]))).toEqual(shaped(primaryCoarse));
+	});
+});
+
 describe("compact timeline", () => {
 	const compact = (selector: string) => declared(primaryCoarse, `[data-ss-tier="compact"] ${selector}`);
 

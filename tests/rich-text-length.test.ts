@@ -147,6 +147,7 @@ describe("Rich-text length validation", () => {
 		await edit.load();
 		const canvas = {
 			setUIController: jest.fn(),
+			getLayoutTier: () => undefined,
 			getContentBounds: () => ({ top: 0, left: 0, right: 1920, bottom: 1080 })
 		} as unknown as Canvas;
 		ui = UIController.create(edit, canvas, { selectionHandles: false, mergeFields: true });

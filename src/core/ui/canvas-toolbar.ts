@@ -4,6 +4,7 @@ import type { MergeField } from "@core/merge";
 import { validateAssetUrl } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import { injectShotstackStyles } from "@styles/inject";
+import { MoreMenu, type MoreMenuItem, type MoreMenuPlacement } from "@timeline/components/action-bar/more-menu";
 
 import { makeToolbarDraggable, type ToolbarDragHandle, type ToolbarDragState } from "./toolbar-drag";
 
@@ -12,6 +13,9 @@ interface CanvasToolbarOptions {
 	/** Maximum total pixels allowed for custom resolution input. Omit for unlimited. */
 	maxPixels?: number;
 }
+
+/** `strip` and `strip-vertical` are the touch layouts; `sidebar` is the desktop one */
+export type CanvasToolbarLayout = "sidebar" | "strip" | "strip-vertical";
 
 type ResolutionChangeCallback = (width: number, height: number) => void;
 type FpsChangeCallback = (fps: number) => void;
@@ -33,6 +37,17 @@ const RESOLUTION_PRESETS: ResolutionPreset[] = [
 ];
 
 const FPS_OPTIONS = [24, 25, 30, 60];
+
+/** The strip popup's offset from the strip (mirrors the stylesheet) and the margin it keeps from the stage's edge */
+const POPUP_GAP = 10;
+const POPUP_MARGIN = 8;
+
+// What the vertical strip folds into its one Canvas settings button
+const SETTINGS_ITEMS: MoreMenuItem[] = [
+	{ name: "resolution", label: "Resolution" },
+	{ name: "background", label: "Background" },
+	{ name: "fps", label: "Frame rate" }
+];
 
 const COLOR_SWATCHES = [
 	"#000000",
@@ -61,8 +76,31 @@ export const EDIT_SETTINGS_EVENTS = [
 const ICONS = {
 	monitor: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>`,
 	check: `<svg class="checkmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
-	variables: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5H9a2 2 0 0 0-2 2v2c0 1-.6 3-3 3 1 0 3 .6 3 3v2a2 2 0 0 0 2 2h.5m5-14h.5a2 2 0 0 1 2 2v2c0 1 .6 3 3 3-1 0-3 .6-3 3v2a2 2 0 0 1-2 2h-.5"/></svg>`
+	variables: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5H9a2 2 0 0 0-2 2v2c0 1-.6 3-3 3 1 0 3 .6 3 3v2a2 2 0 0 0 2 2h.5m5-14h.5a2 2 0 0 1 2 2v2c0 1 .6 3 3 3-1 0-3 .6-3 3v2a2 2 0 0 1-2 2h-.5"/></svg>`,
+	settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>`,
+	more: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`
 };
+
+function stripButton(label: string, svg: string): HTMLButtonElement {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = "ss-canvas-toolbar-btn";
+	button.setAttribute("aria-label", label);
+	button.innerHTML = svg;
+	return button;
+}
+
+/** Parts that exist only once a touch layout has been applied, so a mouse never sees them */
+interface StripParts {
+	divider: HTMLElement;
+	zoom: HTMLElement;
+	settings: HTMLButtonElement;
+	more: HTMLButtonElement;
+	/** The three popup buttons, which Canvas settings replaces */
+	folded: HTMLElement[];
+	/** The dividers between them, which a strip has no use for */
+	rules: HTMLElement[];
+}
 
 export class CanvasToolbar {
 	private container: HTMLDivElement | null = null;
@@ -115,6 +153,14 @@ export class CanvasToolbar {
 	// Drag
 	private dragResult: ToolbarDragHandle | null = null;
 
+	// Touch layouts
+	private layout: CanvasToolbarLayout = "sidebar";
+	private strip: StripParts | null = null;
+	private settingsMenu: MoreMenu | null = null;
+	private hostMenu: MoreMenu | null = null;
+	private hostItems: MoreMenuItem[] = [];
+	private onHostSelect: (id: string) => void = () => {};
+
 	// Feature flags
 	private showMergeFields: boolean;
 
@@ -157,8 +203,100 @@ export class CanvasToolbar {
 		}
 	}
 
+	/** @internal */
+	getZoomMount(): HTMLElement | null {
+		return this.layout === "sidebar" ? null : (this.strip?.zoom ?? null);
+	}
+
+	/** @internal */
+	setLayout(layout: CanvasToolbarLayout): void {
+		const { container } = this;
+		if (!container || layout === this.layout) return;
+		this.layout = layout;
+		this.closeAllPopups();
+
+		if (layout === "sidebar") {
+			delete container.dataset["layout"];
+			["role", "aria-label", "aria-orientation"].forEach(name => container.removeAttribute(name));
+		} else {
+			this.strip ??= this.createStrip(container);
+			container.dataset["layout"] = layout;
+			container.setAttribute("role", "toolbar");
+			container.setAttribute("aria-label", "Canvas");
+			container.setAttribute("aria-orientation", layout === "strip" ? "horizontal" : "vertical");
+			// Inline left/top from setPosition would beat the strip's CSS
+			container.style.removeProperty("left");
+			container.style.removeProperty("top");
+		}
+		[this.settingsMenu, this.hostMenu].forEach(menu => menu?.setPlacement(this.menuPlacement));
+		this.syncStrip();
+	}
+
+	/** @internal */
+	setHostButtons(items: MoreMenuItem[], onSelect: (id: string) => void): void {
+		this.hostItems = items;
+		this.onHostSelect = onSelect;
+		this.hostMenu?.close();
+		this.hostMenu = null;
+		this.syncStrip();
+	}
+
+	private get menuPlacement(): MoreMenuPlacement {
+		return this.layout === "strip-vertical" ? "left" : "above";
+	}
+
+	private createMenu(trigger: HTMLButtonElement, items: MoreMenuItem[], onSelect: (name: string) => void): MoreMenu {
+		const menu = new MoreMenu(trigger, items, onSelect);
+		menu.setPlacement(this.menuPlacement);
+		return menu;
+	}
+
+	private createStrip(container: HTMLElement): StripParts {
+		const divider = document.createElement("div");
+		divider.className = "ss-canvas-toolbar-divider";
+		const zoom = document.createElement("div");
+		zoom.className = "ss-canvas-toolbar-zoom-slot";
+		const settings = stripButton("Canvas settings", ICONS.settings);
+		const more = stripButton("More", ICONS.more);
+		const folded = [...container.querySelectorAll<HTMLElement>('[data-action="resolution"], [data-action="background"], [data-action="fps"]')];
+		const rules = [...container.querySelectorAll<HTMLElement>(":scope > .ss-canvas-toolbar-divider")].slice(0, 2);
+
+		this.resolutionBtn?.closest(".ss-canvas-toolbar-dropdown")?.before(settings);
+		container.append(divider, zoom, more);
+		this.settingsMenu = this.createMenu(settings, SETTINGS_ITEMS, name => this.togglePopup(name as "resolution" | "background" | "fps"));
+		settings.addEventListener("click", () => {
+			this.closeAllPopups();
+			this.settingsMenu?.toggle();
+		});
+		more.addEventListener("click", () => {
+			this.closeAllPopups();
+			this.hostMenu ??= this.createMenu(more, this.hostItems, this.onHostSelect);
+			this.hostMenu.toggle();
+		});
+		return { divider, zoom, settings, more, folded, rules };
+	}
+
+	private syncStrip(): void {
+		if (!this.strip) return;
+		const { divider, zoom, settings, more, folded, rules } = this.strip;
+		const vertical = this.layout === "strip-vertical";
+		const sidebar = this.layout === "sidebar";
+		settings.hidden = !vertical;
+		folded.forEach(part => part.toggleAttribute("hidden", vertical));
+		rules.forEach(rule => rule.toggleAttribute("hidden", !sidebar));
+		divider.hidden = sidebar;
+		zoom.hidden = sidebar;
+		more.hidden = sidebar || this.hostItems.length === 0;
+	}
+
 	mount(parent: HTMLElement, options?: { onDragReset?: () => void }): void {
 		this.container?.remove();
+		this.settingsMenu?.close();
+		this.hostMenu?.close();
+		this.layout = "sidebar";
+		this.strip = null;
+		this.settingsMenu = null;
+		this.hostMenu = null;
 
 		this.container = document.createElement("div");
 		this.container.className = "ss-canvas-toolbar";
@@ -411,7 +549,9 @@ export class CanvasToolbar {
 
 		// Click outside to close
 		this.clickOutsideHandler = (e: MouseEvent) => {
-			if (!this.container?.contains(e.target as Node)) {
+			// A strip menu sits on the page body, and choosing its item opens a popup
+			const inMenu = e.target instanceof Element && e.target.closest(".ss-action-menu");
+			if (!inMenu && !this.container?.contains(e.target as Node)) {
 				this.closeAllPopups();
 			}
 		};
@@ -435,6 +575,7 @@ export class CanvasToolbar {
 		if (!isCurrentlyOpen) {
 			popupMap[popup].popup?.classList.add("visible");
 			popupMap[popup].btn?.classList.add("active");
+			this.fitPopup(popupMap[popup].popup);
 
 			// Sync custom inputs when opening resolution popup
 			if (popup === "resolution") {
@@ -442,6 +583,17 @@ export class CanvasToolbar {
 				if (this.customHeightInput) this.customHeightInput.value = String(this.currentHeight);
 			}
 		}
+	}
+
+	/** A host that clips the stage hides whatever a popup overflows it by, with no way to scroll there */
+	private fitPopup(popup: HTMLElement | null): void {
+		const stage = this.container?.parentElement?.getBoundingClientRect();
+		if (!popup || !this.container || !stage || this.layout === "sidebar") return;
+		const room =
+			this.layout === "strip-vertical"
+				? stage.height - 2 * POPUP_MARGIN
+				: this.container.getBoundingClientRect().top - stage.top - POPUP_GAP - POPUP_MARGIN;
+		popup.style.setProperty("--ss-popup-room", `${Math.max(0, room)}px`);
 	}
 
 	private closeAllPopups(): void {
@@ -757,6 +909,12 @@ export class CanvasToolbar {
 		}
 
 		EDIT_SETTINGS_EVENTS.forEach(name => this.edit?.events.off(name, this.syncFromEdit));
+
+		this.settingsMenu?.close();
+		this.hostMenu?.close();
+		this.settingsMenu = null;
+		this.hostMenu = null;
+		this.strip = null;
 
 		this.container?.remove();
 		this.container = null;

@@ -36,6 +36,13 @@ describe("CanvasZoomControls", () => {
 		]);
 	});
 
+	it("lists + first when it sits in a vertical strip, so tab order follows what is drawn", () => {
+		controls.dispose();
+		controls.mount(host, true);
+
+		expect([...host.querySelectorAll("button")].map(item => item.getAttribute("aria-label"))).toEqual(["Zoom in", "Fit to screen", "Zoom out"]);
+	});
+
 	it("zooms out by a fifth", () => {
 		button("out").click();
 

@@ -106,3 +106,11 @@
 	opacity: 1;
 	visibility: visible;
 }
+
+/* Touch screens list these buttons in the canvas strip's More. !important beats the inline display the toolbar sets. */
+@media (pointer: coarse) {
+	[data-ss-tier="compact"] .ss-asset-toolbar,
+	[data-ss-tier="touch-wide"] .ss-asset-toolbar {
+		display: none !important;
+	}
+}
