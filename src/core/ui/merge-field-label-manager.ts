@@ -5,7 +5,7 @@ import { ShotstackEdit } from "@core/shotstack-edit";
 
 import { MergeFieldLabel } from "./primitives";
 
-const ARRAY_VALUE_DISABLED_REASON = "Remove keyframes before using a merge field";
+export const ARRAY_VALUE_DISABLED_REASON = "Remove keyframes before using a merge field";
 
 /**
  * Interface that any toolbar must satisfy to host merge field labels.

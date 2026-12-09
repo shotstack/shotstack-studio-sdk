@@ -1409,6 +1409,18 @@ describe("Edit Merge Fields", () => {
 			expect(edit.mergeFields.get("CLIP_OPACITY")?.defaultValue).toBe("0.5");
 		});
 
+		it.each(["MEDIA_SCALE", "SCALE", "SIZE"])("finds a scale bound under the field name %s by property path alone", async name => {
+			await edit.addClip(0, createImageClip(0, 3));
+
+			const clipId = getClipIdOrFail(edit, 0, 0);
+			await edit.applyMergeField(clipId, "scale", name, "0.5");
+
+			expect(edit.getMergeFieldForProperty(clipId, "scale")).toBe(name);
+			expect(edit.getResolvedClipById(clipId)?.scale).toBe(0.5);
+			expect(edit.isValueCompatibleWithClipProperty(clipId, "scale", "1.5")).toBe(true);
+			expect(edit.isValueCompatibleWithClipProperty(clipId, "scale", "big")).toBe(false);
+		});
+
 		it("coerces numeric values when applying to start", async () => {
 			// Load edit with start as merge field to test coercion
 			await edit.loadEdit({

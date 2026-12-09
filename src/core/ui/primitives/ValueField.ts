@@ -59,8 +59,10 @@ export class ValueField extends UIComponent {
 			min !== undefined && max !== undefined
 				? `<input type="range" class="ss-toolbar-slider ss-value-field__range" min="${min}" max="${max}" step="1" value="${this.value}" aria-label="${label}" />`
 				: "";
+		// The merge span borrows ss-timing-merge-mount for the merge-label styles it shares with the timing control.
 		return `
 			<span class="ss-value-field__label">${label}</span>
+			<span class="ss-value-field__merge ss-timing-merge-mount"></span>
 			<button type="button" class="ss-step-btn" data-step="-1" aria-label="Decrease ${label}">−</button>
 			<input type="text" class="ss-value-field__input" inputmode="${inputMode}" autocomplete="off" aria-label="${label}" value="${format(this.value)}" />
 			<button type="button" class="ss-step-btn" data-step="1" aria-label="Increase ${label}">+</button>
@@ -135,6 +137,10 @@ export class ValueField extends UIComponent {
 		};
 		this.events.on(this.range, "pointerup", release);
 		this.events.on(this.range, "pointercancel", release);
+	}
+
+	getMergeMountPoint(): HTMLElement | null {
+		return this.container?.querySelector(".ss-value-field__merge") ?? null;
 	}
 
 	/** Shows an externally changed value. A drag or the text being typed keeps what is on screen. */
