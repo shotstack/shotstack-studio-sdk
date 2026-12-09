@@ -13,7 +13,6 @@ export class TextToolbar extends BaseToolbar {
 	private textEditBtn: HTMLButtonElement | null = null;
 	private textEditPopup: HTMLDivElement | null = null;
 	private textEditArea: HTMLTextAreaElement | null = null;
-	private textEditDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private unsubCanvasDoubleClick: (() => void) | null = null;
 
 	// Font size
@@ -399,12 +398,9 @@ export class TextToolbar extends BaseToolbar {
 		});
 
 		this.followEditsInPanel(historyStep => {
-			if (historyStep && this.textEditDebounceTimer) {
-				clearTimeout(this.textEditDebounceTimer);
-				this.textEditDebounceTimer = null;
-			}
+			if (historyStep) this.cancelTextEdit();
 			// Text still waiting to apply is newer than the clip's, and saves over it
-			const typed = this.textEditDebounceTimer ? this.textEditArea?.value : undefined;
+			const typed = this.textEditPending ? this.textEditArea?.value : undefined;
 			this.syncState();
 			if (typed !== undefined && this.textEditArea) this.textEditArea.value = typed;
 		});
@@ -571,10 +567,7 @@ export class TextToolbar extends BaseToolbar {
 
 	// Text content
 	private debouncedApplyTextEdit(): void {
-		if (this.textEditDebounceTimer) {
-			clearTimeout(this.textEditDebounceTimer);
-		}
-		this.textEditDebounceTimer = setTimeout(() => {
+		this.debounceTextEdit(() => {
 			const rawText = this.textEditArea?.value ?? "";
 			const shotstackEdit = this.getShotstackEdit();
 			const resolvedText = shotstackEdit?.mergeFields.resolve(rawText) ?? rawText;
@@ -597,7 +590,6 @@ export class TextToolbar extends BaseToolbar {
 			}
 
 			this.updateAssetProperty({ text: resolvedText });
-			this.textEditDebounceTimer = null;
 		}, 150);
 	}
 
@@ -794,10 +786,6 @@ export class TextToolbar extends BaseToolbar {
 		if (this.boundHandleClick) {
 			this.container?.removeEventListener("click", this.boundHandleClick);
 			this.boundHandleClick = null;
-		}
-
-		if (this.textEditDebounceTimer) {
-			clearTimeout(this.textEditDebounceTimer);
 		}
 
 		this.unsubCanvasDoubleClick?.();

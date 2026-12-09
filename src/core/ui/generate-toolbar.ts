@@ -37,7 +37,6 @@ export class GenerateToolbar extends BaseToolbar {
 	private modelLabel: HTMLElement | null = null;
 	private modelPopup: HTMLElement | null = null;
 	private optionsBtn: HTMLButtonElement | null = null;
-	private promptDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private generationUnsubscribers: (() => void)[] = [];
 	private abortController: AbortController | null = null;
 
@@ -119,7 +118,7 @@ export class GenerateToolbar extends BaseToolbar {
 		this.promptInput?.addEventListener(
 			"input",
 			() => {
-				this.schedulePromptCommit();
+				this.debounceTextEdit(() => this.commitPrompt(), PROMPT_DEBOUNCE_MS);
 				this.syncState();
 			},
 			{ signal }
@@ -211,24 +210,15 @@ export class GenerateToolbar extends BaseToolbar {
 
 		const onEditChanged = ({ source }: { source: string }): void => {
 			// The panel keeps the prompt focused through its Undo and Redo, and text still waiting would land after them as a new edit
-			if (this.inPanel && /^(undo|redo):/.test(source) && this.promptDebounceTimer) {
-				clearTimeout(this.promptDebounceTimer);
-				this.promptDebounceTimer = null;
-			}
+			if (this.inPanel && /^(undo|redo):/.test(source)) this.cancelTextEdit();
 			this.syncState();
 		};
 		this.edit.events.on(EditEvent.EditChanged, onEditChanged);
 		this.generationUnsubscribers.push(() => this.edit.events.off(EditEvent.EditChanged, onEditChanged));
 	}
 
-	private schedulePromptCommit(): void {
-		if (this.promptDebounceTimer) clearTimeout(this.promptDebounceTimer);
-		this.promptDebounceTimer = setTimeout(() => this.commitPrompt(), PROMPT_DEBOUNCE_MS);
-	}
-
 	private commitPrompt(): void {
-		if (this.promptDebounceTimer) clearTimeout(this.promptDebounceTimer);
-		this.promptDebounceTimer = null;
+		this.cancelTextEdit();
 
 		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
 		if (!clip) return;
@@ -333,7 +323,7 @@ export class GenerateToolbar extends BaseToolbar {
 		if (!canCarryPrompt(asset) || !this.generateBtn) return;
 		// While a commit is pending the field holds newer text than the asset, so the field
 		// wins. The enabled state below reads the field, so it must not be overwritten here.
-		if (this.promptInput && this.promptDebounceTimer === null) {
+		if (this.promptInput && !this.textEditPending) {
 			const property = promptProperty(asset);
 			const document = this.edit.getDocument();
 			const clipId = this.getSelectedClipId();
@@ -409,9 +399,6 @@ export class GenerateToolbar extends BaseToolbar {
 	override dispose(): void {
 		this.abortController?.abort();
 		this.abortController = null;
-
-		if (this.promptDebounceTimer) clearTimeout(this.promptDebounceTimer);
-		this.promptDebounceTimer = null;
 
 		for (const off of this.generationUnsubscribers) off();
 		this.generationUnsubscribers = [];

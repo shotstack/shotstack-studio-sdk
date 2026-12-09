@@ -44,7 +44,6 @@ export class RichTextToolbar extends BaseToolbar {
 	private linethroughBtn: HTMLButtonElement | null = null;
 	private textEditPopup: HTMLDivElement | null = null;
 	private textEditArea: HTMLTextAreaElement | null = null;
-	private textEditDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private unsubCanvasDoubleClick: (() => void) | null = null;
 
 	// Autocomplete for merge field variables
@@ -814,10 +813,7 @@ export class RichTextToolbar extends BaseToolbar {
 			// Apply on Ctrl/Cmd+Enter (allow normal Enter for newlines)
 			if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
 				e.preventDefault();
-				if (this.textEditDebounceTimer) {
-					clearTimeout(this.textEditDebounceTimer);
-					this.textEditDebounceTimer = null;
-				}
+				this.cancelTextEdit();
 				if (this.applyTextEdit()) this.closeAllPopups();
 			}
 			if (e.key === "Escape") {
@@ -1178,13 +1174,10 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private refreshPanel(historyStep: boolean): void {
-		if (historyStep && this.textEditDebounceTimer) {
-			clearTimeout(this.textEditDebounceTimer);
-			this.textEditDebounceTimer = null;
-		}
+		if (historyStep) this.cancelTextEdit();
 		this.syncState();
 		// Text still waiting to apply is newer than the clip's, and saves over it
-		if (!this.textEditDebounceTimer) this.fillTextEdit();
+		if (!this.textEditPending) this.fillTextEdit();
 		this.fillPanel();
 		// A rebuild loses the user's search and scroll, so only a font the list doesn't mark rebuilds it
 		if (this.fontPickerFamily !== this.getCurrentAsset()?.font?.family) this.buildFontPicker(false);
@@ -1200,13 +1193,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private debouncedApplyTextEdit(): void {
-		if (this.textEditDebounceTimer) {
-			clearTimeout(this.textEditDebounceTimer);
-		}
-		this.textEditDebounceTimer = setTimeout(() => {
-			this.applyTextEdit();
-			this.textEditDebounceTimer = null;
-		}, 150);
+		this.debounceTextEdit(() => this.applyTextEdit(), 150);
 	}
 
 	private validateTextEdit(templateText: string, resolvedText: string): boolean {
@@ -1314,10 +1301,7 @@ export class RichTextToolbar extends BaseToolbar {
 
 	private insertVariable(varName: string): void {
 		if (!this.textEditArea) return;
-		if (this.textEditDebounceTimer) {
-			clearTimeout(this.textEditDebounceTimer);
-			this.textEditDebounceTimer = null;
-		}
+		this.cancelTextEdit();
 
 		const before = this.textEditArea.value.substring(0, this.autocompleteStartPos);
 		const after = this.textEditArea.value.substring(this.textEditArea.selectionStart);
@@ -1966,10 +1950,6 @@ export class RichTextToolbar extends BaseToolbar {
 		this.linethroughBtn = null;
 		this.textEditPopup = null;
 		this.textEditArea = null;
-		if (this.textEditDebounceTimer) {
-			clearTimeout(this.textEditDebounceTimer);
-			this.textEditDebounceTimer = null;
-		}
 
 		this.animationPopup = null;
 		this.animationDurationSlider = null;
