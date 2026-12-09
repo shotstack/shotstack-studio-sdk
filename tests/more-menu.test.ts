@@ -51,6 +51,12 @@ describe("MoreMenu", () => {
 		expect([trigger.getAttribute("aria-expanded"), menu.isOpen]).toEqual(["false", false]);
 	});
 
+	it("leaves out the items it opens without", () => {
+		menu.toggle(new Set(["two"]));
+
+		expect(items().map(item => item.textContent)).toEqual(["One", "Three"]);
+	});
+
 	it("builds one menu per opening", () => {
 		menu.toggle();
 		menu.toggle();

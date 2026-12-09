@@ -79,7 +79,8 @@ export const TOOLBAR_ICONS = {
 	chevronUp: `<path d="m6 15 6-6 6 6"/>`,
 	chevronDown: `<path d="m6 9 6 6 6-6"/>`,
 	paste: `<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>`,
-	more: `<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>`
+	more: `<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>`,
+	close: `<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`
 };
 
 /**

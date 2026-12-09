@@ -832,7 +832,7 @@ export class Timeline {
 			return;
 		}
 		if (!this.actionBar) {
-			this.actionBar = new ActionBar(this.edit, this.toggleTracks);
+			this.actionBar = new ActionBar(this.edit, this.toggleTracks, this.interactionController ?? undefined);
 			// The tier observer fires only at its own thresholds, and whether the bar fits the toolbar changes between them
 			this.toolbarObserver = new ResizeObserver(() => this.placeActionBar());
 			if (this.toolbar) this.toolbarObserver.observe(this.toolbar.element);

@@ -615,6 +615,78 @@ describe("ActionBar clip actions", () => {
 		});
 	});
 
+	describe("Use as mask", () => {
+		let finish: () => void;
+		let masks: { canPickMask: jest.Mock; pickMaskTarget: jest.Mock; cancel: jest.Mock };
+		const menuItems = () => Array.from(document.body.querySelectorAll<HTMLElement>('[role="menu"] [data-action]'), el => el.dataset["action"]);
+		const choose = () => {
+			select();
+			action("more").click();
+			document.body.querySelector<HTMLButtonElement>('[role="menu"] [data-action="use-as-mask"]')!.click();
+		};
+		const prompt = () => bar.element.querySelector(".ss-action-prompt")!;
+
+		beforeEach(() => {
+			bar.dispose();
+			masks = {
+				canPickMask: jest.fn().mockReturnValue(true),
+				cancel: jest.fn(() => finish()),
+				pickMaskTarget: jest.fn((_mask: unknown, done: () => void) => {
+					finish = done;
+					return masks.cancel;
+				})
+			};
+			bar = new ActionBar(edit as never, undefined, masks);
+			document.body.append(bar.element);
+		});
+
+		afterEach(() => {
+			document.body.innerHTML = "";
+		});
+
+		it("is offered last, only when the controller has a clip for the selected one to mask, asked as More opens", () => {
+			select();
+			expect(masks.canPickMask).not.toHaveBeenCalled();
+
+			action("more").click();
+			expect(masks.canPickMask).toHaveBeenCalledWith(edit.player);
+			expect(menuItems().pop()).toBe("use-as-mask");
+
+			action("more").click();
+			masks.canPickMask.mockReturnValue(false);
+			action("more").click();
+			expect(menuItems()).not.toContain("use-as-mask");
+		});
+
+		it("swaps the buttons for the prompt and a focused Cancel while picking, and puts them back when the pick ends", () => {
+			choose();
+
+			expect(masks.pickMaskTarget).toHaveBeenCalledWith(edit.player, expect.any(Function));
+			expect(bar.element.hasAttribute("data-picking")).toBe(true);
+			expect([prompt().textContent, prompt().getAttribute("role")]).toEqual(["Choose the clip to mask", "status"]);
+			expect(shown()).toContain("cancel");
+			expect(document.activeElement).toBe(action("cancel"));
+			expect(document.getElementById(action("cancel").getAttribute("aria-describedby")!)).toBe(prompt());
+
+			finish();
+
+			expect(bar.element.hasAttribute("data-picking")).toBe(false);
+			expect(prompt().textContent).toBe("");
+			expect(shown()).not.toContain("cancel");
+		});
+
+		it("ends the pick on Cancel, and when the bar is hidden", () => {
+			choose();
+			action("cancel").click();
+			expect(masks.cancel).toHaveBeenCalledTimes(1);
+			expect(bar.element.hasAttribute("data-picking")).toBe(false);
+
+			choose();
+			bar.setPlacement("hidden");
+			expect(masks.cancel).toHaveBeenCalledTimes(2);
+		});
+	});
+
 	describe("Paste", () => {
 		const fromMenu = () => {
 			select();
