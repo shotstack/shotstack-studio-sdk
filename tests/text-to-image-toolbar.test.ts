@@ -514,7 +514,7 @@ describe("TextToImageToolbar", () => {
 	});
 
 	describe("dispose lifecycle", () => {
-		it("clears drag sessions and timers on dispose", () => {
+		it("applies the waiting prompt once and clears drag sessions on dispose", () => {
 			jest.useFakeTimers();
 			const mockEdit = createMockEditSession();
 			const clip = createTtiClip();
@@ -536,9 +536,13 @@ describe("TextToImageToolbar", () => {
 			// Dispose mid-drag, mid-debounce
 			toolbar.dispose();
 
-			// Advance timers — debounce callback should NOT fire after dispose
 			jest.advanceTimersByTime(500);
-			expect(mockEdit.updateClip).not.toHaveBeenCalled();
+			expect(mockEdit.updateClip).toHaveBeenCalledTimes(1);
+			expect(mockEdit.updateClip).toHaveBeenCalledWith(
+				0,
+				0,
+				expect.objectContaining({ asset: expect.objectContaining({ prompt: "pending prompt" }) })
+			);
 
 			jest.useRealTimers();
 		});

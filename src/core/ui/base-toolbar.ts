@@ -97,6 +97,7 @@ export abstract class BaseToolbar {
 	private deleteBtn: HTMLButtonElement | null = null;
 	private clipCountListener: (() => void) | null = null;
 	private unsubPanelEdits: (() => void) | null = null;
+	private pendingTextEdit: { clipId: string | null; apply: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
 	constructor(edit: Edit) {
 		this.edit = edit;
@@ -236,6 +237,7 @@ export abstract class BaseToolbar {
 	 * Subclasses should call super.dispose() and then null their own references.
 	 */
 	dispose(): void {
+		this.flushTextEdit();
 		this.dragResult?.dispose();
 		this.dragResult = null;
 
@@ -295,6 +297,29 @@ export abstract class BaseToolbar {
 			const focused = document.activeElement;
 			if (historyStep || !isEditable(focused) || !this.container?.contains(focused)) refresh(historyStep);
 		});
+	}
+
+	/** @internal Typed text applies once typing pauses, or when the bar is disposed, so the last characters survive a host tearing down mid-word. */
+	protected debounceTextEdit(apply: () => void, delayMs: number): void {
+		this.cancelTextEdit();
+		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		this.pendingTextEdit = { clipId, apply, timer: setTimeout(() => this.flushTextEdit(), delayMs) };
+	}
+
+	private flushTextEdit(): void {
+		const pending = this.pendingTextEdit;
+		this.cancelTextEdit();
+		// A deleted or deselected clip's place may now hold another clip, which must not take its text
+		if (pending?.clipId && pending.clipId === this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx)) pending.apply();
+	}
+
+	protected cancelTextEdit(): void {
+		if (this.pendingTextEdit) clearTimeout(this.pendingTextEdit.timer);
+		this.pendingTextEdit = null;
+	}
+
+	protected get textEditPending(): boolean {
+		return this.pendingTextEdit !== null;
 	}
 
 	/** @internal In the panel the trigger showing a list's value is hidden from a screen reader, so the list tells it which item is current. */

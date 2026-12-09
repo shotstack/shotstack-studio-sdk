@@ -131,7 +131,6 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	private currentVoice = "Matthew";
 	private currentVolume = 100;
 	private audioFadeEffect: "" | "fadeIn" | "fadeOut" | "fadeInFadeOut" = "";
-	private textDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private dragManager = new DragStateManager();
 
 	// Composite components
@@ -276,10 +275,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.enableDrag();
 		this.appendDeleteButton();
 		this.followEditsInPanel(historyStep => {
-			if (historyStep && this.textDebounceTimer) {
-				clearTimeout(this.textDebounceTimer);
-				this.textDebounceTimer = null;
-			}
+			if (historyStep) this.cancelTextEdit();
 			this.syncState();
 		});
 	}
@@ -479,8 +475,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	// ─── Text Handlers ───────────────────────────────────────────────────────────
 
 	private debouncedApplyTextEdit(): void {
-		if (this.textDebounceTimer) clearTimeout(this.textDebounceTimer);
-		this.textDebounceTimer = setTimeout(() => {
+		this.debounceTextEdit(() => {
 			const text = this.textArea?.value ?? "";
 			this.updateTextPreview(text);
 			this.updateAssetProperty({ text });
@@ -624,11 +619,6 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.abortController = null;
 
 		this.dragManager.clear();
-
-		if (this.textDebounceTimer) {
-			clearTimeout(this.textDebounceTimer);
-			this.textDebounceTimer = null;
-		}
 
 		this.voiceList?.dispose();
 		this.voiceList = null;

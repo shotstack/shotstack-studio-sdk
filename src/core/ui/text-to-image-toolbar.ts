@@ -56,7 +56,6 @@ export class TextToImageToolbar extends BaseToolbar {
 
 	// ─── State ───────────────────────────────────────────────────────────────────
 	private dragManager = new DragStateManager();
-	private promptDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private abortController: AbortController | null = null;
 
 	// ─── DOM Query Helpers ────────────────────────────────────────────────────────
@@ -232,10 +231,7 @@ export class TextToImageToolbar extends BaseToolbar {
 		this.enableDrag();
 		this.appendDeleteButton();
 		this.followEditsInPanel(historyStep => {
-			if (historyStep && this.promptDebounceTimer) {
-				clearTimeout(this.promptDebounceTimer);
-				this.promptDebounceTimer = null;
-			}
+			if (historyStep) this.cancelTextEdit();
 			this.syncState();
 		});
 	}
@@ -397,10 +393,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	// ─── Prompt Handlers ──────────────────────────────────────────────────────────
 
 	private debouncedApplyPromptEdit(): void {
-		if (this.promptDebounceTimer) {
-			clearTimeout(this.promptDebounceTimer);
-		}
-		this.promptDebounceTimer = setTimeout(() => {
+		this.debounceTextEdit(() => {
 			const rawText = this.promptTextarea?.value ?? "";
 			const shotstackEdit = this.getShotstackEdit();
 			const resolvedText = shotstackEdit?.mergeFields.resolve(rawText) ?? rawText;
@@ -618,11 +611,6 @@ export class TextToImageToolbar extends BaseToolbar {
 
 		// Clear any in-progress drag sessions
 		this.dragManager.clear();
-
-		if (this.promptDebounceTimer) {
-			clearTimeout(this.promptDebounceTimer);
-			this.promptDebounceTimer = null;
-		}
 
 		this.transitionPanel?.dispose();
 		this.effectPanel?.dispose();
