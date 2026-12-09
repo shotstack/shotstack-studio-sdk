@@ -478,6 +478,10 @@ export class UIController {
 		internalEvents.on(InternalEvent.AssetGeneratorChanged, onGeneratorChanged);
 		this.generationListeners.push(() => internalEvents.off(InternalEvent.AssetGeneratorChanged, onGeneratorChanged));
 
+		// A clip selected before mount sent its event before these bars could show it
+		const selected = this.edit.getSelectedClipInfo();
+		if (selected) this.onClipSelected(selected);
+
 		// Position toolbars after DOM is ready
 		// Using nested rAF to ensure layout is complete before measuring
 		requestAnimationFrame(() => {

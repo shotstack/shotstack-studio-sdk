@@ -35,6 +35,7 @@ describe("SelectionHandles hit zones", () => {
 			getInternalEvents: () => internal,
 			getCanvasZoom: () => zoom,
 			getViewportContainer: () => ({}),
+			getSelectedClipInfo: () => null,
 			isInExportMode: () => exporting
 		} as unknown as Edit;
 
