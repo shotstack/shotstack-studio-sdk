@@ -90,6 +90,8 @@ describe("properties sheet", () => {
 	let observer: LayoutTierObserver;
 	let events: EventEmitter;
 	let ui: UIController;
+	// A new UI over the same edit and canvas
+	let remount: () => void;
 	let setStageInset: jest.Mock;
 	let setOutputSize: jest.Mock;
 	let updateClip: jest.Mock;
@@ -272,11 +274,17 @@ describe("properties sheet", () => {
 			canDeleteClip: () => deletable,
 			deleteClip
 		};
-		ui = UIController.create(edit as never, canvas as never, {
-			selectionHandles: false,
-			maxPixels: options.maxPixels,
-			mergeFields: options.mergeFields
-		});
+		const create = () =>
+			UIController.create(edit as never, canvas as never, {
+				selectionHandles: false,
+				maxPixels: options.maxPixels,
+				mergeFields: options.mergeFields
+			});
+		ui = create();
+		remount = () => {
+			ui.dispose();
+			ui = create();
+		};
 	}
 
 	/** Select an image on its Position tool, or with a mouse in clip mode from the asset bar's own tabs. A tool opens the sheet, so Done shuts it again. */
@@ -1058,6 +1066,31 @@ describe("properties sheet", () => {
 			ui.dispose();
 
 			expect(root.querySelector(".ss-properties, .ss-properties-launcher")).toBeNull();
+		});
+
+		it.each([
+			[
+				"a remount",
+				() => {
+					start({ coarse: true });
+					select(0);
+					remount();
+				}
+			],
+			[
+				"a selection made with no UI",
+				() => {
+					selected = 0;
+					start({ coarse: true });
+				}
+			]
+		])("shows the selected clip's tools after %s, and a double tap opens them", (_, mount) => {
+			mount();
+			expect([launcher()?.hidden, rowOf()]).toEqual([false, ROWS["image"]]);
+
+			doubleTap();
+
+			expect([sheet()?.hidden, title().textContent, currentTool()]).toEqual([false, "Fit", "Fit"]);
 		});
 	});
 

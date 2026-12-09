@@ -220,6 +220,10 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		app.stage.on("pointerupoutside", this.onPointerUpBound);
 		// Pixi maps no pointercancel, so a cancelled pointer would never reach pointerup.
 		app.canvas.addEventListener("pointercancel", this.onPointerCancelBound);
+
+		// A clip selected before these handles existed sent its event before they listened
+		const selected = this.edit.getSelectedClipInfo();
+		if (selected) this.onClipSelected(selected);
 	}
 
 	update(_deltaTime: number, _elapsed: number): void {
