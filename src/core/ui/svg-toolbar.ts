@@ -10,12 +10,11 @@ import { SliderControl } from "./primitives/SliderControl";
 
 const ICONS = {
 	opacity: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20" fill="currentColor" opacity="0.3"/></svg>`,
-	scale: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`,
 	transition: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 12H2l3-3 3 3H5"/><path d="M19 12h3l-3 3-3-3h3"/></svg>`,
 	effect: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M1 12h4M19 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>`
 };
 
-type PopupName = "opacity" | "scale" | "transition" | "effect";
+type PopupName = "opacity" | "transition" | "effect";
 
 const KEYFRAMED_VALUE_DISABLED_REASON = "Keyframed values cannot be edited with this control";
 
@@ -23,7 +22,7 @@ const KEYFRAMED_VALUE_DISABLED_REASON = "Keyframed values cannot be edited with 
  * Toolbar for editing SVG clip properties.
  *
  * Asset-level controls: fill color, corner radius (simple rect SVGs only).
- * Clip-level controls: opacity, scale, transition, effect.
+ * Clip-level controls: opacity, transition, effect.
  */
 export class SvgToolbar extends BaseToolbar {
 	// ─── SVG Asset Controls ──────────────────────────────────────────────────────
@@ -36,7 +35,6 @@ export class SvgToolbar extends BaseToolbar {
 	private transitionPanel: TransitionPanel | null = null;
 	private effectPanel: EffectPanel | null = null;
 	private opacitySlider: SliderControl | null = null;
-	private scaleSlider: SliderControl | null = null;
 
 	// ─── Cached DOM References ───────────────────────────────────────────────────
 	// Queried once at mount time. We own the template so these are guaranteed to exist.
@@ -44,7 +42,7 @@ export class SvgToolbar extends BaseToolbar {
 	private readonly popups = new Map<PopupName, HTMLDivElement>();
 
 	// ─── State ───────────────────────────────────────────────────────────────────
-	// Single DragStateManager for all controls: "fill", "corner", "opacity", "scale"
+	// Single DragStateManager for all controls: "fill", "corner", "opacity"
 	private dragManager = new DragStateManager();
 	private abortController: AbortController | null = null;
 	private radiusPreviewSrc: string | null = null;
@@ -100,19 +98,6 @@ export class SvgToolbar extends BaseToolbar {
 
 			<div class="ss-media-toolbar-divider"></div>
 
-			<!-- Scale -->
-			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn" data-action="scale" data-tooltip="Scale">
-					${ICONS.scale}
-					<span data-scale-value>100%</span>
-				</button>
-				<div class="ss-media-toolbar-popup ss-media-toolbar-popup--slider" data-popup="scale">
-					<div data-scale-slider-mount></div>
-				</div>
-			</div>
-
-			<div class="ss-media-toolbar-divider"></div>
-
 			<!-- Transition -->
 			<div class="ss-media-toolbar-dropdown">
 				<button class="ss-media-toolbar-btn" data-action="transition" data-tooltip="Transition">
@@ -140,7 +125,7 @@ export class SvgToolbar extends BaseToolbar {
 		parent.insertBefore(this.container, parent.firstChild);
 
 		// ─── Cache DOM References ────────────────────────────────────────────────
-		const popupNames: PopupName[] = ["opacity", "scale", "transition", "effect"];
+		const popupNames: PopupName[] = ["opacity", "transition", "effect"];
 		for (const name of popupNames) {
 			const btn = this.container.querySelector<HTMLButtonElement>(`[data-action="${name}"]`);
 			const popup = this.container.querySelector<HTMLDivElement>(`[data-popup="${name}"]`);
@@ -286,21 +271,6 @@ export class SvgToolbar extends BaseToolbar {
 			this.opacitySlider.mount(opacityMount as HTMLElement);
 		}
 
-		const scaleMount = this.container?.querySelector("[data-scale-slider-mount]");
-		if (scaleMount) {
-			this.scaleSlider = new SliderControl({
-				label: "Scale",
-				min: 10,
-				max: 200,
-				initialValue: 100,
-				formatValue: v => `${Math.round(v)}%`
-			});
-			this.scaleSlider.onDragStart(() => this.startAssetDrag("scale"));
-			this.scaleSlider.onChange(value => this.handleScaleChange(value));
-			this.scaleSlider.onDragEnd(() => this.endAssetDrag("scale"));
-			this.scaleSlider.mount(scaleMount as HTMLElement);
-		}
-
 		const transitionMount = this.container?.querySelector("[data-transition-panel-mount]");
 		if (transitionMount) {
 			this.transitionPanel = new TransitionPanel();
@@ -392,15 +362,13 @@ export class SvgToolbar extends BaseToolbar {
 		// Clip-level controls
 		const opacityKeyframed = Array.isArray(clip.opacity);
 		this.opacitySlider?.setEnabled(!opacityKeyframed);
-		this.setNumericControlEnabled("opacity", !opacityKeyframed);
+		const opacityButton = this.buttons.get("opacity");
+		if (opacityButton) {
+			opacityButton.disabled = opacityKeyframed;
+			opacityButton.title = opacityKeyframed ? KEYFRAMED_VALUE_DISABLED_REASON : "";
+		}
 		this.opacitySlider?.setValue(Math.round((typeof clip.opacity === "number" ? clip.opacity : 1) * 100));
 		this.updateOpacityDisplay();
-
-		const scaleKeyframed = Array.isArray(clip.scale);
-		this.scaleSlider?.setEnabled(!scaleKeyframed);
-		this.setNumericControlEnabled("scale", !scaleKeyframed);
-		this.scaleSlider?.setValue(Math.round((typeof clip.scale === "number" ? clip.scale : 1) * 100));
-		this.updateScaleDisplay();
 
 		this.transitionPanel?.setFromClip(clip.transition);
 		this.effectPanel?.setFromClip(clip.effect);
@@ -422,7 +390,7 @@ export class SvgToolbar extends BaseToolbar {
 	/** Start a drag session for any control (asset or clip-level). */
 	private startAssetDrag(controlId: string): void {
 		const state = this.captureClipState();
-		if (!state || (controlId === "opacity" && Array.isArray(state.clip.opacity)) || (controlId === "scale" && Array.isArray(state.clip.scale))) {
+		if (!state || (controlId === "opacity" && Array.isArray(state.clip.opacity))) {
 			return;
 		}
 		this.dragManager.start(controlId, state.clipId, state.clip);
@@ -462,27 +430,6 @@ export class SvgToolbar extends BaseToolbar {
 		}
 	}
 
-	private handleScaleChange(value: number): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clip || Array.isArray(clip.scale)) {
-			if (clip) this.syncState();
-			return;
-		}
-		this.updateScaleDisplay();
-
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clipId) return;
-
-		const updates = { scale: value / 100 };
-
-		if (this.dragManager.isDragging("scale")) {
-			this.edit.updateClipInDocument(clipId, updates);
-			this.edit.resolveClip(clipId);
-		} else {
-			this.applyClipUpdate(updates);
-		}
-	}
-
 	private applyTransitionUpdate(): void {
 		const transition = this.transitionPanel?.getClipValue();
 		this.applyClipUpdate({ transition });
@@ -499,19 +446,6 @@ export class SvgToolbar extends BaseToolbar {
 		const value = this.opacitySlider?.getValue() ?? 100;
 		const el = this.container?.querySelector("[data-opacity-value]");
 		if (el) el.textContent = `${Math.round(value)}%`;
-	}
-
-	private updateScaleDisplay(): void {
-		const value = this.scaleSlider?.getValue() ?? 100;
-		const el = this.container?.querySelector("[data-scale-value]");
-		if (el) el.textContent = `${Math.round(value)}%`;
-	}
-
-	private setNumericControlEnabled(name: "opacity" | "scale", enabled: boolean): void {
-		const button = this.buttons.get(name);
-		if (!button) return;
-		button.disabled = !enabled;
-		button.title = enabled ? "" : KEYFRAMED_VALUE_DISABLED_REASON;
 	}
 
 	// ─── Update Helpers ───────────────────────────────────────────────────────────
@@ -538,13 +472,11 @@ export class SvgToolbar extends BaseToolbar {
 		this.transitionPanel?.dispose();
 		this.effectPanel?.dispose();
 		this.opacitySlider?.dispose();
-		this.scaleSlider?.dispose();
 
 		super.dispose();
 
 		this.transitionPanel = null;
 		this.effectPanel = null;
 		this.opacitySlider = null;
-		this.scaleSlider = null;
 	}
 }

@@ -43,7 +43,6 @@ const FIT_OPTIONS: FitOption[] = [
 const ICONS = {
 	fit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>`,
 	opacity: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20" fill="currentColor" opacity="0.3"/></svg>`,
-	scale: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`,
 	volume: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
 	volumeMute: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
 	transition: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 12H2l3-3 3 3H5"/><path d="M19 12h3l-3 3-3-3h3"/></svg>`,
@@ -63,7 +62,7 @@ const ICONS = {
 
 type MediaAssetType = "video" | "image" | "audio" | "text-to-image" | "image-to-video" | "text-to-speech";
 
-/** Asset types that have visual controls (fit, opacity, scale, transition, effect) */
+/** Asset types that have visual controls (fit, opacity, transition, effect) */
 const VISUAL_ASSET_TYPES: ReadonlySet<MediaAssetType> = new Set(["video", "image", "text-to-image", "image-to-video"]);
 
 /** Asset types that have volume controls */
@@ -95,7 +94,6 @@ export class MediaToolbar extends BaseToolbar {
 	/** Default values for merge-field-bindable media properties. */
 	private static readonly MEDIA_PROPERTY_DEFAULTS: Record<string, string> = {
 		opacity: "1",
-		scale: "1",
 		"asset.volume": "1"
 	};
 
@@ -124,7 +122,6 @@ export class MediaToolbar extends BaseToolbar {
 	private effectPanel: EffectPanel | null = null;
 	private duckPanel: DuckPanel | null = null;
 	private opacitySlider: SliderControl | null = null;
-	private scaleSlider: SliderControl | null = null;
 	private mergeFieldManager: MergeFieldLabelManager | null = null;
 	private unsubMergeFieldChanged: (() => void) | null = null;
 
@@ -134,7 +131,6 @@ export class MediaToolbar extends BaseToolbar {
 	private opacityPreviousKeyframeBtn: HTMLButtonElement | null = null;
 	private opacityKeyframeBtn: HTMLButtonElement | null = null;
 	private opacityNextKeyframeBtn: HTMLButtonElement | null = null;
-	private scaleBtn: HTMLButtonElement | null = null;
 	private volumeBtn: HTMLButtonElement | null = null;
 	private transitionBtn: HTMLButtonElement | null = null;
 	private effectBtn: HTMLButtonElement | null = null;
@@ -146,7 +142,6 @@ export class MediaToolbar extends BaseToolbar {
 	// ─── Popup Elements ──────────────────────────────────────────────────────────
 	private fitPopup: HTMLDivElement | null = null;
 	private opacityPopup: HTMLDivElement | null = null;
-	private scalePopup: HTMLDivElement | null = null;
 	private volumePopup: HTMLDivElement | null = null;
 	private transitionPopup: HTMLDivElement | null = null;
 	private effectPopup: HTMLDivElement | null = null;
@@ -254,19 +249,6 @@ export class MediaToolbar extends BaseToolbar {
 					</button>
 					<div class="ss-media-toolbar-popup ss-media-toolbar-popup--slider" data-popup="opacity">
 						<div data-opacity-slider-mount></div>
-					</div>
-				</div>
-
-				<div class="ss-media-toolbar-divider"></div>
-
-				<!-- Scale -->
-				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="scale" data-tooltip="Scale">
-						${ICONS.scale}
-						<span data-scale-value>100%</span>
-					</button>
-					<div class="ss-media-toolbar-popup ss-media-toolbar-popup--slider" data-popup="scale">
-						<div data-scale-slider-mount></div>
 					</div>
 				</div>
 
@@ -418,7 +400,6 @@ export class MediaToolbar extends BaseToolbar {
 		// Query elements
 		this.fitBtn = this.container.querySelector('[data-action="fit"]');
 		this.opacityBtn = this.container.querySelector('[data-action="opacity"]');
-		this.scaleBtn = this.container.querySelector('[data-action="scale"]');
 		this.volumeBtn = this.container.querySelector('[data-action="volume"]');
 		this.transitionBtn = this.container.querySelector('[data-action="transition"]');
 		this.effectBtn = this.container.querySelector('[data-action="effect"]');
@@ -429,7 +410,6 @@ export class MediaToolbar extends BaseToolbar {
 
 		this.fitPopup = this.container.querySelector('[data-popup="fit"]');
 		this.opacityPopup = this.container.querySelector('[data-popup="opacity"]');
-		this.scalePopup = this.container.querySelector('[data-popup="scale"]');
 		this.volumePopup = this.container.querySelector('[data-popup="volume"]');
 		this.transitionPopup = this.container.querySelector('[data-popup="transition"]');
 		this.effectPopup = this.container.querySelector('[data-popup="effect"]');
@@ -522,23 +502,6 @@ export class MediaToolbar extends BaseToolbar {
 			opacityMount.querySelector<HTMLInputElement>('input[type="text"]')?.setAttribute("aria-label", "Opacity percentage");
 		}
 
-		// Mount scale slider (two-phase: live preview during drag, single undo on release)
-		const scaleMount = this.container?.querySelector("[data-scale-slider-mount]");
-		if (scaleMount) {
-			this.scaleSlider = new SliderControl({
-				label: "Scale",
-				min: 10,
-				max: 200,
-				initialValue: 100,
-				formatValue: v => `${Math.round(v)}%`,
-				labelAttributes: this.showMergeFields ? { "data-merge-path": "scale", "data-merge-prefix": "MEDIA_SCALE" } : undefined
-			});
-			this.scaleSlider.onDragStart(() => this.startSliderDrag("scale"));
-			this.scaleSlider.onChange(value => this.handleScaleChange(value));
-			this.scaleSlider.onDragEnd(() => this.endSliderDrag("scale"));
-			this.scaleSlider.mount(scaleMount as HTMLElement);
-		}
-
 		// Mount transition panel
 		const transitionMount = this.container?.querySelector("[data-transition-panel-mount]");
 		if (transitionMount) {
@@ -581,14 +544,6 @@ export class MediaToolbar extends BaseToolbar {
 			e => {
 				e.stopPropagation();
 				this.togglePopupByName("opacity");
-			},
-			{ signal }
-		);
-		this.scaleBtn?.addEventListener(
-			"click",
-			e => {
-				e.stopPropagation();
-				this.togglePopupByName("scale");
 			},
 			{ signal }
 		);
@@ -801,13 +756,10 @@ export class MediaToolbar extends BaseToolbar {
 		if (this.inPanel && this.assetType === "audio" && this.selectedTrackIdx >= 0) this.duckPanel?.sync();
 	}
 
-	private togglePopupByName(
-		popup: "fit" | "opacity" | "scale" | "volume" | "transition" | "effect" | "advanced" | "audio-fade" | "speed" | "duck"
-	): void {
+	private togglePopupByName(popup: "fit" | "opacity" | "volume" | "transition" | "effect" | "advanced" | "audio-fade" | "speed" | "duck"): void {
 		const popupMap = {
 			fit: { popup: this.fitPopup, btn: this.fitBtn },
 			opacity: { popup: this.opacityPopup, btn: this.opacityBtn },
-			scale: { popup: this.scalePopup, btn: this.scaleBtn },
 			volume: { popup: this.volumePopup, btn: this.volumeBtn },
 			transition: { popup: this.transitionPopup, btn: this.transitionBtn },
 			effect: { popup: this.effectPopup, btn: this.effectBtn },
@@ -832,7 +784,6 @@ export class MediaToolbar extends BaseToolbar {
 		// Also remove active state from buttons
 		this.fitBtn?.classList.remove("active");
 		this.opacityBtn?.classList.remove("active");
-		this.scaleBtn?.classList.remove("active");
 		this.volumeBtn?.classList.remove("active");
 		this.transitionBtn?.classList.remove("active");
 		this.effectBtn?.classList.remove("active");
@@ -846,7 +797,6 @@ export class MediaToolbar extends BaseToolbar {
 		return [
 			this.fitPopup,
 			this.opacityPopup,
-			this.scalePopup,
 			this.volumePopup,
 			this.transitionPopup,
 			this.effectPopup,
@@ -862,10 +812,6 @@ export class MediaToolbar extends BaseToolbar {
 		if (clip) {
 			// Fit
 			this.currentFit = (clip.fit as FitValue) || "crop";
-
-			// Scale (convert from 0-1 to percentage)
-			const scale = typeof clip.scale === "number" ? clip.scale : 1;
-			this.scaleSlider?.setValue(Math.round(scale * 100));
 
 			// Volume (types with audio output)
 			if (VOLUME_ASSET_TYPES.has(this.assetType)) {
@@ -896,7 +842,6 @@ export class MediaToolbar extends BaseToolbar {
 
 		// Update displays
 		this.updateFitDisplay();
-		this.updateScaleDisplay();
 		this.updateVolumeDisplay();
 		this.updateSpeedDisplay();
 
@@ -944,12 +889,6 @@ export class MediaToolbar extends BaseToolbar {
 		if (clip) {
 			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 			const shotstackEdit = this.getShotstackEdit();
-			const scaleKeyframed = Array.isArray(clip.scale);
-			this.scaleSlider?.setEnabled(!scaleKeyframed && !shotstackEdit?.getMergeFieldForProperty(clipId ?? "", "scale"));
-			if (this.scaleBtn) {
-				this.scaleBtn.disabled = scaleKeyframed;
-				this.scaleBtn.title = scaleKeyframed ? "Keyframed scale cannot be edited with this control" : "";
-			}
 			const { volume } = clip.asset as { volume?: unknown };
 			const volumeKeyframed = Array.isArray(volume);
 			const volumeEnabled = !volumeKeyframed && !shotstackEdit?.getMergeFieldForProperty(clipId ?? "", "asset.volume");
@@ -1201,31 +1140,6 @@ export class MediaToolbar extends BaseToolbar {
 		const visiblePoints = this.visibleOpacityPoints(points, clip);
 		const point = findOpacityPoint(visiblePoints, this.edit.playbackTime - clip.start, this.edit.getOutputFps(), direction);
 		if (point) this.edit.seek(clip.start + point.time);
-	}
-
-	private handleScaleChange(value: number): void {
-		this.updateScaleDisplay();
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		if (Array.isArray(clip?.scale)) {
-			this.syncState();
-			return;
-		}
-
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clipId) return;
-		if (this.getShotstackEdit()?.getMergeFieldForProperty(clipId, "scale")) {
-			this.syncState();
-			return;
-		}
-
-		const updates = { scale: value / 100 };
-
-		if (this.dragManager.isDragging("scale")) {
-			this.edit.updateClipInDocument(clipId, updates);
-			this.edit.resolveClip(clipId);
-		} else {
-			this.applyClipUpdate(updates);
-		}
 	}
 
 	private handleVolumeChange(value: number): void {
@@ -1610,13 +1524,6 @@ export class MediaToolbar extends BaseToolbar {
 		if (opacityValue) opacityValue.textContent = text;
 	}
 
-	private updateScaleDisplay(): void {
-		const value = this.scaleSlider?.getValue() ?? 100;
-		const text = `${Math.round(value)}%`;
-		const scaleValue = this.container?.querySelector("[data-scale-value]");
-		if (scaleValue) scaleValue.textContent = text;
-	}
-
 	private updateVolumeDisplay(): void {
 		const text = `${this.currentVolume}%`;
 		if (this.volumeValue) this.volumeValue.textContent = text;
@@ -1674,7 +1581,6 @@ export class MediaToolbar extends BaseToolbar {
 		this.effectPanel?.dispose();
 		this.duckPanel?.dispose();
 		this.opacitySlider?.dispose();
-		this.scaleSlider?.dispose();
 
 		// Dispose merge field labels
 		this.unsubMergeFieldChanged?.();
@@ -1688,14 +1594,12 @@ export class MediaToolbar extends BaseToolbar {
 		this.effectPanel = null;
 		this.duckPanel = null;
 		this.opacitySlider = null;
-		this.scaleSlider = null;
 
 		this.fitBtn = null;
 		this.opacityBtn = null;
 		this.opacityPreviousKeyframeBtn = null;
 		this.opacityKeyframeBtn = null;
 		this.opacityNextKeyframeBtn = null;
-		this.scaleBtn = null;
 		this.volumeBtn = null;
 		this.transitionBtn = null;
 		this.effectBtn = null;
@@ -1706,7 +1610,6 @@ export class MediaToolbar extends BaseToolbar {
 
 		this.fitPopup = null;
 		this.opacityPopup = null;
-		this.scalePopup = null;
 		this.volumePopup = null;
 		this.transitionPopup = null;
 		this.effectPopup = null;

@@ -10,7 +10,7 @@
  * 1. Mount and DOM structure (prompt textarea, dimension selectors, visual controls)
  * 2. Prompt editing with debounce
  * 3. Dimension selection (width/height)
- * 4. Two-phase opacity/scale slider drag (live preview + single undo)
+ * 4. Two-phase opacity slider drag (live preview + single undo)
  * 5. State sync from clip data
  * 6. Dispose lifecycle cleanup
  */
@@ -140,27 +140,24 @@ describe("TextToImageToolbar", () => {
 			expect(parent.querySelector("[data-height-label]")).toBeTruthy();
 		});
 
-		it("creates visual controls (fit, opacity, scale, transition, effect)", () => {
+		it("creates visual controls (fit, opacity, transition, effect) and no Scale control", () => {
 			const mockEdit = createMockEditSession();
 			const { parent } = mountToolbar(mockEdit);
 
 			expect(parent.querySelector('[data-action="fit"]')).toBeTruthy();
 			expect(parent.querySelector('[data-action="opacity"]')).toBeTruthy();
-			expect(parent.querySelector('[data-action="scale"]')).toBeTruthy();
+			expect(parent.querySelector('[data-action="scale"]')).toBeNull();
 			expect(parent.querySelector('[data-action="transition"]')).toBeTruthy();
 			expect(parent.querySelector('[data-action="effect"]')).toBeTruthy();
 		});
 
-		it("mounts opacity and scale sliders into mount points", () => {
+		it("mounts the opacity slider into its mount point and has no scale mount point", () => {
 			const mockEdit = createMockEditSession();
 			const { parent } = mountToolbar(mockEdit);
 
 			// SliderControl creates range inputs inside mount points
-			const opacityMount = parent.querySelector("[data-opacity-slider-mount]");
-			const scaleMount = parent.querySelector("[data-scale-slider-mount]");
-
-			expect(opacityMount?.querySelector("input[type='range']")).toBeTruthy();
-			expect(scaleMount?.querySelector("input[type='range']")).toBeTruthy();
+			expect(parent.querySelector("[data-opacity-slider-mount] input[type='range']")).toBeTruthy();
+			expect(parent.querySelector("[data-scale-slider-mount]")).toBeNull();
 		});
 
 		it("creates all dimension options", () => {
@@ -228,19 +225,6 @@ describe("TextToImageToolbar", () => {
 			toolbar.show(0, 0);
 
 			expect(parent.querySelector("[data-opacity-value]")?.textContent).toBe("50%");
-
-			toolbar.dispose();
-		});
-
-		it("syncs scale value from clip", () => {
-			const mockEdit = createMockEditSession();
-			const clip = createTtiClip({ scale: 1.5 });
-			mockEdit.getResolvedClip.mockReturnValue(clip);
-
-			const { toolbar, parent } = mountToolbar(mockEdit);
-			toolbar.show(0, 0);
-
-			expect(parent.querySelector("[data-scale-value]")?.textContent).toBe("150%");
 
 			toolbar.dispose();
 		});
@@ -398,27 +382,25 @@ describe("TextToImageToolbar", () => {
 	});
 
 	describe("two-phase opacity slider drag", () => {
-		it("keeps keyframed opacity and scale read-only", () => {
+		it("keeps keyframed opacity read-only", () => {
 			const mockEdit = createMockEditSession();
 			const tweens = [{ from: 0, to: 1, start: 0, length: 1, interpolation: "linear" as const }];
-			const clip = createTtiClip({ opacity: structuredClone(tweens), scale: structuredClone(tweens) });
+			const clip = createTtiClip({ opacity: structuredClone(tweens) });
 			mockEdit.getResolvedClip.mockReturnValue(clip);
 
 			const { toolbar, parent } = mountToolbar(mockEdit);
 			toolbar.show(0, 0);
 
-			(["opacity", "scale"] as const).forEach(property => {
-				const button = parent.querySelector<HTMLButtonElement>(`[data-action="${property}"]`)!;
-				const range = parent.querySelector<HTMLInputElement>(`[data-popup="${property}"] input[type="range"]`)!;
-				const value = parent.querySelector<HTMLInputElement>(`[data-popup="${property}"] input[type="text"]`)!;
-				expect(button.disabled).toBe(true);
-				expect(button.title).toBe("Keyframed values cannot be edited with this control");
-				expect(range.disabled).toBe(true);
-				expect(value.disabled).toBe(true);
+			const button = parent.querySelector<HTMLButtonElement>('[data-action="opacity"]')!;
+			const range = parent.querySelector<HTMLInputElement>('[data-popup="opacity"] input[type="range"]')!;
+			const value = parent.querySelector<HTMLInputElement>('[data-popup="opacity"] input[type="text"]')!;
+			expect(button.disabled).toBe(true);
+			expect(button.title).toBe("Keyframed values cannot be edited with this control");
+			expect(range.disabled).toBe(true);
+			expect(value.disabled).toBe(true);
 
-				range.value = "50";
-				range.dispatchEvent(new Event("input", { bubbles: true }));
-			});
+			range.value = "50";
+			range.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(mockEdit.updateClip).not.toHaveBeenCalled();
 			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
@@ -472,36 +454,6 @@ describe("TextToImageToolbar", () => {
 			// Without drag session, should use command path
 			expect(mockEdit.updateClip).toHaveBeenCalled();
 			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
-
-			toolbar.dispose();
-		});
-	});
-
-	describe("two-phase scale slider drag", () => {
-		it("uses live preview during scale drag", () => {
-			const mockEdit = createMockEditSession();
-			const clip = createTtiClip();
-			mockEdit.getResolvedClip.mockReturnValue(clip);
-
-			const { toolbar } = mountToolbar(mockEdit);
-			toolbar.show(0, 0);
-
-			const { scaleSlider } = toolbar as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-			const rangeInput = (scaleSlider.container as HTMLElement)?.querySelector("input[type='range']") as HTMLInputElement;
-
-			// Start drag
-			rangeInput.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-
-			// Slide to 150%
-			rangeInput.value = "150";
-			rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledWith("clip-tti-1", { scale: 1.5 });
-			expect(mockEdit.resolveClip).toHaveBeenCalledWith("clip-tti-1");
-
-			// Release
-			rangeInput.dispatchEvent(new Event("change", { bubbles: true }));
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
 
 			toolbar.dispose();
 		});
@@ -599,7 +551,6 @@ describe("TextToImageToolbar", () => {
 
 			const disposed = toolbar as any; // eslint-disable-line @typescript-eslint/no-explicit-any
 			expect(disposed.opacitySlider).toBeNull();
-			expect(disposed.scaleSlider).toBeNull();
 			expect(disposed.transitionPanel).toBeNull();
 			expect(disposed.effectPanel).toBeNull();
 			expect(disposed.promptTextarea).toBeNull();

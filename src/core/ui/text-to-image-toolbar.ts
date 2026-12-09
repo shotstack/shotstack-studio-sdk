@@ -30,7 +30,6 @@ const ICONS = {
 	prompt: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>`,
 	fit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>`,
 	opacity: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20" fill="currentColor" opacity="0.3"/></svg>`,
-	scale: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`,
 	transition: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 12H2l3-3 3 3H5"/><path d="M19 12h3l-3 3-3-3h3"/></svg>`,
 	chevron: `<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
 	check: `<svg class="checkmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
@@ -51,7 +50,6 @@ export class TextToImageToolbar extends BaseToolbar {
 	private transitionPanel: TransitionPanel | null = null;
 	private effectPanel: EffectPanel | null = null;
 	private opacitySlider: SliderControl | null = null;
-	private scaleSlider: SliderControl | null = null;
 
 	// ─── Cached Elements (only those accessed frequently or needing typed refs) ──
 	private promptTextarea: HTMLTextAreaElement | null = null;
@@ -196,19 +194,6 @@ export class TextToImageToolbar extends BaseToolbar {
 
 				<div class="ss-media-toolbar-divider"></div>
 
-				<!-- Scale -->
-				<div class="ss-media-toolbar-dropdown">
-					<button class="ss-media-toolbar-btn" data-action="scale" data-tooltip="Scale">
-						${ICONS.scale}
-						<span data-scale-value>100%</span>
-					</button>
-					<div class="ss-media-toolbar-popup ss-media-toolbar-popup--slider" data-popup="scale">
-						<div data-scale-slider-mount></div>
-					</div>
-				</div>
-
-				<div class="ss-media-toolbar-divider"></div>
-
 				<!-- Transition -->
 				<div class="ss-media-toolbar-dropdown">
 					<button class="ss-media-toolbar-btn" data-action="transition" data-tooltip="Transition">
@@ -272,22 +257,6 @@ export class TextToImageToolbar extends BaseToolbar {
 			this.opacitySlider.mount(opacityMount as HTMLElement);
 		}
 
-		// Mount scale slider (two-phase: live preview during drag, single undo on release)
-		const scaleMount = this.container?.querySelector("[data-scale-slider-mount]");
-		if (scaleMount) {
-			this.scaleSlider = new SliderControl({
-				label: "Scale",
-				min: 10,
-				max: 200,
-				initialValue: 100,
-				formatValue: v => `${Math.round(v)}%`
-			});
-			this.scaleSlider.onDragStart(() => this.startSliderDrag("scale"));
-			this.scaleSlider.onChange(value => this.handleScaleChange(value));
-			this.scaleSlider.onDragEnd(() => this.endSliderDrag("scale"));
-			this.scaleSlider.mount(scaleMount as HTMLElement);
-		}
-
 		const transitionMount = this.container?.querySelector("[data-transition-panel-mount]");
 		if (transitionMount) {
 			this.transitionPanel = new TransitionPanel();
@@ -308,7 +277,7 @@ export class TextToImageToolbar extends BaseToolbar {
 		const { signal } = this.abortController;
 
 		// Toggle popups — bind all buttons by name
-		const popupNames: PopupName[] = ["prompt", "width", "height", "fit", "opacity", "scale", "transition", "effect"];
+		const popupNames: PopupName[] = ["prompt", "width", "height", "fit", "opacity", "transition", "effect"];
 		for (const name of popupNames) {
 			this.btn(name)?.addEventListener(
 				"click",
@@ -366,14 +335,14 @@ export class TextToImageToolbar extends BaseToolbar {
 
 	protected override closeAllPopups(): void {
 		super.closeAllPopups();
-		const names: PopupName[] = ["prompt", "width", "height", "fit", "opacity", "scale", "transition", "effect"];
+		const names: PopupName[] = ["prompt", "width", "height", "fit", "opacity", "transition", "effect"];
 		for (const name of names) {
 			this.btn(name)?.classList.remove("active");
 		}
 	}
 
 	protected override getPopupList(): (HTMLElement | null)[] {
-		const names: PopupName[] = ["prompt", "width", "height", "fit", "opacity", "scale", "transition", "effect"];
+		const names: PopupName[] = ["prompt", "width", "height", "fit", "opacity", "transition", "effect"];
 		return names.map(name => this.popup(name));
 	}
 
@@ -409,16 +378,13 @@ export class TextToImageToolbar extends BaseToolbar {
 		// Opacity
 		const opacityKeyframed = Array.isArray(clip.opacity);
 		this.opacitySlider?.setEnabled(!opacityKeyframed);
-		this.setNumericControlEnabled("opacity", !opacityKeyframed);
+		const opacityButton = this.btn("opacity");
+		if (opacityButton) {
+			opacityButton.disabled = opacityKeyframed;
+			opacityButton.title = opacityKeyframed ? KEYFRAMED_VALUE_DISABLED_REASON : "";
+		}
 		this.opacitySlider?.setValue(Math.round((typeof clip.opacity === "number" ? clip.opacity : 1) * 100));
 		this.updateOpacityDisplay();
-
-		// Scale
-		const scaleKeyframed = Array.isArray(clip.scale);
-		this.scaleSlider?.setEnabled(!scaleKeyframed);
-		this.setNumericControlEnabled("scale", !scaleKeyframed);
-		this.scaleSlider?.setValue(Math.round((typeof clip.scale === "number" ? clip.scale : 1) * 100));
-		this.updateScaleDisplay();
 
 		// Transition
 		this.transitionPanel?.setFromClip(clip.transition);
@@ -540,7 +506,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	 */
 	private startSliderDrag(controlId: string): void {
 		const state = this.captureClipState();
-		if (!state || (controlId === "opacity" && Array.isArray(state.clip.opacity)) || (controlId === "scale" && Array.isArray(state.clip.scale))) {
+		if (!state || (controlId === "opacity" && Array.isArray(state.clip.opacity))) {
 			return;
 		}
 		this.dragManager.start(controlId, state.clipId, state.clip);
@@ -590,27 +556,6 @@ export class TextToImageToolbar extends BaseToolbar {
 		}
 	}
 
-	private handleScaleChange(value: number): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clip || Array.isArray(clip.scale)) {
-			if (clip) this.syncState();
-			return;
-		}
-		this.updateScaleDisplay();
-
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clipId) return;
-
-		const updates = { scale: value / 100 };
-
-		if (this.dragManager.isDragging("scale")) {
-			this.edit.updateClipInDocument(clipId, updates);
-			this.edit.resolveClip(clipId);
-		} else {
-			this.applyClipUpdate(updates);
-		}
-	}
-
 	private applyTransitionUpdate(): void {
 		const transition = this.transitionPanel?.getClipValue();
 		this.applyClipUpdate({ transition });
@@ -648,20 +593,6 @@ export class TextToImageToolbar extends BaseToolbar {
 		if (opacityValue) opacityValue.textContent = text;
 	}
 
-	private updateScaleDisplay(): void {
-		const value = this.scaleSlider?.getValue() ?? 100;
-		const text = `${Math.round(value)}%`;
-		const scaleValue = this.container?.querySelector("[data-scale-value]");
-		if (scaleValue) scaleValue.textContent = text;
-	}
-
-	private setNumericControlEnabled(name: "opacity" | "scale", enabled: boolean): void {
-		const button = this.btn(name);
-		if (!button) return;
-		button.disabled = !enabled;
-		button.title = enabled ? "" : KEYFRAMED_VALUE_DISABLED_REASON;
-	}
-
 	// ─── Update Helpers ───────────────────────────────────────────────────────────
 
 	private updateAssetProperty(updates: Partial<TextToImageAsset>): void {
@@ -696,16 +627,14 @@ export class TextToImageToolbar extends BaseToolbar {
 		this.transitionPanel?.dispose();
 		this.effectPanel?.dispose();
 		this.opacitySlider?.dispose();
-		this.scaleSlider?.dispose();
 
 		super.dispose();
 
 		this.transitionPanel = null;
 		this.effectPanel = null;
 		this.opacitySlider = null;
-		this.scaleSlider = null;
 		this.promptTextarea = null;
 	}
 }
 
-type PopupName = "prompt" | "width" | "height" | "fit" | "opacity" | "scale" | "transition" | "effect";
+type PopupName = "prompt" | "width" | "height" | "fit" | "opacity" | "transition" | "effect";

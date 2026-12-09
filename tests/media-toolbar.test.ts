@@ -8,7 +8,7 @@
  *
  * Focused on the two-phase slider drag wiring introduced in 300e893.
  * Verifies that:
- * 1. Opacity/scale/volume sliders use live preview (updateClipInDocument) during drag
+ * 1. Opacity/volume sliders use live preview (updateClipInDocument) during drag
  * 2. A single undo entry (commitClipUpdate) is created on drag end
  * 3. Non-drag value changes (e.g. text input commits) go through applyClipUpdate/updateClip
  * 4. Section visibility toggles correctly for different asset types
@@ -206,12 +206,13 @@ describe("MediaToolbar", () => {
 			expect(toolbar).toBeTruthy();
 		});
 
-		it("creates opacity and scale slider mount points", () => {
+		it("creates the opacity slider mount point and no Scale control", () => {
 			const mockEdit = createMockEditSession();
 			const { parent } = mountToolbar(mockEdit);
 
 			expect(parent.querySelector("[data-opacity-slider-mount]")).toBeTruthy();
-			expect(parent.querySelector("[data-scale-slider-mount]")).toBeTruthy();
+			expect(parent.querySelector('[data-action="scale"]')).toBeNull();
+			expect(parent.querySelector("[data-scale-slider-mount]")).toBeNull();
 		});
 
 		it("creates volume slider for video/audio", () => {
@@ -677,55 +678,6 @@ describe("MediaToolbar", () => {
 		});
 	});
 
-	describe("two-phase scale slider drag", () => {
-		it("keeps imported scale Tween arrays read-only", () => {
-			const mockEdit = createMockEditSession();
-			const scale = [{ from: 1, to: 2, start: 0, length: 5, interpolation: "linear" as const }];
-			mockEdit.getResolvedClip.mockReturnValue(createImageClip({ scale }));
-
-			const { toolbar, parent } = mountToolbar(mockEdit);
-			toolbar.show(0, 0);
-			const range = parent.querySelector("[data-scale-slider-mount] input[type='range']") as HTMLInputElement;
-			expect(range.disabled).toBe(true);
-			range.value = "150";
-			range.dispatchEvent(new Event("input", { bubbles: true }));
-
-			expect(mockEdit.updateClip).not.toHaveBeenCalled();
-			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
-			expect(scale).toHaveLength(1);
-			toolbar.dispose();
-		});
-
-		it("uses live preview during scale drag", () => {
-			const mockEdit = createMockEditSession();
-			const clip = createImageClip();
-			mockEdit.getResolvedClip.mockReturnValue(clip);
-
-			const { toolbar } = mountToolbar(mockEdit);
-			toolbar.show(0, 0);
-
-			const { scaleSlider } = toolbar as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-			const rangeInput = (scaleSlider.container as HTMLElement)?.querySelector("input[type='range']") as HTMLInputElement;
-
-			// Start drag
-			rangeInput.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-
-			// Slide to 150%
-			rangeInput.value = "150";
-			rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledWith("clip-1", { scale: 1.5 });
-			expect(mockEdit.resolveClip).toHaveBeenCalledWith("clip-1");
-			expect(mockEdit.commitClipUpdate).not.toHaveBeenCalled();
-
-			// Release
-			rangeInput.dispatchEvent(new Event("change", { bubbles: true }));
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
-
-			toolbar.dispose();
-		});
-	});
-
 	describe("two-phase volume slider drag", () => {
 		it("keeps imported volume Tween arrays read-only", () => {
 			const mockEdit = createMockEditSession();
@@ -1054,13 +1006,12 @@ describe("MediaToolbar", () => {
 
 			const disposed = toolbar as any; // eslint-disable-line @typescript-eslint/no-explicit-any
 			expect(disposed.opacitySlider).toBeNull();
-			expect(disposed.scaleSlider).toBeNull();
 			expect(disposed.transitionPanel).toBeNull();
 			expect(disposed.effectPanel).toBeNull();
 		});
 	});
 
-	describe("non-drag opacity/scale changes (text input path)", () => {
+	describe("non-drag opacity changes (text input path)", () => {
 		it("uses command path when opacity changes outside of drag", () => {
 			const mockEdit = createMockEditSession();
 			const clip = createImageClip();

@@ -868,7 +868,6 @@ describe("properties sheet", () => {
 			expect(sections()).toEqual([
 				["fit", "group", "Fit"],
 				["opacity", "group", "Opacity"],
-				["scale", "group", "Scale"],
 				["transition", "group", "Transition"],
 				["effect", "group", "Effect"],
 				["volume", "group", "Volume"],
@@ -1221,8 +1220,8 @@ describe("properties sheet", () => {
 				const bar = assetBar()!;
 				const popups = () => [...bar.querySelectorAll<HTMLElement>("[data-popup]")];
 				const names = {
-					svg: ["Opacity", "Scale", "Transition", "Effect"],
-					"text-to-image": ["Prompt", "Generation width", "Generation height", "Fit", "Opacity", "Scale", "Transition", "Effect"],
+					svg: ["Opacity", "Transition", "Effect"],
+					"text-to-image": ["Prompt", "Generation width", "Generation height", "Fit", "Opacity", "Transition", "Effect"],
 					"text-to-speech": ["Voice", "Speech text", "Volume", "Fade"]
 				}[type]!;
 				expect(
@@ -1520,9 +1519,9 @@ describe("properties sheet", () => {
 		});
 
 		it.each([
-			["image", "scale"],
+			["image", "opacity"],
 			["svg", "opacity"],
-			["text-to-image", "scale"],
+			["text-to-image", "opacity"],
 			["text-to-speech", "volume"]
 		])("commits a %s clip's %s drag in the pane as one history entry", (type, popup) => {
 			// The clip is JSON data; jsdom does not provide structuredClone.
