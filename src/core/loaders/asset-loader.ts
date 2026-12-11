@@ -3,6 +3,8 @@ import * as pixi from "pixi.js";
 
 import { AssetLoadTracker, type AssetLoadInfoStatus } from "../events/asset-load-tracker";
 
+export const MEDIA_LOAD_DEADLINE_MS = 30_000;
+
 export class AssetLoader {
 	private static readonly VIDEO_EXTENSIONS = [".mp4", ".m4v", ".webm", ".ogg", ".ogv"];
 	private static readonly VIDEO_MIME: Record<string, string> = {
@@ -102,6 +104,11 @@ export class AssetLoader {
 
 			const texture = await new Promise<pixi.Texture<pixi.VideoSource>>((resolve, reject) => {
 				const video = document.createElement("video");
+				const deadline = setTimeout(() => reject(new Error("Video loading timed out")), MEDIA_LOAD_DEADLINE_MS);
+				const rejectVideo = () => {
+						clearTimeout(deadline);
+					reject(new Error("Video loading failed"));
+				};
 				video.crossOrigin = "anonymous";
 				video.playsInline = true;
 				video.muted = data.muted ?? false;
@@ -110,6 +117,7 @@ export class AssetLoader {
 				video.addEventListener(
 					"loadedmetadata",
 					() => {
+						clearTimeout(deadline);
 						try {
 							const source = new pixi.VideoSource({
 								resource: video,
@@ -124,12 +132,12 @@ export class AssetLoader {
 					{ once: true }
 				);
 
-				video.addEventListener("error", () => reject(new Error("Video loading failed")), { once: true });
+				for (const event of ["error", "stalled", "abort"]) video.addEventListener(event, rejectVideo, { once: true });
 
 				this.updateAssetLoadMetadata(identifier, "loading", 0.5);
 				toVideoElementSrc(url).then(src => {
 					video.src = src;
-				});
+				}).catch(rejectVideo);
 			});
 
 			this.updateAssetLoadMetadata(identifier, "success", 1);
@@ -205,6 +213,11 @@ export class AssetLoader {
 
 		const texture = await new Promise<pixi.Texture>((resolve, reject) => {
 			const video = document.createElement("video");
+			const deadline = setTimeout(() => reject(new Error("Video loading timed out")), MEDIA_LOAD_DEADLINE_MS);
+			const rejectVideo = () => {
+				clearTimeout(deadline);
+				reject(new Error("Video loading failed"));
+			};
 
 			// Essential Safari video attributes
 			video.crossOrigin = "anonymous";
@@ -215,6 +228,7 @@ export class AssetLoader {
 			video.addEventListener(
 				"loadedmetadata",
 				() => {
+					clearTimeout(deadline);
 					try {
 						const source = new pixi.VideoSource({
 							resource: video,
@@ -229,12 +243,12 @@ export class AssetLoader {
 				{ once: true }
 			);
 
-			video.addEventListener("error", () => reject(new Error("Video loading failed")), { once: true });
+			for (const event of ["error", "stalled", "abort"]) video.addEventListener(event, rejectVideo, { once: true });
 
 			this.updateAssetLoadMetadata(identifier, "loading", 0.5);
 			toVideoElementSrc(url).then(src => {
 				video.src = src;
-			});
+			}).catch(rejectVideo);
 		});
 
 		this.updateAssetLoadMetadata(identifier, "success", 1);

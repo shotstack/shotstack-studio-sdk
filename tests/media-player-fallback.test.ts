@@ -148,13 +148,16 @@ jest.mock("pixi.js", () => {
 		Texture: MockTexture,
 		Rectangle: MockRectangle,
 		ImageSource: MockImageSource,
-		VideoSource: MockVideoSource
+		VideoSource: MockVideoSource,
+		Assets: { setPreferences: jest.fn() }
 	};
 });
 
 // Import after mocks are set up.
 // eslint-disable-next-line import/first
 import { ImagePlayer } from "@canvas/players/image-player";
+// eslint-disable-next-line import/first
+import { AssetLoader } from "@loaders/asset-loader";
 // eslint-disable-next-line import/first
 import { ImageToVideoPlayer } from "@canvas/players/image-to-video-player";
 // eslint-disable-next-line import/first
@@ -220,6 +223,46 @@ function createVideoTexture(width: number, height: number) {
 }
 
 describe("media player fallbacks", () => {
+	it("loadVideoUnique rejects when the video element never fires loadedmetadata", async () => {
+		jest.useFakeTimers();
+		const loader = new AssetLoader();
+		const url = "stalled.mp4";
+		const video = document.createElement("video");
+		const createElement = jest.spyOn(document, "createElement").mockReturnValue(video);
+		try {
+			const loading = loader.loadVideoUnique(url, { src: url });
+			await jest.advanceTimersByTimeAsync(30_000);
+
+			await expect(loading).resolves.toBeNull();
+			expect(loader.loadTracker.registry[url]).toEqual({ progress: 1, status: "failed" });
+		} finally {
+			createElement.mockRestore();
+		}
+	});
+
+	it("settles the loadeddata wait when the video element never emits an event", async () => {
+		jest.useFakeTimers();
+		const edit = createEdit();
+		const video = document.createElement("video");
+		Object.defineProperties(video, {
+			readyState: { value: 1 },
+			currentTime: { value: 0, writable: true },
+			seeking: { value: false },
+			play: { value: jest.fn().mockResolvedValue(undefined) },
+			pause: { value: jest.fn() }
+		});
+		const texture = new pixi.Texture({ source: new pixi.VideoSource({ resource: video }), width: 1280, height: 720 } as ConstructorParameters<
+			typeof pixi.Texture
+		>[0]);
+		edit.assetLoader.loadVideoUnique.mockResolvedValueOnce(texture);
+		const loading = new VideoPlayer(edit as never, createVideoClip()).load();
+
+		await Promise.resolve();
+		await jest.advanceTimersByTimeAsync(30_000);
+
+		await expect(loading).resolves.toBeUndefined();
+	});
+
 	it("mutes zero-volume clips even when the browser ignores volume writes", async () => {
 		const edit = createEdit();
 		const video = document.createElement("video");
@@ -322,6 +365,7 @@ describe("media player fallbacks", () => {
 	});
 
 	afterEach(() => {
+		jest.useRealTimers();
 		warnSpy.mockRestore();
 	});
 

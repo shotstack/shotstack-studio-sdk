@@ -1,6 +1,8 @@
 import * as howler from "howler";
 import * as pixi from "pixi.js";
 
+import { MEDIA_LOAD_DEADLINE_MS } from "./asset-loader";
+
 export class AudioLoadParser implements pixi.LoaderParser<Howl | null> {
 	public static readonly Name = "AudioLoadParser";
 
@@ -29,9 +31,14 @@ export class AudioLoadParser implements pixi.LoaderParser<Howl | null> {
 		return new Promise(resolve => {
 			const loadOptions: howler.HowlOptions = { src: url };
 			const howl = new Howl(loadOptions);
+			const deadline = setTimeout(() => resolve(null), MEDIA_LOAD_DEADLINE_MS);
+			const settle = (audio: Howl | null) => {
+				clearTimeout(deadline);
+				resolve(audio);
+			};
 
-			howl.on("load", () => resolve(howl));
-			howl.on("loaderror", () => resolve(null));
+			howl.on("load", () => settle(howl));
+			howl.on("loaderror", () => settle(null));
 		});
 	}
 

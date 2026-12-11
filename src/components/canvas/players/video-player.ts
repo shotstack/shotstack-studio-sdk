@@ -3,6 +3,7 @@ import type { Edit } from "@core/edit-session";
 import { calculateFitScale, type FitMode } from "@core/layout/fit-system";
 import { toLoadUrl } from "@core/shared/utils";
 import { type Size } from "@layouts/geometry";
+import { MEDIA_LOAD_DEADLINE_MS } from "@loaders/asset-loader";
 import { type ResolvedClip, type VideoAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -285,15 +286,18 @@ export class VideoPlayer extends Player {
 			await new Promise<void>(resolve => {
 				const { muted } = video;
 				let settled = false;
+				let deadline: ReturnType<typeof setTimeout>;
 				const settle = () => {
 					if (settled) return;
 					settled = true;
-					video.removeEventListener("loadeddata", settle);
+					clearTimeout(deadline);
+					for (const event of ["loadeddata", "error", "stalled"]) video.removeEventListener(event, settle);
 					video.pause();
 					video.muted = muted;
 					resolve();
 				};
-				video.addEventListener("loadeddata", settle);
+				deadline = setTimeout(settle, MEDIA_LOAD_DEADLINE_MS);
+				for (const event of ["loadeddata", "error", "stalled"]) video.addEventListener(event, settle);
 				// iOS decodes no frame before playback starts; muted inline playback needs no user gesture.
 				video.muted = true;
 				video.play().catch(settle);
