@@ -1,7 +1,6 @@
+import { MEDIA_LOAD_DEADLINE_MS } from "@core/shared/utils";
 import * as howler from "howler";
 import * as pixi from "pixi.js";
-
-import { MEDIA_LOAD_DEADLINE_MS } from "./asset-loader";
 
 export class AudioLoadParser implements pixi.LoaderParser<Howl | null> {
 	public static readonly Name = "AudioLoadParser";

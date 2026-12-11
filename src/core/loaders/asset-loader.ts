@@ -1,9 +1,7 @@
-import { toVideoElementSrc, warnIfCorsBlocked } from "@core/shared/utils";
+import { MEDIA_LOAD_DEADLINE_MS, toVideoElementSrc, warnIfCorsBlocked } from "@core/shared/utils";
 import * as pixi from "pixi.js";
 
 import { AssetLoadTracker, type AssetLoadInfoStatus } from "../events/asset-load-tracker";
-
-export const MEDIA_LOAD_DEADLINE_MS = 30_000;
 
 export class AssetLoader {
 	private static readonly VIDEO_EXTENSIONS = [".mp4", ".m4v", ".webm", ".ogg", ".ogv"];

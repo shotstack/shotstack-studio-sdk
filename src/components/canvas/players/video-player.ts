@@ -1,9 +1,8 @@
 import { KeyframeBuilder } from "@animations/keyframe-builder";
 import type { Edit } from "@core/edit-session";
 import { calculateFitScale, type FitMode } from "@core/layout/fit-system";
-import { toLoadUrl } from "@core/shared/utils";
+import { MEDIA_LOAD_DEADLINE_MS, toLoadUrl } from "@core/shared/utils";
 import { type Size } from "@layouts/geometry";
-import { MEDIA_LOAD_DEADLINE_MS } from "@loaders/asset-loader";
 import { type ResolvedClip, type VideoAsset } from "@schemas";
 import * as pixi from "pixi.js";
 

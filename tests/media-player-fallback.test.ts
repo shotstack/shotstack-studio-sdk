@@ -508,6 +508,45 @@ describe("media player fallbacks", () => {
 		expect(player.getContentContainer().children).toHaveLength(1);
 	});
 
+	// Regression suites mock the asset loader module with a factory that holds only the class.
+	it("decodes a first frame on play when the asset loader module is mocked", async () => {
+		let isolated!: { VideoPlayer: typeof VideoPlayer; pixi: typeof pixi };
+		jest.isolateModules(() => {
+			jest.doMock("@loaders/asset-loader", () => ({ AssetLoader: jest.fn() }));
+			// eslint-disable-next-line global-require, @typescript-eslint/no-require-imports
+			isolated = { VideoPlayer: require("@canvas/players/video-player").VideoPlayer, pixi: require("pixi.js") };
+		});
+		jest.dontMock("@loaders/asset-loader");
+		const edit = createEdit();
+		const video = document.createElement("video");
+		let readyState = 1;
+		const play = () =>
+			new Promise<void>(resolve => {
+				setTimeout(() => {
+					readyState = 2;
+					video.dispatchEvent(new Event("loadeddata"));
+					resolve();
+				}, 5);
+			});
+		Object.defineProperties(video, {
+			readyState: { get: () => readyState },
+			currentTime: { value: 0, writable: true },
+			seeking: { value: false },
+			play: { value: play },
+			pause: { value: jest.fn() }
+		});
+		const texture = new isolated.pixi.Texture({
+			source: new isolated.pixi.VideoSource({ resource: video }),
+			width: 1280,
+			height: 720
+		} as ConstructorParameters<typeof pixi.Texture>[0]);
+		edit.assetLoader.loadVideoUnique.mockResolvedValueOnce(texture);
+
+		await new isolated.VideoPlayer(edit as never, createVideoClip()).load();
+
+		expect(mockCreatePlaceholderGraphic).not.toHaveBeenCalled();
+	});
+
 	// 101 ms lets the tick's scrub sync start the seek; 16 ms leaves it to the capture.
 	it.each([101, 16])("holds a still capture until the video lands on the playhead (tick %i ms)", async elapsed => {
 		const edit = createEdit();
