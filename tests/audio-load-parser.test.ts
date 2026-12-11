@@ -2,9 +2,11 @@ import { AudioLoadParser } from "@loaders/audio-load-parser";
 import { Howl } from "howler";
 
 const on = jest.fn();
+const off = jest.fn();
+const unload = jest.fn();
 
 jest.mock("howler", () => ({
-	Howl: jest.fn().mockImplementation(() => ({ on }))
+	Howl: jest.fn().mockImplementation(() => ({ on, off, unload }))
 }));
 
 jest.mock("pixi.js", () => ({
@@ -15,6 +17,7 @@ jest.mock("pixi.js", () => ({
 describe("AudioLoadParser", () => {
 	afterEach(() => {
 		jest.useRealTimers();
+		jest.clearAllMocks();
 	});
 
 	it("returns null when Howler never reports a load result", async () => {
@@ -25,5 +28,8 @@ describe("AudioLoadParser", () => {
 		await jest.advanceTimersByTimeAsync(30_000);
 
 		await expect(loading).resolves.toBeNull();
+		expect(off).toHaveBeenCalledWith("load", expect.any(Function));
+		expect(off).toHaveBeenCalledWith("loaderror", expect.any(Function));
+		expect(unload).toHaveBeenCalled();
 	});
 });

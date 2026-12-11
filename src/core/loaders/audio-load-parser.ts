@@ -31,14 +31,28 @@ export class AudioLoadParser implements pixi.LoaderParser<Howl | null> {
 		return new Promise(resolve => {
 			const loadOptions: howler.HowlOptions = { src: url };
 			const howl = new Howl(loadOptions);
-			const deadline = setTimeout(() => resolve(null), MEDIA_LOAD_DEADLINE_MS);
-			const settle = (audio: Howl | null) => {
+			let deadline: ReturnType<typeof setTimeout>;
+			let onLoad: () => void;
+			let onError: () => void;
+			const cleanup = () => {
 				clearTimeout(deadline);
+				howl.off("load", onLoad);
+				howl.off("loaderror", onError);
+			};
+			const settle = (audio: Howl | null) => {
+				cleanup();
 				resolve(audio);
 			};
+			onLoad = () => settle(howl);
+			onError = () => settle(null);
+			deadline = setTimeout(() => {
+				cleanup();
+				howl.unload();
+				resolve(null);
+			}, MEDIA_LOAD_DEADLINE_MS);
 
-			howl.on("load", () => settle(howl));
-			howl.on("loaderror", () => settle(null));
+			howl.on("load", onLoad);
+			howl.on("loaderror", onError);
 		});
 	}
 
