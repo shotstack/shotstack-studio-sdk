@@ -1,3 +1,4 @@
+import { MEDIA_LOAD_DEADLINE_MS } from "@core/shared/utils";
 import * as howler from "howler";
 import * as pixi from "pixi.js";
 
@@ -29,9 +30,28 @@ export class AudioLoadParser implements pixi.LoaderParser<Howl | null> {
 		return new Promise(resolve => {
 			const loadOptions: howler.HowlOptions = { src: url };
 			const howl = new Howl(loadOptions);
+			let deadline: ReturnType<typeof setTimeout>;
+			let onLoad: () => void;
+			let onError: () => void;
+			const cleanup = () => {
+				clearTimeout(deadline);
+				howl.off("load", onLoad);
+				howl.off("loaderror", onError);
+			};
+			const settle = (audio: Howl | null) => {
+				cleanup();
+				resolve(audio);
+			};
+			onLoad = () => settle(howl);
+			onError = () => settle(null);
+			deadline = setTimeout(() => {
+				cleanup();
+				howl.unload();
+				resolve(null);
+			}, MEDIA_LOAD_DEADLINE_MS);
 
-			howl.on("load", () => resolve(howl));
-			howl.on("loaderror", () => resolve(null));
+			howl.on("load", onLoad);
+			howl.on("loaderror", onError);
 		});
 	}
 

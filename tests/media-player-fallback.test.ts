@@ -148,13 +148,16 @@ jest.mock("pixi.js", () => {
 		Texture: MockTexture,
 		Rectangle: MockRectangle,
 		ImageSource: MockImageSource,
-		VideoSource: MockVideoSource
+		VideoSource: MockVideoSource,
+		Assets: { setPreferences: jest.fn() }
 	};
 });
 
 // Import after mocks are set up.
 // eslint-disable-next-line import/first
 import { ImagePlayer } from "@canvas/players/image-player";
+// eslint-disable-next-line import/first
+import { AssetLoader } from "@loaders/asset-loader";
 // eslint-disable-next-line import/first
 import { ImageToVideoPlayer } from "@canvas/players/image-to-video-player";
 // eslint-disable-next-line import/first
@@ -220,6 +223,95 @@ function createVideoTexture(width: number, height: number) {
 }
 
 describe("media player fallbacks", () => {
+	it("loadVideoUnique rejects when the video element never fires loadedmetadata", async () => {
+		jest.useFakeTimers();
+		const loader = new AssetLoader();
+		const url = "stalled.mp4";
+		const video = document.createElement("video");
+		const load = jest.fn();
+		Object.defineProperty(video, "load", { value: load });
+		const removeEventListener = jest.spyOn(video, "removeEventListener");
+		const createElement = jest.spyOn(document, "createElement").mockReturnValue(video);
+		try {
+			const loading = loader.loadVideoUnique(url, { src: url });
+			await jest.advanceTimersByTimeAsync(30_000);
+
+			await expect(loading).resolves.toBeNull();
+			expect(loader.loadTracker.registry[url]).toEqual({ progress: 1, status: "failed" });
+			expect(video.getAttribute("src")).toBe("");
+			expect(load).toHaveBeenCalled();
+			expect(removeEventListener).toHaveBeenCalledWith("loadedmetadata", expect.any(Function));
+		} finally {
+			createElement.mockRestore();
+		}
+	});
+
+	it("continues video loading after a stalled event", async () => {
+		const loader = new AssetLoader();
+		const video = document.createElement("video");
+		const createElement = jest.spyOn(document, "createElement").mockReturnValue(video);
+		try {
+			const loading = loader.loadVideoUnique("slow.mp4", { src: "slow.mp4" });
+			video.dispatchEvent(new Event("stalled"));
+			video.dispatchEvent(new Event("loadedmetadata"));
+
+			await expect(loading).resolves.not.toBeNull();
+		} finally {
+			createElement.mockRestore();
+		}
+	});
+
+	it("uses a fallback when the loadeddata wait times out", async () => {
+		jest.useFakeTimers();
+		const edit = createEdit();
+		const video = document.createElement("video");
+		Object.defineProperties(video, {
+			readyState: { value: 1 },
+			currentTime: { value: 0, writable: true },
+			seeking: { value: false },
+			play: { value: jest.fn().mockResolvedValue(undefined) },
+			pause: { value: jest.fn() }
+		});
+		const texture = new pixi.Texture({ source: new pixi.VideoSource({ resource: video }), width: 1280, height: 720 } as ConstructorParameters<
+			typeof pixi.Texture
+		>[0]);
+		edit.assetLoader.loadVideoUnique.mockResolvedValueOnce(texture);
+		const player = new VideoPlayer(edit as never, createVideoClip());
+		const loading = player.load();
+
+		await Promise.resolve();
+		await jest.advanceTimersByTimeAsync(30_000);
+
+		await expect(loading).resolves.toBeUndefined();
+		expect((player.getContentContainer().children[0] as { __placeholder?: boolean }).__placeholder).toBe(true);
+	});
+
+	it("uses a fallback when video decoding errors", async () => {
+		const edit = createEdit();
+		const video = document.createElement("video");
+		Object.defineProperties(video, {
+			readyState: { value: 1 },
+			currentTime: { value: 0, writable: true },
+			seeking: { value: false },
+			play: { value: jest.fn().mockResolvedValue(undefined) },
+			pause: { value: jest.fn() }
+		});
+		const texture = new pixi.Texture({ source: new pixi.VideoSource({ resource: video }), width: 1280, height: 720 } as ConstructorParameters<
+			typeof pixi.Texture
+		>[0]);
+		edit.assetLoader.loadVideoUnique.mockResolvedValueOnce(texture);
+		const player = new VideoPlayer(edit as never, createVideoClip());
+		const loading = player.load();
+
+		await new Promise<void>(resolve => {
+			setTimeout(resolve, 0);
+		});
+		video.dispatchEvent(new Event("error"));
+
+		await expect(loading).resolves.toBeUndefined();
+		expect((player.getContentContainer().children[0] as { __placeholder?: boolean }).__placeholder).toBe(true);
+	});
+
 	it("mutes zero-volume clips even when the browser ignores volume writes", async () => {
 		const edit = createEdit();
 		const video = document.createElement("video");
@@ -322,6 +414,7 @@ describe("media player fallbacks", () => {
 	});
 
 	afterEach(() => {
+		jest.useRealTimers();
 		warnSpy.mockRestore();
 	});
 
@@ -413,6 +506,45 @@ describe("media player fallbacks", () => {
 		expect(video.muted).toBe(false);
 		expect(pause).toHaveBeenCalledTimes(1);
 		expect(player.getContentContainer().children).toHaveLength(1);
+	});
+
+	// Regression suites mock the asset loader module with a factory that holds only the class.
+	it("decodes a first frame on play when the asset loader module is mocked", async () => {
+		let isolated!: { VideoPlayer: typeof VideoPlayer; pixi: typeof pixi };
+		jest.isolateModules(() => {
+			jest.doMock("@loaders/asset-loader", () => ({ AssetLoader: jest.fn() }));
+			// eslint-disable-next-line global-require, @typescript-eslint/no-require-imports
+			isolated = { VideoPlayer: require("@canvas/players/video-player").VideoPlayer, pixi: require("pixi.js") };
+		});
+		jest.dontMock("@loaders/asset-loader");
+		const edit = createEdit();
+		const video = document.createElement("video");
+		let readyState = 1;
+		const play = () =>
+			new Promise<void>(resolve => {
+				setTimeout(() => {
+					readyState = 2;
+					video.dispatchEvent(new Event("loadeddata"));
+					resolve();
+				}, 5);
+			});
+		Object.defineProperties(video, {
+			readyState: { get: () => readyState },
+			currentTime: { value: 0, writable: true },
+			seeking: { value: false },
+			play: { value: play },
+			pause: { value: jest.fn() }
+		});
+		const texture = new isolated.pixi.Texture({
+			source: new isolated.pixi.VideoSource({ resource: video }),
+			width: 1280,
+			height: 720
+		} as ConstructorParameters<typeof pixi.Texture>[0]);
+		edit.assetLoader.loadVideoUnique.mockResolvedValueOnce(texture);
+
+		await new isolated.VideoPlayer(edit as never, createVideoClip()).load();
+
+		expect(mockCreatePlaceholderGraphic).not.toHaveBeenCalled();
 	});
 
 	// 101 ms lets the tick's scrub sync start the seek; 16 ms leaves it to the capture.
