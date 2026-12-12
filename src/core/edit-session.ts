@@ -353,7 +353,16 @@ export class Edit {
 	public update(deltaTime: number, elapsed: Milliseconds): void {
 		for (const clip of this.clips) {
 			if (clip.shouldDispose) this.queueDisposeClip(clip);
-			clip.update(deltaTime, elapsed);
+			try {
+				clip.update(deltaTime, elapsed);
+			} catch (error) {
+				clip.loadError = error instanceof Error ? error.message : String(error);
+				const indices = this.findClipIndices(clip);
+				if (indices) {
+					const assetType = (clip.clipConfiguration.asset as { type?: string })?.type ?? "unknown";
+					this.internalEvents.emit(EditEvent.ClipLoadFailed, { ...indices, error: clip.loadError, assetType });
+				}
+			}
 		}
 
 		this.disposeClips();

@@ -169,7 +169,7 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		})),
 		getFontMetadata: jest.fn(() => new Map()),
 		getMergeFieldForProperty: jest.fn(() => null),
-		updateClip: jest.fn(),
+		updateClip: jest.fn(() => Promise.resolve()),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
 		getToolbarButtons: jest.fn((): ToolbarButtonConfig[] => []),
@@ -1282,6 +1282,24 @@ describe("TextToolbar", () => {
 					})
 				})
 			);
+		});
+
+		it("reports a rejected clip update through the clip error event", async () => {
+			setupMockClip(mockEdit, "text");
+			mockEdit.updateClip.mockRejectedValueOnce(new Error("Invalid stored background color"));
+			toolbar.mount(container);
+			toolbar.show(0, 0);
+
+			simulateClick(container.querySelector('[data-action="font-toggle"]'));
+			simulateClick(container.querySelector('[data-font="Montserrat"]'));
+			await Promise.resolve();
+
+			expect(mockEdit.getInternalEvents().emit).toHaveBeenCalledWith("clip:loadFailed", expect.objectContaining({
+				trackIndex: 0,
+				clipIndex: 0,
+				error: "Invalid stored background color",
+				assetType: "text"
+			}));
 		});
 	});
 

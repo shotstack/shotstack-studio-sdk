@@ -642,6 +642,19 @@ describe("Edit Merge Fields", () => {
 	});
 
 	describe("updateMergeFieldValueLive()", () => {
+		it("emits TimelineUpdated without cloning the edit", async () => {
+			const clip = createImageClip(0, 3);
+			await edit.addClip(0, clip);
+
+			const clipId = getClipIdOrFail(edit, 0, 0);
+			edit.applyMergeField(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
+			const getEdit = jest.spyOn(edit, "getEdit");
+
+			edit.updateMergeFieldValueLive("LIVE_UPDATE", "https://example.com/updated.jpg");
+
+			expect(getEdit).not.toHaveBeenCalled();
+		});
+
 		it("updates field defaultValue in registry", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);

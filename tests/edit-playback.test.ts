@@ -160,6 +160,25 @@ describe("Edit Playback", () => {
 		jest.clearAllMocks();
 	});
 
+	it("reports a player update failure and continues updating later clips", () => {
+		const failing = {
+			shouldDispose: false,
+			clipConfiguration: { asset: { type: "image" } },
+			update: jest.fn(() => { throw new Error("Overlapping keyframes detected."); })
+		};
+		const succeeding = { shouldDispose: false, clipConfiguration: { asset: { type: "image" } }, update: jest.fn() };
+		(edit as unknown as { tracks: unknown[][] }).tracks = [[failing, succeeding]];
+
+		expect(() => edit.update(0, ms(0))).not.toThrow();
+		expect(succeeding.update).toHaveBeenCalled();
+		expect(emitSpy).toHaveBeenCalledWith("clip:loadFailed", expect.objectContaining({
+			trackIndex: 0,
+			clipIndex: 0,
+			error: "Overlapping keyframes detected."
+		}));
+		(edit as unknown as { tracks: unknown[][] }).tracks = [[]];
+	});
+
 	describe("play()", () => {
 		it("sets isPlaying to true", () => {
 			expect(edit.isPlaying).toBe(false);
