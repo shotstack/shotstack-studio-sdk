@@ -166,9 +166,14 @@ describe("Edit Playback", () => {
 			shouldDispose: false,
 			clipConfiguration: { asset: { type: "image" } },
 			dispose: jest.fn(),
-			update: jest.fn().mockImplementationOnce(() => {
-				throw new Error("Overlapping keyframes detected.");
-			})
+			update: jest
+				.fn()
+				.mockImplementationOnce(() => {
+					throw new Error("Overlapping keyframes detected.");
+				})
+				.mockImplementationOnce(() => {
+					throw new Error("Overlapping keyframes detected.");
+				})
 		};
 		const succeeding = { shouldDispose: false, clipConfiguration: { asset: { type: "image" } }, dispose: jest.fn(), update: jest.fn() };
 		(edit as unknown as { tracks: unknown[][] }).tracks = [[failing, succeeding]];
@@ -188,6 +193,10 @@ describe("Edit Playback", () => {
 		edit.update(0, ms(0));
 		expect(succeeding.update).toHaveBeenCalledTimes(2);
 		expect(emitSpy.mock.calls.filter(([event]) => event === "clip:loadFailed")).toHaveLength(1);
+		expect(edit.getClipError(0, 0)).toEqual({ error: "Overlapping keyframes detected.", assetType: "image" });
+
+		edit.update(0, ms(0));
+		expect(succeeding.update).toHaveBeenCalledTimes(3);
 		expect(emitSpy).toHaveBeenCalledWith("timeline:updated", expect.anything());
 		expect(edit.getClipError(0, 0)).toBeNull();
 		(edit as unknown as { tracks: unknown[][] }).tracks = [[]];
