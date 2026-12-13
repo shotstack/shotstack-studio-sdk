@@ -70,7 +70,7 @@ export class AudioPlayer extends Player {
 
 		this.getContainer().alpha = 0;
 
-		if (!this.audioResource || this.audioResource.state() !== "loaded") {
+		if (!this.audioResource || this.audioResource.state() !== "loaded" || howler.Howler.ctx?.state !== "running") {
 			this.isPlaying = false;
 			return;
 		}

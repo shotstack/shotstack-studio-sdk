@@ -18,6 +18,7 @@ import { Player } from "@canvas/players/player";
 import type { Edit } from "@core/edit-session";
 import { sec, type Seconds } from "@core/timing/types";
 import type { ResolvedClip, VideoAsset, AudioAsset, LumaAsset, CaptionAsset, Tween } from "@schemas";
+import * as howler from "howler";
 import * as pixi from "pixi.js";
 
 // Mock pixi-filters (must be before pixi.js)
@@ -95,6 +96,7 @@ jest.mock("pixi.js", () => {
 
 // Mock howler for AudioPlayer
 jest.mock("howler", () => ({
+	Howler: { ctx: { state: "running" } },
 	Howl: jest.fn().mockImplementation(() => ({
 		play: jest.fn(),
 		pause: jest.fn(),
@@ -483,6 +485,37 @@ describe("animated speed", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("AudioPlayer", () => {
+	it("does not queue seeks while the Web Audio context is suspended, then resyncs when it runs", () => {
+		const queuedSeeks: number[] = [];
+		const audio = {
+			state: () => "loaded",
+			seek: jest.fn((time?: number) => {
+				if (typeof time === "number") queuedSeeks.push(time);
+				return 0;
+			}),
+			play: jest.fn(),
+			playing: () => false,
+			volume: jest.fn().mockReturnValue(1),
+			rate: jest.fn().mockReturnValue(1)
+		};
+		const player = new AudioPlayer(createMockEdit(1), createAudioClipConfig());
+		const baseUpdate = jest.spyOn(Player.prototype, "update").mockImplementation(() => {});
+
+		// @ts-expect-error - injecting the loaded Howl lets update exercise its real playback path.
+		player.audioResource = audio;
+		(howler.Howler.ctx as unknown as { state: string }).state = "suspended";
+		player.update(0, 16);
+		player.update(0, 16);
+		expect(queuedSeeks).toEqual([]);
+		expect(audio.play).not.toHaveBeenCalled();
+
+		(howler.Howler.ctx as unknown as { state: string }).state = "running";
+		player.update(0, 16);
+		expect(queuedSeeks).toEqual([1, 1]);
+		expect(audio.play).toHaveBeenCalledTimes(1);
+		baseUpdate.mockRestore();
+	});
+
 	describe("getPlaybackTime", () => {
 		it("returns time in seconds", () => {
 			const mockEdit = createMockEdit(4.5); // 4.5 seconds
