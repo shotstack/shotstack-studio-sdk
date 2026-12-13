@@ -89,7 +89,8 @@ jest.mock("@loaders/asset-loader", () => ({
 		decrementRef: jest.fn().mockReturnValue(true),
 		loadTracker: {
 			on: jest.fn(),
-			off: jest.fn()
+			off: jest.fn(),
+			registry: {}
 		}
 	}))
 }));
@@ -160,22 +161,35 @@ describe("Edit Playback", () => {
 		jest.clearAllMocks();
 	});
 
-	it("reports a player update failure and continues updating later clips", () => {
+	it("reports one player update failure and clears it when the clip recovers", () => {
 		const failing = {
 			shouldDispose: false,
 			clipConfiguration: { asset: { type: "image" } },
-			update: jest.fn(() => { throw new Error("Overlapping keyframes detected."); })
+			dispose: jest.fn(),
+			update: jest.fn().mockImplementationOnce(() => {
+				throw new Error("Overlapping keyframes detected.");
+			})
 		};
-		const succeeding = { shouldDispose: false, clipConfiguration: { asset: { type: "image" } }, update: jest.fn() };
+		const succeeding = { shouldDispose: false, clipConfiguration: { asset: { type: "image" } }, dispose: jest.fn(), update: jest.fn() };
 		(edit as unknown as { tracks: unknown[][] }).tracks = [[failing, succeeding]];
 
 		expect(() => edit.update(0, ms(0))).not.toThrow();
 		expect(succeeding.update).toHaveBeenCalled();
-		expect(emitSpy).toHaveBeenCalledWith("clip:loadFailed", expect.objectContaining({
-			trackIndex: 0,
-			clipIndex: 0,
-			error: "Overlapping keyframes detected."
-		}));
+		expect(emitSpy).toHaveBeenCalledWith(
+			"clip:loadFailed",
+			expect.objectContaining({
+				trackIndex: 0,
+				clipIndex: 0,
+				error: "Overlapping keyframes detected."
+			})
+		);
+		expect(edit.getClipError(0, 0)).toEqual({ error: "Overlapping keyframes detected.", assetType: "image" });
+
+		edit.update(0, ms(0));
+		expect(succeeding.update).toHaveBeenCalledTimes(2);
+		expect(emitSpy.mock.calls.filter(([event]) => event === "clip:loadFailed")).toHaveLength(1);
+		expect(emitSpy).toHaveBeenCalledWith("timeline:updated", expect.anything());
+		expect(edit.getClipError(0, 0)).toBeNull();
 		(edit as unknown as { tracks: unknown[][] }).tracks = [[]];
 	});
 

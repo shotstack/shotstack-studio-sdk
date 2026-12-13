@@ -156,6 +156,7 @@ export class Edit {
 	// ─── Internal Bookkeeping ─────────────────────────────────────────────────
 	private clipsToDispose = new Set<Player>();
 	private clipErrors = new Map<string, { error: string; assetType: string }>();
+	private updateErrors = new WeakMap<Player, string>();
 	private lastGenerationConfigKey: string | null = null;
 	private playerByClipId = new Map<string, Player>();
 	private lumaContentRelations = new Map<string, string>();
@@ -355,12 +356,23 @@ export class Edit {
 			if (clip.shouldDispose) this.queueDisposeClip(clip);
 			try {
 				clip.update(deltaTime, elapsed);
+				if (this.updateErrors.delete(clip)) {
+					const edit = this;
+					this.internalEvents.emit(EditEvent.TimelineUpdated, {
+						get current() {
+							return edit.getEdit();
+						}
+					});
+				}
 			} catch (error) {
-				clip.loadError = error instanceof Error ? error.message : String(error);
-				const indices = this.findClipIndices(clip);
-				if (indices) {
-					const assetType = (clip.clipConfiguration.asset as { type?: string })?.type ?? "unknown";
-					this.internalEvents.emit(EditEvent.ClipLoadFailed, { ...indices, error: clip.loadError, assetType });
+				const errorMessage = error instanceof Error ? error.message : String(error);
+				if (this.updateErrors.get(clip) !== errorMessage) {
+					this.updateErrors.set(clip, errorMessage);
+					const indices = this.findClipIndices(clip);
+					if (indices) {
+						const assetType = (clip.clipConfiguration.asset as { type?: string })?.type ?? "unknown";
+						this.internalEvents.emit(EditEvent.ClipLoadFailed, { ...indices, error: errorMessage, assetType });
+					}
 				}
 			}
 		}
@@ -980,6 +992,10 @@ export class Edit {
 		const player = this.getPlayerClip(trackIdx, clipIdx);
 		if (player?.loadError) {
 			return { error: player.loadError, assetType: (player.clipConfiguration.asset as { type?: string })?.type ?? "unknown" };
+		}
+		const updateError = player && this.updateErrors.get(player);
+		if (updateError) {
+			return { error: updateError, assetType: (player.clipConfiguration.asset as { type?: string })?.type ?? "unknown" };
 		}
 		const recorded = this.clipErrors.get(`${trackIdx}-${clipIdx}`);
 		if (recorded) return recorded;

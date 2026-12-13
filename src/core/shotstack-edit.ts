@@ -159,10 +159,15 @@ export class ShotstackEdit extends Edit {
 			}
 
 			// Document-first: resolve() triggers reconciler which updates players
-			const resolvedEdit = this.resolve();
+			this.resolve();
 
 			// Notify timeline so clip bars redraw (e.g., when start/length changed)
-			this.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: resolvedEdit });
+			const edit = this;
+			this.getInternalEvents().emit(EditEvent.TimelineUpdated, {
+				get current() {
+					return edit.getEdit();
+				}
+			});
 		} finally {
 			this.isUpdatingMergeFields = false;
 		}

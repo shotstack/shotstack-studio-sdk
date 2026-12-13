@@ -1294,12 +1294,37 @@ describe("TextToolbar", () => {
 			simulateClick(container.querySelector('[data-font="Montserrat"]'));
 			await Promise.resolve();
 
-			expect(mockEdit.getInternalEvents().emit).toHaveBeenCalledWith("clip:loadFailed", expect.objectContaining({
-				trackIndex: 0,
-				clipIndex: 0,
-				error: "Invalid stored background color",
-				assetType: "text"
-			}));
+			expect(mockEdit.getInternalEvents().emit).toHaveBeenCalledWith(
+				"clip:loadFailed",
+				expect.objectContaining({
+					trackIndex: 0,
+					clipIndex: 0,
+					error: "Invalid stored background color",
+					assetType: "text"
+				})
+			);
+		});
+
+		it("reports a synchronous clip update error through the clip error event", () => {
+			setupMockClip(mockEdit, "text");
+			mockEdit.updateClip.mockImplementationOnce(() => {
+				throw new Error("Invalid stored background color");
+			});
+			toolbar.mount(container);
+			toolbar.show(0, 0);
+
+			simulateClick(container.querySelector('[data-action="font-toggle"]'));
+			simulateClick(container.querySelector('[data-font="Montserrat"]'));
+
+			expect(mockEdit.getInternalEvents().emit).toHaveBeenCalledWith(
+				"clip:loadFailed",
+				expect.objectContaining({
+					trackIndex: 0,
+					clipIndex: 0,
+					error: "Invalid stored background color",
+					assetType: "text"
+				})
+			);
 		});
 	});
 
