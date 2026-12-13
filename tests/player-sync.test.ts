@@ -96,7 +96,7 @@ jest.mock("pixi.js", () => {
 
 // Mock howler for AudioPlayer
 jest.mock("howler", () => ({
-	Howler: { ctx: { state: "running" } },
+	Howler: { ctx: { state: "running" }, usingWebAudio: true },
 	Howl: jest.fn().mockImplementation(() => ({
 		play: jest.fn(),
 		pause: jest.fn(),
@@ -485,7 +485,47 @@ describe("animated speed", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("AudioPlayer", () => {
-	it("does not queue seeks while the Web Audio context is suspended, then resyncs when it runs", () => {
+	it("does not queue seeks or volume updates while the Web Audio context is suspended, then resyncs when it runs", () => {
+		const queuedSeeks: number[] = [];
+		const queuedVolumes: number[] = [];
+		const audio = {
+			state: () => "loaded",
+			seek: jest.fn((time?: number) => {
+				if (typeof time === "number") queuedSeeks.push(time);
+				return 0;
+			}),
+			play: jest.fn(),
+			playing: () => false,
+			volume: jest.fn((volume?: number) => {
+				if (typeof volume === "number") queuedVolumes.push(volume);
+				return 1;
+			}),
+			rate: jest.fn().mockReturnValue(1)
+		};
+		const player = new AudioPlayer(createMockEdit(1), createAudioClipConfig());
+		const baseUpdate = jest.spyOn(Player.prototype, "update").mockImplementation(() => {});
+
+		// @ts-expect-error - injecting the loaded Howl lets update exercise its real playback path.
+		player.audioResource = audio;
+		(howler.Howler.ctx as unknown as { state: string }).state = "suspended";
+		player.update(0, 16);
+		queuedVolumes.length = 0;
+		jest.spyOn(player, "getVolume").mockReturnValue(0.5);
+		player.update(0, 16);
+		player.update(0, 16);
+		expect(queuedSeeks).toEqual([]);
+		expect(queuedVolumes).toEqual([]);
+		expect(audio.play).toHaveBeenCalledTimes(1);
+
+		(howler.Howler.ctx as unknown as { state: string }).state = "running";
+		player.update(0, 16);
+		expect(queuedSeeks).toEqual([1]);
+		expect(queuedVolumes).toEqual([0.5]);
+		expect(audio.play).toHaveBeenCalledTimes(1);
+		baseUpdate.mockRestore();
+	});
+
+	it("seeks HTML5 audio while the Web Audio context is suspended", () => {
 		const queuedSeeks: number[] = [];
 		const audio = {
 			state: () => "loaded",
@@ -504,15 +544,11 @@ describe("AudioPlayer", () => {
 		// @ts-expect-error - injecting the loaded Howl lets update exercise its real playback path.
 		player.audioResource = audio;
 		(howler.Howler.ctx as unknown as { state: string }).state = "suspended";
+		(howler.Howler as unknown as { usingWebAudio: boolean }).usingWebAudio = false;
 		player.update(0, 16);
-		player.update(0, 16);
-		expect(queuedSeeks).toEqual([]);
-		expect(audio.play).toHaveBeenCalledTimes(1);
 
-		(howler.Howler.ctx as unknown as { state: string }).state = "running";
-		player.update(0, 16);
-		expect(queuedSeeks).toEqual([1]);
-		expect(audio.play).toHaveBeenCalledTimes(1);
+		expect(queuedSeeks).toEqual([1, 1]);
+		(howler.Howler as unknown as { usingWebAudio: boolean }).usingWebAudio = true;
 		baseUpdate.mockRestore();
 	});
 

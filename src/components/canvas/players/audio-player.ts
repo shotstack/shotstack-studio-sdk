@@ -75,7 +75,7 @@ export class AudioPlayer extends Player {
 			return;
 		}
 
-		const isContextRunning = howler.Howler.ctx?.state === "running";
+		const isContextRunning = !howler.Howler.usingWebAudio || howler.Howler.ctx?.state === "running";
 		const speed = this.getAssetSpeed();
 		const sourceTime = this.getSourceTime();
 		const shouldClipPlay = this.edit.isPlaying && this.isActive() && speed > 0;
@@ -89,7 +89,7 @@ export class AudioPlayer extends Player {
 				this.audioResource.play();
 			}
 
-			if (this.audioResource.volume() !== this.getVolume()) {
+			if (isContextRunning && this.audioResource.volume() !== this.getVolume()) {
 				this.audioResource.volume(this.getVolume());
 			}
 
