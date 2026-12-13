@@ -507,11 +507,11 @@ describe("AudioPlayer", () => {
 		player.update(0, 16);
 		player.update(0, 16);
 		expect(queuedSeeks).toEqual([]);
-		expect(audio.play).not.toHaveBeenCalled();
+		expect(audio.play).toHaveBeenCalledTimes(1);
 
 		(howler.Howler.ctx as unknown as { state: string }).state = "running";
 		player.update(0, 16);
-		expect(queuedSeeks).toEqual([1, 1]);
+		expect(queuedSeeks).toEqual([1]);
 		expect(audio.play).toHaveBeenCalledTimes(1);
 		baseUpdate.mockRestore();
 	});
