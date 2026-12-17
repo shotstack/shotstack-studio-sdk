@@ -24,7 +24,7 @@ jobs:
       # A consumer's first install resolves the package.json ranges, so this job does too. Nothing it
       # installs has been reviewed: keep secrets and write permissions out of it.
       - name: Install without the lockfile
-        run: npm install --no-package-lock
+        run: npm install --no-package-lock --min-release-age=0
 
       - name: Run verification suite
         run: npm run verify:ci

@@ -4,6 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "@shotstack/*"
     allow:
       - dependency-name: "@shotstack/schemas"
       - dependency-name: "@shotstack/shotstack-canvas"
