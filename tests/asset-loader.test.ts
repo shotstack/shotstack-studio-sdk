@@ -43,6 +43,10 @@ describe("AssetLoader", () => {
 		pixiMock.Assets.cache.has.mockReturnValue(false);
 	});
 
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
 	describe("load", () => {
 		it.each([null, undefined])("treats %p Pixi results as failed and cleans up state", async resolvedAsset => {
 			const loader = new AssetLoader();
