@@ -75,6 +75,7 @@ export class AudioPlayer extends Player {
 			return;
 		}
 
+		const isContextRunning = !howler.Howler.usingWebAudio || howler.Howler.ctx?.state === "running";
 		const speed = this.getAssetSpeed();
 		const sourceTime = this.getSourceTime();
 		const shouldClipPlay = this.edit.isPlaying && this.isActive() && speed > 0;
@@ -84,11 +85,11 @@ export class AudioPlayer extends Player {
 				this.isPlaying = true;
 				this.audioResource.volume(this.getVolume());
 				this.audioResource.rate(speed);
-				this.audioResource.seek(sourceTime);
+				if (isContextRunning) this.audioResource.seek(sourceTime);
 				this.audioResource.play();
 			}
 
-			if (this.audioResource.volume() !== this.getVolume()) {
+			if (isContextRunning && this.audioResource.volume() !== this.getVolume()) {
 				this.audioResource.volume(this.getVolume());
 			}
 
@@ -102,7 +103,7 @@ export class AudioPlayer extends Player {
 			// Both audioResource.seek() and sourceTime are in source-media seconds
 			const shouldSync = Math.abs((this.audioResource.seek() as number) - sourceTime) > desyncThreshold;
 
-			if (shouldSync) {
+			if (isContextRunning && shouldSync) {
 				this.audioResource.seek(sourceTime);
 			}
 		}
@@ -114,7 +115,7 @@ export class AudioPlayer extends Player {
 
 		// When paused, sync every 100ms for scrubbing
 		const shouldSync = this.syncTimer > 100;
-		if (!this.edit.isPlaying && this.isActive() && shouldSync) {
+		if (isContextRunning && !this.edit.isPlaying && this.isActive() && shouldSync) {
 			this.syncTimer = 0;
 			this.audioResource.seek(sourceTime);
 		}
