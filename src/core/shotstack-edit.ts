@@ -162,7 +162,12 @@ export class ShotstackEdit extends Edit {
 			this.resolve();
 
 			// Notify timeline so clip bars redraw (e.g., when start/length changed)
-			this.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
+			const edit = this;
+			this.getInternalEvents().emit(EditEvent.TimelineUpdated, {
+				get current() {
+					return edit.getEdit();
+				}
+			});
 		} finally {
 			this.isUpdatingMergeFields = false;
 		}
