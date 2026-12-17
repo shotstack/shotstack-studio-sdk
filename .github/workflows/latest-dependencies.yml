@@ -19,7 +19,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       # A consumer's first install resolves the package.json ranges, so this job does too. Nothing it
       # installs has been reviewed: keep secrets and write permissions out of it.
