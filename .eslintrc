@@ -32,6 +32,7 @@
 				"class-methods-use-this": "off",
 				"no-restricted-syntax": ["error", "LabeledStatement", "WithStatement"],
 				"import/prefer-default-export": "off",
+				"import/no-extraneous-dependencies": ["error", { "devDependencies": true }],
 				"import/order": [
 					"error",
 					{

@@ -389,6 +389,44 @@ const checkUmdGlobalMappings = () => {
 	printResult("UMD global mappings", true);
 };
 
+// Consumers install only `dependencies`, so anything left out of the bundles has to be listed there.
+const checkUnbundledImports = () => {
+	const errors = [];
+	const { dependencies } = JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf-8"));
+	const bundleImport = /^import (?:.* from )?"([^"]+)";$/gm;
+	const typeImport = /(?:\bfrom |\bimport\()['"]([^'"]+)['"]/g;
+	const distFiles = readdirSync(resolve(__dirname, "dist"), { recursive: true });
+	const bundles = distFiles.filter(file => file.endsWith(".es.js"));
+	const declarations = distFiles.filter(file => file.endsWith(".d.ts"));
+
+	for (const file of [...bundles, ...declarations]) {
+		const isBundle = bundles.includes(file);
+		const content = readFileSync(resolve(__dirname, "dist", file), "utf-8");
+		const specifiers = [...content.matchAll(isBundle ? bundleImport : typeImport)].map(match => match[1]).filter(name => !name.startsWith("."));
+
+		if (isBundle && specifiers.length === 0) {
+			errors.push(`dist/${file}: found no external imports. The bundle format may have changed.`);
+		}
+
+		const packages = new Set(
+			specifiers.map(name =>
+				name
+					.split("/")
+					.slice(0, name.startsWith("@") ? 2 : 1)
+					.join("/")
+			)
+		);
+		for (const name of packages) {
+			if (!dependencies[name]) errors.push(`dist/${file} imports "${name}", which is missing from dependencies.`);
+		}
+	}
+
+	if (errors.length > 0) {
+		failWithDetails("Unbundled imports are dependencies", errors);
+	}
+	printResult("Unbundled imports are dependencies", true);
+};
+
 const checkBundleSizes = () => {
 	const errors = [];
 	const details = [];
@@ -453,6 +491,7 @@ checkInternalDeclarationSurface();
 checkNoChunkArtifactsOrImports();
 checkPackageExports();
 checkUmdGlobalMappings();
+checkUnbundledImports();
 checkBundleSizes();
 await runRuntimeExportSmokeTest("Runtime export smoke test", "./dist/shotstack-studio.es.js", CONTRACT.runtimeExports);
 await runRuntimeExportSmokeTest("Internal runtime export smoke test", "./dist/internal.es.js", CONTRACT.internalRuntimeExports);
