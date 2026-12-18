@@ -4,20 +4,7 @@
 import { Edit } from "@core/edit-session";
 import { ClipToolbar } from "@core/ui/clip-toolbar";
 
-jest.mock("@loaders/asset-loader", () => ({
-	AssetLoader: jest.fn().mockImplementation(() => ({
-		load: jest.fn().mockImplementation(async () => {
-			const { Texture, ImageSource } = jest.requireActual("pixi.js");
-			return new Texture({ source: new ImageSource({ resource: { width: 100, height: 100 }, width: 100, height: 100 }) });
-		}),
-		unload: jest.fn(),
-		getProgress: jest.fn().mockReturnValue(100),
-		incrementRef: jest.fn(),
-		decrementRef: jest.fn().mockReturnValue(true),
-		rejectAsset: jest.fn(),
-		loadTracker: { on: jest.fn(), off: jest.fn() }
-	}))
-}));
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 global.ResizeObserver = jest.fn().mockImplementation(() => ({
 	observe: jest.fn(),

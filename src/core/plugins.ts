@@ -1,6 +1,8 @@
 import type { Edit } from "./edit-session";
 import type { EditEventMap } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
+import { Registry } from "./registry";
+import type { InstalledHooks, TransactionHooks } from "./transactions";
 import type { ButtonClickPayload, ToolbarButtonConfig } from "./ui/ui-controller";
 
 export interface PluginButton extends ToolbarButtonConfig {
@@ -75,6 +77,7 @@ export interface PluginContext {
 	readonly signal: AbortSignal;
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): void;
 	registerButton(button: PluginButton): void;
+	unstable_onTransaction(hooks: TransactionHooks): void;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -86,6 +89,7 @@ export interface StudioPlugin<Api = void> {
 /** @internal */
 export class PluginHost {
 	readonly buttons = new Map<string, PluginButton>();
+	readonly transactionHooks = new Registry<InstalledHooks>();
 	private readonly installed = new Map<string, AbortController>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
@@ -128,7 +132,7 @@ export class PluginHost {
 	}
 
 	private contextFor(name: string, signal: AbortSignal): PluginContext {
-		const { edit, buttons, onButtonsChanged } = this;
+		const { edit, buttons, onButtonsChanged, transactionHooks } = this;
 		const whileInstalled = (register: () => () => void): void => {
 			if (!signal.aborted) signal.addEventListener("abort", register());
 		};
@@ -155,7 +159,8 @@ export class PluginHost {
 						buttons.delete(id);
 						onButtonsChanged();
 					};
-				})
+				}),
+			unstable_onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks }))
 		};
 	}
 }

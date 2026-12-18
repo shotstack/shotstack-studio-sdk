@@ -3,21 +3,7 @@ import { Edit } from "@core/edit-session";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
-// Every image loads as a blank texture, so the edit needs no network.
-jest.mock("@loaders/asset-loader", () => ({
-	AssetLoader: jest.fn().mockImplementation(() => ({
-		load: jest.fn().mockImplementation(async () => {
-			const { Texture, ImageSource } = jest.requireActual("pixi.js");
-			return new Texture({ source: new ImageSource({ resource: { width: 100, height: 100 }, width: 100, height: 100 }) });
-		}),
-		unload: jest.fn(),
-		getProgress: jest.fn().mockReturnValue(100),
-		incrementRef: jest.fn(),
-		decrementRef: jest.fn().mockReturnValue(true),
-		rejectAsset: jest.fn(),
-		loadTracker: { on: jest.fn(), off: jest.fn() }
-	}))
-}));
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./blank-asset-loader"));
 
 type Pointer = { pointerType?: string; pointerId?: number; target?: unknown };
 
