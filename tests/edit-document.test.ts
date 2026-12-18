@@ -473,14 +473,13 @@ describe("EditDocument", () => {
 			expect(doc.getClip(0, 0)?.start).toBe(1);
 		});
 
-		it("setFonts stores a copy — adding a font after setting a frozen list does not throw", () => {
+		it("replaceFonts stores a copy of a frozen list", () => {
 			const doc = new EditDocument(createMinimalEdit());
 			const frozen = deepFreeze([{ src: "https://example.com/a.ttf" }]);
 
-			doc.setFonts(frozen);
+			doc.replaceFonts(frozen);
 
-			expect(() => doc.addFont("https://example.com/b.ttf")).not.toThrow();
-			expect(doc.getFonts()).toHaveLength(2);
+			expect([Object.isFrozen(doc.getFonts()), doc.getFonts()]).toEqual([false, frozen]);
 		});
 	});
 
