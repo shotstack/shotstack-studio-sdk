@@ -1,0 +1,24 @@
+import { type CommandContext, type CommandResult, type EditCommand, CommandSuccess } from "./types";
+
+/** Steps undone and redone as one history entry. */
+export class CompositeCommand implements EditCommand {
+	readonly name: string;
+
+	constructor(private readonly steps: readonly [EditCommand, ...EditCommand[]]) {
+		this.name = steps[0].name;
+	}
+
+	async execute(context?: CommandContext): Promise<CommandResult> {
+		for (const step of this.steps) await step.execute(context);
+		return CommandSuccess();
+	}
+
+	async undo(context?: CommandContext): Promise<CommandResult> {
+		for (const step of [...this.steps].reverse()) await step.undo?.(context);
+		return CommandSuccess();
+	}
+
+	dispose(): void {
+		for (const step of this.steps) step.dispose?.();
+	}
+}

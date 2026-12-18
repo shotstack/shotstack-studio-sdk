@@ -501,6 +501,29 @@ Removing a plugin, or disposing the edit, takes away its buttons and listeners. 
 - An error in a listener or `onClick` is logged with the plugin's name, and the editor keeps running.
 - Button ids belong to their plugin, so two plugins can use the same one.
 
+### Refusing and extending changes
+
+`unstable_onTransaction` sees each change before it settles. The name may change before the call is stable.
+
+```typescript
+const fadeIn: StudioPlugin = {
+  name: "acme-fade-in",
+  setup({ unstable_onTransaction }) {
+    unstable_onTransaction({
+      veto: ({ clips }) => (clips.some(({ after }) => after?.clip.length === 0) ? "Clips need a length" : undefined),
+      append: ({ clips }) => clips.filter(({ before, after }) => !before && after).map(({ id }) => ({ id, updates: { transition: { in: "fade" } } }))
+    });
+  }
+};
+```
+
+- `veto` runs on each step of a drag, with `phase: "preview"`, and again when the change commits. Return a reason to refuse. A refused call resolves `{ status: "noop", message }`. A refused drag step leaves the clip where it was.
+- `append` runs when the change commits. Its updates join the change, so one undo takes back both. Appends repeat until no plugin adds more, for up to 8 rounds.
+- Every clip a plugin updates must pass the API's clip schema. If one fails, the whole change rolls back and the call rejects.
+- A hook can't change the edit itself. Return updates from `append` instead.
+- Hooks run in install order, and each gets its own copy of the change.
+- While any plugin watches, events wait for the commit. A refused change sends none.
+
 ## API Reference
 
 For schema-level details and type definitions, see the [Shotstack API Reference](https://shotstack.io/docs/api/#tocs_edit).

@@ -12,6 +12,7 @@ import { AddClipCommand } from "@core/commands/add-clip-command";
 import { AddTrackCommand } from "@core/commands/add-track-command";
 import { AddTracksCommand } from "@core/commands/add-tracks-command";
 import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/alias-reference-utils";
+import { CompositeCommand } from "@core/commands/composite-command";
 import { DeleteClipCommand } from "@core/commands/delete-clip-command";
 import { DeleteTrackCommand } from "@core/commands/delete-track-command";
 import { MoveClipCommand } from "@core/commands/move-clip-command";
@@ -42,6 +43,7 @@ import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-set
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
 import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
+import { stripInternalProperties } from "@core/shared/clip-utils";
 import { findEligibleSourceClips, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
 import { calculateTimelineEnd, resolveAutoStart } from "@core/timing/resolver";
@@ -69,7 +71,7 @@ import * as pixi from "pixi.js";
 import { z } from "zod";
 
 import { CommandQueue } from "./commands/command-queue";
-import { CommandNoop, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
+import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { EditDocument } from "./edit-document";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationSettingsHandler } from "./generation/generation-settings";
@@ -78,10 +80,30 @@ import type { GenerationAssetType, GenerationModelDefinition } from "./generatio
 import { PlayerReconciler } from "./player-reconciler";
 import { PluginHost, type StudioPlugin } from "./plugins";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
+import {
+	type ClipState,
+	type ClipUpdate,
+	type EditState,
+	type InstalledHooks,
+	appendsOf,
+	changeSince,
+	readState,
+	same,
+	vetoOf
+} from "./transactions";
 import { InvalidAssetUrlError, extractClipUrls, extractTrackUrls } from "./url-validation";
 
 /** Internal type for clips with hydrated IDs during edit updates */
 type ClipWithId = Clip & { id?: string };
+
+/** @internal */
+export interface Transaction {
+	/** Applies the updates as a preview. False when a plugin refuses them, leaving the clip as it was. */
+	update(clipId: string, updates: Partial<ResolvedClip>): boolean;
+	/** Settles every update as one history entry, or snaps back when a plugin or the schema refuses it. */
+	commit(): Promise<CommandResult>;
+	cancel(): void;
+}
 
 export interface EditOptions {
 	html5Prerender?: "on-load" | "on-play";
@@ -106,6 +128,7 @@ export interface ClipMove {
 export class Edit {
 	// ─── Constants ────────────────────────────────────────────────────────────
 	private static readonly MAX_HISTORY_SIZE = 100;
+	private static readonly MAX_APPEND_ROUNDS = 8;
 	/** @internal */
 	public static readonly SEEK_ELAPSED_MARKER = 101 as Milliseconds;
 
@@ -146,6 +169,8 @@ export class Edit {
 	public generationSettings?: GenerationSettingsHandler;
 	/** @internal */
 	public readonly plugins = new PluginHost(this, () => this.internalEvents.emit(InternalEvent.PluginButtonsChanged));
+	private heldEvents: Array<() => void> | null = null;
+	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;
 	private selectionManager!: SelectionManager;
 	/** @internal */
@@ -1282,9 +1307,7 @@ export class Edit {
 			const plan = this.planTrimToPlayhead(clipId, edge, playhead);
 			if ("refused" in plan) return CommandNoop(plan.refused);
 
-			const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
-			this.handleCommandResult(plan.command, result);
-			return result;
+			return this.runCommand(plan.command);
 		});
 	}
 
@@ -1357,9 +1380,7 @@ export class Edit {
 			const plan = this.planClipMove(clipId, move);
 			if ("refused" in plan) return CommandNoop(plan.refused);
 
-			const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
-			this.handleCommandResult(plan.command, result);
-			return result;
+			return this.runCommand(plan.command);
 		});
 	}
 
@@ -1529,6 +1550,7 @@ export class Edit {
 	 * `message`) when the history is empty or the command cannot be undone.
 	 */
 	public undo(): Promise<CommandResult> {
+		this.assertWritable();
 		return this.commandQueue.enqueue(async () => {
 			if (this.commandIndex < 0) return CommandNoop("Nothing to undo");
 			const command = this.commandHistory[this.commandIndex];
@@ -1553,6 +1575,7 @@ export class Edit {
 	 * a `message`) when there is nothing to redo.
 	 */
 	public redo(): Promise<CommandResult> {
+		this.assertWritable();
 		return this.commandQueue.enqueue(async () => {
 			if (this.commandIndex >= this.commandHistory.length - 1) return CommandNoop("Nothing to redo");
 			const nextIndex = this.commandIndex + 1;
@@ -1757,24 +1780,220 @@ export class Edit {
 
 	/** @internal */
 	protected executeCommand(command: EditCommand): Promise<CommandResult> {
-		return this.commandQueue.enqueue(async () => {
-			const context = this.createCommandContext();
-			// Always await - harmless on sync results, works across realms
-			const result = await Promise.resolve(command.execute(context));
-			this.handleCommandResult(command, result);
-			return result;
-		});
+		this.assertWritable();
+		return this.commandQueue.enqueue(() => this.runCommand(command));
 	}
 
 	/**
-	 * Handle command result - only add to history if successful.
+	 * Clip updates previewed as they arrive and settled as one change, for gestures and sliders.
+	 * @internal
 	 */
-	private handleCommandResult(command: EditCommand, result: CommandResult): void {
-		if (result.status === "success") {
-			this.pushCommandToHistory(command);
-			this.emitEditChanged(command.name);
+	public beginTransaction(): Transaction {
+		const initial = new Map<string, ClipState>();
+		const written = new Map<string, Set<string>>();
+		let open = true;
+		const restore = (clipId: string, state: ClipState): void => {
+			const found = this.document.getClipById(clipId);
+			if (!found) return;
+			this.document.replaceClipProperties(found.trackIndex, found.clipIndex, structuredClone(state.clip));
+			this.resolveClip(clipId);
+		};
+		// A generation can land on a clip mid-gesture, so cancel and undo put back only the keys the gesture wrote
+		const startStates = (): Map<string, ClipState> => {
+			const states = new Map<string, ClipState>();
+			initial.forEach((start, clipId) => {
+				const found = this.document.getClipById(clipId);
+				if (!found) return;
+				const clip: Record<string, unknown> = stripInternalProperties(found.clip);
+				const was: Record<string, unknown> = start.clip;
+				written.get(clipId)?.forEach(key => {
+					if (key in was) clip[key] = structuredClone(was[key]);
+					else delete clip[key];
+				});
+				states.set(clipId, { track: start.track, clip: clip as Clip });
+			});
+			return states;
+		};
+
+		return {
+			update: (clipId, updates) => {
+				const hooks = this.plugins.transactionHooks.items();
+				const [previous] = readState(this.document, new Set([clipId])).clips.values();
+				if (!open || !previous) return false;
+				if (!initial.has(clipId)) initial.set(clipId, previous);
+				const keys = written.get(clipId) ?? new Set<string>();
+				written.set(clipId, keys);
+				Object.keys(updates).forEach(key => keys.add(key));
+				this.updateClipInDocument(clipId, updates);
+				this.resolveClip(clipId);
+				if (hooks.length === 0) return true;
+
+				const now = readState(this.document, new Set(initial.keys()));
+				let refused = true;
+				try {
+					refused = Boolean(this.inHook(() => vetoOf(hooks, changeSince({ ...now, clips: startStates() }, now, "preview"))));
+				} catch (error) {
+					// UI input handlers call this, so a broken plugin refuses the preview rather than throwing into them
+					console.warn("Snapped back a change the edit refused:", error);
+				}
+				if (refused) restore(clipId, previous);
+				return !refused;
+			},
+			commit: () => {
+				if (!open) return Promise.resolve(CommandNoop("The transaction has ended"));
+				open = false;
+				// Read now: a busy queue runs the commit later, after writes this change must not take in
+				const states = startStates();
+				const finals = new Map([...states.keys()].map(clipId => [clipId, structuredClone(this.document.getClipById(clipId)?.clip)]));
+				// Views showed the previews, and no other event tells them the clips went back
+				const snappedBack = (): void => this.emitEditChanged("rollback:setUpdatedClip");
+				return this.commandQueue
+					.enqueue(async () => {
+						const steps = [...states].flatMap(([clipId, was]) => {
+							const final = finals.get(clipId);
+							const found = this.document.getClipById(clipId);
+							if (!final || !found || same(was.clip, stripInternalProperties(final))) return [];
+							const { trackIndex, clipIndex } = found;
+							return [new SetUpdatedClipCommand(was.clip as ResolvedClip, final as ResolvedClip, { trackIndex, clipIndex })];
+						});
+						if (steps.length === 0) return CommandNoop("Nothing changed");
+						const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), states);
+						if (result.status !== "success") snappedBack();
+						return result;
+					})
+					.catch((error: unknown) => {
+						console.warn("Snapped back a change the edit refused:", error);
+						snappedBack();
+						return CommandNoop(error instanceof Error ? error.message : String(error));
+					});
+			},
+			cancel: () => {
+				if (!open) return;
+				open = false;
+				startStates().forEach((state, clipId) => restore(clipId, state));
+			}
+		};
+	}
+
+	/**
+	 * Runs a command as one transaction, from inside the command queue. Plugins may refuse it or append
+	 * to it, and every clip a gesture or plugin wrote must pass the API's clip schema. While plugins watch
+	 * transactions, its events wait for the commit. Otherwise they go out as the command emits them, which
+	 * callers that don't await rely on.
+	 * `applied` holds the clips' states before a transaction whose updates are already in the document.
+	 */
+	private async runCommand(command: EditCommand, applied?: ReadonlyMap<string, ClipState>): Promise<CommandResult> {
+		const hooks = this.plugins.transactionHooks.items();
+		let before: EditState | null = null;
+		if (hooks.length > 0) {
+			const now = readState(this.document);
+			before = applied ? { ...now, clips: new Map([...now.clips, ...applied]) } : now;
 		}
-		// 'noop' - don't add to history, don't emit
+		const events: Array<() => void> | null = before ? [] : null;
+		const execute = () => command.execute(this.createCommandContext());
+		const result = applied ? CommandSuccess() : await (events ? this.holdingEvents(events, execute) : execute());
+		if (result.status !== "success") {
+			events?.forEach(emit => emit());
+			return result;
+		}
+
+		const appended: EditCommand[] = [];
+		let refusal: string | null = null;
+		try {
+			applied?.forEach((_, clipId) => this.assertClip(clipId));
+			if (before && events) refusal = await this.holdingEvents(events, () => this.runHooks(hooks, before, appended));
+		} catch (error) {
+			await this.rollBack(command, appended);
+			throw error;
+		}
+		if (refusal) {
+			await this.rollBack(command, appended);
+			return CommandNoop(refusal);
+		}
+
+		this.pushCommandToHistory(appended.length > 0 ? new CompositeCommand([command, ...appended]) : command);
+		events?.forEach(emit => emit());
+		this.emitEditChanged(applied ? `commit:${command.name}` : command.name);
+		return result;
+	}
+
+	private async holdingEvents<T>(events: Array<() => void>, run: () => T | Promise<T>): Promise<T> {
+		this.heldEvents = events;
+		try {
+			return await run();
+		} finally {
+			this.heldEvents = null;
+		}
+	}
+
+	/** Refusals first, then appends until no plugin changes anything more. Returns the refusal, if any. */
+	private async runHooks(hooks: readonly InstalledHooks[], before: EditState, appended: EditCommand[]): Promise<string | null> {
+		for (let round = 0; ; round += 1) {
+			const change = changeSince(before, readState(this.document), "commit");
+			const refusal = this.inHook(() => vetoOf(hooks, change));
+			if (refusal) return refusal;
+			const plugins = await this.applyAppends(
+				this.inHook(() => appendsOf(hooks, change)),
+				appended
+			);
+			if (plugins.size === 0) return null;
+			if (round === Edit.MAX_APPEND_ROUNDS) {
+				throw new Error(
+					`Plugin ${[...plugins].map(plugin => `"${plugin}"`).join(", ")} still appended updates after ${Edit.MAX_APPEND_ROUNDS} rounds`
+				);
+			}
+		}
+	}
+
+	/**
+	 * Each update runs as the same command `updateClip` uses, onto `appended`, and must leave its clip valid.
+	 * Returns the plugins whose updates changed something.
+	 */
+	private async applyAppends(appends: ReadonlyArray<{ plugin: string; update: ClipUpdate }>, appended: EditCommand[]): Promise<Set<string>> {
+		const plugins = new Set<string>();
+		for (const { plugin, update } of appends) {
+			const found = this.document.getClipById(update.id);
+			if (!found) throw new Error(`Plugin "${plugin}" appended an update to clip "${update.id}", which isn't in the edit`);
+			const current = structuredClone(found.clip) as ResolvedClip;
+			const next = deepMerge(structuredClone(current), update.updates as Partial<ResolvedClip>) as ResolvedClip;
+			const step = new SetUpdatedClipCommand(current, next, { trackIndex: found.trackIndex, clipIndex: found.clipIndex });
+			if (!same(current, next) && (await step.execute(this.createCommandContext())).status === "success") {
+				appended.push(step);
+				plugins.add(plugin);
+				this.assertClip(update.id, ` after an update from plugin "${plugin}"`);
+			}
+		}
+		return plugins;
+	}
+
+	private assertClip(clipId: string, cause = ""): void {
+		const found = this.document.getClipById(clipId);
+		const parsed = found && ClipSchema.safeParse(stripInternalProperties(found.clip));
+		if (!found || !parsed || parsed.success) return;
+		const [issue] = parsed.error.issues;
+		const path = ["timeline", "tracks", found.trackIndex, "clips", found.clipIndex, ...issue.path].join(".");
+		throw new Error(`The edit would fail the schema at ${path}${cause}: ${issue.message}`);
+	}
+
+	private async rollBack(command: EditCommand, appended: readonly EditCommand[]): Promise<void> {
+		await this.holdingEvents([], async () => {
+			const context = this.createCommandContext();
+			for (const step of [...appended].reverse()) await step.undo?.(context);
+			await command.undo?.(context);
+		});
+	}
+
+	private inHook<T>(run: () => T): T {
+		this.inTransactionHook = true;
+		try {
+			return run();
+		} finally {
+			this.inTransactionHook = false;
+		}
+	}
+
+	private assertWritable(): void {
+		if (this.inTransactionHook) throw new Error("A transaction hook can't change the edit: return updates from append instead");
 	}
 
 	/**
@@ -2098,7 +2317,11 @@ export class Edit {
 				}
 			},
 			updateDuration: () => this.updateTotalDuration(),
-			emitEvent: (name, ...args) => (this.internalEvents.emit as EventEmitter<EditEventMap>["emit"])(name, ...args),
+			emitEvent: (name, ...args) => {
+				const emit = () => (this.internalEvents.emit as EventEmitter<EditEventMap>["emit"])(name, ...args);
+				if (this.heldEvents) this.heldEvents.push(emit);
+				else emit();
+			},
 			findClipIndices: player => this.selectionManager.findClipIndices(player),
 			getClipAt: (trackIndex, clipIndex) => this.getClipAt(trackIndex, clipIndex),
 			getSelectedClip: () => this.selectionManager.getSelectedClip(),
