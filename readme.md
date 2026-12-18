@@ -605,6 +605,7 @@ const tidy: StudioPlugin = {
 | `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
 | `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
+| `properties.tools` | The properties panel's tools on a touch screen | `prompt`, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
 
 - `add` and `move` put an item last, or before the item named by their last argument. A plugin's ids get its name in front, as `acme-tidy:tidy`.
 - `tiers` keeps an item to the layout tiers it names, so a replacement kept to one tier leaves ours on the others. `unstable_state` reports the tier, and the canvas and timeline carry it as `data-ss-tier` for plugin CSS.
@@ -612,6 +613,7 @@ const tidy: StudioPlugin = {
 - Replacing one of ours is silent. When two plugins replace the same item, the later wins and the console names both.
 - `registerButton` adds to `canvas.assets`.
 - A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. On the `compact` and `touch-wide` tiers our toolbars sit in the properties panel, so a replacement can keep to `desktop` and leave ours there.
+- A tool in `properties.tools` applies to every clip, or to those whose asset type its `types` lists. On a touch screen it joins the panel's row, and picking it shows its view in place of our controls. On desktop, where that panel never shows, an added tool's view shows on the canvas while a clip it applies to is selected. Our tools are sections of our toolbars there, so removing or replacing one changes the touch panel only.
 
 ### Panels
 

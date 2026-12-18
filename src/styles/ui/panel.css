@@ -93,3 +93,12 @@
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
+
+/* A plugin tool's view lays itself out, on the canvas or in the properties panel */
+.ss-plugin-tool {
+	display: contents;
+}
+
+.ss-plugin-tool[hidden] {
+	display: none;
+}

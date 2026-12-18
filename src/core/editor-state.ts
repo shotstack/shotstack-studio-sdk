@@ -11,7 +11,7 @@ export interface EditorState {
 	readonly canvasZoom: number;
 	/** Pixels per second. */
 	readonly timelineZoom: number;
-	/** The properties panel's tool. */
+	/** The properties panel's tool: ours by name, a plugin's as `name:id`. */
 	readonly tool: string | null;
 	/** `properties` while the properties panel is open, or the open plugin panel's id, as `name:id`. */
 	readonly panel: string | null;
