@@ -1,4 +1,4 @@
-import type { Clip, Font, Output } from "@schemas";
+import type { Clip, Font, MergeField, Output } from "@schemas";
 
 import type { EditDocument } from "./edit-document";
 import { stripInternalProperties } from "./shared/clip-utils";
@@ -14,6 +14,7 @@ export interface TransactionChange {
 	readonly clips: readonly ClipChange[];
 	readonly output: { readonly before: Output; readonly after: Output } | null;
 	readonly fonts: { readonly before: readonly Font[]; readonly after: readonly Font[] } | null;
+	readonly merge: { readonly before: readonly MergeField[]; readonly after: readonly MergeField[] } | null;
 }
 
 export interface ClipUpdate {
@@ -43,9 +44,10 @@ export interface EditState {
 	readonly output: Output;
 	/** As stored: undefined when the edit has no `fonts`. */
 	readonly fonts: readonly Font[] | undefined;
+	readonly merge: readonly MergeField[] | undefined;
 }
 
-/** @internal Copies of the clips, all of them or only those in `ids`, the output and the fonts. */
+/** @internal Copies of the clips, all of them or only those in `ids`, the output, the fonts and the merge values. */
 export function readState(document: EditDocument, ids?: ReadonlySet<string>): EditState {
 	const clips = new Map<string, ClipState>();
 	document.getTracks().forEach((track, index) => {
@@ -53,7 +55,12 @@ export function readState(document: EditDocument, ids?: ReadonlySet<string>): Ed
 			if (clip.id && (!ids || ids.has(clip.id))) clips.set(clip.id, { track: index, clip: stripInternalProperties(clip) });
 		}
 	});
-	return { clips, output: structuredClone(document.getOutput()), fonts: structuredClone(document.getTimeline().fonts) };
+	return {
+		clips,
+		output: structuredClone(document.getOutput()),
+		fonts: structuredClone(document.getTimeline().fonts),
+		merge: structuredClone(document.getMergeFields())
+	};
 }
 
 /** @internal */
@@ -71,7 +78,8 @@ export function changeSince(before: EditState, after: EditState, phase: Transact
 		phase,
 		clips,
 		output: same(before.output, after.output) ? null : { before: before.output, after: after.output },
-		fonts: same(before.fonts ?? [], after.fonts ?? []) ? null : { before: before.fonts ?? [], after: after.fonts ?? [] }
+		fonts: same(before.fonts ?? [], after.fonts ?? []) ? null : { before: before.fonts ?? [], after: after.fonts ?? [] },
+		merge: same(before.merge ?? [], after.merge ?? []) ? null : { before: before.merge ?? [], after: after.merge ?? [] }
 	};
 }
 

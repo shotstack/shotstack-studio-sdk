@@ -86,9 +86,6 @@ function convertEmptyTextClipToSvg(clip: Clip): Clip {
  * External SDK consumers should use the base `Edit` class.
  */
 export class ShotstackEdit extends Edit {
-	// Recursion guard for merge field updates (prevents stack overflow)
-	private isUpdatingMergeFields = false;
-
 	// ─── Merge Field API ───────────────────────────────────────────────────────
 
 	/**
@@ -142,30 +139,20 @@ export class ShotstackEdit extends Edit {
 	/**
 	 * Update the placeholder value of a merge field.
 	 */
-	public updateMergeFieldValueLive(fieldName: string, newValue: string): void {
-		// Recursion guard: prevent stack overflow from event cascades
-		if (this.isUpdatingMergeFields) return;
-
-		this.isUpdatingMergeFields = true;
+	public updateMergeFieldValueLive(fieldName: string, newValue: string): CommandResult {
+		if (!this.mergeFieldService.get(fieldName)) return CommandNoop(`No merge field "${fieldName}"`);
 		try {
-			// Update the field in the registry
-			const field = this.mergeFieldService.get(fieldName);
-			if (!field) return;
-			this.mergeFieldService.register({ ...field, defaultValue: newValue }, { silent: true });
-
-			// Update document bindings with new resolved values
-			for (const [, player] of this.getPlayerMap()) {
-				this.updateMergeFieldBindings(player, fieldName, newValue);
-			}
-
-			// Document-first: resolve() triggers reconciler which updates players
-			this.resolve();
-
-			// Notify timeline so clip bars redraw (e.g., when start/length changed)
-			this.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
-		} finally {
-			this.isUpdatingMergeFields = false;
+			return this.writeMergeValue(fieldName, newValue);
+		} catch (error) {
+			// Inputs call this as the user types, so a plugin that fails refuses the value rather than throwing into them
+			console.warn("Kept the previous merge value after a plugin failed:", error);
+			return CommandNoop(error instanceof Error ? error.message : String(error));
 		}
+	}
+
+	/** Sets a merge field's value, adding the field when it's missing. It lands at once, and undo leaves it alone. */
+	public setMergeFieldValue(fieldName: string, value: string): CommandResult {
+		return this.writeMergeValue(fieldName, value);
 	}
 
 	/**
@@ -288,13 +275,9 @@ export class ShotstackEdit extends Edit {
 			}
 		}
 
-		// Remove from registry
-		// remove() emits mergefield:changed on success; this handles the case where
-		// the field was already removed from the registry by restoreMergeFieldInClip
-		const removedFromRegistry = this.mergeFieldService.remove(fieldName);
-		if (!removedFromRegistry) {
-			this.getInternalEvents().emit(EditEvent.MergeFieldChanged, { fields: this.mergeFieldService.getAll() });
-		}
+		// Taking the field off a property removes it from the edit, so it may be gone already
+		if (this.mergeFieldService.get(fieldName)) this.writeMergeValue(fieldName, null);
+		else this.getInternalEvents().emit(EditEvent.MergeFieldChanged, { fields: this.mergeFieldService.getAll() });
 	}
 
 	// ─── Text Conversion API ───────────────────────────────────────────────────
@@ -454,59 +437,6 @@ export class ShotstackEdit extends Edit {
 	}
 
 	// ─── Private Helpers ───────────────────────────────────────────────────────
-
-	/**
-	 * Helper: Update merge field bindings and document clip data for a player.
-	 * Must update both bindings and clip data because the resolver reads clip data directly.
-	 */
-	private updateMergeFieldBindings(player: ReturnType<typeof this.getPlayerClip>, fieldName: string, _newValue: string): void {
-		if (!player) return;
-
-		const { clipId } = player;
-		if (!clipId) return;
-
-		const document = this.getDocument();
-		if (!document) return;
-
-		// Read bindings from document (source of truth)
-		const bindings = document.getClipBindings(clipId);
-		if (!bindings) return;
-
-		// Get document clip by ID (stable lookup)
-		const clipLookup = document.getClipById(clipId);
-
-		for (const [path, binding] of bindings) {
-			// Check if this binding's placeholder contains this field
-			const extractedField = this.mergeFieldService.extractFieldName(binding.placeholder);
-			if (extractedField === fieldName) {
-				// Recompute the resolved value from the placeholder with the new field value
-				const newResolvedValue = this.mergeFieldService.resolve(binding.placeholder);
-				const updatedBinding = {
-					placeholder: binding.placeholder,
-					resolvedValue: newResolvedValue
-				};
-
-				// Update document binding
-				document.setClipBinding(clipId, path, updatedBinding);
-
-				// Also update document clip data (resolver reads clip data, not bindings).
-				// Use numeric-first coercion (matching the resolver strategy) because the
-				// document clip may still hold a string placeholder like "{{ OPACITY }}".
-				// EXCEPT for text/html content, which must stay a string — a numeric
-				// value like "3" bedrooms would otherwise become the number 3 and a
-				// rich-text/text/html asset can't render a non-string, so the clip
-				// silently stops updating.
-				if (clipLookup) {
-					const leaf = path.split(".").pop() ?? "";
-					const isTextContent = leaf === "text" || leaf === "html";
-					const trimmed = typeof newResolvedValue === "string" ? newResolvedValue.trim() : "";
-					const num = trimmed.length > 0 ? Number(newResolvedValue) : NaN;
-					const typedValue = !isTextContent && Number.isFinite(num) ? num : newResolvedValue;
-					setNestedValue(clipLookup.clip as Record<string, unknown>, path, typedValue);
-				}
-			}
-		}
-	}
 
 	/** Helper: Check if and how a clip uses a specific merge field */
 	private getMergeFieldUsage(clip: unknown, fieldName: string, path: string = ""): { used: boolean; isSrcField: boolean } {

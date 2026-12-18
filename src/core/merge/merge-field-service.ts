@@ -5,6 +5,7 @@
  * for merge fields throughout the SDK.
  */
 
+import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
 import { EditEvent, type EditEventMap } from "@core/events/edit-events";
 import type { EventEmitter } from "@core/events/event-emitter";
 
@@ -143,6 +144,16 @@ export class MergeFieldService {
 
 		const nameMatch = match[0].match(/\{\{\s*([A-Z_0-9]+)\s*\}\}/i);
 		return nameMatch ? nameMatch[1] : null;
+	}
+
+	/** @internal Every binding in the document whose placeholder names the field */
+	bindingsOf(document: EditDocument, fieldName: string): Array<[clipId: string, path: string, binding: MergeFieldBinding]> {
+		return document
+			.getClipIdsWithBindings()
+			.flatMap(clipId =>
+				[...(document.getClipBindings(clipId) ?? [])].map(([path, binding]): [string, string, MergeFieldBinding] => [clipId, path, binding])
+			)
+			.filter(([, , { placeholder }]) => this.extractFieldName(placeholder) === fieldName);
 	}
 
 	/** Check if a string is a merge field template (contains {{ FIELD }}) */

@@ -1006,7 +1006,7 @@ export class CanvasToolbar {
 		}
 
 		const sanitizedName = name.trim().toUpperCase().replace(/\s+/g, "_");
-		ssEdit.mergeFields.register({ name: sanitizedName, defaultValue: "" });
+		ssEdit.setMergeFieldValue(sanitizedName, "");
 		this.variablesAddInput.value = "";
 		if (this.variablesAddForm) {
 			this.variablesAddForm.hidden = true;

@@ -75,6 +75,7 @@ import { Areas } from "./areas";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
+import { SetMergeValueCommand } from "./commands/set-merge-value-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { addEditActions } from "./edit-actions";
 import { EditDocument } from "./edit-document";
@@ -1757,6 +1758,44 @@ export class Edit {
 	}
 
 	/**
+	 * @internal Sets a merge field's value, adding the field when it's missing, or removes the field when the value is null.
+	 * It lands at once, outside history, even while a command awaits in the queue. Plugins can refuse it but not
+	 * extend it: an appended clip update can wait on media.
+	 */
+	protected writeMergeValue(fieldName: string, value: string | null): CommandResult {
+		this.assertWritable();
+		const command = new SetMergeValueCommand(fieldName, value);
+		const context = this.createCommandContext();
+		const hooks = this.plugins.transactionHooks.items();
+		const before = hooks.length > 0 ? readState(this.document) : null;
+		const events: Array<() => void> = [];
+		const outer = this.heldEvents;
+		const rollBack = () => {
+			command.undo(context);
+			events.length = 0;
+		};
+		// Held apart from the events of a command the queue is part way through
+		this.heldEvents = events;
+		try {
+			const result = command.execute(context);
+			if (!before || result.status !== "success") return result;
+			let refusal: string | null;
+			try {
+				refusal = this.inHook(() => vetoOf(hooks, changeSince(before, readState(this.document), "commit")));
+			} catch (error) {
+				rollBack();
+				throw error;
+			}
+			if (!refusal) return result;
+			rollBack();
+			return CommandNoop(refusal);
+		} finally {
+			this.heldEvents = outer;
+			events.forEach(emit => emit());
+		}
+	}
+
+	/**
 	 * Clip updates previewed as they arrive and settled as one change, for gestures and sliders.
 	 * @internal
 	 */
@@ -1962,6 +2001,11 @@ export class Edit {
 		});
 		// Disposing a clip prunes fonts outside the command's own undo
 		if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
+		// Undoing a merge field on a property keeps a field it added, and puts back a removed one's value as text
+		if (before && !same(before.merge ?? [], this.document.getMergeFields() ?? [])) {
+			this.document.setMergeFields(before.merge);
+			this.resolve();
+		}
 	}
 
 	private inHook<T>(run: () => T): T {

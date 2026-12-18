@@ -5,6 +5,7 @@ import "./helpers/text-encoding";
 import { Edit } from "@core/edit-session";
 import { EditEvent, type EditEventMap } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
+import { ShotstackEdit } from "@core/shotstack-edit";
 import { CanvasToolbar, EDIT_SETTINGS_EVENTS } from "@core/ui/canvas-toolbar";
 import type { EditConfig } from "@schemas";
 
@@ -143,6 +144,23 @@ describe("CanvasToolbar edit settings", () => {
 
 			expect(() => toolbar.mount(host)).not.toThrow();
 			await expect(edit.load()).rejects.toThrow('Duplicate alias "x"');
+		});
+
+		it("adds a merge field from its form as a change plugins can refuse", async () => {
+			edit = new ShotstackEdit(template(30, "#ff0000", 1280));
+			edit.use({
+				name: "fixed",
+				setup: ({ unstable_onTransaction }) => unstable_onTransaction({ veto: change => (change.merge ? "merge values are fixed" : undefined) })
+			});
+			toolbar = new CanvasToolbar(edit, { mergeFields: true });
+			toolbar.mount(host);
+			await edit.load();
+
+			host.querySelector<HTMLButtonElement>('[data-action="add-variable"]')!.click();
+			host.querySelector<HTMLInputElement>("[data-variables-add-input]")!.value = "title";
+			host.querySelector<HTMLButtonElement>('[data-action="confirm-add-variable"]')!.click();
+
+			expect(edit.getEdit().merge).toBeUndefined();
 		});
 	});
 });
