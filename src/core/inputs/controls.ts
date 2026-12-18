@@ -45,7 +45,7 @@ export class Controls {
 	}
 
 	private handleKeyDown = (event: KeyboardEvent): void => {
-		if (this.shouldIgnoreKeyboardEvent(event)) {
+		if (this.shouldIgnoreKeyboardEvent(event) || this.edit.actions.handleKey(event)) {
 			return;
 		}
 

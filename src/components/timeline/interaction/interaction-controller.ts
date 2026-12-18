@@ -691,7 +691,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.lastTap = double || clipId === null ? null : { clipId, at };
 		// A mouse-first touchscreen, or a host without matchMedia such as jsdom, has no properties panel, so the double tap would only flash a text bar's popup
 		const player = double && window.matchMedia?.("(pointer: coarse)").matches ? this.edit.getPlayerClip(trackIndex, clipIndex) : null;
-		if (player) this.edit.getInternalEvents().emit(InternalEvent.CanvasClipDoubleClicked, { player });
+		if (player && !this.edit.actions.gesture("doubleTap", { clipId }))
+			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipDoubleClicked, { player });
 	}
 
 	private onPointerCancel(e: PointerEvent): void {

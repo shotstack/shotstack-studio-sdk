@@ -525,6 +525,30 @@ const fadeIn: StudioPlugin = {
 - Hooks don't see undo and redo.
 - While any plugin watches, events wait for the commit. A refused change sends none. A drag refused as it ends sends one `edit:changed`, as its previews were on screen.
 
+### Actions, keys and gestures
+
+An action is something a user can do, with a name. Keys, gestures and plugins run actions by name, so a plugin can change what any of them does. These calls may change before they are stable.
+
+```typescript
+const skip: StudioPlugin = {
+  name: "acme-skip",
+  setup({ edit, unstable_actions: actions }) {
+    actions.add<number>("acme.skip", {
+      can: seconds => (edit.playbackTime + seconds > edit.totalDuration ? "Past the end" : undefined),
+      run: seconds => edit.seek(edit.playbackTime + seconds)
+    });
+    actions.bindKey("Shift+Period", { action: "acme.skip", payload: 5 });
+  }
+};
+```
+
+- `add` names a new action. A second action with the same name throws, so prefix names with your plugin's.
+- `wrap` receives an action as it stands and returns the one to use. It can change the payload, refuse in `can` or replace `run`. Wrappers run in install order. A wrapper is built again on each `can` and `run`, so it keeps no state of its own.
+- `can` returns a reason to refuse. Buttons and handles ask it often, so keep it cheap. `run` resolves `false` when refused.
+- Keys are `KeyboardEvent.code` names, with `Mod` for Cmd or Ctrl, `Alt` and `Shift`. The most specific chord held wins, and a chord ignores modifiers it doesn't name. The first of its bindings that can run takes the key, and the browser gets a key nothing takes. Keys work while `Controls` is loaded.
+- A plugin that binds a key or gesture replaces what it did until the plugin is removed. `bindKey(key)` with no bindings, or `bindGesture(gesture)` with no action, makes it do nothing.
+- `doubleTap` runs its action with `{ clipId }`.
+
 ## API Reference
 
 For schema-level details and type definitions, see the [Shotstack API Reference](https://shotstack.io/docs/api/#tocs_edit).

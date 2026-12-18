@@ -1,3 +1,4 @@
+import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import type { Edit } from "./edit-session";
 import type { EditEventMap } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
@@ -71,6 +72,17 @@ function publicCalls(edit: Edit): PluginEdit {
 	return Object.freeze(calls) as PluginEdit;
 }
 
+export interface PluginActions {
+	add<Payload = void>(name: string, action: Action<Payload>): void;
+	wrap<Payload = void>(name: string, wrapper: ActionWrapper<Payload>): void;
+	/** With no bindings, the key does nothing. */
+	bindKey(key: string, ...bindings: Array<string | KeyBinding>): void;
+	/** With no action, the gesture does nothing. */
+	bindGesture(gesture: Gesture, action?: string): void;
+	can<Payload = void>(name: string, payload: Payload): string | void;
+	run<Payload = void>(name: string, payload: Payload): Promise<boolean>;
+}
+
 export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
@@ -78,6 +90,7 @@ export interface PluginContext {
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): void;
 	registerButton(button: PluginButton): void;
 	unstable_onTransaction(hooks: TransactionHooks): void;
+	readonly unstable_actions: PluginActions;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -133,6 +146,7 @@ export class PluginHost {
 
 	private contextFor(name: string, signal: AbortSignal): PluginContext {
 		const { edit, buttons, onButtonsChanged, transactionHooks } = this;
+		const { actions } = edit;
 		const whileInstalled = (register: () => () => void): void => {
 			if (!signal.aborted) signal.addEventListener("abort", register());
 		};
@@ -160,7 +174,22 @@ export class PluginHost {
 						onButtonsChanged();
 					};
 				}),
-			unstable_onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks }))
+			unstable_onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
+			unstable_actions: {
+				add: (action, definition) => whileInstalled(() => actions.add(action, definition)),
+				wrap: (action, wrapper) => whileInstalled(() => actions.wrap(action, wrapper)),
+				bindKey: (key, ...bindings) =>
+					whileInstalled(() =>
+						actions.bindKey(
+							name,
+							key,
+							bindings.map(binding => (typeof binding === "string" ? { action: binding } : binding))
+						)
+					),
+				bindGesture: (gesture, action) => whileInstalled(() => actions.bindGesture(name, gesture, action)),
+				can: (action, payload) => actions.can(action, payload),
+				run: (action, payload) => actions.run(action, payload)
+			}
 		};
 	}
 }

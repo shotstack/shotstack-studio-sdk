@@ -6,6 +6,7 @@
  * After dispose() nothing the class set up may reach the edit: neither the
  * document key listeners nor a paste that was still reading the clipboard.
  */
+import { Actions } from "@core/actions";
 import { readSvgFromClipboardItems } from "@core/clipboard/svg-clipboard";
 import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
 import { Controls } from "@core/inputs/controls";
@@ -26,6 +27,7 @@ const mockReadText = jest.mocked(readSystemClipboardText);
 
 function makeEdit() {
 	return {
+		actions: new Actions(),
 		playbackTime: 0,
 		getSelectedClipInfo: jest.fn().mockReturnValue(null),
 		seek: jest.fn(),
