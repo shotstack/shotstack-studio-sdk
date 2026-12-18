@@ -22,6 +22,12 @@ import { RichTextToolbar } from "@core/ui/rich-text-toolbar";
 
 function createMockEdit(asset: Record<string, unknown>) {
 	const clip = { id: "clip-1", start: 0, length: 5, asset };
+	// A drag's preview, which reaches the clip without an edit or a history entry
+	const transaction = {
+		update: jest.fn().mockImplementation((_clipId: string, updates: object) => Boolean(Object.assign(clip, updates))),
+		commit: jest.fn(),
+		cancel: jest.fn()
+	};
 	return {
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getClip: jest.fn().mockReturnValue(clip),
@@ -33,9 +39,8 @@ function createMockEdit(asset: Record<string, unknown>) {
 			getClipBinding: jest.fn(() => null)
 		})),
 		updateClip: jest.fn(),
-		updateClipInDocument: jest.fn(),
-		resolveClip: jest.fn(),
-		commitClipUpdate: jest.fn(),
+		transaction,
+		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
 		getInternalEvents: jest.fn(() => ({ on: jest.fn(), off: jest.fn() })),
@@ -183,7 +188,7 @@ describe("RichTextToolbar stroke", () => {
 		width.value = "8";
 		width.dispatchEvent(new Event("input"));
 
-		const [clipId, { asset: live }] = edit.updateClipInDocument.mock.calls[0];
+		const [clipId, { asset: live }] = edit.transaction.update.mock.calls[0];
 		expect(clipId).toBe("clip-1");
 		expect(live.stroke).toEqual({ ...fontStroke, width: 8 });
 		expect(live.font.stroke).toBeUndefined();
@@ -191,35 +196,26 @@ describe("RichTextToolbar stroke", () => {
 
 		width.dispatchEvent(new Event("change"));
 
-		expect(edit.commitClipUpdate).toHaveBeenCalledTimes(1);
-		const [id, initial, final] = edit.commitClipUpdate.mock.calls[0];
-		expect(id).toBe("clip-1");
-		expect(initial.asset.font.stroke).toEqual(fontStroke);
-		expect(final.asset.stroke).toEqual({ ...fontStroke, width: 8 });
-		expect(final.asset.font).not.toHaveProperty("stroke");
+		expect(edit.transaction.commit).toHaveBeenCalledTimes(1);
+		const { asset } = edit.getDocumentClip();
+		expect(asset.stroke).toEqual({ ...fontStroke, width: 8 });
+		expect(asset.font.stroke).toBeUndefined();
 	});
 
-	it("moves the font stroke to the asset in the history entry of a drag that leaves the stroke alone", () => {
+	it("keeps both strokes as they were through a drag that leaves the stroke alone", () => {
 		const { edit } = setup(true);
 		const padding = container.querySelector("[data-padding-top-slider]") as HTMLInputElement;
 
 		padding.dispatchEvent(new Event("pointerdown"));
 		padding.value = "10";
 		padding.dispatchEvent(new Event("input"));
-
-		// commitClipUpdate only records history, so the document keeps font.stroke until the entry is redone.
-		const live = edit.updateClipInDocument.mock.calls[0][1].asset;
-		expect(live.padding.top).toBe(10);
-		expect(live.font.stroke).toEqual(fontStroke);
-
 		padding.dispatchEvent(new Event("change"));
 
-		expect(edit.commitClipUpdate).toHaveBeenCalledTimes(1);
-		const [, initial, final] = edit.commitClipUpdate.mock.calls[0];
-		expect(initial.asset.font.stroke).toEqual(fontStroke);
-		expect(final.asset.padding.top).toBe(10);
-		expect(final.asset.stroke).toEqual(fontStroke);
-		expect(final.asset.font).not.toHaveProperty("stroke");
+		expect(edit.transaction.commit).toHaveBeenCalledTimes(1);
+		const { asset } = edit.getDocumentClip();
+		expect(asset.padding.top).toBe(10);
+		expect(asset.font.stroke).toEqual(fontStroke);
+		expect(asset.stroke).toEqual(assetStroke);
 		expect(edit.updateClip).not.toHaveBeenCalled();
 	});
 });

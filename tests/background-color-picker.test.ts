@@ -367,6 +367,22 @@ describe("BackgroundColorPicker", () => {
 			picker.dispose();
 		});
 
+		it("ends the checkbox session on change, since a clicked checkbox may never take focus", () => {
+			const { picker, parent } = mountPicker();
+			const calls: string[] = [];
+			picker.onChange(controlId => calls.push(`change:${controlId}`));
+			picker.onDragEnd(controlId => calls.push(`end:${controlId}`));
+
+			const checkbox = getCheckbox(parent);
+			checkbox.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			checkbox.checked = !checkbox.checked;
+			checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+
+			expect([calls, picker.isDragging()]).toEqual([["change:background-checkbox", "end:background-checkbox"], false]);
+
+			picker.dispose();
+		});
+
 		it("does not fire duplicate onDragStart when already dragging", () => {
 			const { picker, parent } = mountPicker();
 			const dragStart = jest.fn();

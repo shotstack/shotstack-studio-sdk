@@ -47,6 +47,16 @@ function createEdit(tracks: TestClip[][]) {
 	const levels = new Map<string, ReadonlyMap<string, number>>();
 	let settled: Promise<void> = Promise.resolve();
 	const clipAt = (t: number, c: number) => tracks[t]?.[c] ?? null;
+	// A drag's preview, which reaches the clip without an edit or a history entry
+	const transaction = {
+		update: jest.fn((clipId: string, updates: Record<string, unknown>) => {
+			const clip = tracks.flat().find(({ id }) => id === clipId);
+			if (clip) Object.assign(clip, structuredClone(updates));
+			return Boolean(clip);
+		}),
+		commit: jest.fn(),
+		cancel: jest.fn()
+	};
 
 	const edit = {
 		getClipId: jest.fn((t: number, c: number) => clipAt(t, c)?.id ?? null),
@@ -63,12 +73,8 @@ function createEdit(tracks: TestClip[][]) {
 				return { status: "success" };
 			})
 		),
-		updateClipInDocument: jest.fn((clipId: string, updates: Record<string, unknown>) => {
-			const clip = tracks.flat().find(({ id }) => id === clipId);
-			if (clip) Object.assign(clip, structuredClone(updates));
-		}),
-		resolveClip: jest.fn(),
-		commitClipUpdate: jest.fn(),
+		transaction,
+		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
 		playbackTime: 0,
@@ -172,19 +178,16 @@ describe("MediaToolbar on a ducked clip", () => {
 		});
 
 		it("commits a slider drag with the volume and the Auto level as one undo entry", () => {
-			const { edit, toolbar, q } = mount(createTracks({ duck: { under: ["alias://voice"], volume: 0.3 } }));
+			const { edit, toolbar, q, music } = mount(createTracks({ duck: { under: ["alias://voice"], volume: 0.3 } }));
 			drag(q<HTMLInputElement>("[data-volume-slider]"), ["40", "20", "10"]);
 
-			// Ticks preview the volume only; the level changes with the commit.
-			expect(edit.updateClipInDocument.mock.calls[2][1]["asset"]).toEqual(
-				expect.objectContaining({ volume: 0.1, duck: { under: ["alias://voice"], volume: 0.3 } })
-			);
-			expect(edit.updateClip).not.toHaveBeenCalled();
-			expect(edit.commitClipUpdate).toHaveBeenCalledTimes(1);
-			const [, initial, final] = edit.commitClipUpdate.mock.calls[0];
-			expect(initial.asset).toEqual(expect.objectContaining({ volume: 0.8, duck: { under: ["alias://voice"], volume: 0.3 } }));
-			expect(final.asset.volume).toBe(0.1);
-			expect(final.asset.duck.volume).toBeUndefined();
+			// Ticks preview the volume only; the level changes with the commit, in the same transaction.
+			const { update, commit } = edit.transaction;
+			expect(update.mock.calls[2][1]["asset"]).toEqual(expect.objectContaining({ volume: 0.1, duck: { under: ["alias://voice"], volume: 0.3 } }));
+			expect([update.mock.calls.length, commit.mock.calls.length, edit.updateClip.mock.calls.length]).toEqual([4, 1, 0]);
+			expect(update.mock.invocationCallOrder[3]).toBeLessThan(commit.mock.invocationCallOrder[0]);
+			expect(music().asset["volume"]).toBe(0.1);
+			expect(music().asset["duck"]).toEqual({ under: ["alias://voice"] });
 			toolbar.dispose();
 		});
 
@@ -362,8 +365,7 @@ describe("MediaToolbar Duck control", () => {
 		await oneEntry("drag the level", () => drag(q<HTMLInputElement>("[data-duck-volume]"), ["10", "20", "30"]));
 		await oneEntry("auto", () => q('[data-duck-level-option="auto"]').click());
 		await oneEntry("switch off", () => q("[data-duck-toggle]").click());
-		expect(edit.updateClipInDocument).not.toHaveBeenCalled();
-		expect(edit.commitClipUpdate).not.toHaveBeenCalled();
+		expect(edit.beginTransaction).not.toHaveBeenCalled();
 		toolbar.dispose();
 	});
 

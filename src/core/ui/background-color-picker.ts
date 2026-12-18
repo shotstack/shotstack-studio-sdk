@@ -29,6 +29,8 @@ export class BackgroundColorPicker {
 		this.enabled = this.enableCheckbox?.checked ?? false;
 		this.updateControlsState();
 		this.emitColorChange("background-checkbox");
+		// Safari and Firefox on macOS never focus a clicked checkbox, so its blur can't be relied on to end the session
+		this.handleEnableInteractionEnd();
 	};
 
 	private handleEnableInteractionStart = (): void => {

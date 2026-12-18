@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 /* eslint-disable import/first */
+import type { Edit } from "../src/core/edit-session";
 import { DragStateManager } from "../src/core/ui/drag-state-manager";
 
 // Polyfill clone for older Node versions
@@ -10,30 +11,34 @@ const clone = <T>(obj: T): T => JSON.parse(JSON.stringify(obj));
 /**
  * Regression tests for two-phase drag pattern.
  *
- * Background:
- * After refactoring rich-text-toolbar.ts to remove the updateAssetPropertyLive abstraction,
- * all controls (background color, spacing, border, padding, shadow) now explicitly follow
- * the two-phase drag pattern:
+ * Every control (background color, spacing, border, padding, shadow, sliders) drags through
+ * a session that owns a transaction:
  *
- * 1. During drag: updateClipInDocument() + resolveClip() for live preview (no command)
- * 2. On dragEnd: commitClipUpdate() to add single command to history (only history, no execution)
+ * 1. During drag: transaction.update() previews on the document (no command)
+ * 2. On dragEnd: transaction.commit() settles the drag as a single history entry
  *
- * Critical bug that was fixed:
- * Background color picker's onChange fired AFTER dragEnd due to native color picker timing.
- * The code was only calling commitClipUpdate() without updating the document first,
- * so the canvas never showed the final color. The fix adds updateClipInDocument() + resolveClip()
- * before commitClipUpdate() in the "after dragEnd" branch.
+ * Native color pickers can fire their last change after dragEnd. That change finds no
+ * session, so the toolbar applies it as its own command.
  *
  * These tests ensure:
- * - Document is updated before commitClipUpdate() is called
- * - Canvas receives updates via resolveClip()
- * - Undo history has correct initial and final states
- * - Only one command is created per drag operation
+ * - Previews reach the session's clip through its transaction
+ * - Only one commit per drag operation
+ * - A change outside a drag reaches no transaction
  */
+
+type FakeTransaction = { update: jest.Mock; commit: jest.Mock; cancel: jest.Mock };
 
 // Mock EditSession
 class MockEditSession {
 	document: any;
+
+	transactions: FakeTransaction[] = [];
+
+	beginTransaction = jest.fn(() => {
+		const transaction = { update: jest.fn(() => true), commit: jest.fn(), cancel: jest.fn() };
+		this.transactions.push(transaction);
+		return transaction;
+	});
 
 	updateClipInDocument = jest.fn();
 
@@ -62,47 +67,58 @@ class MockEditSession {
 	}
 }
 
+const commits = (edit: MockEditSession) => edit.transactions.map(({ commit }) => commit.mock.calls.length);
+
 describe("DragStateManager", () => {
+	let edit: MockEditSession;
 	let manager: DragStateManager;
 
 	beforeEach(() => {
-		manager = new DragStateManager();
+		edit = new MockEditSession();
+		manager = new DragStateManager(edit as unknown as Edit);
 	});
 
 	it("should create and retrieve drag sessions per control", () => {
-		const mockState = {
-			asset: { type: "rich-text" as const, text: "Test" }
-		} as any;
-
-		manager.start("background-opacity", "clip-123", mockState);
+		manager.start("background-opacity", "clip-123");
 
 		const session = manager.get("background-opacity");
-		expect(session).toBeTruthy();
 		expect(session?.clipId).toBe("clip-123");
-		expect(session?.initialState).toEqual(mockState);
+		expect(session?.transaction).toBe(edit.transactions[0]);
 	});
 
 	it("should handle multiple simultaneous drags", () => {
-		const state1 = { asset: { type: "rich-text" as const, text: "Test1" } } as any;
-		const state2 = { asset: { type: "rich-text" as const, text: "Test2" } } as any;
+		manager.start("background-checkbox", "clip-1");
+		manager.start("background-opacity", "clip-1");
 
-		manager.start("background-checkbox", "clip-1", state1);
-		manager.start("background-opacity", "clip-1", state2);
-
-		expect(manager.get("background-checkbox")).toBeTruthy();
-		expect(manager.get("background-opacity")).toBeTruthy();
-		expect((manager.get("background-checkbox")?.initialState.asset as any).text).toBe("Test1");
-		expect((manager.get("background-opacity")?.initialState.asset as any).text).toBe("Test2");
+		expect(manager.get("background-checkbox")?.transaction).toBe(edit.transactions[0]);
+		expect(manager.get("background-opacity")?.transaction).toBe(edit.transactions[1]);
 	});
 
-	it("should end drag session and return it", () => {
-		const mockState = { asset: { type: "rich-text" as const, text: "Test" } } as any;
+	it("should preview through the session's transaction on the session's clip", () => {
+		manager.start("background-opacity", "clip-1");
 
-		manager.start("animation-duration", "clip-456", mockState);
+		expect(manager.update("background-opacity", { opacity: 0.5 })).toBe(true);
+		expect(edit.transactions[0].update).toHaveBeenCalledWith("clip-1", { opacity: 0.5 });
+	});
+
+	it("should report a preview the transaction refuses", () => {
+		manager.start("background-opacity", "clip-1");
+		edit.transactions[0].update.mockReturnValue(false);
+
+		expect(manager.update("background-opacity", { opacity: 0.5 })).toBe(false);
+	});
+
+	it("should preview nothing for a control with no session", () => {
+		expect(manager.update("background-opacity", { opacity: 0.5 })).toBe(false);
+		expect(edit.beginTransaction).not.toHaveBeenCalled();
+	});
+
+	it("should end drag session, commit it and return it", () => {
+		manager.start("animation-duration", "clip-456");
 		const session = manager.end("animation-duration");
 
-		expect(session).toBeTruthy();
 		expect(session?.clipId).toBe("clip-456");
+		expect(commits(edit)).toEqual([1]);
 		expect(manager.get("animation-duration")).toBeNull();
 	});
 
@@ -111,38 +127,51 @@ describe("DragStateManager", () => {
 		expect(session).toBeNull();
 	});
 
-	it("should clear sessions for specific clip", () => {
-		const state = { asset: { type: "rich-text" as const, text: "Test" } } as any;
+	it("should commit a session the control still has open before starting another", () => {
+		manager.start("fill", "clip-1");
+		manager.start("fill", "clip-1");
 
-		manager.start("background-opacity", "clip-1", state);
-		manager.start("spacing-panel", "clip-1", state);
-		manager.start("style-panel", "clip-2", state);
+		expect(commits(edit)).toEqual([1, 0]);
+		expect(manager.get("fill")?.transaction).toBe(edit.transactions[1]);
+	});
+
+	it("should abandon a session without settling its transaction", () => {
+		manager.start("corner", "clip-1");
+		const session = manager.abandon("corner");
+
+		expect(session?.transaction).toBe(edit.transactions[0]);
+		expect([edit.transactions[0].commit, edit.transactions[0].cancel].map(fn => fn.mock.calls.length)).toEqual([0, 0]);
+		expect(manager.isDragging("corner")).toBe(false);
+	});
+
+	it("should clear and commit sessions for specific clip", () => {
+		manager.start("background-opacity", "clip-1");
+		manager.start("spacing-panel", "clip-1");
+		manager.start("style-panel", "clip-2");
 
 		manager.clear("clip-1");
 
 		expect(manager.get("background-opacity")).toBeNull();
 		expect(manager.get("spacing-panel")).toBeNull();
 		expect(manager.get("style-panel")).toBeTruthy(); // Different clip, still active
+		expect(commits(edit)).toEqual([1, 1, 0]);
 	});
 
-	it("should clear all sessions when no clipId provided", () => {
-		const state = { asset: { type: "rich-text" as const, text: "Test" } } as any;
-
-		manager.start("background-opacity", "clip-1", state);
-		manager.start("style-panel", "clip-2", state);
+	it("should clear and commit all sessions when no clipId provided", () => {
+		manager.start("background-opacity", "clip-1");
+		manager.start("style-panel", "clip-2");
 
 		manager.clear();
 
 		expect(manager.get("background-opacity")).toBeNull();
 		expect(manager.get("style-panel")).toBeNull();
+		expect(commits(edit)).toEqual([1, 1]);
 	});
 
 	it("should correctly report dragging state", () => {
-		const state = { asset: { type: "rich-text" as const, text: "Test" } } as any;
-
 		expect(manager.isDragging("background-color")).toBe(false);
 
-		manager.start("background-color", "clip-1", state);
+		manager.start("background-color", "clip-1");
 		expect(manager.isDragging("background-color")).toBe(true);
 
 		manager.end("background-color");
@@ -150,14 +179,12 @@ describe("DragStateManager", () => {
 	});
 
 	it("should handle checkbox → opacity rapid sequence (browser timing fix)", () => {
-		const state = { asset: { type: "rich-text" as const, text: "Test" } } as any;
-
 		// 1. User clicks checkbox → drag starts
-		manager.start("background-checkbox", "clip-1", state);
+		manager.start("background-checkbox", "clip-1");
 		expect(manager.isDragging("background-checkbox")).toBe(true);
 
 		// 2. User immediately drags opacity (before checkbox blur)
-		manager.start("background-opacity", "clip-1", state);
+		manager.start("background-opacity", "clip-1");
 		expect(manager.isDragging("background-opacity")).toBe(true);
 
 		// 3. Checkbox blur fires late and ends its session
@@ -166,88 +193,38 @@ describe("DragStateManager", () => {
 		// 4. Opacity should still be dragging (not affected by checkbox blur)
 		expect(manager.isDragging("background-opacity")).toBe(true);
 		expect(manager.isDragging("background-checkbox")).toBe(false);
-	});
-
-	it("should deep clone initialState to prevent mutations", () => {
-		const mockState = {
-			asset: { type: "rich-text" as const, text: "Test", background: { color: "#fff", opacity: 1 } }
-		} as any;
-
-		manager.start("background-opacity", "clip-1", mockState);
-
-		// Mutate original
-		mockState.asset.background.color = "#000";
-
-		// Session should have pristine copy
-		const session = manager.get("background-opacity");
-		expect((session?.initialState.asset as any).background.color).toBe("#fff");
+		expect(commits(edit)).toEqual([1, 0]);
 	});
 });
 
 describe("Two-phase drag pattern", () => {
 	let mockEdit: MockEditSession;
+	let manager: DragStateManager;
 
 	beforeEach(() => {
 		mockEdit = new MockEditSession();
+		manager = new DragStateManager(mockEdit as unknown as Edit);
 		jest.clearAllMocks();
 	});
 
 	describe("Background color picker", () => {
-		it("should update document before adding to history (after dragEnd fix)", () => {
-			// Simulate: user selects color in picker, closes picker, onChange fires
-			const initialState = {
-				asset: {
-					type: "rich-text" as const,
-					text: "Test",
-					background: { color: "#FFFFFF", opacity: 1, borderRadius: 0 }
-				}
+		it("should leave a change that lands after dragEnd to the command path", () => {
+			const asset = {
+				type: "rich-text" as const,
+				text: "Test",
+				background: { color: "#FFFFFF", opacity: 1, borderRadius: 0 }
 			};
 
-			const finalColor = "#af6e6e";
-			const finalOpacity = 0.5;
+			manager.start("background-color", "clip-0-0");
+			manager.update("background-color", { asset: { ...asset, background: { ...asset.background, color: "#aa0000" } } });
+			manager.end("background-color");
 
-			// CRITICAL: Document must be updated BEFORE commitClipUpdate
-			// This is what was missing and caused the bug
+			// Simulate: the picker closes, then its last onChange fires
+			const late = manager.update("background-color", { asset: { ...asset, background: { ...asset.background, color: "#af6e6e" } } });
 
-			// Step 1: Update document (simulating the fix)
-			const updatedAsset = {
-				...initialState.asset,
-				background: { color: finalColor, opacity: finalOpacity, borderRadius: 0 }
-			};
-			mockEdit.updateClipInDocument("clip-0-0", { asset: updatedAsset });
-			mockEdit.resolveClip("clip-0-0");
-
-			// Step 2: Add to history
-			const finalClip = clone(initialState);
-			if (finalClip.asset && finalClip.asset.type === "rich-text") {
-				finalClip.asset.background = { color: finalColor, opacity: finalOpacity, borderRadius: 0 };
-			}
-			mockEdit.commitClipUpdate("clip-0-0", initialState, finalClip);
-
-			// Verify: Document was updated BEFORE history
-			const calls = [
-				...mockEdit.updateClipInDocument.mock.calls.map(c => ({ type: "updateDoc", args: c })),
-				...mockEdit.resolveClip.mock.calls.map(c => ({ type: "resolve", args: c })),
-				...mockEdit.commitClipUpdate.mock.calls.map(c => ({ type: "commit", args: c }))
-			];
-
-			// Order matters: updateDoc → resolve → commit
-			expect(calls[0].type).toBe("updateDoc");
-			expect(calls[1].type).toBe("resolve");
-			expect(calls[2].type).toBe("commit");
-
-			// Verify document was updated with final values
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledWith("clip-0-0", {
-				asset: expect.objectContaining({
-					background: { color: finalColor, opacity: finalOpacity, borderRadius: 0 }
-				})
-			});
-
-			// Verify canvas was updated
-			expect(mockEdit.resolveClip).toHaveBeenCalledWith("clip-0-0");
-
-			// Verify history has correct states
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledWith("clip-0-0", initialState, finalClip);
+			expect(late).toBe(false);
+			expect(mockEdit.transactions[0].update).toHaveBeenCalledTimes(1);
+			expect(commits(mockEdit)).toEqual([1]);
 		});
 
 		it("should update document during drag for live preview", () => {
@@ -259,120 +236,98 @@ describe("Two-phase drag pattern", () => {
 				background: { color: "#FFFFFF", opacity: 1, borderRadius: 0 }
 			};
 
-			// During drag: update document only (no command)
+			// During drag: preview through the transaction (no command)
 			const updatedAsset = {
 				...asset,
 				background: { ...asset.background, opacity: 0.5 }
 			};
-			mockEdit.updateClipInDocument(clipId, { asset: updatedAsset });
-			mockEdit.resolveClip(clipId);
+			manager.start("background-opacity", clipId);
+			manager.update("background-opacity", { asset: updatedAsset });
 
 			// Verify: Document updated for live preview
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledTimes(1);
-			expect(mockEdit.resolveClip).toHaveBeenCalledTimes(1);
+			expect(mockEdit.transactions[0].update).toHaveBeenCalledWith(clipId, { asset: updatedAsset });
 
 			// Verify: No command created during drag
-			expect(mockEdit.commitClipUpdate).not.toHaveBeenCalled();
+			expect(commits(mockEdit)).toEqual([0]);
 		});
 
 		it("should create exactly one undo entry per drag operation", () => {
 			// Simulate complete drag: start → multiple changes → end
 			const clipId = "clip-0-0";
-			const initialState = {
-				asset: {
-					type: "rich-text" as const,
-					text: "Test",
-					background: { color: "#FFFFFF", opacity: 1, borderRadius: 0 }
-				}
+			const asset = {
+				type: "rich-text" as const,
+				text: "Test",
+				background: { color: "#FFFFFF", opacity: 1, borderRadius: 0 }
 			};
 
 			// During drag: 5 opacity changes (live updates, no commands)
+			manager.start("background-opacity", clipId);
 			[0.2, 0.4, 0.6, 0.8, 1.0].forEach(opacity => {
-				const updatedAsset = {
-					...initialState.asset,
-					background: { ...initialState.asset.background, opacity }
-				};
-				mockEdit.updateClipInDocument(clipId, { asset: updatedAsset });
-				mockEdit.resolveClip(clipId);
+				manager.update("background-opacity", { asset: { ...asset, background: { ...asset.background, opacity } } });
 			});
 
 			// On dragEnd: commit once
-			const finalClip = clone(initialState);
-			if (finalClip.asset && finalClip.asset.type === "rich-text") {
-				finalClip.asset.background = { color: "#FFFFFF", opacity: 1.0, borderRadius: 0 };
-			}
-			mockEdit.commitClipUpdate(clipId, initialState, finalClip);
+			manager.end("background-opacity");
 
 			// Verify: Multiple live updates
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledTimes(5);
-			expect(mockEdit.resolveClip).toHaveBeenCalledTimes(5);
+			expect(mockEdit.transactions[0].update).toHaveBeenCalledTimes(5);
 
 			// Verify: Exactly ONE command created
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
+			expect(commits(mockEdit)).toEqual([1]);
 		});
 	});
 
 	describe("Spacing panel (letter spacing, line height)", () => {
 		it("should update document during drag and commit on dragEnd", () => {
 			const clipId = "clip-0-0";
-			const initialState = {
-				asset: {
-					type: "rich-text" as const,
-					text: "Test",
-					style: { letterSpacing: 0, lineHeight: 1.2 }
-				}
+			const asset = {
+				type: "rich-text" as const,
+				text: "Test",
+				style: { letterSpacing: 0, lineHeight: 1.2 }
 			};
 
 			// During drag: live updates
-			const updatedAsset = {
-				...initialState.asset,
-				style: { ...initialState.asset.style, letterSpacing: 5 }
-			};
-			mockEdit.updateClipInDocument(clipId, { asset: updatedAsset });
-			mockEdit.resolveClip(clipId);
+			manager.start("spacing-panel", clipId);
+			[5, 10].forEach(letterSpacing => {
+				manager.update("spacing-panel", { asset: { ...asset, style: { ...asset.style, letterSpacing } } });
+			});
+			expect(commits(mockEdit)).toEqual([0]);
 
-			// On dragEnd: update document first, then commit
-			const finalAsset = {
-				...initialState.asset,
-				style: { letterSpacing: 10, lineHeight: 1.2 }
-			};
-			const finalClip = clone(initialState);
-			if (finalClip.asset && finalClip.asset.type === "rich-text") {
-				finalClip.asset.style = finalAsset.style;
-			}
-
-			mockEdit.commitClipUpdate(clipId, initialState, finalClip);
+			// On dragEnd: commit what the drag left
+			manager.end("spacing-panel");
 
 			// Verify pattern
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalled();
-			expect(mockEdit.resolveClip).toHaveBeenCalled();
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
+			expect(mockEdit.transactions[0].update.mock.calls.map(([id, { asset: a }]) => [id, a.style.letterSpacing])).toEqual([
+				[clipId, 5],
+				[clipId, 10]
+			]);
+			expect(commits(mockEdit)).toEqual([1]);
 		});
 	});
 
 	describe("Style panel (border, padding, shadow)", () => {
 		it("should update border during drag and commit on dragEnd", () => {
 			const clipId = "clip-0-0";
-			const initialState = {
-				asset: {
-					type: "rich-text" as const,
-					text: "Test",
-					border: { width: 1, color: "#000000", opacity: 1, radius: 0 }
-				}
+			const asset = {
+				type: "rich-text" as const,
+				text: "Test",
+				border: { width: 1, color: "#000000", opacity: 1, radius: 0 }
 			};
 
 			// During drag: live update
 			const updatedAsset = {
-				...initialState.asset,
+				...asset,
 				border: { width: 5, color: "#000000", opacity: 1, radius: 0 }
 			};
-			mockEdit.updateClipInDocument(clipId, { asset: updatedAsset });
-			mockEdit.resolveClip(clipId);
+			manager.start("style-panel", clipId);
+			manager.update("style-panel", { asset: updatedAsset });
 
 			// Verify live update (no command)
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalled();
-			expect(mockEdit.resolveClip).toHaveBeenCalled();
-			expect(mockEdit.commitClipUpdate).not.toHaveBeenCalled();
+			expect(mockEdit.transactions[0].update).toHaveBeenCalledWith(clipId, { asset: updatedAsset });
+			expect(commits(mockEdit)).toEqual([0]);
+
+			manager.end("style-panel");
+			expect(commits(mockEdit)).toEqual([1]);
 		});
 
 		it("should update padding during drag", () => {
@@ -384,15 +339,13 @@ describe("Two-phase drag pattern", () => {
 			};
 
 			// During drag: live update
-			const updatedAsset = { ...asset, padding: 20 };
-			mockEdit.updateClipInDocument(clipId, { asset: updatedAsset });
-			mockEdit.resolveClip(clipId);
+			manager.start("style-panel", clipId);
+			manager.update("style-panel", { asset: { ...asset, padding: 20 } });
 
 			// Verify
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledWith(clipId, {
+			expect(mockEdit.transactions[0].update).toHaveBeenCalledWith(clipId, {
 				asset: expect.objectContaining({ padding: 20 })
 			});
-			expect(mockEdit.resolveClip).toHaveBeenCalled();
 		});
 
 		it("should update shadow during drag", () => {
@@ -405,15 +358,13 @@ describe("Two-phase drag pattern", () => {
 
 			// During drag: live update
 			const updatedShadow = { offsetX: 5, offsetY: 5, blur: 10, color: "#000000", opacity: 0.5 };
-			const updatedAsset = { ...asset, shadow: updatedShadow };
-			mockEdit.updateClipInDocument(clipId, { asset: updatedAsset });
-			mockEdit.resolveClip(clipId);
+			manager.start("style-panel", clipId);
+			manager.update("style-panel", { asset: { ...asset, shadow: updatedShadow } });
 
 			// Verify
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledWith(clipId, {
+			expect(mockEdit.transactions[0].update).toHaveBeenCalledWith(clipId, {
 				asset: expect.objectContaining({ shadow: updatedShadow })
 			});
-			expect(mockEdit.resolveClip).toHaveBeenCalled();
 		});
 	});
 
@@ -448,31 +399,19 @@ describe("Two-phase drag pattern", () => {
 		});
 	});
 
-	describe("Opacity slider initial change issue (TODO)", () => {
-		it("should update document on initial opacity change before drag detection", () => {
-			// TODO: This test documents the known issue where onChange fires before onDragStart
+	describe("Opacity slider change before the drag starts", () => {
+		it("should leave an opacity change that lands before its session to the command path", () => {
 			// When opacity slider is first clicked, onChange might fire before drag is detected
-
-			const clipId = "clip-0-0";
 			const asset = {
 				type: "rich-text" as const,
 				text: "Test",
 				background: { color: "#FFFFFF", opacity: 1, borderRadius: 0 }
 			};
 
-			// Simulate: user clicks opacity slider, onChange fires before isDragging = true
-			// This should still update the document (not just create a command)
-			const updatedAsset = {
-				...asset,
-				background: { ...asset.background, opacity: 0.5 }
-			};
+			const previewed = manager.update("background-opacity", { asset: { ...asset, background: { ...asset.background, opacity: 0.5 } } });
 
-			// Even if isDragging = false, we should update document for immediate feedback
-			mockEdit.updateClipInDocument(clipId, { asset: updatedAsset });
-			mockEdit.resolveClip(clipId);
-
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalled();
-			expect(mockEdit.resolveClip).toHaveBeenCalled();
+			expect(previewed).toBe(false);
+			expect(mockEdit.beginTransaction).not.toHaveBeenCalled();
 		});
 	});
 });
