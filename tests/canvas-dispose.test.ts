@@ -6,6 +6,7 @@
  * context underneath it is a stand-in, because jsdom has none.
  */
 
+import { Areas } from "@core/areas";
 import "./helpers/text-encoding";
 import type { CanvasGesture } from "@canvas/canvas-gestures";
 import { Canvas } from "@canvas/shotstack-canvas";
@@ -60,6 +61,7 @@ const makeClip = (index: number): { getContainer: () => pixi.Container } => {
 const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}): Edit => {
 	const events = { on: () => {}, off: () => {}, emit };
 	return {
+		areas: new Areas(),
 		editorState: new EditorStateStore(),
 		setCanvas: () => {},
 		size: { width: 1280, height: 720 },
@@ -158,6 +160,32 @@ describe("Canvas dispose", () => {
 		afterEach(() => {
 			window.matchMedia = realMatchMedia;
 			pointerListeners.clear();
+		});
+
+		it("tells the editor state its tier as it changes, and no tier once disposed", async () => {
+			let coarse = true;
+			window.matchMedia = ((media: string) => ({
+				media,
+				get matches() {
+					return coarse && media === "(pointer: coarse)";
+				},
+				addEventListener: (_: string, listener: unknown) => pointerListeners.add(listener),
+				removeEventListener: (_: string, listener: unknown) => pointerListeners.delete(listener)
+			})) as unknown as typeof window.matchMedia;
+			const root = document.querySelector<HTMLElement>("[data-shotstack-studio]") as HTMLElement;
+			root.getBoundingClientRect = () => ({ width: 800, height: 600 }) as DOMRect;
+			const edit = makeEdit(0);
+			const canvas = new Canvas(edit);
+			await canvas.load();
+			canvas.application.stop();
+			const loaded = edit.editorState.get().tier;
+
+			coarse = false;
+			pointerListeners.forEach(listener => (listener as () => void)());
+			const changed = edit.editorState.get().tier;
+			canvas.dispose();
+
+			expect([loaded, changed, edit.editorState.get().tier]).toEqual(["compact", "desktop", null]);
 		});
 
 		it("keeps one live observer when it is loaded again", async () => {

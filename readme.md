@@ -566,7 +566,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the properties panel's tool, and whether that panel is open. None of it enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the properties panel's tool, whether that panel is open, and the canvas's layout tier. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
@@ -580,6 +580,34 @@ const follow: StudioPlugin = {
 - `get()` returns the state as it stands. It is frozen, so it can be kept.
 - `on` hears each change until the plugin is removed.
 - `selection` holds clip ids, the clip selected last at the end. The `selection.set` action selects several: the canvas and timeline show each, and the toolbars show the last.
+
+### Areas
+
+`unstable_areas` adds a plugin's buttons to the editor's areas, and removes, moves or replaces what is there. Removing the plugin undoes each change.
+
+```typescript
+const tidy: StudioPlugin = {
+  name: "acme-tidy",
+  setup({ unstable_areas: areas }) {
+    const button = { id: "tidy", label: "Tidy", icon: "<svg>…</svg>", onClick: ({ selectedClip }) => console.log(selectedClip) };
+    areas.add("canvas.assets", { ...button, tiers: ["desktop"] });
+    areas.add("timeline.actions", { ...button, tiers: ["compact", "touch-wide"] }, "split");
+    areas.remove("timeline.actions", "trim-start");
+  }
+};
+```
+
+| Area | Where | Our items, in order |
+| --- | --- | --- |
+| `canvas.assets` | The canvas's left toolbar, or its strip on a touch screen | None. Buttons from `UIController.registerButton` come first |
+| `timeline.actions` | The timeline's touch action bar | `undo`, `redo`, `play`, `time`, `paste`, `split`, `trim-start`, `trim-end`, `delete`, `more`, `tracks`, `cancel` |
+| `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
+
+- `add` and `move` put an item last, or before the item named by their last argument. A plugin's ids get its name in front, as `acme-tidy:tidy`.
+- `tiers` keeps an item to the layout tiers it names, so a replacement kept to one tier leaves ours on the others. `unstable_state` reports the tier, and the canvas and timeline carry it as `data-ss-tier` for plugin CSS.
+- Changes apply in the order plugins make them, so a change naming another plugin's item works only once that item is there.
+- Replacing one of ours is silent. When two plugins replace the same item, the later wins and the console names both.
+- `registerButton` adds to `canvas.assets`.
 
 ## API Reference
 

@@ -18,6 +18,8 @@
  *   - dispose() removes listeners and any open menu
  */
 
+import { EditorStateStore } from "@core/editor-state";
+import { Areas } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 
 if (typeof structuredClone === "undefined") {
@@ -38,6 +40,8 @@ import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
 
 function createMockEdit(canDelete = true, splitRefusal: string | null = null) {
 	return {
+		areas: new Areas(),
+		editorState: new EditorStateStore(),
 		canDeleteClip: jest.fn(() => canDelete),
 		deleteClip: jest.fn().mockResolvedValue(undefined),
 		getSplitRefusal: jest.fn(() => splitRefusal),

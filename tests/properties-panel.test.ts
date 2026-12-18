@@ -13,6 +13,7 @@ jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.a
 jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: jest.fn() }));
 jest.mock("../src/core/edit-session", () => ({}));
 
+import { Areas } from "../src/core/areas";
 import { EditorStateStore } from "../src/core/editor-state";
 import { Actions } from "../src/core/actions";
 import { addEditActions } from "../src/core/edit-actions";
@@ -232,7 +233,7 @@ describe("properties sheet", () => {
 			editorState,
 			events,
 			getInternalEvents: () => events,
-			plugins: { buttons: new Map() },
+			areas: new Areas(),
 			get size() {
 				return output;
 			},

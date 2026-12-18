@@ -70,6 +70,8 @@ if (typeof structuredClone === "undefined") {
 	global.structuredClone = (value: unknown) => JSON.parse(JSON.stringify(value));
 }
 
+import { EditorStateStore } from "../src/core/editor-state";
+import { Areas } from "../src/core/areas";
 import { AssetToolbar } from "../src/core/ui/asset-toolbar";
 import { CanvasToolbar } from "../src/core/ui/canvas-toolbar";
 import { BUILT_IN_FONTS, FONT_SIZES } from "../src/core/ui/base-toolbar";
@@ -147,6 +149,8 @@ function createMockUIController() {
 function createMockEdit(overrides: Record<string, unknown> = {}) {
 	const events = createMockEventEmitter();
 	return {
+		areas: new Areas(),
+		editorState: new EditorStateStore(),
 		getInternalEvents: jest.fn(() => events),
 		getPlayerClip: jest.fn((): MockPlayer | null => null),
 		getClip: jest.fn(() => null),
@@ -1180,7 +1184,11 @@ describe("RichTextToolbar", () => {
 
 	it("opens nothing for a cancelled animation duration gesture, and commits a drag once at its release", () => {
 		const { clipConfiguration } = setupMockClip(mockEdit, "rich-text", { animation: { preset: "fadeIn", duration: 1 } });
-		const transaction = { update: jest.fn((_clipId: string, updates: object) => Object.assign(clipConfiguration, updates)), commit: jest.fn(), cancel: jest.fn() };
+		const transaction = {
+			update: jest.fn((_clipId: string, updates: object) => Object.assign(clipConfiguration, updates)),
+			commit: jest.fn(),
+			cancel: jest.fn()
+		};
 		const beginTransaction = jest.fn(() => transaction);
 		Object.assign(mockEdit, { beginTransaction });
 		mockEdit.getDocumentClip.mockReturnValue(clipConfiguration as never);
@@ -1834,6 +1842,8 @@ describe("RichTextToolbar MergeFieldChanged", () => {
 
 		const events = createMockEventEmitter();
 		const mockEdit = {
+			areas: new Areas(),
+			editorState: new EditorStateStore(),
 			getInternalEvents: jest.fn(() => internalEvents),
 			getPlayerClip: jest.fn((): MockPlayer | null => null),
 			getClip: jest.fn(() => null),

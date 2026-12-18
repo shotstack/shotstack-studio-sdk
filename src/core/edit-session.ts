@@ -71,6 +71,7 @@ import * as pixi from "pixi.js";
 import { z } from "zod";
 
 import { Actions } from "./actions";
+import { Areas } from "./areas";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
@@ -184,7 +185,9 @@ export class Edit {
 		this.editorState.set({ playhead: seconds });
 	}
 	/** @internal */
-	public readonly plugins = new PluginHost(this, () => this.internalEvents.emit(InternalEvent.PluginButtonsChanged));
+	public readonly areas = new Areas();
+	/** @internal */
+	public readonly plugins = new PluginHost(this);
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;

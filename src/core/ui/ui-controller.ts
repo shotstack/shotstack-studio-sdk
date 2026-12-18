@@ -1,5 +1,7 @@
 import { Canvas } from "@canvas/shotstack-canvas";
+import { type AreaButton, clickPayload } from "@core/areas";
 import type { Edit } from "@core/edit-session";
+import type { EditorState } from "@core/editor-state";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { canCarryPrompt, isAiAsset, isPendingAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
@@ -13,7 +15,7 @@ import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
-import { isEditable } from "./layout-tier";
+import { isEditable, type LayoutTier } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { PropertiesPanel, type PropertiesLayout, type PropertiesTool } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
@@ -213,6 +215,8 @@ export class UIController {
 	private onKeyDownBound: (e: KeyboardEvent) => void;
 
 	private modeClickRoot: HTMLElement | null = null;
+	private stopListening: Array<() => void> = [];
+	private tier: LayoutTier | null = null;
 
 	// Button registry
 	private buttonRegistry: ToolbarButtonConfig[] = [];
@@ -310,7 +314,7 @@ export class UIController {
 		this.edit.events.on(EditEvent.SelectionCleared, this.onSelectionCleared);
 		// Subscribed before the bars mount, so the sheet is open by the time a text bar focuses its field
 		this.edit.getInternalEvents().on(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
-		this.edit.getInternalEvents().on(InternalEvent.PluginButtonsChanged, this.onPluginButtonsChanged);
+		this.stopListening = [this.edit.areas.on(this.onAreaChanged), this.edit.editorState.on(this.onEditorState)];
 	}
 
 	/**
@@ -679,7 +683,16 @@ export class UIController {
 		sections([...Object.values(TOOL_HOOKS).flat(), ...NEVER_SHOWN]).forEach(section => section.toggleAttribute("data-ss-off", !shown.has(section)));
 	}
 
-	private readonly onPluginButtonsChanged = (): void => this.buttonEvents.emit("buttons:changed");
+	private readonly onAreaChanged = (area: string): void => {
+		if (area === "canvas.assets") this.buttonEvents.emit("buttons:changed");
+	};
+
+	/** Plugin buttons can keep to some tiers. */
+	private readonly onEditorState = ({ tier }: EditorState): void => {
+		if (tier === this.tier) return;
+		this.tier = tier;
+		this.buttonEvents.emit("buttons:changed");
+	};
 
 	private syncHostButtons(): void {
 		const items = this.getButtons().map(({ id, tooltip }) => ({ name: id, label: tooltip }));
@@ -733,7 +746,8 @@ export class UIController {
 		this.edit.events.off(EditEvent.ClipSelected, this.onClipSelected);
 		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionCleared);
 		this.edit.getInternalEvents().off(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
-		this.edit.getInternalEvents().off(InternalEvent.PluginButtonsChanged, this.onPluginButtonsChanged);
+		this.stopListening.forEach(stop => stop());
+		this.stopListening = [];
 
 		// Remove keyboard listener
 		document.removeEventListener("keydown", this.onKeyDownBound);
@@ -833,7 +847,12 @@ export class UIController {
 	 * @internal
 	 */
 	getButtons(): ToolbarButtonConfig[] {
-		return [...this.buttonRegistry, ...this.edit.plugins.buttons.values()];
+		const plugins = this.edit.areas.items<AreaButton & Pick<ToolbarButtonConfig, "dividerBefore">>(
+			"canvas.assets",
+			[],
+			this.edit.editorState.get().tier
+		);
+		return [...this.buttonRegistry, ...plugins.map(({ id, icon, label, dividerBefore }) => ({ id, icon, tooltip: label, dividerBefore }))];
 	}
 
 	/**
@@ -877,11 +896,11 @@ export class UIController {
 	 * @internal Called by AssetToolbar when a button is clicked.
 	 */
 	emitButtonClick(buttonId: string): void {
-		const payload: ButtonClickPayload = {
-			position: this.edit.playbackTime, // playbackTime is in seconds
-			selectedClip: this.edit.getSelectedClipInfo()
-		};
-		this.edit.plugins.buttons.get(buttonId)?.onClick(payload);
+		const payload = clickPayload(this.edit.playbackTime, this.edit.getSelectedClipInfo());
+		this.edit.areas
+			.items<AreaButton>("canvas.assets", [])
+			.find(({ id }) => id === buttonId)
+			?.onClick(payload);
 		this.buttonEvents.emit(`button:${buttonId}`, payload);
 	}
 

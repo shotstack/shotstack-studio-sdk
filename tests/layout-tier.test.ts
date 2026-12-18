@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { Areas } from "../src/core/areas";
 import { EditorStateStore } from "../src/core/editor-state";
 import { Timeline } from "../src/components/timeline/timeline";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
@@ -215,6 +216,7 @@ describe("LayoutTierObserver", () => {
 		const edit = {
 			events,
 			assetLoader: { loadTracker: events },
+			areas: new Areas(),
 			editorState: new EditorStateStore(),
 			getInternalEvents: () => events,
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),

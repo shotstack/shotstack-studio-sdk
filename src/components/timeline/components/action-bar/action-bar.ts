@@ -1,10 +1,12 @@
 import type { Player } from "@canvas/players/player";
+import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { type CommandResult, CommandSuccess } from "@core/commands/types";
 import type { ClipMove, Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { generateUuid } from "@core/shared/utils";
 import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "@core/ui/base-toolbar";
+import type { LayoutTier } from "@core/ui/layout-tier";
 
 import type { InteractionController } from "../../interaction/interaction-controller";
 import { formatTime } from "../toolbar/toolbar-component";
@@ -115,6 +117,11 @@ export class ActionBar {
 	private menuClip: Player | null = null;
 	private pasting: Promise<void> | null = null;
 	private readonly row: HTMLElement;
+	/** Ours, by the ids a plugin names them by */
+	private readonly own: Map<AreaItem, HTMLElement>;
+	private readonly pluginButtons = new WeakMap<AreaButton, HTMLButtonElement>();
+	private readonly stopListening: Array<() => void>;
+	private tier: LayoutTier | null;
 	private readonly status: HTMLElement;
 	private readonly prompt: HTMLElement;
 	private readonly cancelButton: HTMLButtonElement;
@@ -176,18 +183,31 @@ export class ActionBar {
 
 		this.row = document.createElement("div");
 		this.row.className = "ss-action-buttons";
-		this.row.append(
-			this.undoButton,
-			this.redoButton,
-			this.playButton,
-			this.timeDisplay,
-			this.pasteButton,
-			...this.clipButtons.values(),
-			this.moreButton,
-			this.tracksButton,
-			this.cancelButton
-		);
+		const own: [string, HTMLElement][] = [
+			["undo", this.undoButton],
+			["redo", this.redoButton],
+			["play", this.playButton],
+			["time", this.timeDisplay],
+			["paste", this.pasteButton],
+			...[...this.clipButtons].map(([{ name }, button]): [string, HTMLElement] => [name, button]),
+			["more", this.moreButton],
+			["tracks", this.tracksButton],
+			["cancel", this.cancelButton]
+		];
+		this.own = new Map(own.map(([id, element]) => [{ id }, element]));
+		this.tier = this.edit.editorState.get().tier;
+		this.renderRow();
 		this.element.append(this.row, this.status, this.prompt);
+		this.stopListening = [
+			this.edit.areas.on(area => {
+				if (area === "timeline.actions") this.renderRow();
+			}),
+			this.edit.editorState.on(({ tier }) => {
+				if (tier === this.tier) return;
+				this.tier = tier;
+				this.renderRow();
+			})
+		];
 		this.edit.events.on(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.on(EditEvent.EditChanged, this.schedule);
 		this.edit.events.on(EditEvent.ClipSelected, this.schedule);
@@ -246,6 +266,7 @@ export class ActionBar {
 
 	public dispose(): void {
 		this.disposed = true;
+		this.stopListening.forEach(stop => stop());
 		this.edit.events.off(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.off(EditEvent.EditChanged, this.schedule);
 		this.edit.events.off(EditEvent.ClipSelected, this.schedule);
@@ -260,6 +281,32 @@ export class ActionBar {
 		this.announceTimer = null;
 		this.status.textContent = "";
 		this.element.remove();
+	}
+
+	private renderRow(): void {
+		const items = this.edit.areas.items<AreaButton>("timeline.actions", [...this.own.keys()], this.tier);
+		const elements = items.map(item => this.own.get(item) ?? this.pluginButton(item));
+		// Re-attaching a button would drop its focus
+		if (elements.length !== this.row.children.length || elements.some((element, i) => element !== this.row.children[i]))
+			this.row.replaceChildren(...elements);
+	}
+
+	private pluginButton(item: AreaButton): HTMLButtonElement {
+		const made = this.pluginButtons.get(item);
+		if (made) return made;
+		const label = document.createElement("span");
+		label.className = "ss-action-label";
+		label.textContent = item.label;
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = "ss-toolbar-btn";
+		button.dataset["action"] = item.id;
+		button.setAttribute("aria-label", item.label);
+		button.innerHTML = item.icon;
+		button.append(label);
+		button.addEventListener("click", () => item.onClick(clickPayload(this.edit.playbackTime, this.selected())));
+		this.pluginButtons.set(item, button);
+		return button;
 	}
 
 	private readonly syncHistory = (): void => {

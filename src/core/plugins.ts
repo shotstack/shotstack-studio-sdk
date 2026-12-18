@@ -1,4 +1,5 @@
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
+import type { AreaButton, AreaChange, ButtonArea } from "./areas";
 import type { Edit } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
@@ -84,6 +85,16 @@ export interface PluginActions {
 	run<Payload = void>(name: string, payload: Payload): Promise<boolean>;
 }
 
+export interface PluginAreas {
+	/** Last, or before the item `before`. The id gets the plugin's name in front, as `name:id`. */
+	add(area: ButtonArea, item: AreaButton, before?: string): void;
+	remove(area: ButtonArea, id: string): void;
+	/** Last, or before the item `before`. */
+	move(area: ButtonArea, id: string, before?: string): void;
+	/** The new item takes the old one's id and place. */
+	replace(area: ButtonArea, id: string, item: Omit<AreaButton, "id">): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change. */
@@ -99,6 +110,7 @@ export interface PluginContext {
 	unstable_onTransaction(hooks: TransactionHooks): void;
 	readonly unstable_actions: PluginActions;
 	readonly unstable_state: PluginEditorState;
+	readonly unstable_areas: PluginAreas;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -109,16 +121,12 @@ export interface StudioPlugin<Api = void> {
 
 /** @internal */
 export class PluginHost {
-	readonly buttons = new Map<string, PluginButton>();
 	readonly transactionHooks = new Registry<InstalledHooks>();
 	private readonly installed = new Map<string, AbortController>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
 
-	constructor(
-		private readonly edit: Edit,
-		private readonly onButtonsChanged: () => void
-	) {
+	constructor(private readonly edit: Edit) {
 		this.calls = publicCalls(edit);
 	}
 
@@ -153,8 +161,8 @@ export class PluginHost {
 	}
 
 	private contextFor(name: string, signal: AbortSignal): PluginContext {
-		const { edit, buttons, onButtonsChanged, transactionHooks } = this;
-		const { actions } = edit;
+		const { edit, transactionHooks } = this;
+		const { actions, areas } = edit;
 		const whileInstalled = (register: () => () => void): void => {
 			if (!signal.aborted) signal.addEventListener("abort", register());
 		};
@@ -167,21 +175,18 @@ export class PluginHost {
 					console.error(`[${name}]`, error);
 				}
 			};
+		const change = (area: ButtonArea, areaChange: AreaChange): void => whileInstalled(() => areas.change(name, area, areaChange));
+		const button = <Item extends Omit<AreaButton, "id">>(item: Item, id: string): Item & AreaButton => ({
+			...item,
+			id,
+			onClick: logged(payload => item.onClick(payload))
+		});
 
 		return {
 			edit: this.calls,
 			signal,
 			on: (event, listener) => whileInstalled(() => edit.events.on(event, logged(listener))),
-			registerButton: button =>
-				whileInstalled(() => {
-					const id = `${name}:${button.id}`;
-					buttons.set(id, { ...button, id, onClick: logged(payload => button.onClick(payload)) });
-					onButtonsChanged();
-					return () => {
-						buttons.delete(id);
-						onButtonsChanged();
-					};
-				}),
+			registerButton: item => change("canvas.assets", { kind: "add", item: button({ ...item, label: item.tooltip }, `${name}:${item.id}`) }),
 			unstable_onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
 			unstable_actions: {
 				add: (action, definition) => whileInstalled(() => actions.add(action, definition)),
@@ -201,6 +206,12 @@ export class PluginHost {
 			unstable_state: {
 				get: () => edit.editorState.get(),
 				on: listener => whileInstalled(() => edit.editorState.on(logged(listener)))
+			},
+			unstable_areas: {
+				add: (area, item, before) => change(area, { kind: "add", item: button(item, `${name}:${item.id}`), before }),
+				remove: (area, id) => change(area, { kind: "remove", id }),
+				move: (area, id, before) => change(area, { kind: "move", id, before }),
+				replace: (area, id, item) => change(area, { kind: "replace", item: button(item, id) })
 			}
 		};
 	}

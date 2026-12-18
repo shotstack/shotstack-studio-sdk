@@ -169,6 +169,8 @@ export class Canvas {
 		// Before the first fit, which reads the tier
 		this.layoutTier?.dispose();
 		this.layoutTier = new LayoutTierObserver(root, root);
+		this.edit.editorState.set({ tier: this.layoutTier.tier });
+		this.layoutTier.subscribe(tier => this.edit.editorState.set({ tier }));
 		this.setupTouchHandling(root);
 		this.watchRoot(root);
 		this.zoomToFit();
@@ -891,6 +893,7 @@ export class Canvas {
 		this.gestures = null;
 		this.layoutTier?.dispose();
 		this.layoutTier = undefined;
+		this.edit.editorState.set({ tier: null });
 		this.rootObserver?.disconnect();
 		document.removeEventListener("focusout", this.queueRefit);
 		cancelAnimationFrame(this.refitFrame);

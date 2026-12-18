@@ -13,6 +13,7 @@ jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.a
 jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: jest.fn() }));
 jest.mock("../src/core/edit-session", () => ({}));
 
+import { Areas } from "../src/core/areas";
 import { EditorStateStore } from "../src/core/editor-state";
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { CanvasToolbar } from "../src/core/ui/canvas-toolbar";
@@ -117,7 +118,7 @@ describe("canvas strip overflow", () => {
 			events,
 			editorState: new EditorStateStore(),
 			getInternalEvents: () => events,
-			plugins: { buttons: new Map() },
+			areas: new Areas(),
 			size: { width: 1920, height: 1080 },
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",

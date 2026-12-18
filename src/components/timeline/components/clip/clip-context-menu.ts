@@ -1,3 +1,4 @@
+import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "@core/ui/base-toolbar";
 
@@ -80,7 +81,7 @@ export class ClipContextMenu {
 		menu.className = "ss-clip-context-menu";
 		menu.setAttribute("role", "menu");
 
-		const item = (action: string, label: string, icon: string, refusal: string | null, run: () => Promise<unknown>): HTMLButtonElement => {
+		const item = (action: string, label: string, svg: string, refusal: string | null, run: () => Promise<unknown>): HTMLButtonElement => {
 			const button = document.createElement("button");
 			button.type = "button";
 			button.className = "ss-clip-context-menu-item";
@@ -88,7 +89,8 @@ export class ClipContextMenu {
 			button.dataset["action"] = action;
 			button.disabled = refusal !== null;
 			if (refusal) button.title = refusal;
-			button.innerHTML = `<svg class="ss-clip-context-menu-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span class="ss-clip-context-menu-label">${label}</span>`;
+			button.innerHTML = `${svg}<span class="ss-clip-context-menu-label">${label}</span>`;
+			button.querySelector("svg")?.classList.add("ss-clip-context-menu-icon");
 			button.addEventListener("click", () => {
 				this.hide();
 				run().catch(err => {
@@ -98,16 +100,24 @@ export class ClipContextMenu {
 			return button;
 		};
 
-		const deleteBtn = item("delete", "Delete", TOOLBAR_ICONS.trash, canDelete ? null : DELETE_DISABLED_REASON, () =>
+		const icon = (paths: string): string =>
+			`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+		const deleteBtn = item("delete", "Delete", icon(TOOLBAR_ICONS.trash), canDelete ? null : DELETE_DISABLED_REASON, () =>
 			this.edit.deleteClip(trackIndex, clipIndex)
 		);
 		deleteBtn.classList.add("ss-clip-context-menu-item--danger");
 		deleteBtn.insertAdjacentHTML("beforeend", '<span class="ss-clip-context-menu-shortcut">Del</span>');
 
-		menu.append(
-			item("split", "Split", TOOLBAR_ICONS.scissors, splitRefusal, () => this.edit.splitClip(trackIndex, clipIndex, splitTime)),
-			deleteBtn
-		);
+		const own = new Map<AreaItem, HTMLButtonElement>([
+			[
+				{ id: "split" },
+				item("split", "Split", icon(TOOLBAR_ICONS.scissors), splitRefusal, () => this.edit.splitClip(trackIndex, clipIndex, splitTime))
+			],
+			[{ id: "delete" }, deleteBtn]
+		]);
+		const items = this.edit.areas.items<AreaButton>("timeline.menu", [...own.keys()], this.edit.editorState.get().tier);
+		const payload = clickPayload(splitTime, { trackIndex, clipIndex });
+		menu.append(...items.map(entry => own.get(entry) ?? item(entry.id, entry.label, entry.icon, null, async () => entry.onClick(payload))));
 		document.body.appendChild(menu);
 		this.open = { menu, trackIndex, clipIndex };
 
