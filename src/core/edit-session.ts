@@ -87,7 +87,8 @@ import type { GenerationSettingsHandler } from "./generation/generation-settings
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
-import { PluginHost, type StudioPlugin } from "./plugins";
+import { type PluginCanvasOverlay, PluginHost, type StudioPlugin } from "./plugins";
+import { Registry } from "./registry";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
 import {
 	type ClipState,
@@ -192,6 +193,8 @@ export class Edit {
 	public readonly plugins = new PluginHost(this);
 	/** @internal */
 	public readonly keyframes: EditKeyframes;
+	/** @internal */
+	public readonly canvasOverlays = new Registry<PluginCanvasOverlay>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;
@@ -2909,6 +2912,12 @@ export class Edit {
 	public setOutputSize(width: number, height: number): Promise<CommandResult> {
 		const command = new SetOutputSizeCommand(width, height);
 		return this.executeCommand(command);
+	}
+
+	/** In pixels, whether the output names its size or a resolution */
+	public getOutputSize(): { width: number; height: number } {
+		const { width, height } = this.size;
+		return { width, height };
 	}
 
 	public setOutputFps(fps: number): Promise<CommandResult> {

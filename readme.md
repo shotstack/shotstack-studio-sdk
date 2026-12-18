@@ -180,6 +180,7 @@ const clip = edit.getClip(0, 0);
 const track = edit.getTrack(0);
 const snapshot = edit.getEdit();
 const durationSeconds = edit.totalDuration;
+const { width, height } = edit.getOutputSize();
 ```
 
 When the editor leaves the page, dispose the UI, timeline, controls and canvas, then call `edit.dispose()`. It stops the edit's audio and video and removes its plugins. It goes last because disposing the UI can still save text the user has just typed.
@@ -734,6 +735,40 @@ const layout: StudioPlugin = {
 - A panel docked to a side narrows the stage from that side. On a tablet the properties panel stays open there; at the bottom it opens as a sheet.
 - A phone's panels are sheets: along the bottom while the phone is upright, and along a side while it is turned, the side the layout names or the right.
 - The canvas and the timeline stay where the host mounts them.
+
+### Canvas overlays
+
+`unstable_registerCanvasOverlay` gives a plugin its own layer on the canvas, above the frame. The layer is a PixiJS container in the edit's pixels, so a drawing keeps its place in the frame as the canvas zooms and pans. Frame captures leave it out.
+
+```typescript
+import { Graphics } from "pixi.js";
+
+const thirds: StudioPlugin = {
+  name: "acme-thirds",
+  setup({ edit, unstable_registerCanvasOverlay: registerCanvasOverlay, unstable_state: state }) {
+    const lines = new Graphics();
+    registerCanvasOverlay({
+      mount(layer) {
+        layer.addChild(lines);
+      },
+      draw() {
+        const { width, height } = edit.getOutputSize();
+        lines.clear();
+        for (const third of [1, 2]) {
+          lines.moveTo((width * third) / 3, 0).lineTo((width * third) / 3, height);
+          lines.moveTo(0, (height * third) / 3).lineTo(width, (height * third) / 3);
+        }
+        // One screen pixel wide at any zoom
+        lines.stroke({ width: 1 / state.get().canvasZoom, color: 0xffffff });
+      }
+    });
+  }
+};
+```
+
+- `draw` runs each frame, so keep it cheap.
+- Removing the plugin disposes the overlay and destroys its layer. A canvas created later mounts it again.
+- An overlay that throws stops drawing, and the error names its plugin.
 
 ### Using another plugin
 
