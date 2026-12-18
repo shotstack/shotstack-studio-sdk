@@ -13,7 +13,7 @@ export interface EditorState {
 	readonly timelineZoom: number;
 	/** The properties panel's tool. */
 	readonly tool: string | null;
-	/** `properties` while the properties panel is open. */
+	/** `properties` while the properties panel is open, or the open plugin panel's id, as `name:id`. */
 	readonly panel: string | null;
 	/** The canvas's layout tier, null without a canvas. */
 	readonly tier: LayoutTier | null;

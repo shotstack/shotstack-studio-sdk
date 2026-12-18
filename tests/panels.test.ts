@@ -1,0 +1,200 @@
+/**
+ * @jest-environment jsdom
+ */
+import { Edit } from "@core/edit-session";
+import type { PluginContext } from "@core/plugins";
+import type { LayoutTier } from "@core/ui/layout-tier";
+import { UIController } from "@core/ui/ui-controller";
+
+import stubMatchMedia from "./helpers/match-media";
+import standInCanvas from "./helpers/stand-in-canvas";
+
+describe("plugin panels", () => {
+	let edit: Edit;
+	let ui: UIController;
+	let insets: boolean[];
+
+	async function start(tier?: LayoutTier, landscape = false): Promise<void> {
+		edit = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "text", text: "Hi" }, start: 0, length: 2 }] }] },
+			output: { size: { width: 1280, height: 720 }, format: "mp4" }
+		});
+		await edit.load();
+		if (tier) stubMatchMedia(media => landscape && media === "(orientation: landscape)");
+		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
+		ui = UIController.create(
+			edit,
+			standInCanvas({ setStageInset: (docked: boolean) => insets.push(docked), getLayoutTier: () => tier && { tier, subscribe: () => () => {} } }),
+			{ selectionHandles: false }
+		);
+	}
+
+	beforeEach(() => {
+		insets = [];
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		ui.dispose();
+		edit.dispose();
+		document.body.innerHTML = "";
+	});
+
+	const gallery = { mount: jest.fn(), dispose: jest.fn() };
+	function install(): void {
+		let calls: PluginContext["edit"];
+		gallery.mount = jest.fn((container: HTMLElement) => {
+			const add = document.createElement("button");
+			add.textContent = "Add";
+			add.addEventListener("click", () => {
+				calls.addClip(0, { asset: { type: "image", src: "https://example.com/b.jpg" }, start: 2, length: 1 });
+			});
+			container.append(add);
+		});
+		gallery.dispose = jest.fn();
+		edit.use({
+			name: "acme",
+			setup: context => {
+				calls = context.edit;
+				context.unstable_registerPanel({ id: "gallery", title: "Gallery", icon: "<svg></svg>", ...gallery });
+			}
+		});
+	}
+
+	const dock = (): HTMLElement | null => document.querySelector(".ss-panel");
+	const shown = (): unknown[] => [dock()?.hidden === false, dock()?.dataset["position"], edit.editorState.get().panel];
+	const properties = (): boolean => document.querySelector<HTMLElement>(".ss-properties")?.hidden === false;
+	const press = (selector: string): void => document.querySelector<HTMLElement>(selector)!.click();
+
+	it("opens a plugin's panel from its button, docked beside the stage, and closes it from the same button", async () => {
+		await start();
+		install();
+
+		press('[data-button-id="acme:gallery"]');
+		const open = [...shown(), dock()?.getAttribute("aria-label"), insets.at(-1)];
+		press('[data-button-id="acme:gallery"]');
+
+		expect([open, [...shown(), insets.at(-1)]]).toEqual([
+			[true, "side", "acme:gallery", "Gallery", true],
+			[false, "side", null, false]
+		]);
+	});
+
+	it("opens a plugin's panel as a sheet on a phone, closing the properties sheet, and Done closes it", async () => {
+		await start("compact");
+		install();
+		edit.selectClip(0, 0);
+		press(".ss-properties-tool");
+		const before = properties();
+
+		await edit.actions.run("panel.open", { id: "acme:gallery" });
+		const open = [...shown(), properties()];
+		press(".ss-panel-done");
+
+		expect([before, open, [...shown(), properties()], insets.includes(true)]).toEqual([
+			true,
+			[true, "bottom", "acme:gallery", false],
+			[false, "bottom", null, false],
+			false
+		]);
+	});
+
+	it("takes the docked pane's place on a tablet while the selection changes, and gives it back on Done", async () => {
+		await start("touch-wide");
+		install();
+		edit.selectClip(0, 0);
+		const before = [properties(), edit.editorState.get().panel];
+
+		await edit.actions.run("panel.open", { id: "acme:gallery" });
+		edit.clearSelection();
+		const open = [...shown(), properties(), insets.at(-1)];
+		press(".ss-panel-done");
+
+		expect([before, open, [properties(), edit.editorState.get().panel, insets.at(-1)]]).toEqual([
+			[true, "properties"],
+			[true, "side", "acme:gallery", false, true],
+			[true, "properties", true]
+		]);
+	});
+
+	it("keeps the stage inset when a tool tap on a landscape phone swaps a docked plugin panel for the properties panel", async () => {
+		await start("compact", true);
+		install();
+		edit.selectClip(0, 0);
+		await edit.actions.run("panel.open", { id: "acme:gallery" });
+		const open = [...shown(), insets.at(-1)];
+
+		press(".ss-properties-tool");
+
+		expect([open, [...shown(), properties(), insets.at(-1)]]).toEqual([
+			[true, "side", "acme:gallery", true],
+			[false, "side", "properties", true, true]
+		]);
+	});
+
+	it("mounts a panel the first time it opens, keeps it while closed, and closes and disposes it with the plugin", async () => {
+		await start();
+		install();
+		const mountedEarly = gallery.mount.mock.calls.length;
+		await edit.actions.run("panel.open", { id: "acme:gallery" });
+		await edit.actions.run("panel.close", undefined);
+		await edit.actions.run("panel.open", { id: "acme:gallery" });
+
+		edit.removePlugin("acme");
+
+		expect([
+			mountedEarly,
+			gallery.mount.mock.calls.length,
+			gallery.dispose.mock.calls.length,
+			...shown(),
+			document.querySelector('[data-button-id="acme:gallery"]')
+		]).toEqual([0, 1, 1, false, "side", null, null]);
+	});
+
+	it("shows one plugin panel at a time", async () => {
+		await start();
+		const contents: Record<string, HTMLElement> = {};
+		edit.use({
+			name: "acme",
+			setup: ({ unstable_registerPanel: registerPanel }) =>
+				["one", "two"].forEach(id =>
+					registerPanel({
+						id,
+						title: id,
+						icon: "<svg></svg>",
+						mount: container => {
+							contents[id] = container;
+						},
+						dispose: () => {}
+					})
+				)
+		});
+
+		await edit.actions.run("panel.open", { id: "acme:one" });
+		await edit.actions.run("panel.open", { id: "acme:two" });
+
+		expect([contents["one"]?.hidden, contents["two"]?.hidden, dock()?.getAttribute("aria-label")]).toEqual([true, false, "two"]);
+	});
+
+	it("lets a plugin add a clip from its panel", async () => {
+		await start();
+		install();
+		await edit.actions.run("panel.open", { id: "acme:gallery" });
+
+		press(".ss-panel-body button");
+		await new Promise(resolve => {
+			setTimeout(resolve, 0);
+		});
+
+		expect(edit.getEdit().timeline.tracks[0].clips.map(clip => clip.start)).toEqual([0, 2]);
+	});
+
+	it("refuses to open a panel no plugin registered, or close one when none is open", async () => {
+		await start();
+
+		expect([edit.actions.can("panel.open", { id: "acme:gallery" }), edit.actions.can("panel.close", undefined)]).toEqual([
+			'No panel "acme:gallery"',
+			"No plugin panel is open"
+		]);
+	});
+});

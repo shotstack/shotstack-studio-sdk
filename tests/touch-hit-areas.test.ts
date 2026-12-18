@@ -48,6 +48,8 @@ function rulesIn(blocks: string[]): Rule[] {
 }
 
 const primaryCoarse = rulesIn(mediaBlocks(styles, "@media (pointer: coarse)"));
+// The properties panel's own rules, on any pointer, as the panel shows only where a layout docks it
+const panelRules = rulesIn(mediaBlocks(styles, "@media all"));
 const declared = (rules: Rule[], selector: string): Record<string, string> =>
 	Object.assign({}, ...rules.filter(rule => rule.selector === selector).map(rule => rule.declarations));
 
@@ -222,16 +224,17 @@ describe("canvas strip in the touch tiers", () => {
 
 describe("properties sheet and pane", () => {
 	const panel = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-properties"));
-	const coarse = (selector: string) => declared(primaryCoarse, selector);
+	// What a coarse pointer gets
+	const coarse = (selector: string) => declared([...primaryCoarse, ...panelRules], selector);
 
-	it("styles the sheet and its launcher only where the primary pointer is coarse", () => {
-		expect(panel(primaryCoarse).length).toBeGreaterThan(0);
-		expect(panel(rulesIn([styles]))).toEqual(panel(primaryCoarse));
+	it("styles the sheet and its launcher with the panel's own rules", () => {
+		expect(panel(panelRules).length).toBeGreaterThan(0);
+		expect(panel(rulesIn([styles]))).toEqual(panel(panelRules));
 	});
 
 	// The controller attaches the panel only where it hosts, and a held layout can outlast the tier, so the panel styles itself
 	it("keys on the panel, not the tier", () => {
-		expect(panel(primaryCoarse).filter(rule => rule.selector.includes("data-ss-tier"))).toEqual([]);
+		expect(panel(panelRules).filter(rule => rule.selector.includes("data-ss-tier"))).toEqual([]);
 	});
 
 	it("caps a value field at the panel's width, so its range wraps under the input", () => {
@@ -572,10 +575,10 @@ describe("properties sheet and pane", () => {
 		expect(coarse(".ss-properties-actions")["margin-left"]).toBe("auto");
 	});
 
-	it("gives the canvas settings 44px targets, styled only where the primary pointer is coarse", () => {
+	it("gives the canvas settings 44px targets, styled with the panel that holds them", () => {
 		const settings = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-canvas-settings"));
-		expect(settings(primaryCoarse).length).toBeGreaterThan(0);
-		expect(settings(rulesIn([styles]))).toEqual(settings(primaryCoarse));
+		expect(settings(panelRules).length).toBeGreaterThan(0);
+		expect(settings(rulesIn([styles]))).toEqual(settings(panelRules));
 		expect(coarse(".ss-canvas-settings-option")).toMatchObject({ "min-height": "44px" });
 		expect(coarse(".ss-canvas-settings .ss-canvas-toolbar-custom-input")).toMatchObject({ height: "44px" });
 		[".ss-canvas-settings-swatch", ".ss-canvas-settings-color"].forEach(selector =>

@@ -1,5 +1,5 @@
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
-import { type AreaButton, type AreaChange, type AreaView, type ButtonArea, type ViewArea, type ViewItem, isViewArea } from "./areas";
+import { type AreaButton, type AreaChange, type AreaView, type ButtonArea, type PanelItem, type ViewArea, type ViewItem, isViewArea } from "./areas";
 import type { Edit } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
@@ -97,6 +97,17 @@ export interface PluginAreas {
 	replace(area: ViewArea, id: string, item: Omit<AreaView, "id">): void;
 }
 
+export interface PluginPanel {
+	id: string;
+	title: string;
+	/** SVG markup, for the button that opens it */
+	icon: string;
+	/** Runs the first time the panel opens */
+	mount(container: HTMLElement): void;
+	/** Runs when the plugin goes, or the UI is disposed. A panel that opens again is mounted again. */
+	dispose(): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change. */
@@ -113,6 +124,8 @@ export interface PluginContext {
 	readonly unstable_actions: PluginActions;
 	readonly unstable_state: PluginEditorState;
 	readonly unstable_areas: PluginAreas;
+	/** Adds a button to `canvas.assets` that opens the panel, as `name:id` */
+	unstable_registerPanel(panel: PluginPanel): void;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -177,7 +190,7 @@ export class PluginHost {
 					console.error(`[${name}]`, error);
 				}
 			};
-		const change = (area: ButtonArea | ViewArea, areaChange: AreaChange): void => whileInstalled(() => areas.change(name, area, areaChange));
+		const change = (area: string, areaChange: AreaChange): void => whileInstalled(() => areas.change(name, area, areaChange));
 		const attempt = <Result>(call: () => Result): Result | undefined => {
 			try {
 				return call();
@@ -242,6 +255,16 @@ export class PluginHost {
 				move: (area, id, before) => change(area, { kind: "move", id, before }),
 				replace: (area: ButtonArea | ViewArea, id: string, entry: Omit<AreaButton, "id"> | Omit<AreaView, "id">) =>
 					change(area, { kind: "replace", item: areaItem(area, entry, id) })
+			},
+			unstable_registerPanel: panel => {
+				const id = `${name}:${panel.id}`;
+				const item: PanelItem = { id, title: panel.title, view: guarded(panel) };
+				change("panels", { kind: "add", item });
+				const onClick = () => actions.run(edit.editorState.get().panel === id ? "panel.close" : "panel.open", { id });
+				change("canvas.assets", { kind: "add", item: button({ label: panel.title, icon: panel.icon, onClick }, id) });
+				whileInstalled(() => () => {
+					if (edit.editorState.get().panel === id) edit.editorState.set({ panel: null });
+				});
 			}
 		};
 	}

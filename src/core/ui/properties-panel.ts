@@ -140,8 +140,10 @@ export class PropertiesPanel {
 		this.syncActions();
 		this.launcher.hidden = !hosted;
 		this.tools.hidden = !hosted;
-		if (this.persistent) this.open();
-		else if (!hosted) this.close();
+		if (this.persistent) {
+			// A plugin's panel holds this place while open
+			if (!this.edit.editorState.get().panel) this.open();
+		} else if (!hosted) this.close();
 	}
 
 	open(): void {
@@ -159,7 +161,8 @@ export class PropertiesPanel {
 		if (!this.isOpen) return;
 		const hadFocus = this.element.contains(document.activeElement);
 		this.element.hidden = true;
-		this.edit.editorState.set({ panel: null });
+		// When a plugin's panel takes this place, the state already names it
+		if (this.edit.editorState.get().panel === "properties") this.edit.editorState.set({ panel: null });
 		this.syncCurrent();
 		document.removeEventListener("keydown", this.onKeyDown);
 		if (hadFocus) this.toolButton(this.current)?.focus({ preventScroll: true });

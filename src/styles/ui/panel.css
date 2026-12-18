@@ -1,0 +1,15 @@
+/* ─── Plugin panels, in the shell of the properties panel ─────────────────── */
+
+.ss-panel-done {
+	cursor: pointer;
+}
+
+/* A mouse needs no 44px target */
+@media (pointer: fine) {
+	.ss-panel-done {
+		height: 28px;
+		padding: 0 12px;
+		border-radius: 6px;
+		font-size: 13px;
+	}
+}

@@ -483,6 +483,21 @@ describe("Canvas dispose", () => {
 				canvas.dispose();
 			});
 
+			it("leaves the wheel to a plugin's panel, so its body scrolls", async () => {
+				const canvas = await load(false);
+				const body = document.createElement("div");
+				const dock = document.createElement("div");
+				dock.className = "ss-panel";
+				dock.append(body);
+				root().append(dock);
+				const stage = canvas.getViewportContainer();
+				const before = stage.position.y;
+				const wheel = (target: Element): boolean => !target.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true }));
+
+				expect([wheel(body), stage.position.y, wheel(root())]).toEqual([false, before, true]);
+				canvas.dispose();
+			});
+
 			it("keeps a zoom and pan the user chose as the pane comes and goes", async () => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();

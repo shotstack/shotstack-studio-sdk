@@ -1,5 +1,5 @@
 import { Canvas } from "@canvas/shotstack-canvas";
-import { type AreaButton, type ViewItem, clickPayload, isViewArea } from "@core/areas";
+import { type AreaButton, type PanelItem, type ViewItem, clickPayload, isViewArea } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -17,6 +17,7 @@ import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
 import { isEditable, type LayoutTier } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
+import { PanelDock } from "./panel-dock";
 import { PropertiesPanel, type PropertiesLayout, type PropertiesTool } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
@@ -201,6 +202,9 @@ export class UIController {
 	private clipToolbar: ClipToolbar | null = null;
 	private generateToolbar: GenerateToolbar | null = null;
 	private panel: PropertiesPanel | null = null;
+	private dock: PanelDock | null = null;
+	/** The open panel, as this UI last showed it */
+	private openPanel: string | null = null;
 	private tapEcho: AbortController | null = null;
 	private canvasSettings: CanvasSettings | null = null;
 	private toolbarMode: ToolbarMode = "asset";
@@ -368,6 +372,10 @@ export class UIController {
 				this.showTool(null);
 			}
 		);
+		this.dock = new PanelDock(
+			docked => this.canvas?.setStageInset(docked),
+			() => this.edit.actions.run("panel.close", undefined)
+		);
 	}
 
 	// ─── Public API ─────────────────────────────────────────────────────────────
@@ -461,6 +469,7 @@ export class UIController {
 		}
 
 		this.panel?.mount(canvasContainer);
+		this.dock?.mount(canvasContainer);
 		this.watchLayout(canvasContainer);
 
 		// Toolbars mount to canvasContainer, not this.container, so that is where the buttons live.
@@ -488,6 +497,7 @@ export class UIController {
 		// A clip selected before mount sent its event before these bars could show it
 		const selected = this.edit.getSelectedClipInfo();
 		if (selected) this.onClipSelected(selected);
+		this.syncPanels(this.edit.editorState.get().panel);
 
 		// Position toolbars after DOM is ready
 		// Using nested rAF to ensure layout is complete before measuring
@@ -572,6 +582,7 @@ export class UIController {
 		const { canvasToolbar } = this;
 		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
 		this.syncPanel(root, this.panelLayout(landscape));
+		this.dock?.setPosition(this.panelLayout(landscape)?.position ?? "side");
 		let layout: CanvasToolbarLayout = "strip";
 		if (tier === "desktop") layout = "sidebar";
 		else if (tier === "compact" && landscape) layout = "strip-vertical";
@@ -687,6 +698,7 @@ export class UIController {
 
 	private readonly onAreaChanged = (area: string): void => {
 		if (area === "canvas.assets") this.buttonEvents.emit("buttons:changed");
+		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (!isViewArea(area)) return;
 		this.pluginViews.forEach((type, view) => {
 			if (this.edit.areas.brought<ViewItem>(`toolbar.${type}`).some(item => item.view === view)) return;
@@ -714,11 +726,26 @@ export class UIController {
 	}
 
 	/** Plugin buttons can keep to some tiers. */
-	private readonly onEditorState = ({ tier }: EditorState): void => {
+	private readonly onEditorState = ({ tier, panel }: EditorState): void => {
+		if (panel !== this.openPanel) this.syncPanels(panel);
 		if (tier === this.tier) return;
 		this.tier = tier;
 		this.buttonEvents.emit("buttons:changed");
 	};
+
+	/** One panel shows at a time. A docked pane comes back when a plugin's panel closes. */
+	private syncPanels(panel: string | null): void {
+		const was = this.openPanel;
+		this.openPanel = panel;
+		const item = this.edit.areas.items<PanelItem>("panels", []).find(({ id }) => id === panel);
+		if (item) {
+			this.panel?.close();
+			this.dock?.open(item);
+			return;
+		}
+		this.dock?.close();
+		if (was && was !== "properties") this.syncLauncher();
+	}
 
 	private syncHostButtons(): void {
 		const items = this.getButtons().map(({ id, tooltip }) => ({ name: id, label: tooltip }));
@@ -795,6 +822,9 @@ export class UIController {
 		this.generateToolbar?.dispose();
 		this.panel?.dispose();
 		this.panel = null;
+		this.dock?.dispose();
+		this.dock = null;
+		this.openPanel = null;
 		this.tapEcho?.abort();
 		this.canvasSettings?.dispose();
 		this.canvasSettings = null;

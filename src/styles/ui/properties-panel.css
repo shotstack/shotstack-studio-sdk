@@ -1,7 +1,9 @@
-/* ─── Properties sheet (phones) and pane (tablets) ─────────────────────────── */
+/* ─── Properties sheet (phones) and pane (tablets), and the shell plugin panels share ─── */
 
-@media (pointer: coarse) {
-	.ss-properties {
+/* On any pointer, as a panel is on the page only where it docks */
+@media all {
+	.ss-properties,
+	.ss-panel {
 		box-sizing: border-box;
 		background: rgba(32, 32, 36, 0.98);
 		color: rgba(255, 255, 255, 0.95);
@@ -11,13 +13,15 @@
 		z-index: 30;
 	}
 
-	.ss-properties:not([hidden]) {
+	.ss-properties:not([hidden]),
+	.ss-panel:not([hidden]) {
 		display: flex;
 		flex-direction: column;
 	}
 
 	/* Fixed, so the sheet never changes the size the canvas fits itself to */
-	.ss-properties[data-position="bottom"] {
+	.ss-properties[data-position="bottom"],
+	.ss-panel[data-position="bottom"] {
 		position: fixed;
 		left: 0;
 		right: 0;
@@ -31,7 +35,8 @@
 	}
 
 	/* Inside the root, beside the stage the canvas narrows for it */
-	.ss-properties[data-position="side"] {
+	.ss-properties[data-position="side"],
+	.ss-panel[data-position="side"] {
 		position: absolute;
 		top: 8px;
 		right: 8px;
@@ -46,7 +51,8 @@
 		border-radius: 10px;
 	}
 
-	.ss-properties-header {
+	.ss-properties-header,
+	.ss-panel-header {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -56,7 +62,8 @@
 	}
 
 	/* The title gives way first; it names the region too, so a screen reader still hears all of it */
-	.ss-properties-title {
+	.ss-properties-title,
+	.ss-panel-title {
 		flex: 1 1 auto;
 		min-width: 0;
 		overflow: hidden;
@@ -66,8 +73,9 @@
 		text-overflow: ellipsis;
 	}
 
-	/* The sheet always has room for one row, so its title shortens instead of wrapping */
-	.ss-properties[data-position="bottom"] .ss-properties-title {
+	/* The sheet always has room for one row, and so has a plugin panel, so the title shortens instead of wrapping */
+	.ss-properties[data-position="bottom"] .ss-properties-title,
+	.ss-panel-title {
 		flex-basis: 0;
 	}
 
@@ -124,7 +132,8 @@
 		display: none;
 	}
 
-	.ss-properties-done {
+	.ss-properties-done,
+	.ss-panel-done {
 		min-width: 44px;
 		height: 44px;
 		padding: 0 16px;
@@ -137,7 +146,8 @@
 		font-weight: 600;
 	}
 
-	.ss-properties-body {
+	.ss-properties-body,
+	.ss-panel-body {
 		flex: 1 1 auto;
 		min-height: 0;
 		padding: 8px 0;
