@@ -75,6 +75,7 @@ import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
+import { addEditActions } from "./edit-actions";
 import { EditDocument } from "./edit-document";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationSettingsHandler } from "./generation/generation-settings";
@@ -291,6 +292,7 @@ export class Edit {
 
 		this.setupIntentListeners();
 		this.setupGenerationListeners();
+		addEditActions(this);
 	}
 
 	/**
@@ -3298,9 +3300,7 @@ export class Edit {
 			const within = this.lastClipClick && now - this.lastClipClick.at <= Edit.DoubleClickThresholdMs;
 			if (this.lastClipClick?.player === data.player && within) {
 				const { clipId } = data.player;
-				if (!clipId || !this.actions.gesture("doubleTap", { clipId })) {
-					this.internalEvents.emit(InternalEvent.CanvasClipDoubleClicked, { player: data.player });
-				}
+				if (clipId) this.actions.gesture("doubleTap", { clipId });
 				this.lastClipClick = null;
 			} else {
 				this.lastClipClick = { player: data.player, at: now };

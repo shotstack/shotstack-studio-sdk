@@ -7,7 +7,7 @@ import { MoveClipWithPushCommand } from "@core/commands/move-clip-with-push-comm
 import { ResizeClipCommand } from "@core/commands/resize-clip-command";
 import { type StartTrimTarget, TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import type { Edit } from "@core/edit-session";
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { EditEvent } from "@core/events/edit-events";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
 import type { ClipState } from "@timeline/timeline.types";
@@ -691,8 +691,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.lastTap = double || clipId === null ? null : { clipId, at };
 		// A mouse-first touchscreen, or a host without matchMedia such as jsdom, has no properties panel, so the double tap would only flash a text bar's popup
 		const player = double && window.matchMedia?.("(pointer: coarse)").matches ? this.edit.getPlayerClip(trackIndex, clipIndex) : null;
-		if (player && !this.edit.actions.gesture("doubleTap", { clipId }))
-			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipDoubleClicked, { player });
+		if (player && clipId) this.edit.actions.gesture("doubleTap", { clipId });
 	}
 
 	private onPointerCancel(e: PointerEvent): void {

@@ -7,6 +7,7 @@
  * document key listeners nor a paste that was still reading the clipboard.
  */
 import { Actions } from "@core/actions";
+import { addEditActions } from "@core/edit-actions";
 import { readSvgFromClipboardItems } from "@core/clipboard/svg-clipboard";
 import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
 import { Controls } from "@core/inputs/controls";
@@ -26,7 +27,7 @@ const mockReadMime = jest.mocked(readSvgFromClipboardItems);
 const mockReadText = jest.mocked(readSystemClipboardText);
 
 function makeEdit() {
-	return {
+	const edit = {
 		actions: new Actions(),
 		playbackTime: 0,
 		getSelectedClipInfo: jest.fn().mockReturnValue(null),
@@ -35,6 +36,8 @@ function makeEdit() {
 		pasteClip: jest.fn().mockResolvedValue(undefined),
 		hasCopiedClip: jest.fn().mockReturnValue(true)
 	};
+	addEditActions(edit as unknown as Edit);
+	return edit;
 }
 
 function press(code: string, init: KeyboardEventInit = {}): void {
