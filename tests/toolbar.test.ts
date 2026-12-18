@@ -1172,11 +1172,14 @@ describe("RichTextToolbar", () => {
 	});
 
 	it("opens nothing for a cancelled animation duration gesture, and commits a drag once at its release", () => {
-		const commitClipUpdate = jest.fn();
 		const { clipConfiguration } = setupMockClip(mockEdit, "rich-text", { animation: { preset: "fadeIn", duration: 1 } });
-		// The live preview writes the document, so a drag opened after its first input would snapshot that tick
-		const updateClipInDocument = jest.fn((_clipId: string, updates: object) => Object.assign(clipConfiguration, updates));
-		Object.assign(mockEdit, { updateClipInDocument, resolveClip: jest.fn(), commitClipUpdate });
+		const transaction = {
+			update: jest.fn((_clipId: string, updates: object) => Object.assign(clipConfiguration, updates)),
+			commit: jest.fn(async () => ({ status: "success" })),
+			cancel: jest.fn()
+		};
+		const beginTransaction = jest.fn(() => transaction);
+		Object.assign(mockEdit, { beginTransaction });
 		mockEdit.getDocumentClip.mockReturnValue(clipConfiguration as never);
 		toolbar.mount(container);
 		toolbar.show(0, 0);
@@ -1186,9 +1189,9 @@ describe("RichTextToolbar", () => {
 		fire("pointerdown", "pointercancel");
 		range.value = "2.5";
 		fire("pointerdown", "input", "pointerup");
-		expect(commitClipUpdate.mock.calls.map(([, before, after]) => [before.asset.animation.duration, after.asset.animation.duration])).toEqual([
-			[1, 2.5]
-		]);
+		expect([beginTransaction.mock.calls.length, transaction.update.mock.calls.length, transaction.commit.mock.calls.length]).toEqual([1, 1, 1]);
+		expect(mockEdit.updateClip).not.toHaveBeenCalled();
+		expect(clipConfiguration["asset"]).toEqual(expect.objectContaining({ animation: { preset: "fadeIn", duration: 2.5 } }));
 	});
 
 	describe("cleanup", () => {

@@ -58,15 +58,15 @@ function createMockEditSession() {
 		setClipBinding: jest.fn(),
 		removeClipBinding: jest.fn()
 	};
+	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
 	return {
 		getClipId: jest.fn().mockReturnValue("clip-tti-1"),
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),
 		getDocument: jest.fn().mockReturnValue(mockDocument),
 		updateClip: jest.fn(),
-		updateClipInDocument: jest.fn(),
-		resolveClip: jest.fn(),
-		commitClipUpdate: jest.fn(),
+		transaction,
+		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
 		getInternalEvents: () => ({ on: jest.fn() }),
@@ -112,6 +112,24 @@ describe("TextToImageToolbar", () => {
 	afterEach(() => {
 		document.body.innerHTML = "";
 		jest.restoreAllMocks();
+	});
+
+	it("keeps a prompt still waiting to apply as a drag that changed nothing settles", async () => {
+		const mockEdit = createMockEditSession();
+		mockEdit.getResolvedClip.mockReturnValue(createTtiClip());
+		mockEdit.transaction.commit.mockResolvedValue({ status: "noop" });
+		const { toolbar, parent } = mountToolbar(mockEdit);
+		toolbar.show(0, 0);
+		const range = parent.querySelector<HTMLInputElement>('[data-opacity-slider-mount] input[type="range"]')!;
+		const prompt = parent.querySelector<HTMLTextAreaElement>("[data-prompt-textarea]")!;
+
+		["pointerdown", "input", "pointerup"].forEach(type => range.dispatchEvent(new Event(type)));
+		prompt.value = "Typed";
+		prompt.dispatchEvent(new Event("input"));
+		await Promise.resolve();
+
+		expect([mockEdit.transaction.commit.mock.calls.length, prompt.value]).toEqual([1, "Typed"]);
+		toolbar.dispose();
 	});
 
 	describe("mount and DOM structure", () => {
@@ -403,7 +421,7 @@ describe("TextToImageToolbar", () => {
 			range.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(mockEdit.updateClip).not.toHaveBeenCalled();
-			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+			expect(mockEdit.transaction.update).not.toHaveBeenCalled();
 			toolbar.dispose();
 		});
 
@@ -425,13 +443,12 @@ describe("TextToImageToolbar", () => {
 			rangeInput.value = "80";
 			rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
 
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledWith("clip-tti-1", { opacity: 0.8 });
-			expect(mockEdit.resolveClip).toHaveBeenCalledWith("clip-tti-1");
-			expect(mockEdit.commitClipUpdate).not.toHaveBeenCalled();
+			expect(mockEdit.transaction.update).toHaveBeenCalledWith("clip-tti-1", { opacity: 0.8 });
+			expect(mockEdit.transaction.commit).not.toHaveBeenCalled();
 
 			// Release
 			rangeInput.dispatchEvent(new Event("change", { bubbles: true }));
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
 
 			toolbar.dispose();
 		});
@@ -453,7 +470,7 @@ describe("TextToImageToolbar", () => {
 
 			// Without drag session, should use command path
 			expect(mockEdit.updateClip).toHaveBeenCalled();
-			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+			expect(mockEdit.beginTransaction).not.toHaveBeenCalled();
 
 			toolbar.dispose();
 		});

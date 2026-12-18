@@ -89,6 +89,7 @@ describe("properties sheet", () => {
 	let updateClip: jest.Mock;
 	let commitClipUpdate: jest.Mock;
 	let updateClipInDocument: jest.Mock;
+	let commitTransaction: jest.Mock;
 	let output: { width: number; height: number };
 	let assetType: string;
 	let duck: unknown;
@@ -197,6 +198,20 @@ describe("properties sheet", () => {
 		updateClipInDocument = jest.fn((id: string, update: object) => {
 			if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
 		});
+		// A slider drag's transaction, whose cancel puts back what its first preview found
+		commitTransaction = jest.fn(async () => ({ status: "success" }));
+		const beginTransaction = jest.fn(() => {
+			const found: typeof clips = {};
+			return {
+				update: (id: string, update: object) => {
+					found[id] ??= clips[id];
+					if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
+					return true;
+				},
+				commit: commitTransaction,
+				cancel: () => Object.assign(clips, found)
+			};
+		});
 		output = { width: 1920, height: 1080 };
 		const clip = (id: string) => ({
 			start: 0,
@@ -258,6 +273,7 @@ describe("properties sheet", () => {
 			updateClipInDocument,
 			resolveClip: jest.fn(),
 			commitClipUpdate,
+			beginTransaction,
 			isPlaying: false,
 			getFontMetadata: () => new Map(),
 			pruneUnusedFonts: jest.fn(),
@@ -1563,7 +1579,7 @@ describe("properties sheet", () => {
 			});
 			range.dispatchEvent(new Event("change"));
 
-			expect(commitClipUpdate).toHaveBeenCalledTimes(1);
+			expect(commitTransaction).toHaveBeenCalledTimes(1);
 			expect(updateClip).not.toHaveBeenCalled();
 		});
 
@@ -1580,7 +1596,7 @@ describe("properties sheet", () => {
 			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
 			radius.blur();
 
-			expect([radius.value, commitClipUpdate.mock.calls]).toEqual(["12", []]);
+			expect([radius.value, commitTransaction.mock.calls]).toEqual(["12", []]);
 		});
 
 		it("puts back an SVG corner radius being typed when an undo of another clip lands in the pane, committing nothing on blur", () => {
@@ -1595,7 +1611,7 @@ describe("properties sheet", () => {
 			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
 			radius.blur();
 
-			expect([clips["clip-1"].asset, radius.value, commitClipUpdate.mock.calls]).toEqual([
+			expect([clips["clip-1"].asset, radius.value, commitTransaction.mock.calls]).toEqual([
 				expect.objectContaining({ src: svg("#00ff00", 4) }),
 				"4",
 				[]

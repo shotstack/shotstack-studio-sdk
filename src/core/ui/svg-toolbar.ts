@@ -43,7 +43,7 @@ export class SvgToolbar extends BaseToolbar {
 
 	// ─── State ───────────────────────────────────────────────────────────────────
 	// Single DragStateManager for all controls: "fill", "corner", "opacity"
-	private dragManager = new DragStateManager();
+	private dragManager = new DragStateManager(this.edit, () => this.syncState());
 	private abortController: AbortController | null = null;
 	private radiusPreviewSrc: string | null = null;
 
@@ -148,11 +148,10 @@ export class SvgToolbar extends BaseToolbar {
 		this.appendDeleteButton();
 		this.followEditsInPanel(historyStep => {
 			// The radius field keeps focus through a tap on Undo, and its blur would commit the drag over the undone clip
-			const corner = historyStep ? this.dragManager.end("corner") : null;
+			const corner = historyStep ? this.dragManager.abandon("corner") : null;
 			// An undo that left this clip alone leaves the typed preview in the document, where no history entry would remove it
 			if (corner && (this.edit.getResolvedClipById(corner.clipId)?.asset as SvgAsset | undefined)?.src === this.radiusPreviewSrc) {
-				this.edit.updateClipInDocument(corner.clipId, { asset: corner.initialState.asset });
-				this.edit.resolveClip(corner.clipId);
+				corner.transaction.cancel();
 			}
 			this.syncState();
 		});
@@ -179,12 +178,13 @@ export class SvgToolbar extends BaseToolbar {
 			const updated = structuredClone(svgAsset);
 			updated.src = updateSvgAttribute(svgAsset.src, "fill", this.currentFill);
 
-			this.edit.updateClipInDocument(clipId, { asset: updated as ResolvedClip["asset"] });
-			this.edit.resolveClip(clipId);
+			// A picker opened from the keyboard has no pointerdown
+			if (!this.dragManager.isDragging("fill")) this.startAssetDrag("fill");
+			this.dragManager.update("fill", { asset: updated as ResolvedClip["asset"] });
 		});
 
 		this.fillColorInput.addEventListener("change", () => {
-			this.endAssetDrag("fill");
+			this.dragManager.end("fill");
 		});
 	}
 
@@ -230,8 +230,7 @@ export class SvgToolbar extends BaseToolbar {
 				updated.src = updateSvgAttribute(updated.src, "ry", String(clampedRadius));
 				this.radiusPreviewSrc = updated.src;
 
-				this.edit.updateClipInDocument(clipId, { asset: updated as ResolvedClip["asset"] });
-				this.edit.resolveClip(clipId);
+				this.dragManager.update("corner", { asset: updated as ResolvedClip["asset"] });
 			} catch (error) {
 				console.error("[SVG Corner Radius] Error applying radius:", error);
 				this.dragManager.end("corner");
@@ -239,7 +238,7 @@ export class SvgToolbar extends BaseToolbar {
 		});
 
 		this.cornerRadiusInput.addEventListener("blur", () => {
-			this.endAssetDrag("corner");
+			this.dragManager.end("corner");
 		});
 	}
 
@@ -267,7 +266,7 @@ export class SvgToolbar extends BaseToolbar {
 			});
 			this.opacitySlider.onDragStart(() => this.startAssetDrag("opacity"));
 			this.opacitySlider.onChange(value => this.handleOpacityChange(value));
-			this.opacitySlider.onDragEnd(() => this.endAssetDrag("opacity"));
+			this.opacitySlider.onDragEnd(() => this.dragManager.end("opacity"));
 			this.opacitySlider.mount(opacityMount as HTMLElement);
 		}
 
@@ -380,7 +379,7 @@ export class SvgToolbar extends BaseToolbar {
 	// Without this, every slider tick creates an undo command and Ctrl-Z steps
 	// through dozens of intermediate values instead of reverting the whole drag.
 	//
-	//   pointerdown → snapshot clip state
+	//   pointerdown → open a transaction
 	//   input       → live preview (bypass command system)
 	//   change      → commit one undo entry for the entire gesture
 	//
@@ -389,22 +388,8 @@ export class SvgToolbar extends BaseToolbar {
 
 	/** Start a drag session for any control (asset or clip-level). */
 	private startAssetDrag(controlId: string): void {
-		const state = this.captureClipState();
-		if (!state || (controlId === "opacity" && Array.isArray(state.clip.opacity))) {
-			return;
-		}
-		this.dragManager.start(controlId, state.clipId, state.clip);
-	}
-
-	/** End a drag session and commit a single undo entry. */
-	private endAssetDrag(controlId: string): void {
-		const session = this.dragManager.end(controlId);
-		if (!session) return;
-
-		const final = this.captureClipState();
-		if (final) {
-			this.edit.commitClipUpdate(session.clipId, session.initialState, final.clip);
-		}
+		if (controlId === "opacity" && Array.isArray(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.opacity)) return;
+		this.dragManager.start(controlId, this.getSelectedClipId());
 	}
 
 	// ─── Value Change Handlers ───────────────────────────────────────────────────
@@ -423,8 +408,7 @@ export class SvgToolbar extends BaseToolbar {
 		const updates = { opacity: value / 100 };
 
 		if (this.dragManager.isDragging("opacity")) {
-			this.edit.updateClipInDocument(clipId, updates);
-			this.edit.resolveClip(clipId);
+			this.dragManager.update("opacity", updates);
 		} else {
 			this.applyClipUpdate(updates);
 		}

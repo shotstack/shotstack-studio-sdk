@@ -55,7 +55,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	private promptTextarea: HTMLTextAreaElement | null = null;
 
 	// ─── State ───────────────────────────────────────────────────────────────────
-	private dragManager = new DragStateManager();
+	private dragManager = new DragStateManager(this.edit, () => this.syncState());
 	private abortController: AbortController | null = null;
 
 	// ─── DOM Query Helpers ────────────────────────────────────────────────────────
@@ -249,7 +249,7 @@ export class TextToImageToolbar extends BaseToolbar {
 			});
 			this.opacitySlider.onDragStart(() => this.startSliderDrag("opacity"));
 			this.opacitySlider.onChange(value => this.handleOpacityChange(value));
-			this.opacitySlider.onDragEnd(() => this.endSliderDrag("opacity"));
+			this.opacitySlider.onDragEnd(() => this.dragManager.end("opacity"));
 			this.opacitySlider.mount(opacityMount as HTMLElement);
 		}
 
@@ -351,7 +351,7 @@ export class TextToImageToolbar extends BaseToolbar {
 		const asset = clip.asset as TextToImageAsset;
 
 		// Prompt - show merge field placeholder if present, otherwise resolved value
-		if (this.promptTextarea) {
+		if (this.promptTextarea && !this.textEditPending) {
 			const document = this.edit.getDocument();
 			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 			const binding = clipId ? document?.getClipBinding(clipId, "asset.prompt") : undefined;
@@ -484,7 +484,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	// Without this, every slider tick creates an undo command and Ctrl-Z steps
 	// through dozens of intermediate values instead of reverting the whole drag.
 	//
-	//   pointerdown → snapshot clip state
+	//   pointerdown → open a transaction
 	//   input       → live preview (bypass command system)
 	//   change      → commit one undo entry for the entire gesture
 	//
@@ -492,30 +492,11 @@ export class TextToImageToolbar extends BaseToolbar {
 	// through applyClipUpdate().
 
 	/**
-	 * Capture and deep-clone the current clip state for drag rollback.
-	 */
-	/**
 	 * Start a drag session for a slider control.
 	 */
 	private startSliderDrag(controlId: string): void {
-		const state = this.captureClipState();
-		if (!state || (controlId === "opacity" && Array.isArray(state.clip.opacity))) {
-			return;
-		}
-		this.dragManager.start(controlId, state.clipId, state.clip);
-	}
-
-	/**
-	 * End a drag session and commit a single undo entry.
-	 */
-	private endSliderDrag(controlId: string): void {
-		const session = this.dragManager.end(controlId);
-		if (!session) return;
-
-		const final = this.captureClipState();
-		if (final) {
-			this.edit.commitClipUpdate(session.clipId, session.initialState, final.clip);
-		}
+		if (controlId === "opacity" && Array.isArray(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.opacity)) return;
+		this.dragManager.start(controlId, this.getSelectedClipId());
 	}
 
 	// ─── Visual Control Handlers ──────────────────────────────────────────────────
@@ -542,8 +523,7 @@ export class TextToImageToolbar extends BaseToolbar {
 		const updates = { opacity: value / 100 };
 
 		if (this.dragManager.isDragging("opacity")) {
-			this.edit.updateClipInDocument(clipId, updates);
-			this.edit.resolveClip(clipId);
+			this.dragManager.update("opacity", updates);
 		} else {
 			this.applyClipUpdate(updates);
 		}

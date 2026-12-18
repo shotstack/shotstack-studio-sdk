@@ -1,6 +1,5 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
-import type { ResolvedClip } from "@schemas";
 
 import { isEditable } from "./layout-tier";
 import { makeToolbarDraggable, type ToolbarDragHandle } from "./toolbar-drag";
@@ -318,8 +317,9 @@ export abstract class BaseToolbar {
 		this.pendingTextEdit = null;
 	}
 
+	/** While text typed for the shown clip waits to apply, its field is newer than the clip. */
 	protected get textEditPending(): boolean {
-		return this.pendingTextEdit !== null;
+		return this.pendingTextEdit !== null && this.pendingTextEdit.clipId === this.getSelectedClipId();
 	}
 
 	/** @internal In the panel the trigger showing a list's value is hidden from a screen reader, so the list tells it which item is current. */
@@ -404,20 +404,6 @@ export abstract class BaseToolbar {
 	 */
 	protected setButtonActive(btn: HTMLElement | null, active: boolean): void {
 		btn?.classList.toggle("active", active);
-	}
-
-	/**
-	 * Snapshot the selected clip for a history entry.
-	 * Undo replays the snapshot into the document, so it holds document values —
-	 * resolved ones would overwrite "auto"/"end" timing and merge field placeholders.
-	 */
-	protected captureClipState(): { clipId: string; clip: ResolvedClip } | null {
-		const resolved = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!resolved || !clipId) return null;
-		const documentClip = this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx);
-		const clip = documentClip ? ({ ...structuredClone(documentClip), id: resolved.id } as ResolvedClip) : structuredClone(resolved);
-		return { clipId, clip };
 	}
 
 	/**

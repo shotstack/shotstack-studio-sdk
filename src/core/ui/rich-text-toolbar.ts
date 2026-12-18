@@ -69,12 +69,9 @@ export class RichTextToolbar extends BaseToolbar {
 	/**
 	 * Per-control drag state manager.
 	 */
-	protected dragManager = new DragStateManager();
+	protected dragManager = new DragStateManager(this.edit, () => this.syncState());
 
 	private lastSyncedClipId: string | null = null;
-
-	// Current animation duration during drag (for explicit final config)
-	private currentAnimationDuration: number = 1;
 
 	// Composite panels (replace ~400 lines of duplicated transition/effect code)
 	private transitionPopup: HTMLDivElement | null = null;
@@ -352,72 +349,15 @@ export class RichTextToolbar extends BaseToolbar {
 		if (spacingContainer) {
 			this.spacingPanel = this.createSpacingPanel();
 
-			// Phase 1: Capture initial state when drag starts
-			this.spacingPanel.onDragStart(() => {
-				const state = this.captureClipState();
-				if (state) {
-					this.dragManager.start("spacing-panel", state.clipId, state.clip);
-				}
-			});
-
-			// Phase 2: Live updates during drag
-			this.spacingPanel.onChange(state => {
-				const isDragging = this.spacingPanel?.isDragging() ?? false;
-
-				if (isDragging) {
-					// Live update during drag (no command)
-					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-					if (!clipId) return;
-
-					const asset = this.getCurrentAsset();
-					if (!asset) return;
-
-					const updatedAsset = {
-						...asset,
-						style: {
-							...(asset.style || {}),
-							letterSpacing: state.letterSpacing,
-							...(this.supportsWordSpacing() ? { wordSpacing: state.wordSpacing } : {}),
-							lineHeight: state.lineHeight
-						}
-					};
-					this.edit.updateClipInDocument(clipId, { asset: updatedAsset as ResolvedClip["asset"] });
-					this.edit.resolveClip(clipId);
-				} else {
-					// Discrete update (creates command)
-					this.updateClipProperty({
-						style: {
-							letterSpacing: state.letterSpacing,
-							...(this.supportsWordSpacing() ? { wordSpacing: state.wordSpacing } : {}),
-							lineHeight: state.lineHeight
-						}
-					});
-				}
-			});
-
-			// Phase 3: Commit single command when drag ends
-			this.spacingPanel.onDragEnd(() => {
-				const session = this.dragManager.end("spacing-panel");
-				if (!session || !this.spacingPanel) return;
-
-				// Use clipId from session (user may have switched clips during drag)
-				const { clipId } = session;
-
-				// Read final state from SpacingPanel
-				const finalState = this.spacingPanel.getState();
-
-				// Construct final clip state
-				const finalClip = structuredClone(session.initialState);
-				if (finalClip.asset && (finalClip.asset.type === "rich-text" || finalClip.asset.type === "rich-caption") && finalClip.asset.style) {
-					finalClip.asset.style.letterSpacing = finalState.letterSpacing;
-					if (this.supportsWordSpacing()) {
-						(finalClip.asset.style as Record<string, unknown>)["wordSpacing"] = finalState.wordSpacing;
-					}
-					finalClip.asset.style.lineHeight = finalState.lineHeight;
-				}
-
-				this.edit.commitClipUpdate(clipId, session.initialState, finalClip);
-			});
+			this.spacingPanel.onDragStart(() => this.dragManager.start("spacing-panel", this.getSelectedClipId()));
+			this.spacingPanel.onChange(({ letterSpacing, wordSpacing, lineHeight }) =>
+				this.write(
+					"spacing-panel",
+					{ style: { letterSpacing, ...(this.supportsWordSpacing() && { wordSpacing }), lineHeight } },
+					this.spacingPanel?.isDragging()
+				)
+			);
+			this.spacingPanel.onDragEnd(() => this.dragManager.end("spacing-panel"));
 
 			this.spacingPanel.mount(spacingContainer);
 		}
@@ -465,40 +405,15 @@ export class RichTextToolbar extends BaseToolbar {
 		trackRangeDrag(
 			this.animationDurationSlider,
 			(type, handler, options) => this.animationDurationSlider?.addEventListener(type, handler, options),
-			// Phase 1: Capture initial state when the drag starts
-			() => {
-				const state = this.captureClipState();
-				if (state) {
-					this.dragManager.start("animation-duration", state.clipId, state.clip);
-				}
-			},
-			// Phase 3: Commit single command on release
-			() => {
-				const session = this.dragManager.end("animation-duration");
-				if (!session) return;
-
-				// Use clipId from session (user may have switched clips during drag)
-				const { clipId } = session;
-
-				// Construct final clip state with explicit animation duration
-				const finalClip = structuredClone(session.initialState);
-				if (finalClip.asset && finalClip.asset.type === "rich-text") {
-					if (!finalClip.asset.animation) {
-						finalClip.asset.animation = { preset: "fadeIn" };
-					}
-					finalClip.asset.animation.duration = this.currentAnimationDuration;
-				}
-
-				this.edit.commitClipUpdate(clipId, session.initialState, finalClip);
-			}
+			() => this.dragManager.start("animation-duration", this.getSelectedClipId()),
+			() => this.dragManager.end("animation-duration")
 		);
 
-		// Phase 2: Live update during drag (no command)
+		// A keyboard step opens no drag, so it applies as its own command.
 		this.animationDurationSlider?.addEventListener("input", e => {
 			const value = parseFloat((e.target as HTMLInputElement).value);
-			this.currentAnimationDuration = value; // Track locally
 			if (this.animationDurationValue) this.animationDurationValue.textContent = `${value.toFixed(1)}s`;
-			this.updateAnimationLive({ duration: value });
+			this.updateAnimationProperty({ duration: value });
 		});
 
 		// Style buttons
@@ -522,171 +437,22 @@ export class RichTextToolbar extends BaseToolbar {
 		if (this.stylePopup) {
 			this.stylePanel = this.createStylePanel();
 
-			// Phase 1: Capture initial state when drag starts
-			this.stylePanel.onDragStart(() => {
-				const state = this.captureClipState();
-				if (state) {
-					this.dragManager.start("style-panel", state.clipId, state.clip);
-				}
-			});
-
-			// Phase 2: Live updates during drag (no commands)
-			this.stylePanel.onBorderChange(border => {
-				const isDragging = this.stylePanel?.isDragging() ?? false;
-
-				if (isDragging) {
-					// Live update during drag (no command)
-					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-					if (!clipId) return;
-
-					const asset = this.getCurrentAsset();
-					if (!asset) return;
-
-					const updatedAsset = {
-						...asset,
-						border: {
-							width: border.width,
-							color: border.color,
-							opacity: border.opacity / 100,
-							radius: border.radius
-						}
-					};
-					this.edit.updateClipInDocument(clipId, { asset: updatedAsset as ResolvedClip["asset"] });
-					this.edit.resolveClip(clipId);
-				} else {
-					// Discrete update (creates command)
-					this.updateBorderProperty({
-						width: border.width,
-						color: border.color,
-						opacity: border.opacity / 100,
-						radius: border.radius
-					});
-				}
-			});
-
+			this.stylePanel.onDragStart(() => this.dragManager.start("style-panel", this.getSelectedClipId()));
+			this.stylePanel.onBorderChange(border =>
+				this.write("style-panel", { border: { ...border, opacity: border.opacity / 100 } }, this.stylePanel?.isDragging())
+			);
 			this.stylePanel.onStrokeChange(stroke => {
-				const isDragging = this.stylePanel?.isDragging() ?? false;
-				const strokeValue = stroke.width > 0 ? { width: stroke.width, color: stroke.color, opacity: stroke.opacity / 100 } : undefined;
-
-				if (isDragging) {
-					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-					if (!clipId) return;
-
-					const asset = this.getCurrentAsset();
-					if (!asset) return;
-
-					const updatedAsset = deepMerge(asset, this.strokeUpdate(asset, strokeValue));
-					this.edit.updateClipInDocument(clipId, { asset: updatedAsset as ResolvedClip["asset"] });
-					this.edit.resolveClip(clipId);
-				} else {
-					this.updateClipProperty(this.strokeUpdate(this.getCurrentAsset(), strokeValue));
-				}
+				const value = stroke.width > 0 ? { width: stroke.width, color: stroke.color, opacity: stroke.opacity / 100 } : undefined;
+				this.write("style-panel", this.strokeUpdate(this.getCurrentAsset(), value), this.stylePanel?.isDragging());
 			});
-
 			this.stylePanel.onPaddingChange(padding => {
-				const isDragging = this.stylePanel?.isDragging() ?? false;
-
-				if (isDragging) {
-					// Live update during drag (no command)
-					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-					if (!clipId) return;
-
-					const asset = this.getCurrentAsset();
-					if (!asset) return;
-
-					const updatedAsset = { ...asset, padding };
-					this.edit.updateClipInDocument(clipId, { asset: updatedAsset as ResolvedClip["asset"] });
-					this.edit.resolveClip(clipId);
-				} else {
-					// Discrete update (creates command)
-					this.updatePaddingProperty(padding);
-				}
+				if (this.stylePanel?.isDragging()) this.write("style-panel", { padding }, true);
+				else this.updatePaddingProperty(padding);
 			});
-
-			this.stylePanel.onShadowChange(shadow => {
-				const isDragging = this.stylePanel?.isDragging() ?? false;
-				const shadowValue = shadow.enabled
-					? {
-							offsetX: shadow.offsetX,
-							offsetY: shadow.offsetY,
-							blur: shadow.blur,
-							color: shadow.color,
-							opacity: shadow.opacity / 100
-						}
-					: undefined;
-
-				if (isDragging) {
-					// Live update during drag (no command)
-					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-					if (!clipId) return;
-
-					const asset = this.getCurrentAsset();
-					if (!asset) return;
-
-					const updatedAsset = { ...asset, shadow: shadowValue };
-					this.edit.updateClipInDocument(clipId, { asset: updatedAsset as ResolvedClip["asset"] });
-					this.edit.resolveClip(clipId);
-				} else if (shadow.enabled) {
-					// Discrete update (creates command)
-					this.updateShadowProperty(shadowValue!);
-				} else {
-					this.updateClipProperty({ shadow: undefined });
-				}
-			});
-
-			// Phase 3: Commit single command when drag ends
-			this.stylePanel.onDragEnd(() => {
-				const session = this.dragManager.end("style-panel");
-				if (!session) return;
-
-				// Use clipId from session (user may have switched clips during drag)
-				const { clipId } = session;
-				if (!this.stylePanel) return;
-
-				// Read final state from StylePanel (source of truth)
-				const finalState = this.stylePanel.getState();
-
-				// Construct final clip state with actual user-selected values
-				const finalClip = structuredClone(session.initialState);
-				if (finalClip.asset && (finalClip.asset.type === "rich-text" || finalClip.asset.type === "rich-caption")) {
-					const asset = finalClip.asset as Record<string, unknown>;
-					// Border only applies to rich-text (not part of the rich-caption schema)
-					if (finalClip.asset.type === "rich-text") {
-						asset["border"] = {
-							width: finalState.border.width,
-							color: finalState.border.color,
-							opacity: finalState.border.opacity / 100,
-							radius: finalState.border.radius
-						};
-					}
-					asset["padding"] = finalState.padding;
-					asset["shadow"] = finalState.shadow.enabled
-						? {
-								offsetX: finalState.shadow.offsetX,
-								offsetY: finalState.shadow.offsetY,
-								blur: finalState.shadow.blur,
-								color: finalState.shadow.color,
-								opacity: finalState.shadow.opacity / 100
-							}
-						: undefined;
-					// Stroke: persist if width > 0
-					asset["stroke"] =
-						finalState.stroke.width > 0
-							? {
-									width: finalState.stroke.width,
-									color: finalState.stroke.color,
-									opacity: finalState.stroke.opacity / 100
-								}
-							: undefined;
-					const font = asset["font"] as { stroke?: unknown } | undefined;
-					// font.stroke outranks asset.stroke, so drop it with the write above.
-					if (font) delete font.stroke;
-					// Note: fill is handled by BackgroundColorPicker, not StylePanel
-				}
-
-				// Commit with explicit final state (avoids race condition)
-				this.edit.commitClipUpdate(clipId, session.initialState, finalClip);
-			});
+			this.stylePanel.onShadowChange(({ enabled, ...shadow }) =>
+				this.write("style-panel", { shadow: enabled ? { ...shadow, opacity: shadow.opacity / 100 } : undefined }, this.stylePanel?.isDragging())
+			);
+			this.stylePanel.onDragEnd(() => this.dragManager.end("style-panel"));
 
 			this.stylePanel.mount(this.stylePopup);
 
@@ -696,77 +462,12 @@ export class RichTextToolbar extends BaseToolbar {
 				this.backgroundColorPicker = new BackgroundColorPicker();
 				this.backgroundColorPicker.mount(fillMount);
 
-				// Drag start - capture initial state
-				this.backgroundColorPicker.onDragStart(controlId => {
-					const state = this.captureClipState();
-					if (state) {
-						this.dragManager.start(controlId, state.clipId, state.clip);
-					}
-				});
-
-				// Live updates during drag (or discrete commands outside drag)
+				this.backgroundColorPicker.onDragStart(controlId => this.dragManager.start(controlId, this.getSelectedClipId()));
 				this.backgroundColorPicker.onChange((controlId, enabled, color, opacity) => {
-					const session = this.dragManager.get(controlId);
-
-					if (session) {
-						// During drag: live updates only (no commands)
-						const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-						if (!clipId) return;
-
-						const asset = this.getCurrentAsset();
-						if (!asset) return;
-
-						if (enabled) {
-							const currentBackground = asset.background || { color: "#FFFFFF", opacity: 1, borderRadius: 0 };
-							const updatedAsset = {
-								...asset,
-								background: { ...currentBackground, color, opacity }
-							};
-							this.edit.updateClipInDocument(clipId, { asset: updatedAsset });
-						} else {
-							const updatedAsset = { ...asset };
-							delete updatedAsset.background;
-							this.edit.updateClipInDocument(clipId, { asset: updatedAsset });
-						}
-						this.edit.resolveClip(clipId);
-					} else if (enabled) {
-						// Outside drag: discrete command (e.g., toggle checkbox without drag)
-						this.updateBackgroundProperty({ color, opacity });
-					} else {
-						this.removeBackgroundProperty();
-					}
+					const current = this.getCurrentAsset()?.background ?? { color: "#FFFFFF", opacity: 1, borderRadius: 0 };
+					this.write(controlId, { background: enabled ? { ...current, color, opacity } : undefined });
 				});
-
-				// Drag end - commit the final state as a single command
-				this.backgroundColorPicker.onDragEnd(controlId => {
-					const session = this.dragManager.end(controlId);
-					if (!session) {
-						return;
-					}
-
-					// Use clipId from session (user may have switched clips during drag)
-					const { clipId } = session;
-
-					// Build final state
-					const finalClip = structuredClone(session.initialState);
-					if (finalClip.asset && (finalClip.asset.type === "rich-text" || finalClip.asset.type === "rich-caption")) {
-						const enabled = this.backgroundColorPicker?.isEnabled() ?? false;
-						const color = this.backgroundColorPicker?.getColor() ?? "#FFFFFF";
-						const opacity = this.backgroundColorPicker?.getOpacity() ?? 1;
-						if (enabled) {
-							finalClip.asset.background = {
-								color,
-								opacity,
-								borderRadius: finalClip.asset.background?.borderRadius ?? 0
-							};
-						} else {
-							delete finalClip.asset.background;
-						}
-					}
-
-					// Commit command to history
-					this.edit.commitClipUpdate(clipId, session.initialState, finalClip);
-				});
+				this.backgroundColorPicker.onDragEnd(controlId => this.dragManager.end(controlId));
 			}
 		}
 
@@ -1416,30 +1117,14 @@ export class RichTextToolbar extends BaseToolbar {
 		return fontFamily.replace(/-VariableFont$/i, "").replace(/-/g, " ");
 	}
 
-	// ─── Phase 2 Helper Methods ────────────────────────────────────
-
-	// TODO: Audit all command history routes for two-phase pattern consistency
-	// After refactoring to explicit updateClipInDocument() + resolveClip() calls,
-	// verify that all other property update paths (not using two-phase drag) are
-	// also consistent with the pattern. Check for any remaining command creation
-	// inconsistencies or places where UI updates should happen before commitClipUpdate().
-
-	/**
-	 * Live update animation property during drag.
-	 */
-	private updateAnimationLive(updates: Partial<{ duration: number }>): void {
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clipId) return;
-
+	/** Previews the asset updates while the control is dragged, and otherwise makes them one undo step */
+	private write(controlId: string, updates: Record<string, unknown>, dragging = this.dragManager.isDragging(controlId)): void {
+		if (!dragging) {
+			this.updateClipProperty(updates);
+			return;
+		}
 		const asset = this.getCurrentAsset();
-		if (!asset) return;
-
-		const currentAnimation = asset.animation || { preset: "fadeIn" as const };
-		const updatedAnimation = { ...currentAnimation, ...updates } as typeof currentAnimation;
-		const updatedAsset = { ...asset, animation: updatedAnimation } as RichTextAsset;
-
-		this.edit.updateClipInDocument(clipId, { asset: updatedAsset as ResolvedClip["asset"] });
-		this.edit.resolveClip(clipId);
+		if (asset) this.dragManager.update(controlId, { asset: deepMerge(asset, updates) as ResolvedClip["asset"] });
 	}
 
 	private selectFont(font: FontInfo): void {
@@ -1540,31 +1225,12 @@ export class RichTextToolbar extends BaseToolbar {
 		this.updateClipProperty({ style: { textDecoration: newValue } });
 	}
 
-	private updateBorderProperty(updates: Partial<{ width: number; color: string; opacity: number; radius: number }>): void {
-		const asset = this.getCurrentAsset();
-		if (!asset) return;
-
-		const currentBorder = asset.border || { width: 0, color: "#000000", opacity: 1, radius: 0 };
-		const updatedBorder = { ...currentBorder, ...updates };
-		this.updateClipProperty({ border: updatedBorder });
-	}
-
-	private updateShadowProperty(updates: Partial<{ offsetX: number; offsetY: number; blur: number; color: string; opacity: number }>): void {
-		const asset = this.getCurrentAsset();
-		if (!asset) return;
-
-		const currentShadow = asset.shadow || { offsetX: 0, offsetY: 0, blur: 0, color: "#000000", opacity: 0.5 };
-		const updatedShadow = { ...currentShadow, ...updates };
-		this.updateClipProperty({ shadow: updatedShadow });
-	}
-
 	private updateAnimationProperty(updates: Partial<{ preset: string; duration: number; style: string; direction: string }>): void {
 		const asset = this.getCurrentAsset();
 		if (!asset) return;
 
 		const currentAnimation = asset.animation || { preset: "fadeIn" as const };
-		const updatedAnimation = { ...currentAnimation, ...updates };
-		this.updateClipProperty({ animation: updatedAnimation });
+		this.write("animation-duration", { animation: { ...currentAnimation, ...updates } });
 
 		// Update UI sections visibility when preset changes
 		if (updates.preset) {
@@ -1584,27 +1250,6 @@ export class RichTextToolbar extends BaseToolbar {
 		if (this.animationDirectionSection) {
 			this.animationDirectionSection.style.display = preset && directionPresets.includes(preset) ? "block" : "none";
 		}
-	}
-
-	private updateBackgroundProperty(updates: Partial<{ color?: string; opacity: number }>): void {
-		const asset = this.getCurrentAsset();
-		if (!asset) return;
-
-		const currentBackground = asset.background || { color: "#FFFFFF", opacity: 1, borderRadius: 0 };
-		const updatedBackground = { ...currentBackground, ...updates };
-
-		this.updateClipProperty({ background: updatedBackground });
-	}
-
-	/**
-	 * Remove background property entirely (sets to undefined).
-	 */
-	private removeBackgroundProperty(): void {
-		const asset = this.getCurrentAsset();
-		if (!asset) return;
-
-		// Explicitly set background to undefined to remove it
-		this.updateClipProperty({ background: undefined });
 	}
 
 	private updatePaddingProperty(updates: Partial<{ top: number; right: number; bottom: number; left: number }>): void {

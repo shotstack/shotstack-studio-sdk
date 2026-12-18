@@ -18,14 +18,14 @@ jest.mock("@styles/inject", () => ({ injectShotstackStyles: jest.fn() }));
 import { TextToSpeechToolbar } from "@core/ui/text-to-speech-toolbar";
 
 function createMockEdit(clip: ResolvedClip) {
+	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
 	return {
 		getClipId: jest.fn(() => "clip-tts-1"),
 		getResolvedClip: jest.fn(() => clip),
 		getDocumentClip: jest.fn(() => undefined),
 		updateClip: jest.fn(),
-		updateClipInDocument: jest.fn(),
-		resolveClip: jest.fn(),
-		commitClipUpdate: jest.fn(),
+		transaction,
+		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
 		getInternalEvents: () => ({ on: jest.fn() }),
@@ -69,7 +69,7 @@ describe("TextToSpeechToolbar", () => {
 		range.dispatchEvent(new Event("input", { bubbles: true }));
 
 		expect(edit.updateClip).not.toHaveBeenCalled();
-		expect(edit.updateClipInDocument).not.toHaveBeenCalled();
+		expect(edit.transaction.update).not.toHaveBeenCalled();
 		toolbar.dispose();
 	});
 
@@ -92,7 +92,29 @@ describe("TextToSpeechToolbar", () => {
 		fire("pointerdown", "pointercancel");
 		range.value = "50";
 		fire("pointerdown", "input", "pointerup");
-		expect([edit.updateClip.mock.calls.length, edit.commitClipUpdate.mock.calls.length]).toEqual([0, 1]);
+		expect([edit.updateClip.mock.calls.length, edit.transaction.commit.mock.calls.length]).toEqual([0, 1]);
+		toolbar.dispose();
+	});
+
+	it("keeps text still waiting to apply as a drag that changed nothing settles, and shows another clip's own", async () => {
+		const clip = { asset: { type: "text-to-speech", text: "Hello", voice: "Matthew", volume: 1 }, start: 0, length: 5 } as unknown as ResolvedClip;
+		const edit = createMockEdit(clip);
+		edit.transaction.commit.mockResolvedValue({ status: "noop" });
+		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit);
+		toolbar.mount(document.body);
+		toolbar.show(0, 0);
+		const range = document.querySelector<HTMLInputElement>("[data-volume-slider]")!;
+		const text = document.querySelector<HTMLTextAreaElement>("[data-tts-textarea]")!;
+
+		["pointerdown", "input", "pointerup"].forEach(type => range.dispatchEvent(new Event(type)));
+		text.value = "Typed";
+		text.dispatchEvent(new Event("input"));
+		await Promise.resolve();
+		const settled = text.value;
+		edit.getClipId.mockReturnValue("clip-tts-2");
+		toolbar.show(0, 1);
+
+		expect([settled, text.value]).toEqual(["Typed", "Hello"]);
 		toolbar.dispose();
 	});
 });

@@ -8,8 +8,8 @@
  *
  * Focused on the two-phase slider drag wiring introduced in 300e893.
  * Verifies that:
- * 1. Opacity/volume sliders use live preview (updateClipInDocument) during drag
- * 2. A single undo entry (commitClipUpdate) is created on drag end
+ * 1. Opacity/volume sliders preview through the drag's transaction
+ * 2. A single undo entry (the transaction's commit) is created on drag end
  * 3. Non-drag value changes (e.g. text input commits) go through applyClipUpdate/updateClip
  * 4. Section visibility toggles correctly for different asset types
  * 5. Dispose cleans up drag sessions and composite components
@@ -53,15 +53,15 @@ import { MediaToolbar } from "@core/ui/media-toolbar";
 // ─────────────────────────────────────────────────────────────────────────────
 
 function createMockEditSession() {
+	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
 	return {
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),
 		getResolvedEdit: jest.fn(() => ({ timeline: { tracks: [] } })),
 		updateClip: jest.fn(),
-		updateClipInDocument: jest.fn(),
-		resolveClip: jest.fn(),
-		commitClipUpdate: jest.fn(),
+		transaction,
+		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
 		playbackTime: 0,
@@ -304,20 +304,20 @@ describe("MediaToolbar", () => {
 			range.dispatchEvent(new Event("input", { bubbles: true }));
 			range.dispatchEvent(new Event("change", { bubbles: true }));
 
-			const update = mockEdit.updateClipInDocument.mock.calls[0][1];
+			const update = mockEdit.transaction.update.mock.calls[0][1];
 			expect(update.opacity).toEqual(expect.arrayContaining([{ from: 0.2, to: 0.4, start: 1, length: 1, interpolation: "linear" }]));
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
 			toolbar.dispose();
 		});
 
-		it("keeps document timing intent in opacity drag history", () => {
+		it("keeps document timing intent through an opacity drag", () => {
 			const mockEdit = createMockEditSession();
 			const clip = createImageClip({ start: sec(2), length: sec(5) });
 			const documentClip = { ...clip, start: "auto", length: "end" };
 			mockEdit.playbackTime = 3;
 			mockEdit.getResolvedClip.mockReturnValue(clip);
 			mockEdit.getDocumentClip.mockImplementation(() => documentClip);
-			mockEdit.updateClipInDocument.mockImplementation((_clipId, updates) => Object.assign(documentClip, updates));
+			mockEdit.transaction.update.mockImplementation((_clipId, updates) => Object.assign(documentClip, updates));
 
 			const { toolbar, parent } = mountToolbar(mockEdit);
 			toolbar.show(0, 0);
@@ -327,9 +327,9 @@ describe("MediaToolbar", () => {
 			range.dispatchEvent(new Event("input", { bubbles: true }));
 			range.dispatchEvent(new Event("change", { bubbles: true }));
 
-			const [, initialState, finalState] = mockEdit.commitClipUpdate.mock.calls[0];
-			expect(initialState).toEqual(expect.objectContaining({ start: "auto", length: "end", opacity: 1 }));
-			expect(finalState).toEqual(expect.objectContaining({ start: "auto", length: "end", opacity: 0.5 }));
+			expect(mockEdit.transaction.update).toHaveBeenCalledWith("clip-1", { opacity: 0.5 });
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
+			expect(documentClip).toEqual(expect.objectContaining({ start: "auto", length: "end", opacity: 0.5 }));
 			toolbar.dispose();
 		});
 
@@ -350,7 +350,7 @@ describe("MediaToolbar", () => {
 			range.value = "25";
 			range.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(mockEdit.updateClip).not.toHaveBeenCalled();
-			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+			expect(mockEdit.transaction.update).not.toHaveBeenCalled();
 			expect(opacity).toEqual([{ from: 0, to: 1, start: 0, length: 5, interpolation: "bezier", easing: "ease" }]);
 			toolbar.dispose();
 		});
@@ -388,7 +388,7 @@ describe("MediaToolbar", () => {
 			input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
 			expect(mockEdit.updateClip).not.toHaveBeenCalled();
-			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+			expect(mockEdit.transaction.update).not.toHaveBeenCalled();
 			toolbar.dispose();
 		});
 
@@ -566,7 +566,7 @@ describe("MediaToolbar", () => {
 			range.dispatchEvent(new Event("input", { bubbles: true }));
 			range.dispatchEvent(new Event("change", { bubbles: true }));
 
-			const update = mockEdit.updateClipInDocument.mock.calls[0]?.[1];
+			const update = mockEdit.transaction.update.mock.calls[0]?.[1];
 			expect(update?.opacity).toEqual(expect.arrayContaining([{ from: 0.2, to: 0.4, start: 1, length: 1, interpolation: "linear" }]));
 			toolbar.dispose();
 		});
@@ -613,7 +613,7 @@ describe("MediaToolbar", () => {
 	});
 
 	describe("two-phase opacity slider drag", () => {
-		it("uses live preview (updateClipInDocument) during opacity drag", () => {
+		it("previews through the drag's transaction during opacity drag", () => {
 			const mockEdit = createMockEditSession();
 			const clip = createImageClip();
 			mockEdit.getResolvedClip.mockReturnValue(clip);
@@ -635,12 +635,11 @@ describe("MediaToolbar", () => {
 			rangeInput.value = "75";
 			rangeInput.dispatchEvent(new Event("input", { bubbles: true }));
 
-			// During drag: should use updateClipInDocument for live preview
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledWith("clip-1", { opacity: 0.75 });
-			expect(mockEdit.resolveClip).toHaveBeenCalledWith("clip-1");
+			// During drag: the transaction previews the write
+			expect(mockEdit.transaction.update).toHaveBeenCalledWith("clip-1", { opacity: 0.75 });
 
 			// Should NOT create a command during drag
-			expect(mockEdit.commitClipUpdate).not.toHaveBeenCalled();
+			expect(mockEdit.transaction.commit).not.toHaveBeenCalled();
 			expect(mockEdit.updateClip).not.toHaveBeenCalled();
 
 			toolbar.dispose();
@@ -670,9 +669,9 @@ describe("MediaToolbar", () => {
 			rangeInput.dispatchEvent(new Event("change", { bubbles: true }));
 
 			// Should have exactly ONE commit call
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
 			// Should have had multiple live updates
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledTimes(5);
+			expect(mockEdit.transaction.update).toHaveBeenCalledTimes(5);
 
 			toolbar.dispose();
 		});
@@ -694,7 +693,7 @@ describe("MediaToolbar", () => {
 			range.dispatchEvent(new Event("input", { bubbles: true }));
 
 			expect(mockEdit.updateClip).not.toHaveBeenCalled();
-			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+			expect(mockEdit.transaction.update).not.toHaveBeenCalled();
 			expect(volume).toHaveLength(1);
 			toolbar.dispose();
 		});
@@ -718,19 +717,18 @@ describe("MediaToolbar", () => {
 			volumeSlider.value = "50";
 			volumeSlider.dispatchEvent(new Event("input", { bubbles: true }));
 
-			// During drag: should use updateClipInDocument for live preview
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledWith(
+			// During drag: the transaction previews the write
+			expect(mockEdit.transaction.update).toHaveBeenCalledWith(
 				"clip-1",
 				expect.objectContaining({
 					asset: expect.objectContaining({ volume: 0.5 })
 				})
 			);
-			expect(mockEdit.resolveClip).toHaveBeenCalledWith("clip-1");
-			expect(mockEdit.commitClipUpdate).not.toHaveBeenCalled();
+			expect(mockEdit.transaction.commit).not.toHaveBeenCalled();
 
 			// Release
 			volumeSlider.dispatchEvent(new Event("change", { bubbles: true }));
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
 
 			toolbar.dispose();
 		});
@@ -751,9 +749,9 @@ describe("MediaToolbar", () => {
 			volumeDisplayInput.value = "75%";
 			volumeDisplayInput.dispatchEvent(new Event("blur", { bubbles: true }));
 
-			// Should go through updateClip (command path), not updateClipInDocument
+			// Should go through updateClip (command path), not a drag's transaction
 			expect(mockEdit.updateClip).toHaveBeenCalled();
-			expect(mockEdit.commitClipUpdate).not.toHaveBeenCalled();
+			expect(mockEdit.beginTransaction).not.toHaveBeenCalled();
 
 			toolbar.dispose();
 		});
@@ -776,7 +774,7 @@ describe("MediaToolbar", () => {
 		expect(mockEdit.pause).not.toHaveBeenCalled();
 		range.value = "50";
 		fire("pointerdown", "input", "pointerup");
-		expect([mockEdit.updateClip.mock.calls.length, mockEdit.commitClipUpdate.mock.calls.length, mockEdit.pause.mock.calls.length > 0]).toEqual([
+		expect([mockEdit.updateClip.mock.calls.length, mockEdit.transaction.commit.mock.calls.length, mockEdit.pause.mock.calls.length > 0]).toEqual([
 			0,
 			1,
 			pauses
@@ -867,7 +865,7 @@ describe("MediaToolbar", () => {
 			speedSlider.value = "600";
 			speedSlider.dispatchEvent(new Event("input", { bubbles: true }));
 			expect(mockEdit.updateClip).not.toHaveBeenCalled();
-			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+			expect(mockEdit.beginTransaction).not.toHaveBeenCalled();
 
 			// Release commits a single update through the command path (emits ClipUpdated)
 			speedSlider.dispatchEvent(new Event("change", { bubbles: true }));
@@ -991,11 +989,11 @@ describe("MediaToolbar", () => {
 
 			expect((toolbar as any).dragManager.isDragging("opacity")).toBe(true); // eslint-disable-line @typescript-eslint/no-explicit-any
 
-			// Dispose should clear all sessions
+			// Dispose commits the open drag, so its preview stays and can be undone
 			toolbar.dispose();
 
-			// After dispose, we can't easily check the dragManager since it's nulled,
-			// but we can verify no errors are thrown (cleanup was successful)
+			expect((toolbar as any).dragManager.isDragging("opacity")).toBe(false); // eslint-disable-line @typescript-eslint/no-explicit-any
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
 		});
 
 		it("disposes composite components", () => {
@@ -1029,7 +1027,7 @@ describe("MediaToolbar", () => {
 
 			// Without an active drag session, should fall through to applyClipUpdate
 			expect(mockEdit.updateClip).toHaveBeenCalled();
-			expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+			expect(mockEdit.beginTransaction).not.toHaveBeenCalled();
 
 			toolbar.dispose();
 		});

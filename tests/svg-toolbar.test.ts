@@ -39,14 +39,14 @@ import { updateSvgAttribute } from "@core/shared/svg-utils";
 // ─────────────────────────────────────────────────────────────────────────────
 
 function createMockEditSession() {
+	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
 	return {
 		getClipId: jest.fn().mockReturnValue("clip-123"),
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),
 		updateClip: jest.fn(),
-		updateClipInDocument: jest.fn(),
-		resolveClip: jest.fn(),
-		commitClipUpdate: jest.fn(),
+		transaction,
+		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
 		getInternalEvents: () => ({ on: jest.fn() }),
@@ -251,16 +251,16 @@ describe("SvgToolbar - Critical Bug Fixes", () => {
 			fillInput.dispatchEvent(new Event("input"));
 			fillInput.dispatchEvent(new Event("change"));
 
-			// commitClipUpdate should be called once for fill
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
+			// The fill drag should commit once
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
 
 			// Complete corner radius change
 			cornerInput.value = "10";
 			cornerInput.dispatchEvent(new Event("input"));
 			cornerInput.dispatchEvent(new Event("blur"));
 
-			// commitClipUpdate should be called twice (once for each control)
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(2);
+			// Two commits, one for each control
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(2);
 		});
 
 		it("clears drag session after commit", () => {
@@ -389,8 +389,8 @@ describe("SvgToolbar - Critical Bug Fixes", () => {
 			const svgClip = createSvgClip('<svg viewBox="0 0 100 100"><rect width="50" height="50"/></svg>');
 			mockEdit.getResolvedClip.mockReturnValue(svgClip);
 
-			// Force an error by making updateClipInDocument throw
-			mockEdit.updateClipInDocument.mockImplementation(() => {
+			// Force an error by making the preview throw
+			mockEdit.transaction.update.mockImplementation(() => {
 				throw new Error("Update failed");
 			});
 
@@ -417,7 +417,7 @@ describe("SvgToolbar - Critical Bug Fixes", () => {
 			const svgClip = createSvgClip('<svg viewBox="0 0 100 100"><rect width="50" height="50"/></svg>');
 			mockEdit.getResolvedClip.mockReturnValue(svgClip);
 
-			mockEdit.updateClipInDocument.mockImplementation(() => {
+			mockEdit.transaction.update.mockImplementation(() => {
 				throw new Error("Update failed");
 			});
 
@@ -464,9 +464,10 @@ describe("SvgToolbar - Critical Bug Fixes", () => {
 			// Dispose
 			toolbar.dispose();
 
-			// Both drag sessions should be cleared
+			// Both drag sessions should be cleared, each committed
 			expect(dragManager.isDragging("fill")).toBe(false);
 			expect(dragManager.isDragging("corner")).toBe(false);
+			expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(2);
 		});
 	});
 });
@@ -506,7 +507,7 @@ describe("SvgToolbar - Data Flow Integrity", () => {
 		range.dispatchEvent(new Event("input", { bubbles: true }));
 
 		expect(mockEdit.updateClip).not.toHaveBeenCalled();
-		expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+		expect(mockEdit.transaction.update).not.toHaveBeenCalled();
 	});
 
 	it("shows the selected clip's own value when opacity is keyframed", () => {
@@ -531,13 +532,13 @@ describe("SvgToolbar - Data Flow Integrity", () => {
 		expect(value.value).toBe("100%");
 	});
 
-	it("keeps document timing intent in slider undo history", () => {
+	it("keeps document timing intent through a slider drag", () => {
 		const mockEdit = createMockEditSession();
 		const svgClip = createSvgClip('<svg viewBox="0 0 100 100"><rect width="50" height="50"/></svg>');
 		const documentClip = { ...svgClip, start: "auto", length: "end" };
 		mockEdit.getResolvedClip.mockReturnValue(svgClip);
 		mockEdit.getDocumentClip.mockReturnValue(documentClip);
-		mockEdit.updateClipInDocument.mockImplementation((_clipId: string, updates: object) => Object.assign(documentClip, updates));
+		mockEdit.transaction.update.mockImplementation((_clipId: string, updates: object) => Object.assign(documentClip, updates));
 
 		const { toolbar, parent } = createToolbar(mockEdit);
 		// @ts-expect-error - accessing protected method for testing
@@ -549,11 +550,10 @@ describe("SvgToolbar - Data Flow Integrity", () => {
 		range.dispatchEvent(new Event("input", { bubbles: true }));
 		range.dispatchEvent(new Event("change", { bubbles: true }));
 
-		const [, initialState, finalState] = mockEdit.commitClipUpdate.mock.calls[0];
-		expect(initialState).toEqual(expect.objectContaining({ id: "clip-123", start: "auto", length: "end" }));
-		expect(initialState).not.toHaveProperty("opacity");
-		// Final state must carry the edit AND still be document form, not resolved.
-		expect(finalState).toEqual(expect.objectContaining({ id: "clip-123", start: "auto", length: "end", opacity: 0.5 }));
+		// The drag writes only the opacity, so the document it commits stays in document form, not resolved.
+		expect(mockEdit.transaction.update).toHaveBeenCalledWith("clip-123", { opacity: 0.5 });
+		expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
+		expect(documentClip).toEqual(expect.objectContaining({ id: "clip-123", start: "auto", length: "end", opacity: 0.5 }));
 	});
 
 	it("reads from edit session as single source of truth", () => {
@@ -584,8 +584,7 @@ describe("SvgToolbar - Data Flow Integrity", () => {
 		fillInput.dispatchEvent(new Event("input"));
 
 		// Should immediately update document
-		expect(mockEdit.updateClipInDocument).toHaveBeenCalled();
-		expect(mockEdit.resolveClip).toHaveBeenCalled();
+		expect(mockEdit.transaction.update).toHaveBeenCalled();
 	});
 
 	it("commits to undo history only once per edit session", () => {
@@ -607,13 +606,13 @@ describe("SvgToolbar - Data Flow Integrity", () => {
 		cornerInput.dispatchEvent(new Event("input"));
 
 		// No undo commits yet
-		expect(mockEdit.commitClipUpdate).not.toHaveBeenCalled();
+		expect(mockEdit.transaction.commit).not.toHaveBeenCalled();
 
 		// Blur (complete edit)
 		cornerInput.dispatchEvent(new Event("blur"));
 
 		// Single undo commit
-		expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
+		expect(mockEdit.transaction.commit).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -665,7 +664,7 @@ describe("SvgToolbar - Edge Cases", () => {
 		cornerInput.dispatchEvent(new Event("input"));
 
 		// Should not update document with NaN
-		expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+		expect(mockEdit.transaction.update).not.toHaveBeenCalled();
 	});
 
 	it("handles empty corner radius input", () => {
@@ -682,6 +681,6 @@ describe("SvgToolbar - Edge Cases", () => {
 		cornerInput.dispatchEvent(new Event("input"));
 
 		// Should not update document with empty value
-		expect(mockEdit.updateClipInDocument).not.toHaveBeenCalled();
+		expect(mockEdit.transaction.update).not.toHaveBeenCalled();
 	});
 });

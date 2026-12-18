@@ -131,7 +131,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	private currentVoice = "Matthew";
 	private currentVolume = 100;
 	private audioFadeEffect: "" | "fadeIn" | "fadeOut" | "fadeInFadeOut" = "";
-	private dragManager = new DragStateManager();
+	private dragManager = new DragStateManager(this.edit, () => this.syncState());
 
 	// Composite components
 	private voiceList: ScrollableList | null = null;
@@ -339,7 +339,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 			this.volumeSlider,
 			(type, handler, options) => this.volumeSlider?.addEventListener(type, handler, { ...options, signal }),
 			() => this.startSliderDrag("volume"),
-			() => this.endSliderDrag("volume")
+			() => this.dragManager.end("volume")
 		);
 		this.volumeSlider?.addEventListener(
 			"input",
@@ -436,7 +436,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.updateVoiceDisplay();
 
 		// Text
-		if (this.textArea) {
+		if (this.textArea && !this.textEditPending) {
 			this.textArea.value = asset.text ?? "";
 		}
 		this.updateTextPreview(asset.text ?? "");
@@ -513,8 +513,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		const updates = { asset: { ...asset, volume: value / 100 } as typeof clip.asset };
 
 		if (this.dragManager.isDragging("volume")) {
-			this.edit.updateClipInDocument(clipId, updates);
-			this.edit.resolveClip(clipId);
+			this.dragManager.update("volume", updates);
 		} else {
 			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
 		}
@@ -585,20 +584,9 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	// ─── Two-Phase Drag ──────────────────────────────────────────────────────────
 
 	private startSliderDrag(controlId: string): void {
-		const state = this.captureClipState();
-		if (!state) return;
-		if (controlId === "volume" && state.clip.asset.type === "text-to-speech" && Array.isArray(state.clip.asset.volume)) return;
-		this.dragManager.start(controlId, state.clipId, state.clip);
-	}
-
-	private endSliderDrag(controlId: string): void {
-		const session = this.dragManager.end(controlId);
-		if (!session) return;
-
-		const final = this.captureClipState();
-		if (final) {
-			this.edit.commitClipUpdate(session.clipId, session.initialState, final.clip);
-		}
+		const asset = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset;
+		if (controlId === "volume" && asset?.type === "text-to-speech" && Array.isArray(asset.volume)) return;
+		this.dragManager.start(controlId, this.getSelectedClipId());
 	}
 
 	// ─── Update Helpers ──────────────────────────────────────────────────────────

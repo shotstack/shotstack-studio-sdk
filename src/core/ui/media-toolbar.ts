@@ -172,7 +172,7 @@ export class MediaToolbar extends BaseToolbar {
 	private dynamicInput: HTMLInputElement | null = null;
 
 	// ─── State ───────────────────────────────────────────────────────────────────
-	private dragManager = new DragStateManager();
+	private dragManager = new DragStateManager(this.edit, () => this.syncIfVisible());
 	private pendingOpacityTimes = new Map<string, number>();
 	private opacityDragTime: number | null = null;
 	private playbackPauseListener: (() => void) | null = null;
@@ -977,7 +977,7 @@ export class MediaToolbar extends BaseToolbar {
 	// Without this, every slider tick creates an undo command and Ctrl-Z steps
 	// through dozens of intermediate values instead of reverting the whole drag.
 	//
-	//   pointerdown → snapshot clip state
+	//   pointerdown → open a transaction
 	//   input       → live preview (bypass command system)
 	//   change      → commit one undo entry for the entire gesture
 	//
@@ -985,16 +985,10 @@ export class MediaToolbar extends BaseToolbar {
 	// through applyClipUpdate().
 
 	/**
-	 * Capture and deep-clone the current clip state for drag rollback.
-	 */
-	/**
 	 * Start a drag session for a slider control.
 	 */
 	private startSliderDrag(controlId: string): void {
-		const state = this.captureClipState();
-		if (state) {
-			this.dragManager.start(controlId, state.clipId, state.clip);
-		}
+		this.dragManager.start(controlId, this.getSelectedClipId());
 		// Pause after the session opens: pause() emits PlaybackPause synchronously,
 		// and its listener must see the drag in progress to leave the slider alone.
 		if (controlId === "opacity") {
@@ -1008,22 +1002,10 @@ export class MediaToolbar extends BaseToolbar {
 	 * End a drag session and commit a single undo entry.
 	 */
 	private endSliderDrag(controlId: string): void {
-		const session = this.dragManager.end(controlId);
-		if (!session) {
-			if (controlId === "opacity") this.opacityDragTime = null;
-			return;
-		}
-
-		const final = this.captureClipState();
-		if (final) {
-			const duck = controlId === "volume" ? MediaToolbar.autoDuckAt(final.clip.asset as Record<string, unknown>) : null;
-			if (duck) {
-				final.clip.asset = { ...final.clip.asset, duck } as ResolvedClip["asset"];
-				this.edit.updateClipInDocument(session.clipId, { asset: final.clip.asset });
-				this.edit.resolveClip(session.clipId);
-			}
-			this.edit.commitClipUpdate(session.clipId, session.initialState, final.clip);
-		}
+		const asset = controlId === "volume" ? this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset : null;
+		const duck = asset && MediaToolbar.autoDuckAt(asset as Record<string, unknown>);
+		if (duck) this.dragManager.update(controlId, { asset: { ...asset, duck } as ResolvedClip["asset"] });
+		this.dragManager.end(controlId);
 		if (controlId === "opacity") this.opacityDragTime = null;
 	}
 
@@ -1072,8 +1054,7 @@ export class MediaToolbar extends BaseToolbar {
 		const updates = { opacity };
 
 		if (this.dragManager.isDragging("opacity")) {
-			this.edit.updateClipInDocument(clipId, updates);
-			this.edit.resolveClip(clipId);
+			this.dragManager.update("opacity", updates);
 		} else {
 			this.applyClipUpdate(updates);
 		}
@@ -1169,8 +1150,7 @@ export class MediaToolbar extends BaseToolbar {
 		const updates = { asset: (duck ? { ...next, duck } : next) as typeof clip.asset };
 
 		if (this.dragManager.isDragging("volume")) {
-			this.edit.updateClipInDocument(clipId, updates);
-			this.edit.resolveClip(clipId);
+			this.dragManager.update("volume", updates);
 		} else {
 			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
 		}
