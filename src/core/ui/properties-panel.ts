@@ -147,6 +147,7 @@ export class PropertiesPanel {
 	open(): void {
 		if (this.isOpen || !this.element.isConnected) return;
 		this.element.hidden = false;
+		this.edit.editorState.set({ panel: "properties" });
 		this.syncCurrent();
 		document.addEventListener("keydown", this.onKeyDown);
 		// The region, not a field, so a phone raises no keyboard. A persistent pane opens by itself, not from a tap, so focus stays put.
@@ -158,6 +159,7 @@ export class PropertiesPanel {
 		if (!this.isOpen) return;
 		const hadFocus = this.element.contains(document.activeElement);
 		this.element.hidden = true;
+		this.edit.editorState.set({ panel: null });
 		this.syncCurrent();
 		document.removeEventListener("keydown", this.onKeyDown);
 		if (hadFocus) this.toolButton(this.current)?.focus({ preventScroll: true });

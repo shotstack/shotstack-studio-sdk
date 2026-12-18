@@ -625,8 +625,10 @@ export class UIController {
 		const { panel } = this;
 		if (!panel) return;
 		const row = this.toolRow();
+		const tool = this.currentTool(row);
 		panel.setHosted(row.length > 0);
-		panel.setTools(row, this.currentTool(row));
+		panel.setTools(row, tool);
+		this.edit.editorState.set({ tool });
 		const settings = panel.isOpen && row.length === 0;
 		this.canvasSettings?.element.toggleAttribute("hidden", !settings);
 		this.canvasToolbar?.setSettingsHidden(settings);

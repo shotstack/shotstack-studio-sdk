@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import { EditorStateStore } from "@core/editor-state";
 import { Timeline } from "@timeline/timeline";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EventEmitter } from "@core/events/event-emitter";
@@ -10,6 +11,7 @@ async function mountClips(clips: Array<{ asset: Record<string, unknown> }>) {
 	const edit = {
 		events,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
+		editorState: new EditorStateStore(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,

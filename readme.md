@@ -566,7 +566,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 ### Editor state
 
-`unstable_state` gives a plugin the selection and the playhead. Neither enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the properties panel's tool, and whether that panel is open. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {

@@ -13,6 +13,7 @@ jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.a
 jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: jest.fn() }));
 jest.mock("../src/core/edit-session", () => ({}));
 
+import { EditorStateStore } from "../src/core/editor-state";
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { CanvasToolbar } from "../src/core/ui/canvas-toolbar";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
@@ -114,6 +115,7 @@ describe("canvas strip overflow", () => {
 		const events = new EventEmitter<never>();
 		const edit = {
 			events,
+			editorState: new EditorStateStore(),
 			getInternalEvents: () => events,
 			plugins: { buttons: new Map() },
 			size: { width: 1920, height: 1080 },

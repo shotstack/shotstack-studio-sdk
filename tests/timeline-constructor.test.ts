@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { EditorStateStore } from "../src/core/editor-state";
 import { sec } from "../src/core/timing/types";
 import { Timeline } from "../src/components/timeline/timeline";
 
@@ -13,6 +14,7 @@ function createMockEdit() {
 	return {
 		events,
 		assetLoader: { loadTracker: events },
+		editorState: new EditorStateStore(),
 		getInternalEvents: jest.fn(() => events),
 		playbackTime: sec(0),
 		isPlaying: false,
@@ -63,7 +65,7 @@ describe("Timeline resizable option", () => {
 	beforeEach(() => {
 		container = document.createElement("div");
 		// Stub getBoundingClientRect for load()
-		container.getBoundingClientRect = () => ({ width: 800, height: 300 } as DOMRect);
+		container.getBoundingClientRect = () => ({ width: 800, height: 300 }) as DOMRect;
 	});
 
 	it("creates resize divider by default", async () => {

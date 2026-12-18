@@ -13,6 +13,7 @@ jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.a
 jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: jest.fn() }));
 jest.mock("../src/core/edit-session", () => ({}));
 
+import { EditorStateStore } from "../src/core/editor-state";
 import { Actions } from "../src/core/actions";
 import { addEditActions } from "../src/core/edit-actions";
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
@@ -92,6 +93,7 @@ describe("properties sheet", () => {
 	let observer: LayoutTierObserver;
 	let events: EventEmitter;
 	let ui: UIController;
+	let editorState: EditorStateStore;
 	// A new UI over the same edit and canvas
 	let remount: () => void;
 	let setStageInset: jest.Mock;
@@ -224,8 +226,10 @@ describe("properties sheet", () => {
 			...clips[id],
 			asset: { type: assetType, src: "https://cdn.example/a.png", duck, ...(TEXT.includes(assetType) ? texts[id] : {}), ...clips[id]?.asset }
 		});
+		editorState = new EditorStateStore();
 		const edit = {
 			actions: new Actions(),
+			editorState,
 			events,
 			getInternalEvents: () => events,
 			plugins: { buttons: new Map() },
@@ -360,6 +364,17 @@ describe("properties sheet", () => {
 	});
 
 	describe("on a phone", () => {
+		it("tells the editor state the open panel and its tool", () => {
+			start({ coarse: true });
+			select(0);
+			tool("Position").click();
+			const opened = editorState.get();
+
+			done().click();
+
+			expect([opened.panel, opened.tool, editorState.get().panel]).toEqual(["properties", "position", null]);
+		});
+
 		it("shows the row for a selected image, and a tool opens the sheet on that tool's sections, titled as the tool", () => {
 			start({ coarse: true });
 			expect([sheet()?.hidden, launcher()?.hidden]).toEqual([true, true]);

@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import { EditorStateStore } from "@core/editor-state";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
@@ -12,6 +13,7 @@ async function mountTimeline() {
 	const config = { timeline: { tracks: [{ clips: [{ id: "clip-1", asset: { type: "html5", html: "<p>Title</p>" }, start: 0, length: 5 }] }] } };
 	const edit = {
 		events,
+		editorState: new EditorStateStore(),
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
@@ -92,6 +94,18 @@ describe("timeline pinch", () => {
 		pinch(tracks, [50, 250]);
 
 		expect(pps()).toBe(100);
+	});
+
+	it("tells the editor state its zoom, from the zoom it starts at", async () => {
+		const { edit, timeline, ruler } = await mountTimeline();
+		timeline.setZoom(150);
+		pinch(ruler, [50, 250]);
+		const zoomed = edit.editorState.get().timelineZoom;
+
+		const remounted = new Timeline(edit as never, document.createElement("div"));
+
+		expect([zoomed, edit.editorState.get().timelineZoom]).toEqual([200, 50]);
+		remounted.dispose();
 	});
 
 	it("holds the zoom to the timeline's limit", async () => {
