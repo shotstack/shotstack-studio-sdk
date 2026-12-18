@@ -1,11 +1,10 @@
 import { EditDocument } from "@core/edit-document";
-import { EventEmitter } from "@core/events/event-emitter";
 import { MergeFieldService } from "@core/merge/merge-field-service";
 import { resolve } from "@core/resolver";
 import type { Edit } from "@schemas";
 
 function createMergeFieldService(doc: EditDocument): MergeFieldService {
-	return new MergeFieldService(new EventEmitter(), { get: () => doc.getMergeFields(), set: fields => doc.setMergeFields(fields) });
+	return new MergeFieldService({ get: () => doc.getMergeFields(), set: fields => doc.setMergeFields(fields) });
 }
 
 function createEditWithAutoStart(): Edit {

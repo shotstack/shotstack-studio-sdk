@@ -1,12 +1,11 @@
 /**
  * Centralized service for merge field management.
  *
- * Provides CRUD operations, string resolution, and event emission
- * for merge fields throughout the SDK.
+ * Provides CRUD operations and string resolution for merge fields
+ * throughout the SDK.
  */
 
-import { EditEvent, type EditEventMap } from "@core/events/edit-events";
-import type { EventEmitter } from "@core/events/event-emitter";
+import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
 
 import { type MergeField, type SerializedMergeField, fromSerialized, toSerialized } from "./types";
 
@@ -25,13 +24,8 @@ export interface MergeFieldStore {
 export class MergeFieldService {
 	private index = new Map<string, MergeField>();
 	private indexed: SerializedMergeField[] | undefined;
-	private events: EventEmitter<EditEventMap>;
-	private store: MergeFieldStore;
 
-	constructor(events: EventEmitter<EditEventMap>, store: MergeFieldStore) {
-		this.events = events;
-		this.store = store;
-	}
+	constructor(private readonly store: MergeFieldStore) {}
 
 	/** The stored fields by name, indexed again whenever the store's array changes */
 	private get fields(): Map<string, MergeField> {
@@ -45,39 +39,21 @@ export class MergeFieldService {
 
 	// ─── CRUD Operations ────────────────────────────────────────────────────────
 
-	/**
-	 * Register or update a merge field.
-	 * @param field The merge field to register
-	 * @param options.silent If true, suppresses event emission (for command-based operations)
-	 */
-	register(field: MergeField, options?: { silent?: boolean }): void {
+	/** Register or update a merge field. */
+	register(field: MergeField): void {
 		// A value that reads the same keeps its entry, and with it a number's or an object's JSON type
-		if (this.fields.get(field.name)?.defaultValue !== field.defaultValue) {
-			const stored = this.store.get() ?? [];
-			const entry = toSerialized(field);
-			const known = stored.some(({ find }) => find === field.name);
-			this.store.set(known ? stored.map(existing => (existing.find === field.name ? entry : existing)) : [...stored, entry]);
-		}
-
-		if (!options?.silent) {
-			this.events.emit(EditEvent.MergeFieldChanged, { fields: this.getAll() });
-		}
+		if (this.fields.get(field.name)?.defaultValue === field.defaultValue) return;
+		const stored = this.store.get() ?? [];
+		const entry = toSerialized(field);
+		const known = stored.some(({ find }) => find === field.name);
+		this.store.set(known ? stored.map(existing => (existing.find === field.name ? entry : existing)) : [...stored, entry]);
 	}
 
-	/**
-	 * Remove a merge field by name.
-	 * @param name The field name to remove
-	 * @param options.silent If true, suppresses event emission (for command-based operations)
-	 */
-	remove(name: string, options?: { silent?: boolean }): boolean {
+	/** Remove a merge field by name. */
+	remove(name: string): void {
 		const stored = this.store.get() ?? [];
 		const kept = stored.filter(({ find }) => find !== name);
-		if (kept.length === stored.length) return false;
-		this.store.set(kept);
-		if (!options?.silent) {
-			this.events.emit(EditEvent.MergeFieldChanged, { fields: this.getAll() });
-		}
-		return true;
+		if (kept.length !== stored.length) this.store.set(kept);
 	}
 
 	/** Get a merge field by name */
@@ -143,6 +119,16 @@ export class MergeFieldService {
 
 		const nameMatch = match[0].match(/\{\{\s*([A-Z_0-9]+)\s*\}\}/i);
 		return nameMatch ? nameMatch[1] : null;
+	}
+
+	/** @internal Every binding in the document whose placeholder names the field */
+	bindingsOf(document: EditDocument, fieldName: string): Array<[clipId: string, path: string, binding: MergeFieldBinding]> {
+		return document
+			.getClipIdsWithBindings()
+			.flatMap(clipId =>
+				[...(document.getClipBindings(clipId) ?? [])].map(([path, binding]): [string, string, MergeFieldBinding] => [clipId, path, binding])
+			)
+			.filter(([, , { placeholder }]) => this.extractFieldName(placeholder) === fieldName);
 	}
 
 	/** Check if a string is a merge field template (contains {{ FIELD }}) */

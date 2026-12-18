@@ -48,7 +48,7 @@ function config(musicAsset: Record<string, unknown>): EditConfig {
 /** The parts of a session a player reads, over a real document and resolver. */
 async function session(musicAsset: Record<string, unknown>) {
 	const document = new EditDocument(config(musicAsset));
-	const mergeFields = new MergeFieldService(new EventEmitter(), {
+	const mergeFields = new MergeFieldService({
 		get: () => document.getMergeFields(),
 		set: fields => document.setMergeFields(fields)
 	});

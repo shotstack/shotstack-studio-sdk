@@ -11,7 +11,7 @@
 import type { Size } from "@layouts/geometry";
 
 import { resolveGoogleFontUrl } from "./fonts/font-config";
-import type { Clip, Track, Edit, Soundtrack } from "./schemas";
+import type { Clip, Track, Edit, MergeField, Soundtrack } from "./schemas";
 import { generateUuid, setNestedValue } from "./shared/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -515,8 +515,8 @@ export class EditDocument {
 	/**
 	 * Set merge field definitions
 	 */
-	setMergeFields(mergeFields: Edit["merge"]): void {
-		this.data.merge = ingest(mergeFields);
+	setMergeFields(mergeFields: readonly MergeField[] | undefined): void {
+		this.data.merge = mergeFields && ingest([...mergeFields]);
 	}
 
 	// ─── Clip Binding Management ─────────────────────────────────────────────

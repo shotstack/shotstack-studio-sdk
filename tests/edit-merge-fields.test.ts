@@ -649,7 +649,7 @@ describe("Edit Merge Fields", () => {
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
 			edit.applyMergeField(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
-			const getEdit = jest.spyOn(edit, "getEdit");
+			const copy = jest.spyOn(edit.getDocument()!, "toJSON");
 			let payload: { current: unknown } | undefined;
 			edit.events.on(EditEvent.TimelineUpdated, event => {
 				payload = event;
@@ -657,9 +657,9 @@ describe("Edit Merge Fields", () => {
 
 			edit.updateMergeFieldValueLive("LIVE_UPDATE", "https://example.com/updated.jpg");
 
-			expect(getEdit).not.toHaveBeenCalled();
+			expect(copy).not.toHaveBeenCalled();
 			expect(payload?.current).toHaveProperty("timeline");
-			expect(getEdit).toHaveBeenCalledTimes(1);
+			expect(copy).toHaveBeenCalledTimes(1);
 		});
 
 		it("updates field defaultValue in registry", async () => {

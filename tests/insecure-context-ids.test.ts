@@ -8,7 +8,6 @@ import path from "path";
 
 import { remintPastedClipIdentity } from "@core/clipboard/remint-pasted-alias";
 import { EditDocument } from "@core/edit-document";
-import { EventEmitter } from "@core/events/event-emitter";
 import { MergeFieldService } from "@core/merge/merge-field-service";
 import { resolve } from "@core/resolver";
 import { generateUuid } from "@core/shared/utils";
@@ -64,7 +63,7 @@ describe("in a context without crypto.randomUUID", () => {
 
 	it("resolves the loaded edit", () => {
 		const doc = new EditDocument(structuredClone(edit));
-		const mergeFields = new MergeFieldService(new EventEmitter(), { get: () => doc.getMergeFields(), set: fields => doc.setMergeFields(fields) });
+		const mergeFields = new MergeFieldService({ get: () => doc.getMergeFields(), set: fields => doc.setMergeFields(fields) });
 		const resolved = resolve(doc, { mergeFields });
 
 		resolved.timeline.tracks[0].clips.forEach(clip => expect(clip.id).toMatch(UUID_V4));

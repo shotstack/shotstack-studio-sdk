@@ -70,11 +70,11 @@ export class SetMergeFieldCommand implements EditCommand {
 			context.removeClipBinding(this.clipId, this.propertyPath);
 		}
 
-		// 2. Register/update merge field (silent to prevent duplicate reload)
+		// 2. Register/update merge field
 		if (this.fieldName) {
-			mergeFields.register({ name: this.fieldName, defaultValue: this.storedNewValue }, { silent: true });
+			mergeFields.register({ name: this.fieldName, defaultValue: this.storedNewValue });
 		} else if (this.previousFieldName) {
-			mergeFields.remove(this.previousFieldName, { silent: true });
+			mergeFields.remove(this.previousFieldName);
 		}
 
 		// 3. Update document with placeholder (not resolved value)
@@ -108,9 +108,9 @@ export class SetMergeFieldCommand implements EditCommand {
 			context.removeClipBinding(this.clipId, this.propertyPath);
 		}
 
-		// 2. Re-register previous field (silent)
+		// 2. Re-register previous field
 		if (this.previousFieldName) {
-			mergeFields.register({ name: this.previousFieldName, defaultValue: this.storedPreviousValue }, { silent: true });
+			mergeFields.register({ name: this.previousFieldName, defaultValue: this.storedPreviousValue });
 		}
 
 		// 3. Restore document with previous value
