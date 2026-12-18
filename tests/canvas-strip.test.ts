@@ -64,6 +64,7 @@ describe("canvas strip", () => {
 		const edit = {
 			events,
 			getInternalEvents: () => events,
+			plugins: { buttons: new Map() },
 			size: { width: 1920, height: 1080 },
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",

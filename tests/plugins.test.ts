@@ -1,0 +1,247 @@
+/**
+ * @jest-environment jsdom
+ */
+import "./helpers/text-encoding";
+import type { Canvas } from "@canvas/shotstack-canvas";
+import { Edit } from "@core/edit-session";
+import type { PluginButton, StudioPlugin } from "@core/plugins";
+import { LayoutTierObserver } from "@core/ui/layout-tier";
+import { UIController } from "@core/ui/ui-controller";
+import type { EditConfig } from "@schemas";
+
+// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
+jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
+
+const template = {
+	timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 1 }] }] },
+	output: { format: "mp4", size: { width: 1280, height: 720 } }
+} as EditConfig;
+
+const button = (tooltip: string, onClick: PluginButton["onClick"] = () => {}): PluginButton => ({
+	id: "title",
+	icon: "<svg></svg>",
+	tooltip,
+	onClick
+});
+
+/** The real UI over a stand-in canvas, as a desktop or a phone shows it */
+function openEditor(edit: Edit, phone = false) {
+	window.matchMedia = ((media: string) => ({
+		media,
+		matches: phone && media === "(pointer: coarse)",
+		addEventListener: () => {},
+		removeEventListener: () => {}
+	})) as unknown as typeof window.matchMedia;
+	document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
+	const root = document.querySelector<HTMLDivElement>("[data-shotstack-studio]")!;
+	root.getBoundingClientRect = () => ({ width: 390, height: 340 }) as DOMRect;
+	const observer = new LayoutTierObserver(root, root);
+	const canvas = {
+		setUIController: () => {},
+		setStageInset: () => {},
+		setStageReserve: () => {},
+		getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
+		getLayoutTier: () => observer,
+		zoomBy: () => {},
+		zoomToFit: () => {},
+		overlayContainer: {}
+	} as unknown as Canvas;
+	const ui = UIController.create(edit, canvas, { selectionHandles: false });
+
+	const controls = (): [string, HTMLElement][] => {
+		if (!phone) return [...root.querySelectorAll<HTMLElement>("[data-button-id]")].map(el => [el.dataset["tooltip"]!, el]);
+		const more = root.querySelector<HTMLElement>('[aria-label="More"]')!;
+		if (more.hidden) return [];
+		if (!document.querySelector(".ss-action-menu")) more.click();
+		return [...document.querySelectorAll<HTMLElement>('.ss-action-menu [role="menuitem"]')].map(el => [el.textContent!, el]);
+	};
+	return {
+		ui,
+		labels: () => controls().map(([label]) => label),
+		press: (label: string) =>
+			controls()
+				.find(([text]) => text === label)![1]
+				.click()
+	};
+}
+
+const bug = new Error("bug");
+const failures = {
+	throws: () => {
+		throw bug;
+	},
+	rejects: () => Promise.reject(bug)
+};
+
+describe("plugins", () => {
+	let edit: Edit;
+
+	beforeEach(() => {
+		edit = new Edit(template);
+	});
+
+	it("hands the host what setup returns, calling it on the plugin itself", () => {
+		class Greeter implements StudioPlugin<string> {
+			name = "greeter";
+
+			greeting = "hello";
+
+			setup() {
+				return this.greeting;
+			}
+		}
+		expect(edit.use(new Greeter())).toBe("hello");
+	});
+
+	it("gives a plugin the edit's public calls, reading its live values", () => {
+		const calls = edit.use({ name: "acme", setup: context => context.edit });
+		calls.play();
+		expect(calls.isPlaying).toBe(true);
+		expect(calls.getEdit()).toEqual(edit.getEdit());
+	});
+
+	it("gives a plugin no way to the edit's hidden calls", () => {
+		const calls = edit.use({ name: "acme", setup: context => context.edit });
+		expect(calls).not.toHaveProperty("getDocument");
+		expect(calls).not.toHaveProperty("executeEditCommand");
+		expect(Object.isFrozen(calls)).toBe(true);
+	});
+
+	it.each([
+		["a desktop", false],
+		["a phone", true]
+	])("shows a button on %s, runs its click handler, and takes it away with the plugin", (_screen, phone) => {
+		const { labels, press } = openEditor(edit, phone);
+		const onClick = jest.fn();
+		edit.use({ name: "acme", setup: ({ registerButton }) => registerButton(button("Add title", onClick)) });
+		press("Add title");
+		expect(onClick.mock.calls).toEqual([[{ position: 0, selectedClip: null }]]);
+		edit.removePlugin("acme");
+		expect(labels()).not.toContain("Add title");
+	});
+
+	it("shows the button of a plugin installed before the UI", () => {
+		edit.use({ name: "acme", setup: ({ registerButton }) => registerButton(button("Add title")) });
+		expect(openEditor(edit).labels()).toEqual(["Add title"]);
+	});
+
+	it("keeps buttons that share an id apart, after the host's own", () => {
+		const clicked: string[] = [];
+		["acme", "other"].forEach(name =>
+			edit.use({ name, setup: ({ registerButton }) => registerButton(button(`${name} title`, () => clicked.push(name))) })
+		);
+		const { ui, labels, press } = openEditor(edit);
+		ui.registerButton({ id: "title", icon: "<svg></svg>", tooltip: "Host title" });
+		ui.on("button:title", () => clicked.push("host"));
+		expect(labels()).toEqual(["Host title", "acme title", "other title"]);
+		["other title", "Host title", "acme title"].forEach(press);
+		expect(clicked).toEqual(["other", "host", "acme"]);
+	});
+
+	it("stops a removed plugin's listeners and signal, and lets it be installed again", () => {
+		const heard = jest.fn();
+		const signals: AbortSignal[] = [];
+		const plugin: StudioPlugin = {
+			name: "acme",
+			setup: ({ on, signal }) => {
+				signals.push(signal);
+				on("playback:play", heard);
+			}
+		};
+		edit.use(plugin);
+		edit.removePlugin("acme");
+		edit.play();
+		expect(heard).not.toHaveBeenCalled();
+		edit.use(plugin);
+		edit.play();
+		expect(heard).toHaveBeenCalledTimes(1);
+		expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
+	});
+
+	it("refuses a second plugin of the same name and keeps the first", () => {
+		const { labels } = openEditor(edit);
+		const second = jest.fn();
+		edit.use({ name: "acme", setup: ({ registerButton }) => registerButton(button("Add title")) });
+		expect(() => edit.use({ name: "acme", setup: second })).toThrow('Plugin "acme" is already installed');
+		expect(second).not.toHaveBeenCalled();
+		expect(labels()).toEqual(["Add title"]);
+	});
+
+	it.each(Object.entries(failures))("undoes a setup that %s part way, and gives the caller the error", async (_how, fail) => {
+		const { labels } = openEditor(edit);
+		const install = async () =>
+			edit.use({
+				name: "acme",
+				setup: ({ registerButton }) => {
+					registerButton(button("Add title"));
+					return fail();
+				}
+			});
+		await expect(install()).rejects.toBe(bug);
+		expect(labels()).toEqual([]);
+		expect(() => edit.use({ name: "acme", setup: () => {} })).not.toThrow();
+	});
+
+	it("leaves a reinstalled plugin alone when its first install fails late", async () => {
+		const { labels } = openEditor(edit);
+		const first = edit.use({ name: "acme", setup: () => Promise.reject(bug) });
+		edit.removePlugin("acme");
+		edit.use({ name: "acme", setup: ({ registerButton }) => registerButton(button("Add title")) });
+		await expect(first).rejects.toBe(bug);
+		expect(labels()).toEqual(["Add title"]);
+		edit.removePlugin("acme");
+		expect(labels()).toEqual([]);
+	});
+
+	it("ignores what an async setup registers once its plugin is removed, even if it is installed again", async () => {
+		const { labels } = openEditor(edit);
+		const heard = jest.fn();
+		const first = edit.use({
+			name: "acme",
+			setup: async ({ on, registerButton }) => {
+				await Promise.resolve();
+				on("playback:play", heard);
+				registerButton(button("Old title"));
+			}
+		});
+		edit.removePlugin("acme");
+		edit.use({ name: "acme", setup: ({ registerButton }) => registerButton(button("New title")) });
+		await first;
+		edit.play();
+		expect(heard).not.toHaveBeenCalled();
+		expect(labels()).toEqual(["New title"]);
+	});
+
+	it.each(Object.entries(failures))("logs the error under the plugin's name and carries on when its handler %s", async (_how, handler) => {
+		const log = jest.spyOn(console, "error").mockImplementation(() => {});
+		const { press } = openEditor(edit);
+		const next = jest.fn();
+		edit.use({
+			name: "acme",
+			setup: ({ on, registerButton }) => {
+				on("playback:play", handler);
+				registerButton(button("Add title", handler));
+			}
+		});
+		edit.events.on("playback:play", next);
+		edit.play();
+		press("Add title");
+		await Promise.resolve();
+		expect(next).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls).toEqual([
+			["[acme]", bug],
+			["[acme]", bug]
+		]);
+		log.mockRestore();
+	});
+
+	it("removes every plugin when the edit is disposed, newest first, and takes no more", () => {
+		const removed: string[] = [];
+		["first", "second"].forEach(name => edit.use({ name, setup: ({ signal }) => signal.addEventListener("abort", () => removed.push(name)) }));
+		edit.dispose();
+		expect(removed).toEqual(["second", "first"]);
+		const setup = jest.fn();
+		expect(() => edit.use({ name: "late", setup })).toThrow('Plugin "late" cannot be installed: the edit is disposed');
+		expect(setup).not.toHaveBeenCalled();
+	});
+});

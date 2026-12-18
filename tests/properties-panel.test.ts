@@ -216,6 +216,7 @@ describe("properties sheet", () => {
 		const edit = {
 			events,
 			getInternalEvents: () => events,
+			plugins: { buttons: new Map() },
 			get size() {
 				return output;
 			},
