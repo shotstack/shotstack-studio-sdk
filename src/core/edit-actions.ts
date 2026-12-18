@@ -148,6 +148,10 @@ export function addEditActions(edit: Edit): void {
 		can: () => ([null, "properties"].includes(edit.editorState.get().panel) ? "No plugin panel is open" : undefined),
 		run: () => edit.editorState.set({ panel: null })
 	});
+	add<{ id: string | null }>("canvasTool.use", {
+		can: ({ id }) => (id === null || edit.canvasTools.items().some(tool => tool.id === id) ? undefined : `No canvas tool "${id}"`),
+		run: ({ id }) => edit.editorState.set({ canvasTool: id })
+	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
 	add<{ clipId: string }>("clip.open", {
