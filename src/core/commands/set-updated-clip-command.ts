@@ -137,7 +137,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 		if (!context) throw new Error("SetUpdatedClipCommand.undo: context is required");
 
 		// Use stored config if execute() was called, otherwise use constructor params
-		// This handles commands added to history without execution (e.g., canvas drags via commitClipUpdate)
+		// A committed transaction records its command without running it
 		const configToRestore = this.storedInitialConfig ?? this.initialClipConfig;
 		if (!configToRestore) return CommandNoop("No stored initial config");
 

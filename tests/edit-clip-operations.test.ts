@@ -1054,11 +1054,11 @@ describe("Edit Clip Operations", () => {
 			expect(clipId).not.toBeNull();
 
 			// Hosts may store returned clips in state that deep-freezes (e.g. immer autoFreeze).
-			// updateClipInDocument mutates the stored clip in place (the canvas resize/drag path),
+			// A transaction writes the stored clip in place (the canvas resize/drag path),
 			// so a leaked live reference would make this throw "object is not extensible".
 			Object.freeze(edit.getClipById(clipId!));
 
-			expect(() => edit.updateClipInDocument(clipId!, { width: 100, height: 100 })).not.toThrow();
+			expect(() => edit.beginTransaction().update(clipId!, { width: 100, height: 100 })).not.toThrow();
 			expect(edit.getClipById(clipId!)?.width).toBe(100);
 		});
 

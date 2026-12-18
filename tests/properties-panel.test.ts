@@ -87,8 +87,6 @@ describe("properties sheet", () => {
 	let setStageInset: jest.Mock;
 	let setOutputSize: jest.Mock;
 	let updateClip: jest.Mock;
-	let commitClipUpdate: jest.Mock;
-	let updateClipInDocument: jest.Mock;
 	let transaction: Record<"update" | "commit" | "cancel", jest.Mock>;
 	let output: { width: number; height: number };
 	let assetType: string;
@@ -183,7 +181,6 @@ describe("properties sheet", () => {
 			if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update, asset: { ...clips[id].asset, ...asset } };
 			events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
 		});
-		commitClipUpdate = jest.fn();
 		// A history step reaches the bars as an edit named for it
 		undo = jest.fn(async () => events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" }));
 		redo = jest.fn(async () => events.emit(EditEvent.EditChanged, { source: "redo:setUpdatedClip" }));
@@ -193,10 +190,6 @@ describe("properties sheet", () => {
 		deleteClip = jest.fn(async () => {
 			selected = null;
 			events.emit(EditEvent.SelectionCleared);
-		});
-		// A drag's preview, which reaches the clip without an edit or a history entry
-		updateClipInDocument = jest.fn((id: string, update: object) => {
-			if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
 		});
 		// The open drag's or field's transaction, whose cancel puts back what its first preview found
 		let found: typeof clips = {};
@@ -271,9 +264,7 @@ describe("properties sheet", () => {
 			generateClip,
 			resolveMergeFields: (text: string) => text,
 			updateClip,
-			updateClipInDocument,
 			resolveClip: jest.fn(),
-			commitClipUpdate,
 			beginTransaction,
 			isPlaying: false,
 			getFontMetadata: () => new Map(),

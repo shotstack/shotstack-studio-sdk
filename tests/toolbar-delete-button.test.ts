@@ -64,9 +64,7 @@ function createMockEdit(canDelete: boolean) {
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn(),
 		updateClip: jest.fn(),
-		updateClipInDocument: jest.fn(),
 		resolveClip: jest.fn(),
-		commitClipUpdate: jest.fn(),
 		deleteClip: jest.fn().mockResolvedValue(undefined),
 		canDeleteClip: jest.fn(() => canDelete),
 		size: { width: 1920, height: 1080 }
