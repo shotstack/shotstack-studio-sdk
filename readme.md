@@ -561,12 +561,13 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `edit.undo`, `edit.redo` | | Mod+Z, Mod+Shift+Z |
 | `selection.set` | `{ clipIds }` | |
 | `clip.open` | `{ clipId }` | double tap |
+| `panel.open`, `panel.close` | `{ id }` to open | |
 
 `clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the properties panel's tool, whether that panel is open, and the canvas's layout tier. None of it enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the properties panel's tool, which panel is open, and the canvas's layout tier. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
@@ -611,6 +612,33 @@ const tidy: StudioPlugin = {
 - Replacing one of ours is silent. When two plugins replace the same item, the later wins and the console names both.
 - `registerButton` adds to `canvas.assets`.
 - A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. On the `compact` and `touch-wide` tiers our toolbars sit in the properties panel, so a replacement can keep to `desktop` and leave ours there.
+
+### Panels
+
+`unstable_registerPanel` adds a panel, and a button in `canvas.assets` that opens and closes it. The panel shows in the properties panel's place: docked beside the stage on desktops and tablets, and a sheet on a phone. One panel shows at a time.
+
+```typescript
+const gallery: StudioPlugin = {
+  name: "acme-gallery",
+  setup({ edit, unstable_registerPanel: registerPanel }) {
+    registerPanel({
+      id: "gallery",
+      title: "Gallery",
+      icon: "<svg>…</svg>",
+      mount(container) {
+        const add = document.createElement("button");
+        add.textContent = "Add photo";
+        add.onclick = () => edit.addClip(0, { asset: { type: "image", src: "https://example.com/photo.jpg" }, start: 0, length: 3 });
+        container.append(add);
+      },
+      dispose() {}
+    });
+  }
+};
+```
+
+- A panel mounts the first time it opens and stays mounted while closed. Removing the plugin closes the panel and disposes it.
+- `panel.open` with the panel's id, as `{ id: "acme-gallery:gallery" }`, and `panel.close` open and close it from a key or a plugin's own control. `unstable_state` names the open panel.
 
 ## API Reference
 

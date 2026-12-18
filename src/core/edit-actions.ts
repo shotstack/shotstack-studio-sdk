@@ -70,6 +70,14 @@ export function addEditActions(edit: Edit): void {
 		}
 	});
 	add<{ clipIds: readonly string[] }>("selection.set", { run: ({ clipIds }) => edit.selectClips(clipIds) });
+	add<{ id: string }>("panel.open", {
+		can: ({ id }) => (edit.areas.items("panels", []).some(panel => panel.id === id) ? undefined : `No panel "${id}"`),
+		run: ({ id }) => edit.editorState.set({ panel: id })
+	});
+	add("panel.close", {
+		can: () => ([null, "properties"].includes(edit.editorState.get().panel) ? "No plugin panel is open" : undefined),
+		run: () => edit.editorState.set({ panel: null })
+	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
 	add<{ clipId: string }>("clip.open", {

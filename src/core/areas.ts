@@ -33,6 +33,11 @@ export interface ViewItem extends AreaItem {
 	view: Omit<AreaView, keyof AreaItem>;
 }
 
+/** @internal A plugin panel's item in the `panels` area */
+export interface PanelItem extends ViewItem {
+	title: string;
+}
+
 /** @internal */
 export const isViewArea = (area: string): area is ViewArea => area.startsWith("toolbar.");
 

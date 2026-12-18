@@ -1,0 +1,95 @@
+/* ─── Plugin panels: docked beside the stage, or a sheet on a phone ──────── */
+
+.ss-panel {
+	box-sizing: border-box;
+	color: rgba(255, 255, 255, 0.95);
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	outline: none;
+	/* Over the timeline below the canvas, whose own layers reach 20 */
+	z-index: 30;
+}
+
+.ss-panel:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+}
+
+/* Inside the root, beside the stage the canvas narrows for it */
+.ss-panel[data-position="side"] {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	bottom: 8px;
+	/* The canvas sets the inset to this width plus 8px either side */
+	width: calc(var(--ss-stage-inset, 0px) - 16px);
+	padding: 6px 12px 0;
+	/* A landscape phone's notch can sit on this edge */
+	padding-right: max(12px, env(safe-area-inset-right));
+	background: rgba(24, 24, 27, 0.95);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 10px;
+}
+
+/* Fixed, so the sheet never changes the size the canvas fits itself to */
+.ss-panel[data-position="bottom"] {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 35vh;
+	max-height: 50vh;
+	padding: 6px 16px 0;
+	padding-bottom: env(safe-area-inset-bottom);
+	background: rgba(32, 32, 36, 0.98);
+	border-radius: 12px 12px 0 0;
+	box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.35);
+}
+
+.ss-panel-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: none;
+}
+
+.ss-panel-title {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	font-size: 15px;
+	font-weight: 600;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ss-panel-done {
+	min-width: 44px;
+	height: 44px;
+	padding: 0 16px;
+	border: none;
+	border-radius: 8px;
+	background: #2563eb;
+	color: #ffffff;
+	font: inherit;
+	font-size: 15px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+/* A mouse needs no 44px target */
+@media (pointer: fine) {
+	.ss-panel-done {
+		height: 28px;
+		padding: 0 12px;
+		border-radius: 6px;
+		font-size: 13px;
+	}
+}
+
+.ss-panel-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	padding: 8px 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
