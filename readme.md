@@ -584,7 +584,7 @@ const follow: StudioPlugin = {
 
 ### Areas
 
-`unstable_areas` adds a plugin's buttons to the editor's areas, and removes, moves or replaces what is there. Removing the plugin undoes each change.
+`unstable_areas` adds a plugin's buttons and views to the editor's areas, and removes, moves or replaces what is there. Removing the plugin undoes each change.
 
 ```typescript
 const tidy: StudioPlugin = {
@@ -603,12 +603,15 @@ const tidy: StudioPlugin = {
 | `canvas.assets` | The canvas's left toolbar, or its strip on a touch screen | None. Buttons from `UIController.registerButton` come first |
 | `timeline.actions` | The timeline's touch action bar | `undo`, `redo`, `play`, `time`, `paste`, `split`, `trim-start`, `trim-end`, `delete`, `more`, `tracks`, `cancel` |
 | `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
+| `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
+| `toolbar.clip` | The toolbar clip mode shows | `clip` |
 
 - `add` and `move` put an item last, or before the item named by their last argument. A plugin's ids get its name in front, as `acme-tidy:tidy`.
 - `tiers` keeps an item to the layout tiers it names, so a replacement kept to one tier leaves ours on the others. `unstable_state` reports the tier, and the canvas and timeline carry it as `data-ss-tier` for plugin CSS.
 - Changes apply in the order plugins make them, so a change naming another plugin's item works only once that item is there.
 - Replacing one of ours is silent. When two plugins replace the same item, the later wins and the console names both.
 - `registerButton` adds to `canvas.assets`.
+- A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. On the `compact` and `touch-wide` tiers our toolbars sit in the properties panel, so a replacement can keep to `desktop` and leave ours there.
 
 ## API Reference
 

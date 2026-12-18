@@ -5,9 +5,12 @@ import type { AreaButton } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
 import { AssetToolbar } from "@core/ui/asset-toolbar";
+import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
 import { ActionBar } from "@timeline/components/action-bar/action-bar";
 import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
+
+import standInCanvas from "./helpers/stand-in-canvas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
@@ -148,5 +151,138 @@ describe("areas", () => {
 
 		expect(onClick.mock.calls).toEqual([[{ position: 0, selectedClip: { trackIndex: 0, clipIndex: 0 } }]]);
 		ui.dispose();
+	});
+});
+
+describe("toolbar areas", () => {
+	let edit: Edit;
+	let ui: UIController;
+	let tier: LayoutTier;
+	const tierListeners = new Set<(next: LayoutTier) => void>();
+	const layout = {
+		get tier() {
+			return tier;
+		},
+		subscribe: (listener: (next: LayoutTier) => void) => {
+			tierListeners.add(listener);
+			return () => tierListeners.delete(listener);
+		}
+	};
+	const setTier = (next: LayoutTier): void => {
+		tier = next;
+		tierListeners.forEach(listener => listener(next));
+	};
+
+	beforeEach(async () => {
+		tier = "desktop";
+		edit = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "text", text: "Hi" }, start: 0, length: 2 }] }] },
+			output: { size: { width: 1280, height: 720 }, format: "mp4" }
+		});
+		await edit.load();
+		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
+		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => layout }), { selectionHandles: false });
+	});
+
+	afterEach(() => {
+		jest.restoreAllMocks();
+		ui.dispose();
+		edit.dispose();
+		document.body.innerHTML = "";
+	});
+
+	function view(show: () => void = () => {}) {
+		const element = document.createElement("div");
+		const item = {
+			id: "bar",
+			mount: jest.fn((container: HTMLElement) => container.append(element)),
+			show: jest.fn(show),
+			hide: jest.fn(),
+			dispose: jest.fn(() => element.remove())
+		};
+		return { element, item };
+	}
+
+	const ours = (): boolean | undefined => document.querySelector(".ss-text-toolbar")?.classList.contains("visible");
+
+	it("lets a plugin replace our text toolbar, and puts ours back when the plugin is removed", () => {
+		const { element, item } = view();
+		edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.replace("toolbar.text", "text", item) });
+		edit.selectClip(0, 0);
+		const replaced = [ours(), element.isConnected, item.show.mock.calls];
+
+		edit.plugins.remove("acme");
+
+		expect([replaced, [ours(), element.isConnected, item.dispose.mock.calls.length]]).toEqual([
+			[false, true, [[0, 0]]],
+			[true, false, 1]
+		]);
+	});
+
+	it("shows a plugin's view beside ours for the clip's type, and hides both with the selection", () => {
+		const { element, item } = view();
+		edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("toolbar.text", item) });
+		edit.selectClip(0, 0);
+		const shown = [ours(), element.isConnected, item.show.mock.calls.length];
+
+		edit.clearSelection();
+
+		expect([shown, [ours(), item.hide.mock.calls.length > 0]]).toEqual([
+			[true, true, 1],
+			[false, true]
+		]);
+	});
+
+	it("shows a plugin's view added to the clip toolbar's area while that toolbar shows, beside ours", () => {
+		edit.selectClip(0, 0);
+		document.querySelector<HTMLElement>('.ss-text-toolbar .ss-toolbar-mode-btn[data-mode="clip"]')!.click();
+		const { element, item } = view();
+
+		edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("toolbar.clip", item) });
+
+		expect([element.isConnected, item.show.mock.calls, document.querySelectorAll(".ss-clip-toolbar").length]).toEqual([true, [[0, 0]], 1]);
+	});
+
+	it("shows a replacement kept to the desktop tier only there, leaving ours in the panel on a phone, and keeps it mounted meanwhile", () => {
+		const { element, item } = view();
+		edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.replace("toolbar.text", "text", { ...item, tiers: ["desktop"] }) });
+		edit.selectClip(0, 0);
+		const desktop = [ours(), element.isConnected];
+
+		setTier("compact");
+		edit.use({ name: "other", setup: ({ unstable_areas: areas }) => areas.add("toolbar.image", view().item) });
+
+		expect([desktop, [ours(), item.hide.mock.calls.length > 0, item.dispose.mock.calls.length]]).toEqual([
+			[false, true],
+			[true, true, 0]
+		]);
+	});
+
+	it("keeps a replacement for one tier mounted beside the plugin's replacement for another as the area changes", () => {
+		const desktop = view();
+		edit.use({
+			name: "acme",
+			setup: ({ unstable_areas: areas }) => {
+				areas.replace("toolbar.text", "text", { ...desktop.item, tiers: ["desktop"] });
+				areas.replace("toolbar.text", "text", { ...view().item, tiers: ["compact"] });
+			}
+		});
+		edit.selectClip(0, 0);
+
+		edit.use({ name: "other", setup: ({ unstable_areas: areas }) => areas.add("toolbar.text", view().item) });
+
+		expect([desktop.element.isConnected, desktop.item.mount.mock.calls.length, desktop.item.dispose.mock.calls.length]).toEqual([true, 1, 0]);
+	});
+
+	it("keeps showing ours when a plugin's view throws, and names the plugin", () => {
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		const { item } = view(() => {
+			throw new Error("bug");
+		});
+		edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("toolbar.text", item, "text") });
+
+		edit.selectClip(0, 0);
+
+		expect([ours(), error.mock.calls[0]?.[0]]).toEqual([true, "[acme]"]);
 	});
 });

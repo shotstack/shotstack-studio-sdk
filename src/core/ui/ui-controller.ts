@@ -1,5 +1,5 @@
 import { Canvas } from "@canvas/shotstack-canvas";
-import { type AreaButton, clickPayload } from "@core/areas";
+import { type AreaButton, type ViewItem, clickPayload, isViewArea } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -214,8 +214,10 @@ export class UIController {
 	private currentClipIndex = -1;
 	private onKeyDownBound: (e: KeyboardEvent) => void;
 
-	private modeClickRoot: HTMLElement | null = null;
 	private stopListening: Array<() => void> = [];
+	/** Plugin views mounted so far, with the asset type whose area holds each */
+	private readonly pluginViews = new Map<UIRegistration, string>();
+	private toolbarRoot: HTMLElement | null = null;
 	private tier: LayoutTier | null = null;
 
 	// Button registry
@@ -424,6 +426,7 @@ export class UIController {
 
 		// Find the canvas container - toolbars need to mount here for correct positioning
 		const canvasContainer = document.querySelector<HTMLElement>(Canvas.CanvasSelector) ?? container;
+		this.toolbarRoot = canvasContainer;
 
 		// Mount all toolbars to canvas container
 		const mountedToolbars = new Set<UIRegistration>();
@@ -461,7 +464,6 @@ export class UIController {
 		this.watchLayout(canvasContainer);
 
 		// Toolbars mount to canvasContainer, not this.container, so that is where the buttons live.
-		this.modeClickRoot = canvasContainer;
 		canvasContainer.addEventListener("click", this.onModeClick);
 
 		// Backtick key shortcut for mode toggle
@@ -685,7 +687,31 @@ export class UIController {
 
 	private readonly onAreaChanged = (area: string): void => {
 		if (area === "canvas.assets") this.buttonEvents.emit("buttons:changed");
+		if (!isViewArea(area)) return;
+		this.pluginViews.forEach((type, view) => {
+			if (this.edit.areas.brought<ViewItem>(`toolbar.${type}`).some(item => item.view === view)) return;
+			view.dispose();
+			this.pluginViews.delete(view);
+		});
+		if (this.toolbarRoot && (area === "toolbar.clip" || area === `toolbar.${this.currentAssetType}`)) this.updateToolbarVisibility();
 	};
+
+	/** The asset type's toolbars: ours, as the plugins leave it on the tier the panel placement follows */
+	private toolbarViews(type: string): UIRegistration[] {
+		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
+		const ours = type === "clip" ? this.clipToolbar : this.toolbars.get(type);
+		const own: ViewItem[] = ours ? [{ id: type, view: ours }] : [];
+		return this.edit.areas.items<ViewItem>(`toolbar.${type}`, own, tier).map(({ view }) => view);
+	}
+
+	/** A plugin's view mounts when first shown */
+	private mountedView(view: UIRegistration, type: string): UIRegistration | null {
+		if (this.pluginViews.has(view) || view === this.clipToolbar || [...this.toolbars.values()].includes(view)) return view;
+		if (!this.toolbarRoot) return null;
+		view.mount(this.toolbarRoot);
+		this.pluginViews.set(view, type);
+		return view;
+	}
 
 	/** Plugin buttons can keep to some tiers. */
 	private readonly onEditorState = ({ tier }: EditorState): void => {
@@ -752,8 +778,7 @@ export class UIController {
 		// Remove keyboard listener
 		document.removeEventListener("keydown", this.onKeyDownBound);
 
-		this.modeClickRoot?.removeEventListener("click", this.onModeClick);
-		this.modeClickRoot = null;
+		this.toolbarRoot?.removeEventListener("click", this.onModeClick);
 		this.stopWatchingLayout.forEach(stop => stop());
 		this.stopWatchingLayout = [];
 
@@ -787,6 +812,9 @@ export class UIController {
 			overlay.dispose();
 		}
 
+		this.pluginViews.forEach((_, view) => view.dispose());
+		this.pluginViews.clear();
+		this.toolbarRoot = null;
 		this.toolbars.clear();
 		this.utilities = [];
 		this.canvasOverlays = [];
@@ -945,6 +973,7 @@ export class UIController {
 		}
 		this.clipToolbar?.hide?.();
 		this.generateToolbar?.hide?.();
+		this.pluginViews.forEach((_, view) => view.hide?.());
 	}
 
 	/**
@@ -965,8 +994,9 @@ export class UIController {
 		const mode = this.effectiveMode();
 		const show = (toolbar: UIRegistration | null | undefined): void => toolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
 		if (hosting ? this.isGenerateModeAvailable() : mode === "generate") show(this.generateToolbar);
-		if (hosting || mode === "clip") show(this.clipToolbar);
-		if ((hosting || mode === "asset") && this.currentAssetType) show(this.toolbars.get(this.currentAssetType));
+		if (hosting || mode === "clip") this.toolbarViews("clip").forEach(view => show(this.mountedView(view, "clip")));
+		const type = this.currentAssetType;
+		if ((hosting || mode === "asset") && type) this.toolbarViews(type).forEach(view => show(this.mountedView(view, type)));
 		this.applyTool();
 	}
 

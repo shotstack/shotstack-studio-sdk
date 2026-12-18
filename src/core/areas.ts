@@ -3,6 +3,8 @@ import type { LayoutTier } from "./ui/layout-tier";
 import type { ButtonClickPayload } from "./ui/ui-controller";
 
 export type ButtonArea = "canvas.assets" | "timeline.actions" | "timeline.menu";
+/** `toolbar.clip`, or named by asset type, as `toolbar.text` */
+export type ViewArea = `toolbar.${string}`;
 
 export interface AreaItem {
 	id: string;
@@ -16,6 +18,24 @@ export interface AreaButton extends AreaItem {
 	icon: string;
 	onClick(payload: ButtonClickPayload): void;
 }
+
+/** Mounts itself on the canvas, as our toolbars do. */
+export interface AreaView extends AreaItem {
+	mount(container: HTMLElement): void;
+	/** Shows it for the selected clip */
+	show?(trackIndex: number, clipIndex: number): void;
+	hide?(): void;
+	/** Runs when the view leaves its area, or the UI is disposed. A view that comes back is mounted again. */
+	dispose(): void;
+}
+
+/** @internal */
+export interface ViewItem extends AreaItem {
+	view: Omit<AreaView, keyof AreaItem>;
+}
+
+/** @internal */
+export const isViewArea = (area: string): area is ViewArea => area.startsWith("toolbar.");
 
 /** @internal */
 export type AreaChange =
@@ -54,6 +74,11 @@ export class Areas extends Listeners<string> {
 			this.entries.splice(this.entries.indexOf(entry), 1);
 			this.emit(area);
 		};
+	}
+
+	/** Every item the plugins' changes bring to the area, on any tier, shown or not */
+	brought<Item extends AreaItem = AreaItem>(area: string): Item[] {
+		return this.entries.flatMap(entry => (entry.area === area && "item" in entry.change ? [entry.change.item as Item] : []));
 	}
 
 	/** A change naming an item not yet added by then does nothing. One adding an item on another tier is passed over, so a replacement leaves ours there. */
