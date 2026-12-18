@@ -6,9 +6,9 @@ export interface ContentBounds {
 }
 
 /** The part of the video inside a preview of this size, or null when none of it is. */
-export function visibleBounds(content: ContentBounds, width: number, height: number): ContentBounds | null {
-	const left = Math.max(content.left, 0);
-	const right = Math.min(content.right, width);
+export function visibleBounds(content: ContentBounds, width: number, height: number, stageLeft = 0): ContentBounds | null {
+	const left = Math.max(content.left, stageLeft);
+	const right = Math.min(content.right, stageLeft + width);
 	const top = Math.max(content.top, 0);
 	const bottom = Math.min(content.bottom, height);
 	return right > left && bottom > top ? { left, right, top, bottom } : null;

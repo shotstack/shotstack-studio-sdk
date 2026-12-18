@@ -20,6 +20,10 @@ describe("CSS Class Coverage", () => {
 		});
 	});
 
+	it("places the toolbars with one class of weight, so a host's own rule for one still wins", () => {
+		expect(styles).not.toMatch(/\[data-(shotstack-studio|ss-toolbars="bottom")\]\s*>\s*:is\(\.ss-toolbar,[^)]*\)[^)]*\{/);
+	});
+
 	describe("Timeline classes", () => {
 		it("contains timeline container classes", () => {
 			expect(styles).toContain(".ss-html-timeline");

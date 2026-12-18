@@ -1,5 +1,7 @@
 import type { PanelItem } from "@core/areas";
 
+import { type PanelPosition, type PanelSide, dockedSide, placePanel } from "./properties-panel";
+
 /** Plugin panels, one at a time, in the properties panel's place: docked beside the stage, or a sheet on a phone. A panel mounts the first time it opens. */
 export class PanelDock {
 	private readonly element = document.createElement("div");
@@ -7,18 +9,18 @@ export class PanelDock {
 	private readonly body = document.createElement("div");
 	private readonly mounted = new Map<PanelItem["view"], HTMLElement>();
 	private opener: HTMLElement | null = null;
-	private docked = false;
+	private docked: PanelSide | null = null;
 
-	/** `onDock` hears whether a panel is showing docked to the side, which takes room from the stage. */
+	/** `onDock` hears the side a showing panel is docked to, which takes room from the stage, or null. */
 	constructor(
-		private readonly onDock: (docked: boolean) => void,
+		private readonly onDock: (side: PanelSide | null) => void,
 		onDone: () => unknown
 	) {
 		this.element.className = "ss-panel";
 		this.element.setAttribute("role", "region");
 		this.element.tabIndex = -1;
 		this.element.hidden = true;
-		this.element.dataset["position"] = "side";
+		placePanel(this.element, "right");
 		const header = document.createElement("div");
 		header.className = "ss-panel-header";
 		this.title.className = "ss-panel-title";
@@ -36,8 +38,8 @@ export class PanelDock {
 		root.append(this.element);
 	}
 
-	setPosition(position: "side" | "bottom"): void {
-		this.element.dataset["position"] = position;
+	setPosition(position: PanelPosition): void {
+		placePanel(this.element, position);
 		this.syncDock();
 	}
 
@@ -84,7 +86,7 @@ export class PanelDock {
 	}
 
 	private syncDock(): void {
-		const docked = !this.element.hidden && this.element.dataset["position"] === "side";
+		const docked = dockedSide(this.element);
 		if (docked === this.docked) return;
 		this.docked = docked;
 		this.onDock(docked);

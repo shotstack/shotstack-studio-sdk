@@ -28,7 +28,7 @@ import { isEditable, type LayoutTier } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { ModeToolbar } from "./mode-toolbar";
 import { PanelDock } from "./panel-dock";
-import { PropertiesPanel, type PropertiesLayout, type PropertiesTool } from "./properties-panel";
+import { type PanelPosition, type PanelSide, PropertiesPanel, type PropertiesLayout, type PropertiesTool } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
 import { SelectionHandles } from "./selection-handles";
@@ -388,18 +388,12 @@ export class UIController {
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
 		this.modeToolbar = new ModeToolbar(this.edit);
-		this.panel = new PropertiesPanel(
-			this.edit,
-			docked => this.canvas?.setStageInset(docked),
-			tool => {
-				this.tool = tool;
-				this.showTool(null);
-			}
-		);
-		this.dock = new PanelDock(
-			docked => this.canvas?.setStageInset(docked),
-			() => this.edit.actions.run("panel.close", undefined)
-		);
+		const onDock = (side: PanelSide | null): void => this.canvas?.setStageInset(!!side, side ?? undefined);
+		this.panel = new PropertiesPanel(this.edit, onDock, tool => {
+			this.tool = tool;
+			this.showTool(null);
+		});
+		this.dock = new PanelDock(onDock, () => this.edit.actions.run("panel.close", undefined));
 	}
 
 	// ─── Public API ─────────────────────────────────────────────────────────────
@@ -598,6 +592,8 @@ export class UIController {
 			() => insets.disconnect(),
 			() => this.canvas?.setStageReserve(null),
 			this.canvas?.getLayoutTier()?.subscribe(onChange) ?? (() => {}),
+			this.edit.areas.on(area => area === "layout" && onChange()),
+			() => root.removeAttribute("data-ss-toolbars"),
 			this.onButtonsChanged(() => this.syncHostButtons())
 		];
 		this.syncCanvasLayout(root, landscape.matches);
@@ -606,9 +602,12 @@ export class UIController {
 
 	private syncCanvasLayout(root: HTMLElement, landscape: boolean): void {
 		const { canvasToolbar } = this;
-		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
+		const tier = this.layoutTier;
+		const { toolbars, panels } = this.edit.areas.layout(tier);
 		this.syncPanel(root, this.panelLayout(landscape));
-		this.dock?.setPosition(this.panelLayout(landscape)?.position ?? "side");
+		this.dock?.setPosition(this.placed(panels, landscape).position);
+		if (toolbars === "bottom") root.setAttribute("data-ss-toolbars", toolbars);
+		else root.removeAttribute("data-ss-toolbars");
 		let layout: CanvasToolbarLayout = "strip";
 		if (tier === "desktop") layout = "sidebar";
 		else if (tier === "compact" && landscape) layout = "strip-vertical";
@@ -631,11 +630,17 @@ export class UIController {
 		this.canvasToolbar?.fitStrip();
 	}
 
-	/** Tablets keep a pane docked to the side; a phone docks its sheet to the side while wider than tall. */
+	/** The properties panel's place in the layout of the tier, if it has one */
 	private panelLayout(landscape: boolean): PropertiesLayout | null {
-		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
-		if (tier === "desktop") return null;
-		return { position: tier === "touch-wide" || landscape ? "side" : "bottom", persistent: tier === "touch-wide" };
+		const { properties } = this.edit.areas.layout(this.layoutTier);
+		return properties && this.placed(properties, landscape);
+	}
+
+	/** Docked to a side a panel stays open. A phone's is a sheet, along the bottom while the screen is taller than wide and along a side otherwise. */
+	private placed(position: PanelPosition, landscape: boolean): PropertiesLayout {
+		if (this.layoutTier !== "compact") return { position, persistent: position !== "bottom" };
+		if (!landscape) return { position: "bottom", persistent: false };
+		return { position: position === "bottom" ? "right" : position, persistent: false };
 	}
 
 	/** Moves the hosted toolbars only when the panel comes or goes, because a move blurs a focused field, so while held only the layout follows. */
@@ -866,11 +871,14 @@ export class UIController {
 		// Clamp Y within container bounds
 		const clampedY = Math.max(TOOLBAR_MIN_Y, Math.min(containerHeight - TOOLBAR_MIN_Y, videoCenterY));
 
+		// A pane docked beside the stage covers that edge of the container
+		const inset = (name: string): number => parseFloat(containerEl?.style.getPropertyValue(name) ?? "") || 0;
+
 		// Left toolbar: to the left of video content
-		const leftX = Math.max(TOOLBAR_PADDING, bounds.left - TOOLBAR_WIDTH - TOOLBAR_PADDING);
+		const leftX = Math.max(inset("--ss-stage-inset-left") + TOOLBAR_PADDING, bounds.left - TOOLBAR_WIDTH - TOOLBAR_PADDING);
 
 		// Right toolbar: to the right of video content
-		const maxRightX = containerWidth - TOOLBAR_WIDTH - TOOLBAR_PADDING;
+		const maxRightX = containerWidth - inset("--ss-stage-inset") - TOOLBAR_WIDTH - TOOLBAR_PADDING;
 		const rightX = Math.min(maxRightX, bounds.right + TOOLBAR_PADDING);
 
 		// Position sidebars with user drag offset applied

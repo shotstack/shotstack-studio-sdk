@@ -5,9 +5,6 @@ import { EditEvent } from "@core/events/edit-events";
 import { isEditable } from "./layout-tier";
 import { makeToolbarDraggable, type ToolbarDragHandle } from "./toolbar-drag";
 
-/** Default top offset for CSS-centered top toolbars */
-const DEFAULT_TOP_OFFSET = "12px";
-
 export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
 
 /** Asset, clip and generate tabs. The controller keeps every copy's active tab in step. */
@@ -224,11 +221,8 @@ export abstract class BaseToolbar {
 			handleClassName: "ss-toolbar-drag-handle ss-toolbar-drag-handle--dark",
 			handleOrientation: "vertical",
 			onReset: () => {
-				if (!this.container) return;
-				// Restore CSS centering
-				this.container.style.left = "50%";
-				this.container.style.top = DEFAULT_TOP_OFFSET;
-				this.container.style.transform = "translateX(-50%)";
+				// The stylesheet places it, on the edge a kit chose
+				if (this.container) Object.assign(this.container.style, { left: "", top: "", transform: "" });
 			}
 		});
 	}

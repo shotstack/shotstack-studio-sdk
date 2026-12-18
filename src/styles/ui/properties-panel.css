@@ -51,6 +51,15 @@
 		border-radius: 10px;
 	}
 
+	.ss-properties[data-side="left"],
+	.ss-panel[data-side="left"] {
+		left: 8px;
+		right: auto;
+		width: calc(var(--ss-stage-inset-left, 0px) - 16px);
+		padding-left: max(12px, env(safe-area-inset-left));
+		padding-right: 12px;
+	}
+
 	.ss-properties-header,
 	.ss-panel-header {
 		display: flex;
@@ -207,11 +216,11 @@
 	.ss-properties-launcher {
 		position: absolute;
 		top: 8px;
-		left: calc((100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2);
+		left: calc(50% + (var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2);
 		transform: translateX(-50%);
 		z-index: 10;
 		box-sizing: border-box;
-		max-width: calc(100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px) - 16px);
+		max-width: calc(100% - var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px) - 16px);
 		align-items: center;
 		gap: 4px;
 		padding: 4px;

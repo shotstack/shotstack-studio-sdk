@@ -22,6 +22,7 @@
 @import "./ui/asset-toolbar.css";
 @import "./ui/properties-panel.css";
 @import "./ui/panel.css";
+@import "./ui/toolbar-placement.css";
 @import "./ui/font-color-picker.css";
 @import "./ui/background-color-picker.css";
 @import "./ui/font-picker.css";

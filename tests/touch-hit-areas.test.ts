@@ -179,9 +179,9 @@ describe("canvas strip in the touch tiers", () => {
 
 	it("docks the strip 8px up from the stage, centred on it and no wider, or 8px in from its right edge when vertical", () => {
 		expect(strip('[data-layout="strip"]')).toMatchObject({
-			left: "calc((100% - var(--ss-stage-inset, 0px)) / 2)",
+			left: "calc(50% + (var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px)) / 2)",
 			bottom: "8px",
-			"max-width": "calc(100% - var(--ss-stage-inset, 0px) - 16px)",
+			"max-width": "calc(100% - var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - 16px)",
 			transform: "translateX(-50%)"
 		});
 		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({ right: "calc(var(--ss-stage-inset, 0px) + 8px)", top: "50%" });
@@ -267,11 +267,21 @@ describe("properties sheet and pane", () => {
 		});
 	});
 
+	it("docks a pane on the left as on the right, clear of a notch on that edge", () => {
+		expect(coarse('.ss-properties[data-side="left"]')).toMatchObject({
+			left: "8px",
+			right: "auto",
+			width: "calc(var(--ss-stage-inset-left, 0px) - 16px)",
+			"padding-left": "max(12px, env(safe-area-inset-left))",
+			"padding-right": "12px"
+		});
+	});
+
 	it("centres the launcher on the stage the pane and the vertical strip leave, no wider than it less a margin", () => {
 		expect(coarse(".ss-properties-launcher")).toMatchObject({
-			left: "calc((100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2)",
+			left: "calc(50% + (var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2)",
 			"box-sizing": "border-box",
-			"max-width": "calc(100% - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px) - 16px)"
+			"max-width": "calc(100% - var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px) - 16px)"
 		});
 	});
 
@@ -844,7 +854,13 @@ describe("canvas root", () => {
 				declarations: { display: "block", "margin-right": "calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px))" }
 			}
 		]);
-		expect(rootCanvas(rulesIn([styles]))).toHaveLength(1);
+	});
+
+	it("starts the canvas past a pane docked on the left on any pointer, as a plugin's panel docks there on a desktop too", () => {
+		expect(rootCanvas(rulesIn([styles]))).toEqual([
+			{ selector: canvas, declarations: { "margin-left": "var(--ss-stage-inset-left, 0px)" } },
+			...rootCanvas(primaryCoarse)
+		]);
 	});
 
 	it("holds the room under the canvas in a block of its own, as a bottom margin would collapse through a root sized by its canvas", () => {

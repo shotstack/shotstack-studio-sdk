@@ -498,6 +498,44 @@ describe("Canvas dispose", () => {
 				canvas.dispose();
 			});
 
+			it("narrows the stage from the left for a pane docked there, measuring the content from the root's edge", async () => {
+				size = { width: 1180, height: 820 };
+				const canvas = await load();
+				const renderer = jest.spyOn(canvas.application.renderer, "resize");
+
+				canvas.setStageInset(true, "left");
+				const left = [root().style.getPropertyValue("--ss-stage-inset-left"), inset()];
+				const shift = canvas.getContentBounds().left - canvas.getViewportContainer().position.x;
+				canvas.setStageInset(true, "right");
+
+				expect([renderer.mock.calls.at(-2), left, shift, root().style.getPropertyValue("--ss-stage-inset-left"), inset()]).toEqual([
+					[810, 820],
+					["370px", ""],
+					370,
+					"",
+					"370px"
+				]);
+				canvas.dispose();
+			});
+
+			it("keeps the buffering notice on the stage while the video runs under a pane docked on the left", async () => {
+				size = { width: 1180, height: 820 };
+				const playing = { update: () => {}, isPlaying: true, getPendingCaptures: () => ({ pending: 1 }), isPlaybackBuffering: () => true };
+				const canvas = await load(true, Object.assign(makeEdit(0), playing));
+				canvas.setStageInset(true, "left");
+				canvas.getViewportContainer().position.x = -200;
+				const tick = (canvas as unknown as { onTick(ticker: { deltaTime: number; deltaMS: number }): void }).onTick.bind(canvas);
+
+				for (let ms = 0; ms <= 600; ms += 50) {
+					jest.advanceTimersByTime(50);
+					tick({ deltaTime: 3, deltaMS: 50 });
+				}
+				const notice = root().querySelector<HTMLElement>(".ss-buffering-notice")!;
+
+				expect([notice.hidden, notice.style.left]).toEqual([false, "382px"]);
+				canvas.dispose();
+			});
+
 			it("keeps a zoom and pan the user chose as the pane comes and goes", async () => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();

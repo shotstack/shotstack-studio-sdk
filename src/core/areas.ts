@@ -1,3 +1,4 @@
+import { type Placement, type PluginLayouts, placement } from "./layouts";
 import { Listeners } from "./listeners";
 import type { LayoutTier } from "./ui/layout-tier";
 import type { ButtonClickPayload } from "./ui/ui-controller";
@@ -93,6 +94,7 @@ export const clickPayload = (position: number, clip: { trackIndex: number; clipI
 /** @internal Each area starts from its host's own items and takes the plugins' changes in the order they were made, so removing a plugin drops only its own. */
 export class Areas extends Listeners<string> {
 	private readonly entries: Entry[] = [];
+	private readonly layouts: PluginLayouts[] = [];
 
 	change(owner: string, area: string, change: AreaChange): () => void {
 		if (change.kind === "replace") {
@@ -138,5 +140,21 @@ export class Areas extends Listeners<string> {
 			}
 		}
 		return list as Item[];
+	}
+
+	/** Heard as a change to `layout`, so removing a plugin drops only its own */
+	setLayout(layouts: PluginLayouts): () => void {
+		// A copy, so a plugin passing another's object removes its own entry
+		const entry = { ...layouts };
+		this.layouts.push(entry);
+		this.emit("layout");
+		return () => {
+			this.layouts.splice(this.layouts.indexOf(entry), 1);
+			this.emit("layout");
+		};
+	}
+
+	layout(tier: LayoutTier): Placement {
+		return placement(this.layouts, tier);
 	}
 }

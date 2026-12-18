@@ -86,7 +86,9 @@ export class Canvas {
 	private layoutTier?: LayoutTierObserver;
 	private rootObserver?: ResizeObserver;
 	private refitFrame = 0;
-	private paneDocked = false;
+	private pane: "left" | "right" | null = null;
+	// The room the pane took at the last sizing
+	private paneInset = 0;
 	private reserveSide: "bottom" | "right" | null = null;
 	private fitView?: View;
 	private readonly bufferingNotice = new BufferingNotice();
@@ -340,13 +342,14 @@ export class Canvas {
 	}
 
 	/**
-	 * Reserves room for a pane docked over the root's right edge, or gives it back. The stage narrows to what is left, so fitting, hit testing and gestures stay clear of the pane.
+	 * Reserves room for a pane docked over the root's left or right edge, or gives it back. The stage narrows to what is left, so fitting, hit testing and gestures stay clear of the pane.
 	 * @internal
 	 */
-	public setStageInset(docked: boolean): void {
-		if (docked === this.paneDocked) return;
+	public setStageInset(docked: boolean, side: "left" | "right" = "right"): void {
+		const pane = docked ? side : null;
+		if (pane === this.pane) return;
 		this.restage(() => {
-			this.paneDocked = docked;
+			this.pane = pane;
 		});
 	}
 
@@ -368,7 +371,7 @@ export class Canvas {
 		if (!this.canvasRoot) return;
 		const size = contentSize(this.canvasRoot);
 		if (!this.resizeViewport(size)) return;
-		// A width change refits whatever the user chose; otherwise the canvas shrinks from its right and bottom edges, so a chosen view stays on screen
+		// A width change refits whatever the user chose; otherwise the stage only narrows, so a chosen view stays on screen
 		if (atFit || size.width !== rootWidth) this.zoomToFit();
 		else this.syncContentTransforms();
 		this.edit.getInternalEvents().emit(InternalEvent.CanvasRefitted);
@@ -378,9 +381,14 @@ export class Canvas {
 		return { right: this.reserveSide === "right" ? STRIP_RESERVE : 0, bottom: this.reserveSide === "bottom" ? STRIP_RESERVE : 0 };
 	}
 
+	/** Where the stage starts in the root, past a pane docked on the left */
+	private get stageLeft(): number {
+		return this.pane === "left" ? this.paneInset : 0;
+	}
+
 	// The pane takes 30% of the root, held to 280–360px, with 8px either side
 	private stageInset(rootWidth: number): number {
-		return this.paneDocked ? Math.min(360, Math.max(280, rootWidth * 0.3)) + 16 : 0;
+		return this.pane ? Math.min(360, Math.max(280, rootWidth * 0.3)) + 16 : 0;
 	}
 
 	private watchRoot(root: HTMLElement): void {
@@ -428,6 +436,7 @@ export class Canvas {
 		if (viewport.width <= 0 || viewport.height <= 0) return false;
 
 		this.viewportSize = viewport;
+		this.paneInset = inset;
 		// The same measure restage compares, whichever one sized the viewport
 		this.rootWidth = contentSize(root).width;
 		// Published for the stylesheet
@@ -435,7 +444,8 @@ export class Canvas {
 			if (px) root.style.setProperty(name, `${px}px`);
 			else root.style.removeProperty(name);
 		};
-		publish("--ss-stage-inset", inset);
+		publish("--ss-stage-inset", inset - this.stageLeft);
+		publish("--ss-stage-inset-left", this.stageLeft);
 		publish("--ss-stage-reserve-right", reserve.right);
 		publish("--ss-stage-reserve-bottom", reserve.bottom);
 
@@ -566,15 +576,11 @@ export class Canvas {
 		this.edit.editorState.set({ canvasZoom: this.currentZoom });
 	}
 
-	/**
-	 * Get the pixel bounds of the canvas content (edit area) within the viewport.
-	 * Used for positioning toolbars adjacent to the canvas content.
-	 * @internal
-	 */
+	/** @internal The edit's edges in the root's coordinates */
 	public getContentBounds(): { left: number; right: number; top: number; bottom: number } {
 		const scaledWidth = this.edit.size.width * this.currentZoom;
 		const scaledHeight = this.edit.size.height * this.currentZoom;
-		const posX = this.viewportContainer?.position?.x ?? 0;
+		const posX = this.stageLeft + (this.viewportContainer?.position?.x ?? 0);
 		const posY = this.viewportContainer?.position?.y ?? 0;
 
 		return {
@@ -820,7 +826,7 @@ export class Canvas {
 	private onTick(ticker: pixi.Ticker): void {
 		this.edit.update(ticker.deltaTime, ms(ticker.deltaMS));
 		const idle = !this.edit.isPlaying || this.edit.getPendingCaptures().pending === 0;
-		const shown = visibleBounds(this.getContentBounds(), this.viewportSize.width, this.viewportSize.height);
+		const shown = visibleBounds(this.getContentBounds(), this.viewportSize.width, this.viewportSize.height, this.stageLeft);
 		this.bufferingNotice.update(this.edit.isPlaybackBuffering(), idle, shown);
 
 		// Update canvas overlays (selection handles, guides, etc.)
@@ -899,8 +905,11 @@ export class Canvas {
 		cancelAnimationFrame(this.refitFrame);
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
-		["--ss-stage-inset", "--ss-stage-reserve-right", "--ss-stage-reserve-bottom"].forEach(name => this.canvasRoot?.style.removeProperty(name));
-		this.paneDocked = false;
+		["--ss-stage-inset", "--ss-stage-inset-left", "--ss-stage-reserve-right", "--ss-stage-reserve-bottom"].forEach(name =>
+			this.canvasRoot?.style.removeProperty(name)
+		);
+		this.pane = null;
+		this.paneInset = 0;
 		this.reserveSide = null;
 		this.canvasRoot = null;
 
