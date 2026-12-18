@@ -11,6 +11,7 @@
 
 import { InteractionController } from "../src/components/timeline/interaction/interaction-controller";
 import type { ClipState, TrackState } from "../src/components/timeline/timeline.types";
+import { Actions } from "../src/core/actions";
 import { MoveAndAttachLumaCommand } from "../src/core/commands/move-and-attach-luma-command";
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
@@ -151,6 +152,7 @@ function createMockEdit() {
 	const internalEvents = { emit: jest.fn() };
 
 	return {
+		actions: new Actions(),
 		executeEditCommand: jest.fn((cmd: unknown) => {
 			executedCommands.push(cmd);
 		}),

@@ -8,6 +8,7 @@
  *   4. Internal copiedClip fallback → pasteClip
  */
 
+import { Actions } from "@core/actions";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { Controls } from "@core/inputs/controls";
 import type { Edit } from "@core/edit-session";
@@ -51,6 +52,7 @@ function createMockEdit(): Edit & {
 	playbackTime: number;
 } {
 	return {
+		actions: new Actions(),
 		playbackTime: 0,
 		hasCopiedClip: jest.fn().mockReturnValue(true),
 		addSvgClip: jest.fn().mockResolvedValue(undefined),

@@ -7,17 +7,20 @@
  * selected, or with an active text selection anywhere in the document, the
  * browser's default copy has to run so host-app text stays copyable.
  */
+import { Actions } from "@core/actions";
 import { Controls } from "@core/inputs/controls";
 
 import type { Edit } from "@core/edit-session";
 
 interface MockEdit {
+	actions: Actions;
 	getSelectedClipInfo: jest.Mock;
 	copyClip: jest.Mock;
 }
 
 function makeEdit(selected: { trackIndex: number; clipIndex: number } | null): MockEdit {
 	return {
+		actions: new Actions(),
 		getSelectedClipInfo: jest.fn().mockReturnValue(selected),
 		copyClip: jest.fn()
 	};

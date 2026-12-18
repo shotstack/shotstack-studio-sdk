@@ -70,6 +70,7 @@ import { calculateOverlap } from "@timeline/interaction/interaction-calculations
 import * as pixi from "pixi.js";
 import { z } from "zod";
 
+import { Actions } from "./actions";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
@@ -169,6 +170,8 @@ export class Edit {
 	private duckLevels: DuckLevelService;
 	/** @internal */
 	public generationSettings?: GenerationSettingsHandler;
+	/** @internal */
+	public readonly actions = new Actions();
 	/** @internal */
 	public readonly plugins = new PluginHost(this, () => this.internalEvents.emit(InternalEvent.PluginButtonsChanged));
 	private heldEvents: Array<() => void> | null = null;
@@ -3294,7 +3297,10 @@ export class Edit {
 			const now = performance.now();
 			const within = this.lastClipClick && now - this.lastClipClick.at <= Edit.DoubleClickThresholdMs;
 			if (this.lastClipClick?.player === data.player && within) {
-				this.internalEvents.emit(InternalEvent.CanvasClipDoubleClicked, { player: data.player });
+				const { clipId } = data.player;
+				if (!clipId || !this.actions.gesture("doubleTap", { clipId })) {
+					this.internalEvents.emit(InternalEvent.CanvasClipDoubleClicked, { player: data.player });
+				}
 				this.lastClipClick = null;
 			} else {
 				this.lastClipClick = { player: data.player, at: now };
