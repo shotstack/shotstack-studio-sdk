@@ -2058,8 +2058,7 @@ describe("SelectionHandles fall-through dismiss", () => {
 	});
 
 	it("does not start move or resize gestures that would flatten keyframed offsets", () => {
-		const player = edit.getPlayerClip(0, 0)!;
-		player.clipConfiguration.offset = {
+		edit.getResolvedClipById(edit.getClipId(0, 0)!)!.offset = {
 			x: [{ from: 0, to: 1, start: 0, length: 1, interpolation: "linear" }],
 			y: 0
 		};
@@ -2096,25 +2095,6 @@ describe("SelectionHandles fall-through dismiss", () => {
 		guardedHandles.startRotation({ globalX: 0, globalY: 0 }, "topLeft");
 
 		expect(guardedHandles.isRotating).toBe(false);
-	});
-});
-
-describe("Keyboard movement keyframe safety", () => {
-	it("does not replace keyframed offsets with a scalar nudge", () => {
-		const calculateMoveOffset = jest.fn();
-		const setUpdatedClip = jest.fn();
-		const fakeEdit = {
-			getSelectedClipInfo: () => ({ player: { calculateMoveOffset }, trackIndex: 0, clipIndex: 0 }),
-			getResolvedClip: () => ({
-				offset: { x: [{ from: 0, to: 1, start: 0, length: 1, interpolation: "linear" }], y: 0 }
-			}),
-			setUpdatedClip
-		} as unknown as Edit;
-
-		Edit.prototype.moveSelectedClip.call(fakeEdit, 1, 0);
-
-		expect(calculateMoveOffset).not.toHaveBeenCalled();
-		expect(setUpdatedClip).not.toHaveBeenCalled();
 	});
 });
 

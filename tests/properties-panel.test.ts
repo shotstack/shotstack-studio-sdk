@@ -13,6 +13,8 @@ jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.a
 jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: jest.fn() }));
 jest.mock("../src/core/edit-session", () => ({}));
 
+import { Actions } from "../src/core/actions";
+import { addEditActions } from "../src/core/edit-actions";
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { GOOGLE_FONTS } from "../src/core/fonts/google-fonts";
@@ -223,6 +225,7 @@ describe("properties sheet", () => {
 			asset: { type: assetType, src: "https://cdn.example/a.png", duck, ...(TEXT.includes(assetType) ? texts[id] : {}), ...clips[id]?.asset }
 		});
 		const edit = {
+			actions: new Actions(),
 			events,
 			getInternalEvents: () => events,
 			plugins: { buttons: new Map() },
@@ -283,6 +286,7 @@ describe("properties sheet", () => {
 			canDeleteClip: () => deletable,
 			deleteClip
 		};
+		addEditActions(edit as never);
 		const create = () =>
 			UIController.create(edit as never, canvas as never, {
 				selectionHandles: false,

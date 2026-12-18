@@ -1,3 +1,4 @@
+import { moveLockReason } from "@core/edit-actions";
 import type { Edit, Transaction } from "@core/edit-session";
 import type { ShotstackEdit } from "@core/shotstack-edit";
 import type { Clip, ResolvedClip } from "@schemas";
@@ -38,21 +39,20 @@ export class TransformFields {
 	private rows: Row[];
 
 	constructor(private edit: Edit) {
-		const offsetKeyframed = (clip: ResolvedClip): string | null =>
-			Array.isArray(clip.offset?.x) || Array.isArray(clip.offset?.y) ? "Position is keyframed" : null;
+		const positionLocked = (): string | null => (this.clipId ? moveLockReason(edit, this.clipId) : undefined) ?? null;
 
 		this.rows = [
 			this.row(
 				{ label: "X", step: 10, format: whole, parse: t => parseDecimal(t, "px") },
 				"offset.x",
-				offsetKeyframed,
+				positionLocked,
 				(clip, size) => asNumber(clip.offset?.x, 0) * size.width,
 				(doc, value, size) => ({ offset: { ...doc.offset, x: clampOffset(value / size.width) } })
 			),
 			this.row(
 				{ label: "Y", step: 10, format: whole, parse: t => parseDecimal(t, "px") },
 				"offset.y",
-				offsetKeyframed,
+				positionLocked,
 				// Y reads downwards like screen coordinates; the stored offset is positive upwards.
 				(clip, size) => -asNumber(clip.offset?.y, 0) * size.height || 0,
 				(doc, value, size) => ({ offset: { ...doc.offset, y: clampOffset(-value / size.height || 0) } })

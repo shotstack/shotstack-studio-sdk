@@ -1,5 +1,6 @@
 import type { CanvasGesture, Pair } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
+import { moveLockReason } from "@core/edit-actions";
 import type { Edit, Transaction } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import {
@@ -671,7 +672,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	/** The pinch is the clip's when the first finger landed on it; otherwise it zooms the canvas. */
 	private onGestureStarted(gesture: CanvasGesture): void {
 		this.cancelInteraction();
-		if (!this.touchOnClip || !this.selectedPlayer || this.hasKeyframedOffset()) return;
+		if (!this.touchOnClip || !this.selectedPlayer || this.positionLocked()) return;
 
 		const initial = structuredClone(this.selectedPlayer.clipConfiguration);
 		this.captureOriginalDimensions();
@@ -745,7 +746,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	// ─── Drag Operations ─────────────────────────────────────────────────────────
 
 	private startDrag(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || this.hasKeyframedOffset()) return;
+		if (!this.selectedPlayer || this.positionLocked()) return;
 
 		this.isDragging = true;
 		this.activePointerId = event.pointerId;
@@ -760,7 +761,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	}
 
 	private handleDrag(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || !this.selectedClipId || this.hasKeyframedOffset()) return;
+		if (!this.selectedPlayer || !this.selectedClipId || this.positionLocked()) return;
 
 		const viewportContainer = this.edit.getViewportContainer();
 		const timelinePoint = event.getLocalPosition(viewportContainer);
@@ -824,7 +825,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	}
 
 	private startCornerResize(event: pixi.FederatedPointerEvent, corner: ScaleDirection): void {
-		if (!this.selectedPlayer || this.hasKeyframedOffset()) return;
+		if (!this.selectedPlayer || this.positionLocked()) return;
 
 		this.scaleDirection = corner;
 		this.activePointerId = event.pointerId;
@@ -835,7 +836,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	}
 
 	private handleCornerResize(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || !this.selectedClipId || !this.scaleDirection || !this.originalDimensions || this.hasKeyframedOffset()) return;
+		if (!this.selectedPlayer || !this.selectedClipId || !this.scaleDirection || !this.originalDimensions || this.positionLocked()) return;
 
 		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
 		const delta = {
@@ -859,7 +860,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	}
 
 	private startEdgeResize(event: pixi.FederatedPointerEvent, edge: EdgeDirection): void {
-		if (!this.selectedPlayer || this.hasKeyframedOffset()) return;
+		if (!this.selectedPlayer || this.positionLocked()) return;
 
 		this.edgeDragDirection = edge;
 		this.activePointerId = event.pointerId;
@@ -870,7 +871,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	}
 
 	private handleEdgeResize(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || !this.selectedClipId || !this.edgeDragDirection || !this.originalDimensions || this.hasKeyframedOffset()) return;
+		if (!this.selectedPlayer || !this.selectedClipId || !this.edgeDragDirection || !this.originalDimensions || this.positionLocked()) return;
 
 		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
 		const delta = {
@@ -974,10 +975,10 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 	// ─── Helpers ─────────────────────────────────────────────────────────────────
 
-	/** Canvas gestures write absolute scalars, which would overwrite an animated or bound value. */
-	private hasKeyframedOffset(): boolean {
-		const offset = this.selectedPlayer?.clipConfiguration.offset;
-		return isKeyframedValue(offset?.x) || isKeyframedValue(offset?.y);
+	/** Moves, resizes and pinches all write the clip's position. */
+	private positionLocked(): boolean {
+		const clipId = this.selectedPlayer?.clipId;
+		return Boolean(clipId && moveLockReason(this.edit, clipId) !== undefined);
 	}
 
 	private hasKeyframedRotation(): boolean {

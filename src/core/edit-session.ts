@@ -2753,27 +2753,6 @@ export class Edit {
 		this.canvas?.clearAlignmentGuides();
 	}
 
-	/** @internal Move the selected clip by a pixel delta. */
-	public moveSelectedClip(deltaX: number, deltaY: number): void {
-		const info = this.getSelectedClipInfo();
-		if (!info) return;
-
-		const { player, trackIndex, clipIndex } = info;
-
-		const resolvedClip = this.getResolvedClip(trackIndex, clipIndex);
-		if (!resolvedClip) return;
-		if (Array.isArray(resolvedClip.offset?.x) || Array.isArray(resolvedClip.offset?.y)) return;
-
-		const initialConfig = structuredClone(resolvedClip);
-
-		const newOffset = player.calculateMoveOffset(deltaX, deltaY);
-
-		const finalConfig = structuredClone(initialConfig);
-		finalConfig.offset = newOffset;
-
-		this.setUpdatedClip(player, initialConfig, finalConfig);
-	}
-
 	/** @internal */
 	public setExportMode(exporting: boolean): void {
 		this.isExporting = exporting;
