@@ -16,12 +16,31 @@ export const MERGE_FIELD_PATTERN = /\{\{\s*([A-Z_0-9]+)\s*\}\}/gi;
 /** Regex pattern for testing if a string contains any merge field */
 export const MERGE_FIELD_TEST_PATTERN = /\{\{\s*[A-Z_0-9]+\s*\}\}/i;
 
-export class MergeFieldService {
-	private fields: Map<string, MergeField> = new Map();
-	private events: EventEmitter<EditEventMap>;
+/** Where a registry keeps its fields, in the API's `merge` format */
+export interface MergeFieldStore {
+	get(): SerializedMergeField[] | undefined;
+	set(fields: SerializedMergeField[]): void;
+}
 
-	constructor(events: EventEmitter<EditEventMap>) {
+export class MergeFieldService {
+	private index = new Map<string, MergeField>();
+	private indexed: SerializedMergeField[] | undefined;
+	private events: EventEmitter<EditEventMap>;
+	private store: MergeFieldStore;
+
+	constructor(events: EventEmitter<EditEventMap>, store: MergeFieldStore) {
 		this.events = events;
+		this.store = store;
+	}
+
+	/** The stored fields by name, indexed again whenever the store's array changes */
+	private get fields(): Map<string, MergeField> {
+		const stored = this.store.get();
+		if (stored !== this.indexed) {
+			this.indexed = stored;
+			this.index = new Map((stored ?? []).map(field => [field.find, fromSerialized(field)]));
+		}
+		return this.index;
 	}
 
 	// ─── CRUD Operations ────────────────────────────────────────────────────────
@@ -32,7 +51,13 @@ export class MergeFieldService {
 	 * @param options.silent If true, suppresses event emission (for command-based operations)
 	 */
 	register(field: MergeField, options?: { silent?: boolean }): void {
-		this.fields.set(field.name, field);
+		// A value that reads the same keeps its entry, and with it a number's or an object's JSON type
+		if (this.fields.get(field.name)?.defaultValue !== field.defaultValue) {
+			const stored = this.store.get() ?? [];
+			const entry = toSerialized(field);
+			const known = stored.some(({ find }) => find === field.name);
+			this.store.set(known ? stored.map(existing => (existing.find === field.name ? entry : existing)) : [...stored, entry]);
+		}
 
 		if (!options?.silent) {
 			this.events.emit(EditEvent.MergeFieldChanged, { fields: this.getAll() });
@@ -45,11 +70,14 @@ export class MergeFieldService {
 	 * @param options.silent If true, suppresses event emission (for command-based operations)
 	 */
 	remove(name: string, options?: { silent?: boolean }): boolean {
-		const removed = this.fields.delete(name);
-		if (removed && !options?.silent) {
+		const stored = this.store.get() ?? [];
+		const kept = stored.filter(({ find }) => find !== name);
+		if (kept.length === stored.length) return false;
+		this.store.set(kept);
+		if (!options?.silent) {
 			this.events.emit(EditEvent.MergeFieldChanged, { fields: this.getAll() });
 		}
-		return removed;
+		return true;
 	}
 
 	/** Get a merge field by name */
@@ -62,22 +90,17 @@ export class MergeFieldService {
 		return Array.from(this.fields.values());
 	}
 
-	/** Clear all merge fields */
-	clear(): void {
-		this.fields.clear();
-	}
-
 	// ─── String Operations ──────────────────────────────────────────────────────
 
 	/**
 	 * Apply merge field substitutions to a string.
-	 * Replaces {{ FIELD_NAME }} patterns with their default values.
+	 * Replaces {{ FIELD_NAME }} patterns with their default values, or with a candidate field's in place of its stored one.
 	 */
-	resolve(input: string): string {
-		if (!input || this.fields.size === 0) return input;
+	resolve(input: string, candidate?: MergeField): string {
+		if (!input || (this.fields.size === 0 && !candidate)) return input;
 
 		return input.replace(MERGE_FIELD_PATTERN, (match, fieldName: string) => {
-			const field = this.fields.get(fieldName);
+			const field = fieldName === candidate?.name ? candidate : this.fields.get(fieldName);
 			return field?.defaultValue ?? match;
 		});
 	}
@@ -136,16 +159,7 @@ export class MergeFieldService {
 
 	/** Export fields in Shotstack API format ({ find, replace }) */
 	toSerializedArray(): SerializedMergeField[] {
-		return this.getAll().map(toSerialized);
-	}
-
-	/** Import fields from Shotstack API format (does not emit event - called during loadEdit) */
-	loadFromSerialized(fields: SerializedMergeField[]): void {
-		this.fields.clear();
-		for (const f of fields) {
-			const internal = fromSerialized(f);
-			this.fields.set(f.find, internal);
-		}
+		return structuredClone(this.store.get() ?? []);
 	}
 
 	// ─── Utility ────────────────────────────────────────────────────────────────

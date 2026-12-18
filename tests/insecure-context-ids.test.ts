@@ -63,8 +63,9 @@ describe("in a context without crypto.randomUUID", () => {
 	});
 
 	it("resolves the loaded edit", () => {
-		const mergeFields = new MergeFieldService(new EventEmitter());
-		const resolved = resolve(new EditDocument(structuredClone(edit)), { mergeFields });
+		const doc = new EditDocument(structuredClone(edit));
+		const mergeFields = new MergeFieldService(new EventEmitter(), { get: () => doc.getMergeFields(), set: fields => doc.setMergeFields(fields) });
+		const resolved = resolve(doc, { mergeFields });
 
 		resolved.timeline.tracks[0].clips.forEach(clip => expect(clip.id).toMatch(UUID_V4));
 	});

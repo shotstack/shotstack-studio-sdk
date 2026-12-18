@@ -2179,4 +2179,65 @@ describe("Edit Merge Fields", () => {
 			expect(edit.getMergeFieldClipLocation("NONEXISTENT")).toBeNull();
 		});
 	});
+
+	describe("merge values in the edit's document", () => {
+		const loadOpacity = () =>
+			edit.loadEdit({
+				timeline: {
+					tracks: [
+						{
+							clips: [
+								{
+									asset: { type: "image", src: "https://example.com/img.jpg" },
+									start: 0,
+									length: 3,
+									fit: "crop",
+									opacity: "{{ OPACITY }}" as unknown as number
+								}
+							]
+						}
+					]
+				},
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+				merge: [{ find: "OPACITY", replace: 0.5 }]
+			});
+
+		it("exports a value with the JSON type it was loaded with", async () => {
+			await loadOpacity();
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OPACITY", replace: 0.5 }]);
+		});
+
+		it("keeps a value's type through a check of another value", async () => {
+			await loadOpacity();
+
+			edit.validateMergeFieldValue("OPACITY", "2");
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OPACITY", replace: 0.5 }]);
+		});
+
+		it("keeps a value's type when another property takes the field", async () => {
+			await loadOpacity();
+
+			await edit.applyMergeField(getClipIdOrFail(edit, 0, 0), "scale", "OPACITY", "0.5");
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OPACITY", replace: 0.5 }]);
+		});
+
+		it("exports a value set live as the text it was given", async () => {
+			await loadOpacity();
+
+			edit.updateMergeFieldValueLive("OPACITY", "0.9");
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OPACITY", replace: "0.9" }]);
+		});
+
+		it("leaves the fields out of the export once the last one goes", async () => {
+			await loadOpacity();
+
+			edit.mergeFields.remove("OPACITY");
+
+			expect(edit.getEdit().merge).toBeUndefined();
+		});
+	});
 });
