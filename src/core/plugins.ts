@@ -23,6 +23,7 @@ import type { Edit } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
+import type { PluginLayouts } from "./layouts";
 import { Registry } from "./registry";
 import type { InstalledHooks, TransactionHooks } from "./transactions";
 import type { ButtonClickPayload, ToolbarButtonConfig } from "./ui/ui-controller";
@@ -153,6 +154,8 @@ export interface PluginContext {
 	readonly unstable_areas: PluginAreas;
 	/** Adds a button to `canvas.assets` that opens the panel, as `name:id` */
 	unstable_registerPanel(panel: PluginPanel): void;
+	/** Places the editor's parts on each tier named. A part left out keeps its place, and a later plugin's choice wins. */
+	unstable_setLayout(layouts: PluginLayouts): void;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -302,7 +305,8 @@ export class PluginHost {
 				whileInstalled(() => () => {
 					if (edit.editorState.get().panel === id) edit.editorState.set({ panel: null });
 				});
-			}
+			},
+			unstable_setLayout: layouts => whileInstalled(() => edit.areas.setLayout(layouts))
 		};
 	}
 }

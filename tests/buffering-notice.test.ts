@@ -92,6 +92,10 @@ it("keeps to the part of the video inside the preview", () => {
 	expect(element.style.top).toBe("488px");
 });
 
+it("keeps to the stage past a pane docked on the left", () => {
+	expect(visibleBounds({ left: 100, right: 900, top: 0, bottom: 300 }, 600, 500, 370)).toEqual({ left: 370, right: 900, top: 0, bottom: 300 });
+});
+
 it("hides while none of the video is in view", () => {
 	const { element, play } = mountNotice();
 	play(500, true);

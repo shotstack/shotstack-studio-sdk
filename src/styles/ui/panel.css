@@ -30,6 +30,14 @@
 	border-radius: 10px;
 }
 
+.ss-panel[data-side="left"] {
+	left: 8px;
+	right: auto;
+	width: calc(var(--ss-stage-inset-left, 0px) - 16px);
+	padding-left: max(12px, env(safe-area-inset-left));
+	padding-right: 12px;
+}
+
 /* Fixed, so the sheet never changes the size the canvas fits itself to */
 .ss-panel[data-position="bottom"] {
 	position: fixed;

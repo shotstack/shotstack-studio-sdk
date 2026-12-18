@@ -41,6 +41,7 @@ export type {
 	ViewArea
 } from "@core/areas";
 export type { LayoutTier } from "@core/ui/layout-tier";
+export type { DesktopLayout, PluginLayouts, TouchLayout } from "@core/layouts";
 export type { EditorState } from "@core/editor-state";
 export type { Action, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
 export type { ClipChange, ClipUpdate, TransactionChange, TransactionHooks } from "@core/transactions";

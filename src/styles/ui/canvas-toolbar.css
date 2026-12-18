@@ -584,12 +584,12 @@
 
 	/* A left offset leaves a fit-content box only the room to its right, so the strip sizes itself */
 	.ss-canvas-toolbar[data-layout="strip"] {
-		left: calc((100% - var(--ss-stage-inset, 0px)) / 2);
+		left: calc(50% + (var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px)) / 2);
 		bottom: 8px;
 		box-sizing: border-box;
 		width: max-content;
 		/* The cap is what the toolbar measures against to decide what moves into More, so the row never wraps */
-		max-width: calc(100% - var(--ss-stage-inset, 0px) - 16px);
+		max-width: calc(100% - var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - 16px);
 		transform: translateX(-50%);
 		flex-flow: row nowrap;
 		align-items: center;

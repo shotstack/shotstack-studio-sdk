@@ -3,10 +3,24 @@ import { EditEvent } from "@core/events/edit-events";
 
 import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "./base-toolbar";
 
+export type PanelPosition = "left" | "right" | "bottom";
+export type PanelSide = Exclude<PanelPosition, "bottom">;
+
 export interface PropertiesLayout {
-	position: "bottom" | "side";
+	position: PanelPosition;
 	persistent: boolean;
 }
+
+/** A side panel's `data-position` is `side`, and its `data-side` names the edge */
+export const placePanel = (element: HTMLElement, position: PanelPosition): void => {
+	element.setAttribute("data-position", position === "bottom" ? "bottom" : "side");
+	if (position === "bottom") element.removeAttribute("data-side");
+	else element.setAttribute("data-side", position);
+};
+
+/** The edge a shown panel docks to, which takes room from the stage */
+export const dockedSide = (element: HTMLElement): PanelSide | null =>
+	element.hidden ? null : ((element.dataset["side"] as PanelSide | undefined) ?? null);
 
 export type PropertiesTool = "prompt" | "edit" | "style" | "volume" | "fade" | "duck" | "fit" | "animate" | "source" | "position" | "timing";
 
@@ -70,10 +84,10 @@ export class PropertiesPanel {
 	private root: HTMLElement | null = null;
 	private persistent = false;
 
-	/** `onDock` hears whether the panel is showing docked to the side, which takes room from the stage. */
+	/** `onDock` hears whether the panel is showing docked to a side, which takes room from the stage. */
 	constructor(
 		private readonly edit: Edit,
-		private readonly onDock: (docked: boolean) => void,
+		private readonly onDock: (docked: boolean, side: PanelSide) => void,
 		private readonly onTool: (tool: string) => void
 	) {
 		this.element.className = "ss-properties";
@@ -127,7 +141,7 @@ export class PropertiesPanel {
 			return;
 		}
 		this.persistent = layout.persistent;
-		this.element.dataset["position"] = layout.position;
+		placePanel(this.element, layout.position);
 		// A persistent pane always shows, so it has no launcher and nothing to close
 		const toolsHost = layout.persistent ? this.header : this.launcher;
 		if (this.tools.parentElement !== toolsHost) toolsHost.prepend(this.tools);
@@ -255,7 +269,8 @@ export class PropertiesPanel {
 	}
 
 	private syncDock(): void {
-		this.onDock(this.isOpen && this.element.dataset["position"] === "side");
+		const side = this.isOpen ? dockedSide(this.element) : null;
+		this.onDock(!!side, side ?? "right");
 	}
 
 	private toolButton(tool: string | null): HTMLButtonElement | null {

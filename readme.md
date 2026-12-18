@@ -653,6 +653,33 @@ const gallery: StudioPlugin = {
 - A panel mounts the first time it opens and stays mounted while closed. Removing the plugin closes the panel and disposes it.
 - `panel.open` with the panel's id, as `{ id: "acme-gallery:gallery" }`, and `panel.close` open and close it from a key or a plugin's own control. `unstable_state` names the open panel.
 
+### Layout
+
+`unstable_setLayout` places the editor's parts on each tier: `desktop`, `touch-wide` for tablets and `compact` for phones. A part the layout leaves out keeps its place, and where two plugins place the same part, the one added later wins. Removing the plugin gives its parts back.
+
+```typescript
+const layout: StudioPlugin = {
+  name: "acme-layout",
+  setup({ unstable_setLayout: setLayout }) {
+    setLayout({
+      desktop: { toolbars: "bottom", panels: "left" },
+      "touch-wide": { properties: "left" }
+    });
+  }
+};
+```
+
+| Part | Tiers | Places | Ours |
+| --- | --- | --- | --- |
+| `toolbars` | `desktop` | `top`, `bottom` | `top` |
+| `properties` | `touch-wide`, `compact` | `left`, `right`, `bottom` | `right` on a tablet, `bottom` on a phone |
+| `panels` | all | `left`, `right`, `bottom` | `right`, `bottom` on a phone |
+
+- On desktop the selected clip's toolbars float over the stage. On a touch screen the properties panel holds them.
+- A panel docked to a side narrows the stage from that side. On a tablet the properties panel stays open there; at the bottom it opens as a sheet.
+- A phone's panels are sheets: along the bottom while the phone is upright, and along a side while it is turned, the side the layout names or the right.
+- The canvas and the timeline stay where the host mounts them.
+
 ## API Reference
 
 For schema-level details and type definitions, see the [Shotstack API Reference](https://shotstack.io/docs/api/#tocs_edit).
