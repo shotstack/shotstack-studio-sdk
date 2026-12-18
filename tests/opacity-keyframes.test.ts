@@ -1,12 +1,5 @@
-import {
-	decodeOpacityPoints,
-	encodeOpacityPoints,
-	evaluateOpacity,
-	findOpacityPoint,
-	removeOpacityPoint,
-	snapOpacityTime,
-	upsertOpacityPoint
-} from "../src/core/animations/opacity-keyframes";
+import { findKeyframe, removeKeyframe, snapKeyframeTime, upsertKeyframe } from "../src/core/animations/keyframes";
+import { decodeOpacityPoints, encodeOpacityPoints, evaluateOpacity } from "../src/core/animations/opacity-keyframes";
 import type { Tween } from "../src/core/schemas";
 
 const UNSUPPORTED_TWEENS: Tween[][] = [
@@ -81,16 +74,16 @@ describe("opacity keyframe editing", () => {
 
 	it("snaps, replaces, removes and navigates with frame tolerance", () => {
 		const fps = 30;
-		const first = upsertOpacityPoint([], 1.01, 0.25, 5, fps);
-		const replaced = upsertOpacityPoint(first, 1.015, 0.5, 5, fps);
-		const withNext = upsertOpacityPoint(replaced, 2.01, 0.75, 5, fps);
+		const first = upsertKeyframe([], 1.01, 0.25, 5, fps);
+		const replaced = upsertKeyframe(first, 1.015, 0.5, 5, fps);
+		const withNext = upsertKeyframe(replaced, 2.01, 0.75, 5, fps);
 
 		expect(first).toEqual([{ time: 1, value: 0.25 }]);
 		expect(replaced).toEqual([{ time: 1, value: 0.5 }]);
-		expect(snapOpacityTime(5, 5, fps)).toBe(5);
-		expect(findOpacityPoint(withNext, 1, fps, 1)?.time).toBe(2);
-		expect(findOpacityPoint(withNext, 2, fps, -1)?.time).toBe(1);
-		expect(removeOpacityPoint(withNext, 2.01, fps)).toEqual([{ time: 1, value: 0.5 }]);
+		expect(snapKeyframeTime(5, 5, fps)).toBe(5);
+		expect(findKeyframe(withNext, 1, fps, 1)?.time).toBe(2);
+		expect(findKeyframe(withNext, 2, fps, -1)?.time).toBe(1);
+		expect(removeKeyframe(withNext, 2.01, fps)).toEqual([{ time: 1, value: 0.5 }]);
 	});
 
 	it("navigates adjacent imported points after the output frame rate changes", () => {
@@ -99,8 +92,8 @@ describe("opacity keyframe editing", () => {
 			{ time: 1 + 1 / 60, value: 0.75 }
 		];
 
-		expect(findOpacityPoint(points, 1, 30, 1)).toBe(points[1]);
-		expect(findOpacityPoint(points, 1 + 1 / 60, 30, -1)).toBe(points[0]);
+		expect(findKeyframe(points, 1, 30, 1)).toBe(points[1]);
+		expect(findKeyframe(points, 1 + 1 / 60, 30, -1)).toBe(points[0]);
 	});
 
 	it("uses the existing evaluator for supported and advanced opacity", () => {

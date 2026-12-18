@@ -1,14 +1,6 @@
 import { TIME_EPSILON } from "@core/animations/keyframe-builder";
-import {
-	decodeOpacityPoints,
-	encodeOpacityPoints,
-	evaluateOpacity,
-	findOpacityPoint,
-	removeOpacityPoint,
-	snapOpacityTime,
-	type OpacityPoint,
-	upsertOpacityPoint
-} from "@core/animations/opacity-keyframes";
+import { type Keyframe, findKeyframe, removeKeyframe, snapKeyframeTime, upsertKeyframe } from "@core/animations/keyframes";
+import { decodeOpacityPoints, encodeOpacityPoints, evaluateOpacity } from "@core/animations/opacity-keyframes";
 import { lockReason } from "@core/edit-actions";
 import { EditEvent } from "@core/events/edit-events";
 import type { AudioAsset, Duck, ResolvedClip } from "@schemas";
@@ -788,10 +780,10 @@ export class MediaToolbar extends BaseToolbar {
 	private getOpacityTime(clip: ResolvedClip): number | null {
 		const localTime = this.edit.playbackTime - clip.start;
 		if (localTime < -TIME_EPSILON || localTime > clip.length + TIME_EPSILON) return null;
-		return snapOpacityTime(Math.max(0, Math.min(localTime, clip.length)), clip.length, this.edit.getOutputFps());
+		return snapKeyframeTime(Math.max(0, Math.min(localTime, clip.length)), clip.length, this.edit.getOutputFps());
 	}
 
-	private getOpacityPoints(clip: ResolvedClip, clipId: string): OpacityPoint[] | null {
+	private getOpacityPoints(clip: ResolvedClip, clipId: string): Keyframe[] | null {
 		const documentOpacity = this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx)?.opacity;
 		const opacity = Array.isArray(documentOpacity) ? documentOpacity : clip.opacity;
 		if (Array.isArray(opacity)) return decodeOpacityPoints(opacity, clip.length);
@@ -801,7 +793,7 @@ export class MediaToolbar extends BaseToolbar {
 	}
 
 	/** Keys past a trimmed clip end stay in the document but are not addressable from the toolbar. */
-	private visibleOpacityPoints(points: readonly OpacityPoint[], clip: ResolvedClip): OpacityPoint[] {
+	private visibleOpacityPoints(points: readonly Keyframe[], clip: ResolvedClip): Keyframe[] {
 		return points.filter(point => point.time <= clip.length + TIME_EPSILON);
 	}
 
@@ -822,7 +814,7 @@ export class MediaToolbar extends BaseToolbar {
 		const editable = points !== null;
 		const visiblePoints = this.visibleOpacityPoints(points ?? [], clip);
 		const fps = this.edit.getOutputFps();
-		const currentPoint = localTime === null ? undefined : findOpacityPoint(visiblePoints, localTime, fps);
+		const currentPoint = localTime === null ? undefined : findKeyframe(visiblePoints, localTime, fps);
 
 		const animated = Array.isArray(clip.opacity) || (points?.length ?? 0) > 0;
 		let disabledReason = "";
@@ -848,8 +840,8 @@ export class MediaToolbar extends BaseToolbar {
 		}
 
 		const navigationTime = this.edit.playbackTime - clip.start;
-		if (this.opacityPreviousKeyframeBtn) this.opacityPreviousKeyframeBtn.disabled = !findOpacityPoint(visiblePoints, navigationTime, fps, -1);
-		if (this.opacityNextKeyframeBtn) this.opacityNextKeyframeBtn.disabled = !findOpacityPoint(visiblePoints, navigationTime, fps, 1);
+		if (this.opacityPreviousKeyframeBtn) this.opacityPreviousKeyframeBtn.disabled = !findKeyframe(visiblePoints, navigationTime, fps, -1);
+		if (this.opacityNextKeyframeBtn) this.opacityNextKeyframeBtn.disabled = !findKeyframe(visiblePoints, navigationTime, fps, 1);
 	}
 
 	// ─── Two-Phase Drag Helpers ──────────────────────────────────────────────────
@@ -925,7 +917,7 @@ export class MediaToolbar extends BaseToolbar {
 				return;
 			}
 
-			const updatedPoints = upsertOpacityPoint(points, localTime, nextValue, clip.length, this.edit.getOutputFps());
+			const updatedPoints = upsertKeyframe(points, localTime, nextValue, clip.length, this.edit.getOutputFps());
 			const encoded = encodeOpacityPoints(updatedPoints, clip.length);
 			if (encoded) {
 				opacity = encoded;
@@ -956,9 +948,9 @@ export class MediaToolbar extends BaseToolbar {
 		}
 
 		const fps = this.edit.getOutputFps();
-		const currentPoint = findOpacityPoint(points, localTime, fps);
+		const currentPoint = findKeyframe(points, localTime, fps);
 		if (currentPoint) {
-			const remaining = removeOpacityPoint(points, localTime, fps);
+			const remaining = removeKeyframe(points, localTime, fps);
 			if (remaining.length === 0) {
 				this.pendingOpacityTimes.delete(clipId);
 				this.syncOpacityState(clip);
@@ -987,7 +979,7 @@ export class MediaToolbar extends BaseToolbar {
 			return;
 		}
 
-		const encoded = encodeOpacityPoints(upsertOpacityPoint(points, localTime, value, clip.length, fps), clip.length);
+		const encoded = encodeOpacityPoints(upsertKeyframe(points, localTime, value, clip.length, fps), clip.length);
 		if (encoded) {
 			this.pendingOpacityTimes.delete(clipId);
 			this.applyClipUpdate({ opacity: encoded });
@@ -1001,7 +993,7 @@ export class MediaToolbar extends BaseToolbar {
 		const points = this.getOpacityPoints(clip, clipId);
 		if (!points) return;
 		const visiblePoints = this.visibleOpacityPoints(points, clip);
-		const point = findOpacityPoint(visiblePoints, this.edit.playbackTime - clip.start, this.edit.getOutputFps(), direction);
+		const point = findKeyframe(visiblePoints, this.edit.playbackTime - clip.start, this.edit.getOutputFps(), direction);
 		if (point) this.edit.seek(clip.start + point.time);
 	}
 
