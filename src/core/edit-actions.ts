@@ -69,6 +69,7 @@ export function addEditActions(edit: Edit): void {
 			if (clip) edit.copyClip(clip.trackIndex, clip.clipIndex);
 		}
 	});
+	add<{ clipIds: readonly string[] }>("selection.set", { run: ({ clipIds }) => edit.selectClips(clipIds) });
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
 	add<{ clipId: string }>("clip.open", {

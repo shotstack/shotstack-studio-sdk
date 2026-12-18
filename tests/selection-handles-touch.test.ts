@@ -3,6 +3,7 @@
  */
 
 import type { Edit } from "@core/edit-session";
+import { EditorStateStore } from "@core/editor-state";
 import { InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { SelectionHandles } from "@core/ui/selection-handles";
@@ -36,7 +37,8 @@ describe("SelectionHandles hit zones", () => {
 			getCanvasZoom: () => zoom,
 			getViewportContainer: () => ({}),
 			getSelectedClipInfo: () => null,
-			isInExportMode: () => exporting
+			isInExportMode: () => exporting,
+			editorState: new EditorStateStore()
 		} as unknown as Edit;
 
 		handles = new SelectionHandles(edit);

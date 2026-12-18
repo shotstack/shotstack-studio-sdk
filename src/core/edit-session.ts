@@ -2673,6 +2673,11 @@ export class Edit {
 		this.internalEvents.emit(InternalEvent.ClipBlurred);
 	}
 
+	/** @internal Unknown ids are skipped. */
+	public selectClips(clipIds: readonly string[]): void {
+		this.selectionManager.selectPlayers(clipIds.flatMap(clipId => this.getPlayerByClipId(clipId) ?? []));
+	}
+
 	/** @internal */
 	public clearSelection(): void {
 		this.selectionManager.clearSelection();
