@@ -1,5 +1,6 @@
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import type { Edit } from "./edit-session";
+import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
 import { Registry } from "./registry";
@@ -83,6 +84,12 @@ export interface PluginActions {
 	run<Payload = void>(name: string, payload: Payload): Promise<boolean>;
 }
 
+export interface PluginEditorState {
+	get(): EditorState;
+	/** Hears each change. */
+	on(listener: (state: EditorState) => void): void;
+}
+
 export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
@@ -91,6 +98,7 @@ export interface PluginContext {
 	registerButton(button: PluginButton): void;
 	unstable_onTransaction(hooks: TransactionHooks): void;
 	readonly unstable_actions: PluginActions;
+	readonly unstable_state: PluginEditorState;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -189,6 +197,10 @@ export class PluginHost {
 				bindGesture: (gesture, action) => whileInstalled(() => actions.bindGesture(name, gesture, action)),
 				can: (action, payload) => actions.can(action, payload),
 				run: (action, payload) => actions.run(action, payload)
+			},
+			unstable_state: {
+				get: () => edit.editorState.get(),
+				on: listener => whileInstalled(() => edit.editorState.on(logged(listener)))
 			}
 		};
 	}

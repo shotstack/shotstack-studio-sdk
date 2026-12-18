@@ -43,7 +43,7 @@ export class SelectionManager {
 	selectClip(trackIndex: number, clipIndex: number): void {
 		const player = this.edit.getPlayerClip(trackIndex, clipIndex);
 		if (player) {
-			this.selectedClip = player;
+			this.select(player);
 			const clip = this.edit.getDocumentClip(trackIndex, clipIndex);
 			if (clip) {
 				this.edit.getInternalEvents().emit(EditEvent.ClipSelected, {
@@ -69,7 +69,7 @@ export class SelectionManager {
 	 * Clear the current selection.
 	 */
 	clearSelection(): void {
-		this.selectedClip = null;
+		this.select(null);
 		this.edit.getInternalEvents().emit(EditEvent.SelectionCleared);
 	}
 
@@ -122,7 +122,12 @@ export class SelectionManager {
 	 * Set the selected player directly (for internal use by commands).
 	 */
 	setSelectedClip(clip: Player | null): void {
-		this.selectedClip = clip;
+		this.select(clip);
+	}
+
+	private select(player: Player | null): void {
+		this.selectedClip = player;
+		this.edit.editorState.set({ selection: player?.clipId ? [player.clipId] : [] });
 	}
 
 	// ─── Clipboard ────────────────────────────────────────────────────────────

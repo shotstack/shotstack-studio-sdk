@@ -563,6 +563,23 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
+### Editor state
+
+`unstable_state` gives a plugin the selection and the playhead. Neither enters the edit or its history.
+
+```typescript
+const follow: StudioPlugin = {
+  name: "acme-follow",
+  setup({ unstable_state: state }) {
+    state.on(({ selection, playhead }) => console.log(selection, playhead));
+  }
+};
+```
+
+- `get()` returns the state as it stands. It is frozen, so it can be kept.
+- `on` hears each change until the plugin is removed.
+- `selection` holds clip ids, the clip selected last at the end.
+
 ## API Reference
 
 For schema-level details and type definitions, see the [Shotstack API Reference](https://shotstack.io/docs/api/#tocs_edit).
