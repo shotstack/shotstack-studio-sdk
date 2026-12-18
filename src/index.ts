@@ -20,6 +20,7 @@ export type {
 	PluginActions,
 	PluginAreas,
 	PluginButton,
+	PluginCanvasOverlay,
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,

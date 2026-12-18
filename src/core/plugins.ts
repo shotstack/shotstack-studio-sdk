@@ -1,4 +1,5 @@
 import type { Tween } from "@schemas";
+import type { Container } from "pixi.js";
 
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import {
@@ -67,6 +68,7 @@ const EDIT_CALLS = [
 	"setFonts",
 	"setOutput",
 	"setOutputSize",
+	"getOutputSize",
 	"setOutputFps",
 	"getOutputFps",
 	"setOutputFormat",
@@ -136,6 +138,15 @@ export interface PluginPanel {
 	dispose(): void;
 }
 
+export interface PluginCanvasOverlay {
+	/** Runs once a canvas has loaded. The layer sits above the frame, in the edit's pixels, and frame captures leave it out. */
+	mount?(layer: Container): void;
+	/** Runs each frame */
+	draw?(): void;
+	/** Runs when the plugin goes, or the canvas is disposed */
+	dispose?(): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change. */
@@ -169,6 +180,7 @@ export interface PluginContext {
 	unstable_registerPanel(panel: PluginPanel): void;
 	/** Places the editor's parts on each tier named. A part left out keeps its place, and a later plugin's choice wins. */
 	unstable_setLayout(layouts: PluginLayouts): void;
+	unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void;
 	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
 	unstable_plugin<Api = unknown>(name: string): Api;
 }
@@ -259,6 +271,16 @@ export class PluginHost {
 				console.error(`[${name}]`, error);
 				return undefined;
 			}
+		};
+		// A hook that runs every frame reports its first throw, then stops
+		const untilThrows = <Args extends unknown[], Result>(call: (...args: Args) => Result) => {
+			let broken = false;
+			return (...args: Args): Result | undefined => {
+				if (broken) return undefined;
+				const made = attempt(() => ({ result: call(...args) }));
+				broken = !made;
+				return made?.result;
+			};
 		};
 		// One view in two areas mounts once
 		const views = new WeakMap<Omit<AreaView, "id">, ViewItem["view"]>();
@@ -379,6 +401,14 @@ export class PluginHost {
 				});
 			},
 			unstable_setLayout: layouts => whileInstalled(() => edit.areas.setLayout(layouts)),
+			unstable_registerCanvasOverlay: overlay => {
+				const safe: PluginCanvasOverlay = {
+					mount: layer => attempt(() => overlay.mount?.(layer)),
+					draw: untilThrows(() => overlay.draw?.()),
+					dispose: () => attempt(() => overlay.dispose?.())
+				};
+				whileInstalled(() => edit.canvasOverlays.add(safe));
+			},
 			unstable_plugin: lookup
 		};
 	}

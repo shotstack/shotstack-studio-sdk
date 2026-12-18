@@ -5,6 +5,7 @@ import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
 import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import type { PluginCanvasOverlay } from "@core/plugins";
 import { sanitizeColor } from "@core/shared/color-utils";
 import { ms } from "@core/timing/types";
 import { isEditable, LayoutTierObserver } from "@core/ui/layout-tier";
@@ -92,6 +93,8 @@ export class Canvas {
 	private reserveSide: "bottom" | "right" | null = null;
 	private fitView?: View;
 	private readonly bufferingNotice = new BufferingNotice();
+	private readonly overlayLayers = new Map<PluginCanvasOverlay, pixi.Container>();
+	private stopOverlays: (() => void) | null = null;
 
 	constructor(edit: Edit) {
 		this.application = new pixi.Application();
@@ -180,10 +183,32 @@ export class Canvas {
 		root.style.position = "relative";
 		root.appendChild(this.application.canvas);
 		this.bufferingNotice.mount(root);
+		this.stopOverlays = this.edit.canvasOverlays.on(this.syncOverlays);
+		this.syncOverlays();
 
 		// Auto-mount UIController to canvas root (toolbars sit inside canvas)
 		// mount() handles deferred positioning via double rAF
 		this.uiController?.mount(root);
+	}
+
+	private readonly syncOverlays = (): void => {
+		const overlays = this.edit.canvasOverlays.items();
+		this.overlayLayers.forEach((layer, overlay) => {
+			if (!overlays.includes(overlay)) this.unmountOverlay(overlay, layer);
+		});
+		overlays.forEach(overlay => {
+			if (this.overlayLayers.has(overlay)) return;
+			const layer = new pixi.Container();
+			this.overlayContainer.addChild(layer);
+			this.overlayLayers.set(overlay, layer);
+			overlay.mount?.(layer);
+		});
+	};
+
+	private unmountOverlay(overlay: PluginCanvasOverlay, layer: pixi.Container): void {
+		this.overlayLayers.delete(overlay);
+		overlay.dispose?.();
+		layer.destroy({ children: true });
 	}
 
 	private setupTouchHandling(root: HTMLDivElement): void {
@@ -831,6 +856,7 @@ export class Canvas {
 
 		// Update canvas overlays (selection handles, guides, etc.)
 		this.uiController?.updateOverlays(ticker.deltaTime, ticker.deltaMS);
+		this.overlayLayers.forEach((_layer, overlay) => overlay.draw?.());
 
 		if (this.timeline) {
 			this.timeline.draw();
@@ -923,6 +949,8 @@ export class Canvas {
 		this.viewportContainer?.destroy();
 
 		this.background?.destroy();
+		this.stopOverlays?.();
+		this.overlayLayers.forEach((layer, overlay) => this.unmountOverlay(overlay, layer));
 		this.overlayContainer.destroy();
 		this.container?.destroy();
 

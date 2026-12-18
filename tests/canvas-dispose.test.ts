@@ -12,40 +12,11 @@ import { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import { EditorStateStore } from "@core/editor-state";
 import { InternalEvent } from "@core/events/edit-events";
+import { Registry } from "@core/registry";
 import { UIController } from "@core/ui/ui-controller";
 import * as pixi from "pixi.js";
 
-type GlAnswer = (...args: number[]) => unknown;
-
-/** Answers the queries pixi branches on and accepts every other call as a no-op. */
-const makeGl = (canvas: HTMLCanvasElement, loseContext: () => void): unknown => {
-	const names: string[] = [];
-	const constant = (name: string): number => (names.includes(name) ? names.indexOf(name) : names.push(name) - 1) + 1;
-	const nameOf = (id: number): string => names[id - 1] ?? "";
-
-	const answers: Record<string, GlAnswer> = {
-		getContextAttributes: () => ({ stencil: true, alpha: true, antialias: true, premultipliedAlpha: true }),
-		getParameter: id => (nameOf(id) === "MAX_TEXTURE_SIZE" ? 4096 : 16),
-		getShaderPrecisionFormat: () => ({ precision: 23 }),
-		getShaderParameter: () => true,
-		getProgramParameter: (_program, id) => (nameOf(id).startsWith("ACTIVE") ? 0 : true),
-		checkFramebufferStatus: () => constant("FRAMEBUFFER_COMPLETE"),
-		isContextLost: () => false
-	};
-
-	return new Proxy(
-		{},
-		{
-			get: (_target, prop) => {
-				if (typeof prop !== "string") return undefined;
-				if (prop === "canvas") return canvas;
-				if (prop === "getExtension") return (name: string) => (name === "WEBGL_lose_context" ? { loseContext } : null);
-				if (/^[A-Z][A-Z0-9_]*$/.test(prop)) return constant(prop);
-				return answers[prop] ?? (prop.startsWith("create") ? () => ({}) : () => undefined);
-			}
-		}
-	);
-};
+import installFakeWebGL from "./helpers/fake-webgl";
 
 /** A clip on its own blend mode, so each one draws as a separate batch. */
 const makeClip = (index: number): { getContainer: () => pixi.Container } => {
@@ -58,6 +29,7 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 	const events = { on: () => {}, off: () => {}, emit };
 	return {
 		areas: new Areas(),
+		canvasOverlays: new Registry(),
 		editorState: new EditorStateStore(),
 		setCanvas: () => {},
 		size: { width: 1280, height: 720 },
@@ -71,12 +43,7 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 describe("Canvas dispose", () => {
 	const lostContexts: HTMLCanvasElement[] = [];
 
-	beforeAll(() => {
-		Object.assign(globalThis, { WebGLRenderingContext: class {} });
-		jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function getContext(this: HTMLCanvasElement, type: string) {
-			return (type.startsWith("webgl") ? makeGl(this, () => lostContexts.push(this)) : null) as RenderingContext | null;
-		} as HTMLCanvasElement["getContext"]);
-	});
+	beforeAll(() => installFakeWebGL(canvas => lostContexts.push(canvas)));
 
 	beforeEach(() => {
 		lostContexts.length = 0;
