@@ -77,6 +77,7 @@ import { SetFontsCommand } from "./commands/set-fonts-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { addEditActions } from "./edit-actions";
 import { EditDocument } from "./edit-document";
+import { EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationSettingsHandler } from "./generation/generation-settings";
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
@@ -145,7 +146,6 @@ export class Edit {
 
 	// ─── Primary State ────────────────────────────────────────────────────────
 	private tracks: Player[][];
-	public playbackTime: number;
 	public totalDuration: number;
 	public isPlaying: boolean;
 	private playWallAnchorMs = 0;
@@ -173,6 +173,16 @@ export class Edit {
 	public generationSettings?: GenerationSettingsHandler;
 	/** @internal */
 	public readonly actions = new Actions();
+	/** @internal */
+	public readonly editorState = new EditorStateStore();
+
+	public get playbackTime(): number {
+		return this.editorState.get().playhead;
+	}
+
+	public set playbackTime(seconds: number) {
+		this.editorState.set({ playhead: seconds });
+	}
 	/** @internal */
 	public readonly plugins = new PluginHost(this, () => this.internalEvents.emit(InternalEvent.PluginButtonsChanged));
 	private heldEvents: Array<() => void> | null = null;
