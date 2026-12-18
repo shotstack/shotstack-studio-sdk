@@ -1,6 +1,6 @@
 import type { CanvasGesture, Pair } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
-import type { Edit } from "@core/edit-session";
+import type { Edit, Transaction } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import {
 	calculateCornerScale,
@@ -65,6 +65,14 @@ const DIMENSION_GAP = 8; // px below the clip outline
 const FOCUS_COLOR = 0xffab00;
 const FOCUS_OUTLINE_WIDTH = 2;
 
+/** In the order of `CORNER_NAMES` */
+const cornersOf = ({ width, height }: Size): Vector[] => [
+	{ x: 0, y: 0 },
+	{ x: width, y: 0 },
+	{ x: width, y: height },
+	{ x: 0, y: height }
+];
+
 export class SelectionHandles implements CanvasOverlayRegistration {
 	private container: pixi.Container;
 	private outline: pixi.Graphics;
@@ -101,10 +109,11 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	private rotationStart: number | null = null;
 	private initialRotation = 0;
 
-	private initialClipConfiguration: ResolvedClip | null = null;
+	// Begun by a gesture's first write, so a tap leaves nothing to settle.
+	private transaction: Transaction | null = null;
 
-	// Final drag state
-	private finalDragState: ClipChange | null = null;
+	/** Whether the gesture has written more than the size a press gives a clip that had none */
+	private moved = false;
 
 	// Whether the current touch sequence's first finger landed on the selected clip, handles included.
 	private touchOnClip = false;
@@ -251,6 +260,10 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	}
 
 	dispose(): void {
+		// A gesture still in progress keeps what it has moved, as one history entry.
+		this.pinch = null;
+		this.endTransaction("commit");
+
 		this.edit.events.off(EditEvent.ClipSelected, this.onClipSelectedBound);
 		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionClearedBound);
 
@@ -307,6 +320,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 	private onSelectionCleared(): void {
 		this.dropPinch();
+		this.cancelInteraction();
 		this.selectedPlayer = null;
 		this.selectedClipId = null;
 		this.resetDragState();
@@ -391,18 +405,11 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const color = this.isHovering || this.isDragging ? SELECTION_CONSTANTS.ACTIVE_COLOR : SELECTION_CONSTANTS.DEFAULT_COLOR;
 		const handleSize = (SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS * 2) / uiScale;
 
-		// Corner positions
-		const positions: Record<CornerName, Vector> = {
-			topLeft: { x: 0, y: 0 },
-			topRight: { x: size.width, y: 0 },
-			bottomRight: { x: size.width, y: size.height },
-			bottomLeft: { x: 0, y: size.height }
-		};
-
+		const corners = cornersOf(size);
 		const cornerRadius = 1 / uiScale; // Subtle softening
 
 		for (const [corner, handle] of this.handles) {
-			const pos = positions[corner];
+			const pos = corners[CORNER_NAMES.indexOf(corner)];
 			handle.clear();
 			handle.fillStyle = { color };
 			handle.roundRect(pos.x - handleSize / 2, pos.y - handleSize / 2, handleSize, handleSize, cornerRadius);
@@ -488,9 +495,6 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const localPoint = event.getLocalPosition(playerContainer);
 		const size = this.selectedPlayer.getSize();
 
-		// Store initial state for undo
-		this.initialClipConfiguration = structuredClone(this.selectedPlayer.clipConfiguration);
-
 		// Check for rotation zone (outside corners)
 		const rotationCorner = this.getRotationCorner(localPoint, size);
 		if (rotationCorner) {
@@ -501,7 +505,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		// Check corner handles
 		for (const [corner, handle] of this.handles) {
 			if (handle.getBounds().containsPoint(event.globalX, event.globalY)) {
-				this.startCornerResize(event, corner);
+				this.startResize(event, corner, null);
 				return;
 			}
 		}
@@ -511,7 +515,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 			const hitZone = SELECTION_CONSTANTS.EDGE_HIT_ZONE / this.getUIScale();
 			const edge = detectEdgeZone(localPoint, size, hitZone);
 			if (edge) {
-				this.startEdgeResize(event, edge);
+				this.startResize(event, null, edge);
 				return;
 			}
 		}
@@ -540,12 +544,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const uiScale = this.getUIScale();
 		const cap = SELECTION_CONSTANTS.TOUCH_ZONE_MAX_SHARE * Math.min(size.width, size.height);
 		const handleRadius = Math.min(SELECTION_CONSTANTS.TOUCH_HANDLE_RADIUS / uiScale, cap);
-		const corners = [
-			{ x: 0, y: 0 },
-			{ x: size.width, y: 0 },
-			{ x: size.width, y: size.height },
-			{ x: 0, y: size.height }
-		];
+		const corners = cornersOf(size);
 		const inside = localPoint.x >= 0 && localPoint.x <= size.width && localPoint.y >= 0 && localPoint.y <= size.height;
 
 		const corner = CORNER_NAMES.find((_, i) => Math.hypot(localPoint.x - corners[i].x, localPoint.y - corners[i].y) <= handleRadius);
@@ -559,13 +558,11 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.touchOnClip = true;
 		event.stopPropagation();
 		this.slopFrom = { x: event.globalX, y: event.globalY };
-		this.initialClipConfiguration = structuredClone(this.selectedPlayer.clipConfiguration);
 		if (rotationCorner) {
 			this.startRotation(event, rotationCorner);
 			return;
 		}
-		if (corner) this.startCornerResize(event, corner);
-		else if (edge) this.startEdgeResize(event, edge);
+		if (corner || edge) this.startResize(event, corner ?? null, edge);
 		else this.startDrag(event);
 		// Started first, so a refit the click sets off ends the gesture too; a still tap on a handle is a tap on the clip
 		this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
@@ -578,13 +575,8 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.slopFrom = null;
 
 		// Handle active drag operations
-		if (this.scaleDirection) {
-			this.handleCornerResize(event);
-			return;
-		}
-
-		if (this.edgeDragDirection) {
-			this.handleEdgeResize(event);
+		if (this.scaleDirection || this.edgeDragDirection) {
+			this.handleResize(event);
 			return;
 		}
 
@@ -606,69 +598,45 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		if (!this.selectedPlayer) return;
 
 		if (this.isDragging || this.scaleDirection || this.edgeDragDirection || this.isRotating) {
-			this.commit(this.initialClipConfiguration, this.finalDragState, Boolean(this.scaleDirection || this.edgeDragDirection));
+			this.commit(this.moved, Boolean(this.scaleDirection || this.edgeDragDirection));
 		}
 
-		this.finalDragState = null; // Clear final state
 		this.resetDragState();
 		this.edit.clearAlignmentGuides();
 	}
 
-	/** Records `moved` over `initial` as one history entry; a resize also sets the fit and a simple SVG's viewBox. */
-	private commit(initial: ResolvedClip | null, moved: ClipChange | null, resized: boolean): void {
-		if (moved && this.selectedClipId && initial) {
-			// Construct final config from local state with deep merge
-			const finalClip = structuredClone(initial);
+	/** Settles the gesture as one history entry; a resize also sets the fit and a simple SVG's viewBox. */
+	private commit(moved: boolean, resized: boolean): void {
+		const finalClip = this.selectedPlayer?.clipConfiguration;
+		// Puts back the size a resize press gives a clip that had none.
+		if (!moved || !finalClip) {
+			this.endTransaction("cancel");
+			return;
+		}
 
-			// Deep merge for nested properties (transform, offset)
-			if (moved.transform) {
-				finalClip.transform = {
-					...finalClip.transform,
-					...moved.transform
-				};
-			}
-			if (moved.offset) {
-				finalClip.offset = {
-					...finalClip.offset,
-					...moved.offset
-				};
-			}
-			// Shallow merge for flat properties (width, height)
-			if (moved.width !== undefined) finalClip.width = moved.width;
-			if (moved.height !== undefined) finalClip.height = moved.height;
-
-			// Update SVG viewBox if this is an SVG clip resize
-			if (resized && finalClip.asset?.type === "svg") {
-				const svgAsset = finalClip.asset as SvgAsset;
-				if (svgAsset.src && finalClip.width && finalClip.height) {
-					// Only manipulate simple rect-based SVGs (maintains toolbar compatibility)
-					// Complex SVGs (paths, circles, etc.) are scaled by the renderer automatically
-					if (isSimpleRectSvg(svgAsset.src)) {
-						const updatedSrc = updateSvgViewBox(svgAsset.src, finalClip.width, finalClip.height);
-
-						// Update document BEFORE commitClipUpdate (two-phase pattern)
-						this.edit.updateClipInDocument(this.selectedClipId, {
-							asset: { ...svgAsset, src: updatedSrc }
-						});
-						this.edit.resolveClip(this.selectedClipId);
-					}
+		// Update SVG viewBox if this is an SVG clip resize
+		if (resized && finalClip.asset?.type === "svg") {
+			const svgAsset = finalClip.asset as SvgAsset;
+			if (svgAsset.src && finalClip.width && finalClip.height) {
+				// Only manipulate simple rect-based SVGs (maintains toolbar compatibility)
+				// Complex SVGs (paths, circles, etc.) are scaled by the renderer automatically
+				if (isSimpleRectSvg(svgAsset.src)) {
+					const updatedSrc = updateSvgViewBox(svgAsset.src, finalClip.width, finalClip.height);
+					this.write({ asset: { ...svgAsset, src: updatedSrc } });
 				}
 			}
+		}
 
-			// Auto-set fit to "contain" for image/video clips when resizing
-			if (resized && (finalClip.asset?.type === "image" || finalClip.asset?.type === "video")) {
-				finalClip.fit = "contain";
-				this.edit.updateClipInDocument(this.selectedClipId, { fit: "contain" });
-				this.edit.resolveClip(this.selectedClipId);
-			}
+		// Auto-set fit to "contain" for image/video clips when resizing
+		if (resized && (finalClip.asset?.type === "image" || finalClip.asset?.type === "video")) {
+			this.write({ fit: "contain" });
+		}
 
-			// Commit with explicit final state (adds to history, doesn't execute)
-			this.edit.commitClipUpdate(this.selectedClipId, initial, finalClip);
+		this.endTransaction("commit");
 
-			// Notify player if dimensions changed
-			if (resized && this.selectedPlayer) {
-				this.selectedPlayer.notifyDimensionsChanged();
-			}
+		// Notify player if dimensions changed
+		if (resized && this.selectedPlayer) {
+			this.selectedPlayer.notifyDimensionsChanged();
 		}
 	}
 
@@ -680,20 +648,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	private cancelInteraction(): void {
 		if (!(this.isDragging || this.scaleDirection || this.edgeDragDirection || this.isRotating)) return;
 
-		const moved = this.finalDragState;
-		if (moved && this.selectedClipId && this.initialClipConfiguration) {
-			const { offset, width, height, transform } = this.initialClipConfiguration;
-			const restore: Partial<ResolvedClip> = {};
-			if (moved.offset) restore.offset = offset;
-			if (moved.width !== undefined) restore.width = width;
-			if (moved.height !== undefined) restore.height = height;
-			if (moved.transform) restore.transform = transform;
-
-			this.edit.updateClipInDocument(this.selectedClipId, restore);
-			this.edit.resolveClip(this.selectedClipId);
-		}
-
-		this.finalDragState = null;
+		this.endTransaction("cancel");
 		this.resetDragState();
 		this.edit.clearAlignmentGuides();
 	}
@@ -746,8 +701,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		}
 
 		pinch.moved = moved;
-		this.edit.updateClipInDocument(this.selectedClipId, moved);
-		this.edit.resolveClip(this.selectedClipId);
+		this.write(moved);
 		this.showDimensionLabel(width, height);
 	}
 
@@ -765,20 +719,15 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 		this.pinch = null;
 		this.hideDimensionLabel();
-		this.commit(pinch.initial, pinch.moved, resized);
+		this.commit(true, resized);
 	}
 
 	/** Puts the pinched clip back as it started, a size it didn't have included, with no history entry. */
 	private dropPinch(): void {
-		const { pinch } = this;
-		if (!pinch) return;
+		if (!this.pinch) return;
 		this.pinch = null;
 		this.hideDimensionLabel();
-		if (!this.selectedClipId) return;
-
-		const { offset, width, height, transform } = pinch.initial;
-		this.edit.updateClipInDocument(this.selectedClipId, { offset, width, height, transform });
-		this.edit.resolveClip(this.selectedClipId);
+		this.endTransaction("cancel");
 	}
 
 	// ─── Drag Operations ─────────────────────────────────────────────────────────
@@ -855,63 +804,14 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const position = this.selectedPlayer.clipConfiguration.position ?? "center";
 		const updatedRelative = absoluteToRelative(this.edit.size, size, position, snappedLogicalPosition);
 
-		// Store final state locally
-		this.finalDragState = {
-			offset: { x: updatedRelative.x, y: updatedRelative.y }
-		};
-
-		// Document-first: Update document, then resolve
-		this.edit.updateClipInDocument(this.selectedClipId, {
-			offset: { x: updatedRelative.x, y: updatedRelative.y }
-		});
-		this.edit.resolveClip(this.selectedClipId);
+		this.moved = true;
+		this.write({ offset: { x: updatedRelative.x, y: updatedRelative.y } });
 	}
 
-	private startCornerResize(event: pixi.FederatedPointerEvent, corner: ScaleDirection): void {
+	private startResize(event: pixi.FederatedPointerEvent, corner: ScaleDirection | null, edge: EdgeDirection | null): void {
 		if (!this.selectedPlayer || this.hasKeyframedOffset()) return;
 
 		this.scaleDirection = corner;
-		this.activePointerId = event.pointerId;
-		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
-		this.edgeDragStart = timelinePoint;
-
-		this.captureOriginalDimensions();
-	}
-
-	private handleCornerResize(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || !this.selectedClipId || !this.scaleDirection || !this.originalDimensions || this.hasKeyframedOffset()) return;
-
-		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
-		const delta = {
-			x: timelinePoint.x - this.edgeDragStart.x,
-			y: timelinePoint.y - this.edgeDragStart.y
-		};
-
-		const result = calculateCornerScale(this.scaleDirection, delta, this.originalDimensions, this.edit.size);
-		const clamped = clampDimensions(result.width, result.height);
-		const rounded = roundDimensions(clamped.width, clamped.height);
-
-		// Store final state locally
-		this.finalDragState = {
-			width: rounded.width,
-			height: rounded.height,
-			offset: { x: result.offsetX, y: result.offsetY }
-		};
-
-		// Document-first: Update document, then resolve
-		this.edit.updateClipInDocument(this.selectedClipId, {
-			width: rounded.width,
-			height: rounded.height,
-			offset: { x: result.offsetX, y: result.offsetY }
-		});
-		this.edit.resolveClip(this.selectedClipId);
-
-		this.showDimensionLabel(rounded.width, rounded.height);
-	}
-
-	private startEdgeResize(event: pixi.FederatedPointerEvent, edge: EdgeDirection): void {
-		if (!this.selectedPlayer || this.hasKeyframedOffset()) return;
-
 		this.edgeDragDirection = edge;
 		this.activePointerId = event.pointerId;
 		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
@@ -920,8 +820,8 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.captureOriginalDimensions();
 	}
 
-	private handleEdgeResize(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || !this.selectedClipId || !this.edgeDragDirection || !this.originalDimensions || this.hasKeyframedOffset()) return;
+	private handleResize(event: pixi.FederatedPointerEvent): void {
+		if (!this.selectedPlayer || !this.selectedClipId || !this.originalDimensions || this.hasKeyframedOffset()) return;
 
 		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
 		const delta = {
@@ -929,24 +829,15 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 			y: timelinePoint.y - this.edgeDragStart.y
 		};
 
-		const result = calculateEdgeResize(this.edgeDragDirection, delta, this.originalDimensions, this.edit.size);
+		const { size } = this.edit;
+		const corner = this.scaleDirection && calculateCornerScale(this.scaleDirection, delta, this.originalDimensions, size);
+		const result = corner ?? (this.edgeDragDirection && calculateEdgeResize(this.edgeDragDirection, delta, this.originalDimensions, size));
+		if (!result) return;
 		const clamped = clampDimensions(result.width, result.height);
 		const rounded = roundDimensions(clamped.width, clamped.height);
 
-		// Store final state locally
-		this.finalDragState = {
-			width: rounded.width,
-			height: rounded.height,
-			offset: { x: result.offsetX, y: result.offsetY }
-		};
-
-		// Document-first: Update document, then resolve
-		this.edit.updateClipInDocument(this.selectedClipId, {
-			width: rounded.width,
-			height: rounded.height,
-			offset: { x: result.offsetX, y: result.offsetY }
-		});
-		this.edit.resolveClip(this.selectedClipId);
+		this.moved = true;
+		this.write({ width: rounded.width, height: rounded.height, offset: { x: result.offsetX, y: result.offsetY } });
 
 		this.showDimensionLabel(rounded.width, rounded.height);
 	}
@@ -976,22 +867,8 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		// Get current transform to preserve other properties (scale, etc.)
 		const currentTransform = this.selectedPlayer.clipConfiguration.transform ?? {};
 
-		// Store final state locally
-		this.finalDragState = {
-			transform: {
-				...currentTransform,
-				rotate: { angle: normalizedRotation }
-			}
-		};
-
-		// Document-first: Update document, then resolve
-		this.edit.updateClipInDocument(this.selectedClipId, {
-			transform: {
-				...currentTransform,
-				rotate: { angle: normalizedRotation }
-			}
-		});
-		this.edit.resolveClip(this.selectedClipId);
+		this.moved = true;
+		this.write({ transform: { ...currentTransform, rotate: { angle: normalizedRotation } } });
 	}
 
 	// ─── Dimension Label ────────────────────────────────────────────────────────
@@ -1065,9 +942,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 			width = this.edit.size.width;
 			height = this.edit.size.height;
 
-			// Document-first: Update document, then resolve
-			this.edit.updateClipInDocument(this.selectedClipId, { width, height });
-			this.edit.resolveClip(this.selectedClipId);
+			this.write({ width, height });
 		}
 
 		const currentOffsetX = config.offset?.x ?? 0;
@@ -1108,12 +983,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const handleRadius = SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS / uiScale;
 		const rotationZone = SELECTION_CONSTANTS.ROTATION_HIT_ZONE / uiScale;
 
-		const corners = [
-			{ x: 0, y: 0 },
-			{ x: size.width, y: 0 },
-			{ x: size.width, y: size.height },
-			{ x: 0, y: size.height }
-		];
+		const corners = cornersOf(size);
 
 		return detectCornerZone(localPoint, corners, handleRadius, rotationZone);
 	}
@@ -1160,6 +1030,17 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.outline.cursor = this.isHovering ? "move" : "default";
 	}
 
+	private write(updates: Partial<ResolvedClip>): void {
+		if (!this.selectedClipId) return;
+		this.transaction ??= this.edit.beginTransaction();
+		this.transaction.update(this.selectedClipId, updates);
+	}
+
+	private endTransaction(end: "commit" | "cancel"): void {
+		this.transaction?.[end]();
+		this.transaction = null;
+	}
+
 	private resetDragState(): void {
 		this.isDragging = false;
 		this.dragOffset = { x: 0, y: 0 };
@@ -1168,8 +1049,8 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.edgeDragStart = { x: 0, y: 0 };
 		this.originalDimensions = null;
 		this.isRotating = false;
+		this.moved = false;
 		this.rotationStart = null;
-		this.initialClipConfiguration = null;
 		this.slopFrom = null;
 		this.hideDimensionLabel();
 	}

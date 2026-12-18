@@ -2068,16 +2068,15 @@ describe("SelectionHandles fall-through dismiss", () => {
 		const event = { getLocalPosition: jest.fn() };
 		const guardedHandles = handles as unknown as {
 			startDrag: (value: unknown) => void;
-			startCornerResize: (value: unknown, corner: "topLeft") => void;
-			startEdgeResize: (value: unknown, edge: "left") => void;
+			startResize: (value: unknown, corner: "topLeft" | null, edge: "left" | null) => void;
 			isDragging: boolean;
 			scaleDirection: string | null;
 			edgeDragDirection: string | null;
 		};
 
 		guardedHandles.startDrag(event);
-		guardedHandles.startCornerResize(event, "topLeft");
-		guardedHandles.startEdgeResize(event, "left");
+		guardedHandles.startResize(event, "topLeft", null);
+		guardedHandles.startResize(event, null, "left");
 
 		expect(event.getLocalPosition).not.toHaveBeenCalled();
 		expect(guardedHandles.isDragging).toBe(false);
