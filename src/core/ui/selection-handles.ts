@@ -263,6 +263,11 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	}
 
 	draw(): void {
+		// Another tool in use has the canvas's presses
+		if (this.edit.editorState.get().canvasTool !== null) {
+			for (const layer of [this.focusContainer, this.others, this.container, this.dimensionContainer]) layer.visible = false;
+			return;
+		}
 		this.drawOthers();
 		if (!this.selectedPlayer || !this.selectedPlayer.isActive() || this.edit.isInExportMode()) {
 			this.container.visible = false;

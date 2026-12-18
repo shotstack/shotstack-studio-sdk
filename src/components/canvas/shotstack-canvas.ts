@@ -1,5 +1,6 @@
 import { BufferingNotice, visibleBounds } from "@canvas/buffering-notice";
 import { CanvasGestures, zoomAbout, type PinchTarget, type View } from "@canvas/canvas-gestures";
+import { CanvasTools } from "@canvas/canvas-tools";
 import type { Player } from "@canvas/players/player";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
@@ -95,6 +96,7 @@ export class Canvas {
 	private readonly bufferingNotice = new BufferingNotice();
 	private readonly overlayLayers = new Map<PluginCanvasOverlay, pixi.Container>();
 	private stopOverlays: (() => void) | null = null;
+	private tools: CanvasTools | null = null;
 
 	constructor(edit: Edit) {
 		this.application = new pixi.Application();
@@ -185,6 +187,7 @@ export class Canvas {
 		this.bufferingNotice.mount(root);
 		this.stopOverlays = this.edit.canvasOverlays.on(this.syncOverlays);
 		this.syncOverlays();
+		this.tools = new CanvasTools(this.edit, this.application, this.viewportContainer);
 
 		// Auto-mount UIController to canvas root (toolbars sit inside canvas)
 		// mount() handles deferred positioning via double rAF
@@ -923,6 +926,8 @@ export class Canvas {
 		this.canvasRoot?.removeEventListener("pointerdown", this.onPanPointerDown);
 		this.gestures?.dispose();
 		this.gestures = null;
+		this.tools?.dispose();
+		this.tools = null;
 		this.layoutTier?.dispose();
 		this.layoutTier = undefined;
 		this.edit.editorState.set({ tier: null });

@@ -147,6 +147,16 @@ export interface PluginCanvasOverlay {
 	dispose?(): void;
 }
 
+export interface PluginCanvasTool {
+	id: string;
+	/** Points are in the edit's pixels. A touch arrives once it moves, or lifts as a tap, so two fingers can still pinch. */
+	down?(point: { x: number; y: number }, event: PointerEvent): void;
+	move?(point: { x: number; y: number }, event: PointerEvent): void;
+	up?(point: { x: number; y: number }, event: PointerEvent): void;
+	/** The press ends without an up: a second finger started a pinch, or another tool came into use */
+	cancel?(): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change. */
@@ -181,6 +191,8 @@ export interface PluginContext {
 	/** Places the editor's parts on each tier named. A part left out keeps its place, and a later plugin's choice wins. */
 	unstable_setLayout(layouts: PluginLayouts): void;
 	unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void;
+	/** `canvasTool.use` puts it in use as `name:id`. A tool in use takes the canvas's presses from the select tool. */
+	unstable_registerCanvasTool(tool: PluginCanvasTool): void;
 	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
 	unstable_plugin<Api = unknown>(name: string): Api;
 }
@@ -408,6 +420,21 @@ export class PluginHost {
 					dispose: () => attempt(() => overlay.dispose?.())
 				};
 				whileInstalled(() => edit.canvasOverlays.add(safe));
+			},
+			unstable_registerCanvasTool: tool => {
+				const id = `${name}:${tool.id}`;
+				whileInstalled(() =>
+					edit.canvasTools.add({
+						id,
+						down: (point, event) => attempt(() => tool.down?.(point, event)),
+						move: (point, event) => attempt(() => tool.move?.(point, event)),
+						up: (point, event) => attempt(() => tool.up?.(point, event)),
+						cancel: () => attempt(() => tool.cancel?.())
+					})
+				);
+				whileInstalled(() => () => {
+					if (edit.editorState.get().canvasTool === id) edit.editorState.set({ canvasTool: null });
+				});
 			},
 			unstable_plugin: lookup
 		};

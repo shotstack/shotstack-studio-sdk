@@ -588,6 +588,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `selection.set` | `{ clipIds }` | |
 | `clip.open` | `{ clipId }` | double tap |
 | `panel.open`, `panel.close` | `{ id }` to open | |
+| `canvasTool.use` | `{ id }`, null for the select tool | |
 
 `clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
@@ -597,7 +598,7 @@ Our fields with a property path ask `clip.set` with no `value`, so a wrapper tha
 
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the properties panel's tool, which panel is open, and the canvas's layout tier. None of it enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the properties panel's tool, the canvas tool in use, which panel is open, and the canvas's layout tier. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
@@ -769,6 +770,39 @@ const thirds: StudioPlugin = {
 
 - `draw` runs each frame, so keep it cheap.
 - A canvas created later mounts the overlay again.
+
+### Canvas tools
+
+`unstable_registerCanvasTool` adds a tool that takes presses on the canvas. The `canvasTool.use` action puts it in use as `name:id`, and `{ id: null }` gives our select tool back.
+
+```typescript
+const stamp = (src: string): StudioPlugin => ({
+  name: "acme-stamp",
+  setup({ edit, registerButton, unstable_registerCanvasTool: registerCanvasTool, unstable_actions: actions }) {
+    registerCanvasTool({
+      id: "stamp",
+      up(point) {
+        const { width, height } = edit.getOutputSize();
+        // Offsets run from the centre, as fractions of the output, with y up
+        const offset = { x: point.x / width - 0.5, y: 0.5 - point.y / height };
+        edit.addTrack(0, { clips: [{ asset: { type: "image", src }, start: edit.playbackTime, length: 3, offset }] });
+      }
+    });
+    registerButton({
+      id: "stamp",
+      icon: `<svg viewBox="0 0 16 16">...</svg>`,
+      tooltip: "Stamp",
+      onClick: () => actions.run("canvasTool.use", { id: "acme-stamp:stamp" })
+    });
+  }
+});
+```
+
+- Points are in the edit's pixels. The event is the browser's.
+- A tool gets the main button's presses. While it is in use, clips don't select and the selection handles hide. The middle button still pans, and two fingers still pinch.
+- A touch reaches the tool once it moves or lifts, so a second finger can start a pinch. A pinch that starts mid-press ends the press with `cancel`, and so does another tool coming into use.
+- Removing the plugin gives the select tool back.
+- An error in a tool is logged with the plugin's name.
 
 ### Using another plugin
 
