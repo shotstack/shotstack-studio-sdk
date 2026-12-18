@@ -7,8 +7,70 @@ export interface PluginButton extends ToolbarButtonConfig {
 	onClick(payload: ButtonClickPayload): void;
 }
 
+// A new public Edit method reaches plugins only once it is listed here.
+const EDIT_CALLS = [
+	"play",
+	"pause",
+	"seek",
+	"stop",
+	"getEdit",
+	"getClip",
+	"getClipById",
+	"getClipPositionById",
+	"getTrack",
+	"getPendingCaptures",
+	"addClip",
+	"addClipFromJson",
+	"addSvgClip",
+	"addTrack",
+	"addTracksFromJson",
+	"updateClip",
+	"updateClipById",
+	"moveClipById",
+	"splitClip",
+	"canSplitClip",
+	"deleteClip",
+	"deleteClipById",
+	"canDeleteClip",
+	"deleteTrack",
+	"generateClip",
+	"undo",
+	"redo",
+	"addFont",
+	"setFonts",
+	"setOutput",
+	"setOutputSize",
+	"setOutputFps",
+	"getOutputFps",
+	"setOutputFormat",
+	"getOutputFormat",
+	"setOutputDestinations",
+	"getOutputDestinations",
+	"setOutputResolution",
+	"getOutputResolution",
+	"setOutputAspectRatio",
+	"getOutputAspectRatio",
+	"setTimelineBackground",
+	"getTimelineBackground",
+	"refreshMergeFields",
+	"captureFrame",
+	"captureViewport"
+] as const satisfies readonly (keyof Edit)[];
+const EDIT_VALUES = ["playbackTime", "totalDuration", "isPlaying", "canUndo", "canRedo"] as const satisfies readonly (keyof Edit)[];
+
+export type PluginEdit = Readonly<Pick<Edit, (typeof EDIT_CALLS)[number] | (typeof EDIT_VALUES)[number]>>;
+
+function publicCalls(edit: Edit): PluginEdit {
+	const calls: Record<string, unknown> = {};
+	EDIT_CALLS.forEach(name => {
+		calls[name] = (edit[name] as (...args: unknown[]) => unknown).bind(edit);
+	});
+	EDIT_VALUES.forEach(name => Object.defineProperty(calls, name, { get: () => edit[name], enumerable: true }));
+	return Object.freeze(calls) as PluginEdit;
+}
+
 export interface PluginContext {
-	readonly edit: Edit;
+	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
 	readonly signal: AbortSignal;
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): void;
@@ -25,12 +87,15 @@ export interface StudioPlugin<Api = void> {
 export class PluginHost {
 	readonly buttons = new Map<string, PluginButton>();
 	private readonly installed = new Map<string, AbortController>();
+	private readonly calls: PluginEdit;
 	private disposed = false;
 
 	constructor(
 		private readonly edit: Edit,
 		private readonly onButtonsChanged: () => void
-	) {}
+	) {
+		this.calls = publicCalls(edit);
+	}
 
 	use<Api>(plugin: StudioPlugin<Api>): Api {
 		const { name } = plugin;
@@ -78,7 +143,7 @@ export class PluginHost {
 			};
 
 		return {
-			edit,
+			edit: this.calls,
 			signal,
 			on: (event, listener) => whileInstalled(() => edit.events.on(event, logged(listener))),
 			registerButton: button =>

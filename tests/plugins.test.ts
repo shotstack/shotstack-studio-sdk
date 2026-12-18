@@ -93,6 +93,20 @@ describe("plugins", () => {
 		expect(edit.use(new Greeter())).toBe("hello");
 	});
 
+	it("gives a plugin the edit's public calls, reading its live values", () => {
+		const calls = edit.use({ name: "acme", setup: context => context.edit });
+		calls.play();
+		expect(calls.isPlaying).toBe(true);
+		expect(calls.getEdit()).toEqual(edit.getEdit());
+	});
+
+	it("gives a plugin no way to the edit's hidden calls", () => {
+		const calls = edit.use({ name: "acme", setup: context => context.edit });
+		expect(calls).not.toHaveProperty("getDocument");
+		expect(calls).not.toHaveProperty("executeEditCommand");
+		expect(Object.isFrozen(calls)).toBe(true);
+	});
+
 	it.each([
 		["a desktop", false],
 		["a phone", true]
