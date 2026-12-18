@@ -1615,53 +1615,6 @@ export class Edit {
 		this.executeCommand(command);
 	}
 
-	// ─── Live Update API (No Undo) ────────────────────────────────────────────────
-
-	/**
-	 * Update clip in document only, without resolving.
-	 * @internal
-	 */
-	public updateClipInDocument(clipId: string, updates: Partial<ResolvedClip>): void {
-		const location = this.document.getClipById(clipId);
-		if (!location) return;
-
-		this.document.updateClip(location.trackIndex, location.clipIndex, updates);
-	}
-
-	/**
-	 * Commit a live update session to the undo history.
-	 * @param clipId - The clip ID to commit changes for
-	 * @param initialConfig - The clip state before the drag/change began
-	 * @param finalConfig - Explicit final state (must match what was already applied to document)
-	 * @internal
-	 */
-	public commitClipUpdate(clipId: string, initialConfig: ResolvedClip, finalConfig: ResolvedClip): void {
-		const location = this.document.getClipById(clipId);
-		if (!location) {
-			console.warn(`commitClipUpdate: clip ${clipId} not found in document`);
-			return;
-		}
-
-		// Validate the final state before committing to history.
-		// Live updates (updateClipInDocument) skip validation for performance,
-		// so this is the gate that catches corrupt data from drag/slider interactions.
-		// Skip invalid commits (e.g. media asset with empty src) instead of throwing —
-		// resize/fit gestures must not surface unhandled ZodErrors to the host app.
-		const parsed = ResolvedClipSchema.safeParse(finalConfig);
-		if (!parsed.success) {
-			console.warn(`commitClipUpdate: skipping invalid clip ${clipId}`, parsed.error);
-			return;
-		}
-
-		const command = new SetUpdatedClipCommand(initialConfig, structuredClone(finalConfig), {
-			trackIndex: location.trackIndex,
-			clipIndex: location.clipIndex
-		});
-
-		// Add to history without executing
-		this.addCommandToHistory(command);
-	}
-
 	/**
 	 * Manage command history: dispose redo stack, add command, prune old entries.
 	 * @internal
@@ -1684,14 +1637,6 @@ export class Edit {
 			pruned?.dispose?.();
 			this.commandIndex -= 1;
 		}
-	}
-
-	/**
-	 * Add a command to history without executing it.
-	 */
-	private addCommandToHistory(command: EditCommand): void {
-		this.pushCommandToHistory(command);
-		this.emitEditChanged(`commit:${command.name}`);
 	}
 
 	/**
@@ -1824,7 +1769,8 @@ export class Edit {
 				const keys = written.get(clipId) ?? new Set<string>();
 				written.set(clipId, keys);
 				Object.keys(updates).forEach(key => keys.add(key));
-				this.updateClipInDocument(clipId, updates);
+				const found = this.document.getClipById(clipId);
+				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, updates);
 				this.resolveClip(clipId);
 				if (hooks.length === 0) return true;
 

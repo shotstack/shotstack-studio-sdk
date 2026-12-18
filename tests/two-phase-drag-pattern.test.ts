@@ -5,9 +5,6 @@
 import type { Edit } from "../src/core/edit-session";
 import { DragStateManager } from "../src/core/ui/drag-state-manager";
 
-// Polyfill clone for older Node versions
-const clone = <T>(obj: T): T => JSON.parse(JSON.stringify(obj));
-
 /**
  * Regression tests for two-phase drag pattern.
  *
@@ -40,11 +37,7 @@ class MockEditSession {
 		return transaction;
 	});
 
-	updateClipInDocument = jest.fn();
-
 	resolveClip = jest.fn();
-
-	commitClipUpdate = jest.fn();
 
 	getClipId = jest.fn((trackIdx: number, clipIdx: number) => `clip-${trackIdx}-${clipIdx}`);
 
@@ -57,8 +50,6 @@ class MockEditSession {
 			background: { color: "#FFFFFF", opacity: 1, borderRadius: 0 }
 		}
 	}));
-
-	addCommandToHistory = jest.fn();
 
 	constructor() {
 		this.document = {
@@ -365,37 +356,6 @@ describe("Two-phase drag pattern", () => {
 			expect(mockEdit.transactions[0].update).toHaveBeenCalledWith(clipId, {
 				asset: expect.objectContaining({ shadow: updatedShadow })
 			});
-		});
-	});
-
-	describe("commitClipUpdate behavior", () => {
-		it("should ONLY add to history without executing (two-phase pattern)", () => {
-			// commitClipUpdate should ONLY add to history - execution already happened via updateClipInDocument
-			const clipId = "clip-0-0";
-			const initialState = {
-				asset: {
-					type: "rich-text" as const,
-					text: "Test",
-					background: { color: "#FFFFFF", opacity: 1, borderRadius: 0 }
-				}
-			};
-
-			const finalState = clone(initialState);
-			if (finalState.asset && finalState.asset.type === "rich-text") {
-				finalState.asset.background = { color: "#ff0000", opacity: 1, borderRadius: 0 };
-			}
-
-			// Before calling commitClipUpdate, document should already be updated
-			mockEdit.updateClipInDocument(clipId, { asset: finalState.asset });
-			mockEdit.resolveClip(clipId);
-
-			// Now add to history
-			mockEdit.commitClipUpdate(clipId, initialState, finalState);
-
-			// Verify commitClipUpdate doesn't trigger additional updateClipInDocument calls
-			expect(mockEdit.updateClipInDocument).toHaveBeenCalledTimes(1);
-			expect(mockEdit.resolveClip).toHaveBeenCalledTimes(1);
-			expect(mockEdit.commitClipUpdate).toHaveBeenCalledTimes(1);
 		});
 	});
 

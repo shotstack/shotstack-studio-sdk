@@ -14,7 +14,7 @@ import type { EventEmitter } from "@core/events/event-emitter";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import * as resolver from "@core/timing/resolver";
 import { sec } from "@core/timing/types";
-import type { Clip, ResolvedClip } from "@schemas";
+import type { Clip } from "@schemas";
 
 // Mock pixi-filters (must be before pixi.js since it extends pixi classes)
 jest.mock("pixi-filters", () => ({
@@ -1108,11 +1108,9 @@ describe("undoing a move", () => {
 		await load(pairs[0][1]);
 		const before = snapshot();
 		const id = edit.getDocument()!.getClipId(0, 0)!;
-		const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
-		const initial = config();
-		edit.updateClipInDocument(id, { scale: 0.5 });
-		edit.resolveClip(id);
-		edit.commitClipUpdate(id, initial, config());
+		const drag = edit.beginTransaction();
+		drag.update(id, { scale: 0.5 });
+		await drag.commit();
 		await move(0, 3);
 
 		await edit.undo();
@@ -2120,68 +2118,6 @@ describe("Keyboard movement keyframe safety", () => {
 	});
 });
 
-describe("commitClipUpdate validation", () => {
-	let edit: Edit;
-	let warnSpy: jest.SpyInstance;
-
-	beforeEach(async () => {
-		edit = new Edit({
-			timeline: {
-				tracks: [
-					{
-						clips: [{ asset: { type: "image", src: "https://example.com/image.jpg" }, start: 0, length: 1 }]
-					}
-				]
-			},
-			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
-		});
-		await edit.load();
-		warnSpy = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-	});
-
-	afterEach(() => {
-		warnSpy.mockRestore();
-		edit.dispose();
-		jest.clearAllMocks();
-	});
-
-	it("skips history commit when media asset src is empty (no ZodError)", () => {
-		const resolved = edit.getResolvedClip(0, 0);
-		expect(resolved).toBeTruthy();
-		const clipId = resolved!.id;
-		const initial = structuredClone(resolved!) as typeof resolved & { id: string };
-		const finalConfig = structuredClone(resolved!) as typeof resolved & {
-			id: string;
-			fit?: string;
-			asset: { type: string; src: string };
-		};
-		finalConfig.asset.src = "";
-		finalConfig.fit = "contain";
-
-		expect(() => edit.commitClipUpdate(clipId, initial!, finalConfig!)).not.toThrow();
-
-		const { history, index } = getCommandState(edit);
-		expect(history).toHaveLength(0);
-		expect(index).toBe(-1);
-		expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("skipping invalid clip"), expect.anything());
-	});
-
-	it("commits valid fit updates to history", () => {
-		const resolved = edit.getResolvedClip(0, 0);
-		expect(resolved).toBeTruthy();
-		const clipId = resolved!.id;
-		const initial = structuredClone(resolved!);
-		const finalConfig = structuredClone(resolved!) as typeof resolved & { fit?: string };
-		finalConfig!.fit = "contain";
-
-		expect(() => edit.commitClipUpdate(clipId, initial!, finalConfig!)).not.toThrow();
-
-		const { history, index } = getCommandState(edit);
-		expect(history).toHaveLength(1);
-		expect(index).toBe(0);
-	});
-});
-
 describe("TrimClipStartCommand", () => {
 	let edit: Edit;
 
@@ -2607,11 +2543,9 @@ describe("Edit.trimClipToPlayhead", () => {
 			const index = await loadPair(order);
 			const before = snapshot();
 			const id = edit.getDocument()!.getClipId(0, index)!;
-			const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
-			const initial = config();
-			edit.updateClipInDocument(id, { scale: 0.5 });
-			edit.resolveClip(id);
-			edit.commitClipUpdate(id, initial, config());
+			const drag = edit.beginTransaction();
+			drag.update(id, { scale: 0.5 });
+			await drag.commit();
 			await edit.trimClipToPlayhead(0, index, "start");
 
 			await edit.undo();
@@ -3131,11 +3065,9 @@ describe("Edit.moveClipWithMatte", () => {
 		const original = snapshot();
 		const { clipIndex } = clipNamed("a");
 		const id = edit.getDocument()!.getClipId(0, clipIndex)!;
-		const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
-		const initial = config();
-		edit.updateClipInDocument(id, { scale: 0.5 });
-		edit.resolveClip(id);
-		edit.commitClipUpdate(id, initial, config());
+		const drag = edit.beginTransaction();
+		drag.update(id, { scale: 0.5 });
+		await drag.commit();
 		await nudge("a");
 
 		await edit.undo();
