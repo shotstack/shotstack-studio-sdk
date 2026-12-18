@@ -297,7 +297,10 @@ export class Edit {
 			emitFailed: (clipId, error) => this.internalEvents.emit(EditEvent.ClipGenerationFailed, { clipId, error }),
 			emitStatusChanged: clipId => this.internalEvents.emit(InternalEvent.GenerationStatusChanged, { clipId })
 		});
-		this.mergeFieldService = new MergeFieldService(this.internalEvents);
+		this.mergeFieldService = new MergeFieldService(this.internalEvents, {
+			get: () => this.document.getMergeFields(),
+			set: fields => this.document.setMergeFields(fields)
+		});
 		this.duckLevels = new DuckLevelService(this.internalEvents);
 		this.internalEvents.on(InternalEvent.Resolved, this.onResolvedForDucking);
 		this.outputSettings = new OutputSettingsManager(this);
@@ -322,13 +325,11 @@ export class Edit {
 	private async initializeFromDocument(source: string = "load"): Promise<void> {
 		const rawEdit = this.document.toJSON();
 
-		// 1. Load merge fields into service
-		const serializedMergeFields = rawEdit.merge ?? [];
-		this.mergeFieldService.loadFromSerialized(serializedMergeFields);
-
-		// 2. Invalidate resolved cache and detect merge field bindings
+		// 1. Invalidate resolved cache
 		this.lastResolved = null;
-		const bindingsPerClip = this.detectMergeFieldBindings(serializedMergeFields);
+
+		// 2. Detect merge field bindings
+		const bindingsPerClip = this.detectMergeFieldBindings(rawEdit.merge ?? []);
 
 		// 3. Parse raw edit
 		const parsedEdit = EditSchema.parse(rawEdit) as EditConfig;
@@ -585,10 +586,7 @@ export class Edit {
 	 * Serialise the current edit to plain JSON.
 	 */
 	public getEdit(options?: { includeIds?: boolean }): EditConfig {
-		const doc = this.document.toJSON(options);
-		const mergeFields = this.mergeFieldService.toSerializedArray();
-		if (mergeFields.length > 0) doc.merge = mergeFields;
-		return doc;
+		return this.document.toJSON(options);
 	}
 
 	// ─── ID-Based Clip Mutations (public passthroughs) ─────────────────────────

@@ -198,7 +198,7 @@ export class ShotstackEdit extends Edit {
 
 	/**
 	 * Check if a value is type-compatible with all properties a merge field is bound to.
-	 * Temporarily swaps the field value, resolves each bound clip, and validates
+	 * Resolves each bound clip with the candidate value, which is never stored, and validates
 	 * against ClipSchema — the same Zod schema used at load time.
 	 */
 	public validateMergeFieldValue(fieldName: string, value: string): string | null {
@@ -208,39 +208,31 @@ export class ShotstackEdit extends Edit {
 		const field = this.mergeFieldService.get(fieldName);
 		if (!field) return null;
 
-		// Temporarily swap the field value for resolution
-		const savedValue = field.defaultValue;
-		this.mergeFieldService.register({ ...field, defaultValue: value }, { silent: true });
+		const candidate = { ...field, defaultValue: value };
+		for (const clipId of document.getClipIdsWithBindings()) {
+			const bindings = document.getClipBindings(clipId);
+			if (bindings && this.clipUsesField(bindings, fieldName)) {
+				const lookup = document.getClipById(clipId);
+				if (lookup) {
+					// Build a validation clip by resolving bindings directly.
+					// Each binding has a placeholder (e.g. "{{ START }}") — resolve it
+					// with the candidate value and set the raw string on the clip.
+					// ClipSchema's z.preprocess handles type coercion (string → number, etc.) during safeParse.
+					const clipForValidation = structuredClone(lookup.clip) as Record<string, unknown>;
+					for (const [path, binding] of bindings) {
+						const resolved = this.mergeFieldService.resolve(binding.placeholder, candidate);
+						setNestedValue(clipForValidation, path, resolved);
+					}
 
-		try {
-			for (const clipId of document.getClipIdsWithBindings()) {
-				const bindings = document.getClipBindings(clipId);
-				if (bindings && this.clipUsesField(bindings, fieldName)) {
-					const lookup = document.getClipById(clipId);
-					if (lookup) {
-						// Build a validation clip by resolving bindings directly.
-						// Each binding has a placeholder (e.g. "{{ START }}") — resolve it
-						// using the merge field service (which has the candidate value swapped in)
-						// and set the raw string on the clip. ClipSchema's z.preprocess handles
-						// type coercion (string → number, etc.) during safeParse.
-						const clipForValidation = structuredClone(lookup.clip) as Record<string, unknown>;
-						for (const [path, binding] of bindings) {
-							const resolved = this.mergeFieldService.resolve(binding.placeholder);
-							setNestedValue(clipForValidation, path, resolved);
-						}
-
-						delete clipForValidation["id"];
-						const result = ClipSchema.safeParse(clipForValidation);
-						if (!result.success) {
-							return result.error.issues[0]?.message ?? "Invalid value";
-						}
+					delete clipForValidation["id"];
+					const result = ClipSchema.safeParse(clipForValidation);
+					if (!result.success) {
+						return result.error.issues[0]?.message ?? "Invalid value";
 					}
 				}
 			}
-			return null;
-		} finally {
-			this.mergeFieldService.register({ ...field, defaultValue: savedValue }, { silent: true });
 		}
+		return null;
 	}
 
 	/**

@@ -2,9 +2,16 @@ import { EventEmitter } from "../src/core/events/event-emitter";
 import { MergeFieldService } from "../src/core/merge/merge-field-service";
 
 import type { EditEventMap } from "../src/core/events/edit-events";
+import type { SerializedMergeField } from "../src/core/merge/types";
 
 function serviceWith(fields: Record<string, string>): MergeFieldService {
-	const service = new MergeFieldService(new EventEmitter<EditEventMap>());
+	let stored: SerializedMergeField[] = [];
+	const service = new MergeFieldService(new EventEmitter<EditEventMap>(), {
+		get: () => stored,
+		set: next => {
+			stored = next;
+		}
+	});
 	Object.entries(fields).forEach(([name, defaultValue]) => service.register({ name, defaultValue }, { silent: true }));
 	return service;
 }
