@@ -44,6 +44,8 @@ global.ResizeObserver = jest.fn().mockImplementation(() => ({
 	disconnect: jest.fn()
 })) as unknown as typeof ResizeObserver;
 
+import { Actions } from "../src/core/actions";
+import { addEditActions } from "../src/core/edit-actions";
 import { TimingControl } from "../src/core/ui/composites/TimingControl";
 import { ClipToolbar } from "../src/core/ui/clip-toolbar";
 import { EditEvent } from "../src/core/events/edit-events";
@@ -564,6 +566,7 @@ describe("TimingControl scrub and steppers", () => {
 
 	it("sends only the field that changed, so a linked length is left alone", () => {
 		const edit = {
+			actions: new Actions(),
 			events: { on: jest.fn(), off: jest.fn(), emit: jest.fn() },
 			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(),
@@ -573,6 +576,7 @@ describe("TimingControl scrub and steppers", () => {
 			updateClipTiming: jest.fn(),
 			canDeleteClip: jest.fn(() => true)
 		};
+		addEditActions(edit as never);
 		const toolbar = new ClipToolbar(edit as never);
 		toolbar.mount(container);
 		toolbar.show(0, 0);
@@ -606,6 +610,7 @@ describe("ClipToolbar merge field integration", () => {
 		// Plain object (no ShotstackEdit prototype) — simulates cross-bundle scenario where
 		// instanceof fails but duck typing via "mergeFields" in edit succeeds.
 		const edit = {
+			actions: new Actions(),
 			events,
 			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(() => events),
@@ -626,6 +631,7 @@ describe("ClipToolbar merge field integration", () => {
 			removeMergeField: jest.fn(() => Promise.resolve()),
 			...overrides
 		};
+		addEditActions(edit as never);
 		return edit;
 	}
 
@@ -1059,6 +1065,7 @@ describe("ClipToolbar timing updates", () => {
 	it("leaves a linked length alone when the start changes", () => {
 		const container = createTestContainer();
 		const edit = {
+			actions: new Actions(),
 			events: { on: jest.fn(), off: jest.fn(), emit: jest.fn() },
 			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(),
@@ -1068,6 +1075,7 @@ describe("ClipToolbar timing updates", () => {
 			updateClipTiming: jest.fn(),
 			canDeleteClip: jest.fn(() => true)
 		};
+		addEditActions(edit as never);
 		const toolbar = new ClipToolbar(edit as never);
 		toolbar.mount(container);
 		toolbar.show(0, 0);
@@ -1101,6 +1109,7 @@ describe("ClipToolbar transform fields", () => {
 	function createEdit(state: { offset?: { x: number }; scale?: number }) {
 		const events = createMockEventEmitter();
 		const edit = {
+			actions: new Actions(),
 			events,
 			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(() => events),
@@ -1109,6 +1118,7 @@ describe("ClipToolbar transform fields", () => {
 			getResolvedClipById: jest.fn(() => ({ id: "test-clip-id", start: 0, length: 5, ...state })),
 			canDeleteClip: jest.fn(() => true)
 		};
+		addEditActions(edit as never);
 		return edit;
 	}
 

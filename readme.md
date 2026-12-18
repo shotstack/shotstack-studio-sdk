@@ -556,12 +556,13 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `playback.toggle`, `playback.play`, `playback.pause`, `playback.stop` | | Space, L, K, J |
 | `playhead.step` | seconds | ArrowLeft and ArrowRight with no clip selected, further with Shift; Comma and Period by a frame |
 | `playhead.goTo` | `"start"`, `"end"`, `"clipStart"` or `"clipEnd"` | Home and End, the selected clip's with Shift |
+| `clip.move` | `{ clipId, x, y }` in pixels | |
 | `clip.nudge` | `{ x, y }` in pixels | the arrows on a selected clip, 10 px with Shift |
 | `clip.delete`, `clip.copy`, `clip.paste` | | Delete or Backspace, Mod+C, Mod+V |
 | `edit.undo`, `edit.redo` | | Mod+Z, Mod+Shift+Z |
 | `clip.open` | `{ clipId }` | double tap |
 
-`clip.paste` exists while `Controls` is loaded.
+`clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
 ## API Reference
 

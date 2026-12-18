@@ -5,10 +5,18 @@ import { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { Controls } from "@core/inputs/controls";
 import type { PluginActions, StudioPlugin } from "@core/plugins";
+import { TransformFields } from "@core/ui/composites/TransformFields";
+import { SelectionHandles } from "@core/ui/selection-handles";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 const plugin = (name: string, setup: (actions: PluginActions) => void): StudioPlugin => ({ name, setup: context => setup(context.unstable_actions) });
+
+// A move runs through the command queue
+const settle = () =>
+	new Promise(resolve => {
+		setTimeout(resolve, 0);
+	});
 
 function press(code: string, init: KeyboardEventInit = {}): KeyboardEvent {
 	const event = new KeyboardEvent("keydown", { code, bubbles: true, cancelable: true, ...init });
@@ -274,6 +282,58 @@ describe("actions", () => {
 			doubleTap();
 
 			expect(opened).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("clip.move", () => {
+		const offset = () => structuredClone(edit.getResolvedClipById(clipId)?.offset);
+
+		it("moves the selected clip with the arrows, as one undo step", async () => {
+			edit.selectClip(0, 0);
+			const before = offset();
+
+			press("ArrowRight");
+			await settle();
+			const moved = offset();
+			await edit.undo();
+
+			expect(moved?.x).toBeGreaterThan(0);
+			expect(offset()).toEqual(before);
+		});
+
+		it("takes an arrow key on a clip whose position is keyframed, moving neither the clip nor the playhead", async () => {
+			const keyframe = edit.beginTransaction();
+			keyframe.update(clipId, { offset: { x: [{ from: 0, to: 0.1, start: 0, length: 1 }], y: 0 } });
+			await keyframe.commit();
+			edit.selectClip(0, 0);
+			const keyframed = offset();
+
+			const event = press("ArrowRight");
+			await settle();
+
+			expect([event.defaultPrevented, offset(), edit.playbackTime]).toEqual([true, keyframed, 0]);
+		});
+
+		it("lets a plugin lock clips, so the handles, fields and arrows refuse to move them", async () => {
+			edit.use(plugin("acme-lock", actions => actions.wrap("clip.move", move => ({ ...move, can: () => "Locked" }))));
+			edit.selectClip(0, 0);
+			const before = offset();
+			const handles = new SelectionHandles(edit) as unknown as { selectedPlayer: unknown; startDrag(event: unknown): void; isDragging: boolean };
+			handles.selectedPlayer = edit.getPlayerByClipId(clipId);
+			// Without a canvas there is no viewport, which an unlocked drag reads
+			jest.spyOn(edit, "getViewportContainer").mockReturnValue({} as never);
+			const host = document.body.appendChild(document.createElement("div"));
+			const fields = new TransformFields(edit);
+			fields.mount(host);
+
+			handles.startDrag({ getLocalPosition: () => ({ x: 0, y: 0 }) });
+			fields.show(clipId);
+			press("ArrowRight");
+			await settle();
+
+			const x = [...host.querySelectorAll(".ss-value-field")].find(el => el.querySelector(".ss-value-field__label")?.textContent === "X");
+			expect([handles.isDragging, x?.querySelector(".ss-value-field__reason")?.textContent, offset()]).toEqual([false, "Locked", before]);
+			host.remove();
 		});
 	});
 });

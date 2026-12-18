@@ -9,7 +9,7 @@ jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-ass
 type Call = [string, ...unknown[]];
 
 // The playhead sits at 10 s of 30 s, and the selected clip runs from 2 s to 5 s
-const selection = { trackIndex: 0, clipIndex: 0, player: { getStart: () => 2, getEnd: () => 5 } };
+const selection = { trackIndex: 0, clipIndex: 0, player: { clipId: "clip", getStart: () => 2, getEnd: () => 5 } };
 
 describe("Controls keys", () => {
 	let edit: Edit;
@@ -35,7 +35,7 @@ describe("Controls keys", () => {
 		jest.spyOn(edit, "pause").mockImplementation(record("pause"));
 		jest.spyOn(edit, "stop").mockImplementation(record("stop"));
 		jest.spyOn(edit, "seek").mockImplementation(record("seek"));
-		jest.spyOn(edit, "moveSelectedClip").mockImplementation(record("moveSelectedClip"));
+		jest.spyOn(edit.actions, "run").mockImplementation(record("run", Promise.resolve(true)) as never);
 		jest.spyOn(edit, "deleteClip").mockImplementation(record("deleteClip", Promise.resolve({ status: "success" })) as never);
 		jest.spyOn(edit, "copyClip").mockImplementation(record("copyClip"));
 		jest.spyOn(edit, "undo").mockImplementation(record("undo", Promise.resolve()) as never);
@@ -65,14 +65,35 @@ describe("Controls keys", () => {
 		["steps back with a modifier it doesn't name", "ArrowLeft", { altKey: true }, {}, [["seek", 10 - 0.05]], false],
 		["steps forward", "ArrowRight", {}, {}, [["seek", 10 + 0.05]], false],
 		["steps forward further", "ArrowRight", { shiftKey: true }, {}, [["seek", 10 + 0.5]], false],
-		["nudges the clip left", "ArrowLeft", {}, { selected: true }, [["moveSelectedClip", -1, 0]], true],
-		["nudges the clip further left", "ArrowLeft", { shiftKey: true }, { selected: true }, [["moveSelectedClip", -10, 0]], true],
-		["nudges the clip right", "ArrowRight", {}, { selected: true }, [["moveSelectedClip", 1, 0]], true],
-		["nudges the clip further right", "ArrowRight", { shiftKey: true }, { selected: true }, [["moveSelectedClip", 10, 0]], true],
-		["nudges the clip up", "ArrowUp", {}, { selected: true }, [["moveSelectedClip", 0, -1]], true],
-		["nudges the clip further up", "ArrowUp", { shiftKey: true }, { selected: true }, [["moveSelectedClip", 0, -10]], true],
-		["nudges the clip down", "ArrowDown", {}, { selected: true }, [["moveSelectedClip", 0, 1]], true],
-		["nudges the clip further down", "ArrowDown", { shiftKey: true }, { selected: true }, [["moveSelectedClip", 0, 10]], true],
+		["nudges the clip left", "ArrowLeft", {}, { selected: true }, [["run", "clip.move", { clipId: "clip", x: -1, y: 0 }]], true],
+		[
+			"nudges the clip further left",
+			"ArrowLeft",
+			{ shiftKey: true },
+			{ selected: true },
+			[["run", "clip.move", { clipId: "clip", x: -10, y: 0 }]],
+			true
+		],
+		["nudges the clip right", "ArrowRight", {}, { selected: true }, [["run", "clip.move", { clipId: "clip", x: 1, y: 0 }]], true],
+		[
+			"nudges the clip further right",
+			"ArrowRight",
+			{ shiftKey: true },
+			{ selected: true },
+			[["run", "clip.move", { clipId: "clip", x: 10, y: 0 }]],
+			true
+		],
+		["nudges the clip up", "ArrowUp", {}, { selected: true }, [["run", "clip.move", { clipId: "clip", x: 0, y: -1 }]], true],
+		["nudges the clip further up", "ArrowUp", { shiftKey: true }, { selected: true }, [["run", "clip.move", { clipId: "clip", x: 0, y: -10 }]], true],
+		["nudges the clip down", "ArrowDown", {}, { selected: true }, [["run", "clip.move", { clipId: "clip", x: 0, y: 1 }]], true],
+		[
+			"nudges the clip further down",
+			"ArrowDown",
+			{ shiftKey: true },
+			{ selected: true },
+			[["run", "clip.move", { clipId: "clip", x: 0, y: 10 }]],
+			true
+		],
 		["leaves up to the browser with no clip", "ArrowUp", {}, {}, [], false],
 		["leaves down to the browser with no clip", "ArrowDown", {}, {}, [], false],
 		["stops", "KeyJ", {}, {}, [["stop"]], false],

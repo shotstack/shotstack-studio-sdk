@@ -284,7 +284,7 @@ describe("SelectionHandles two-finger pinch on the selected clip", () => {
 
 	it("leaves the pinch to the canvas for a clip whose offset is keyframed", async () => {
 		await load();
-		player.clipConfiguration.offset = { x: [{ from: 0, to: 0.2, start: 0, length: 1, interpolation: "linear" }], y: 0 };
+		edit.getResolvedClipById(player.clipId!)!.offset = { x: [{ from: 0, to: 0.2, start: 0, length: 1, interpolation: "linear" }], y: 0 };
 
 		touch(200, 150);
 

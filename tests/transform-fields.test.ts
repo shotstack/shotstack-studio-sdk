@@ -1,6 +1,8 @@
 /**
  * @jest-environment jsdom
  */
+import { Actions } from "../src/core/actions";
+import { addEditActions } from "../src/core/edit-actions";
 import { TransformFields } from "../src/core/ui/composites/TransformFields";
 
 type Doc = Record<string, unknown>;
@@ -20,6 +22,7 @@ function createEdit(initial: { doc?: Doc; resolved?: Doc; bound?: Record<string,
 	const historyEntry = jest.fn();
 	const transactions: Array<Record<"update" | "commit" | "cancel", jest.Mock>> = [];
 	const edit = {
+		actions: new Actions(),
 		size: { width: 1920, height: 1080 },
 		getResolvedClipById: jest.fn((id: string) => {
 			if (!docs[id]) return null;
@@ -65,6 +68,7 @@ function createEdit(initial: { doc?: Doc; resolved?: Doc; bound?: Record<string,
 		}),
 		getMergeFieldForProperty: jest.fn((_id: string, path: string) => initial.bound?.[path] ?? null)
 	};
+	addEditActions(edit as never);
 	return { edit, doc, other, docs, state, historyEntry, transactions };
 }
 

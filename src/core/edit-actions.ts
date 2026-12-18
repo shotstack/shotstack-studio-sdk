@@ -1,5 +1,6 @@
 import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
+import { isKeyframedValue } from "@core/shared/clip-utils";
 import { sec } from "@core/timing/types";
 
 import type { KeyBinding } from "./actions";
@@ -7,6 +8,11 @@ import type { KeyBinding } from "./actions";
 type Place = "start" | "end" | "clipStart" | "clipEnd";
 
 const FRAME = 1 / 60;
+
+/** @internal A refused move by nothing means a plugin holds the clip where it is */
+export function moveLockReason(edit: Edit, clipId: string): string | undefined {
+	return edit.actions.can("clip.move", { clipId, x: 0, y: 0 });
+}
 
 /** @internal Our actions, keys and gestures, under any a plugin adds. */
 export function addEditActions(edit: Edit): void {
@@ -28,7 +34,26 @@ export function addEditActions(edit: Edit): void {
 			return edit.seek(sec(time));
 		}
 	});
-	add<{ x: number; y: number }>("clip.nudge", { can: needsClip, run: ({ x, y }) => edit.moveSelectedClip(x, y) });
+	add<{ clipId: string; x: number; y: number }>("clip.move", {
+		can: ({ clipId }) => {
+			const offset = edit.getResolvedClipById(clipId)?.offset;
+			// A move writes a plain position over an animated or bound one
+			return isKeyframedValue(offset?.x) || isKeyframedValue(offset?.y) ? "Position is keyframed" : undefined;
+		},
+		run: ({ clipId, x, y }) => {
+			const player = edit.getPlayerByClipId(clipId);
+			const clip = edit.getResolvedClipById(clipId);
+			if (player && clip) edit.setUpdatedClip(player, structuredClone(clip), { ...structuredClone(clip), offset: player.calculateMoveOffset(x, y) });
+		}
+	});
+	add<{ x: number; y: number }>("clip.nudge", {
+		can: needsClip,
+		// A refused move still takes the key, so the arrows don't seek with a locked clip selected
+		run: ({ x, y }) => {
+			const clipId = selected()?.player.clipId;
+			return clipId ? actions.run("clip.move", { clipId, x, y }) : undefined;
+		}
+	});
 	add("clip.delete", {
 		can: needsClip,
 		run: () => {
