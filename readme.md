@@ -182,6 +182,8 @@ const snapshot = edit.getEdit();
 const durationSeconds = edit.totalDuration;
 ```
 
+When the editor leaves the page, dispose the UI, timeline, controls and canvas, then call `edit.dispose()`. It stops the edit's audio and video and removes its plugins. It goes last because disposing the UI can still save text the user has just typed.
+
 Each `html5` clip pre-renders all its frames when it loads, for smooth playback. An edit that is only captured with `edit.captureFrame()` can wait until it plays instead:
 
 ```typescript
@@ -463,6 +465,39 @@ ui.on("button:text", ({ position, selectedClip }) => {
 
 ui.unregisterButton("text");
 ```
+
+## Plugins
+
+A plugin bundles what you add to the editor, so one call installs it and one call removes it.
+
+```typescript
+import type { StudioPlugin } from "@shotstack/shotstack-studio";
+
+const stills = (src: string): StudioPlugin<{ add(): void }> => ({
+  name: "acme-stills",
+  setup({ edit, on, registerButton }) {
+    const add = () => {
+      edit.addTrack(0, { clips: [{ asset: { type: "image", src }, start: edit.playbackTime, length: 5 }] });
+    };
+    registerButton({ id: "add", icon: `<svg viewBox="0 0 16 16">...</svg>`, tooltip: "Add still", onClick: add });
+    on("clip:added", ({ trackIndex }) => console.log("Clip added to track", trackIndex));
+    return { add };
+  }
+});
+
+const { add } = edit.use(stills("https://example.com/still.jpg"));
+
+edit.removePlugin("acme-stills");
+```
+
+`use()` returns what `setup` returns. You can install a plugin before or after creating the `UIController`.
+
+Removing a plugin, or disposing the edit, takes away its buttons and listeners. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time.
+
+- Names are unique per edit. `use()` throws if the name is already installed.
+- If `setup` throws, or returns a promise that rejects, everything it registered is undone and you get the error.
+- An error in a listener or `onClick` is logged with the plugin's name, and the editor keeps running.
+- Button ids belong to their plugin, so two plugins can use the same one.
 
 ## API Reference
 

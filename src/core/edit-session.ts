@@ -76,6 +76,7 @@ import type { GenerationSettingsHandler } from "./generation/generation-settings
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
+import { PluginHost, type StudioPlugin } from "./plugins";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
 import { InvalidAssetUrlError, extractClipUrls, extractTrackUrls } from "./url-validation";
 
@@ -143,6 +144,8 @@ export class Edit {
 	private duckLevels: DuckLevelService;
 	/** @internal */
 	public generationSettings?: GenerationSettingsHandler;
+	/** @internal */
+	public readonly plugins = new PluginHost(this, () => this.internalEvents.emit(InternalEvent.PluginButtonsChanged));
 	private outputSettings!: OutputSettingsManager;
 	private selectionManager!: SelectionManager;
 	/** @internal */
@@ -367,8 +370,17 @@ export class Edit {
 		}
 	}
 
-	/** @internal */
+	public use<Api>(plugin: StudioPlugin<Api>): Api {
+		return this.plugins.use(plugin);
+	}
+
+	public removePlugin(name: string): void {
+		this.plugins.remove(name);
+	}
+
+	/** Call it last: disposing the UI can still save text the user has just typed. */
 	public dispose(): void {
+		this.plugins.dispose();
 		this.generationSettings = undefined;
 		this.clearClips();
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForGeneration);
