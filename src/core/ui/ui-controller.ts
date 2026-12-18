@@ -310,6 +310,7 @@ export class UIController {
 		this.edit.events.on(EditEvent.SelectionCleared, this.onSelectionCleared);
 		// Subscribed before the bars mount, so the sheet is open by the time a text bar focuses its field
 		this.edit.getInternalEvents().on(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
+		this.edit.getInternalEvents().on(InternalEvent.PluginButtonsChanged, this.onPluginButtonsChanged);
 	}
 
 	/**
@@ -676,8 +677,10 @@ export class UIController {
 		sections([...Object.values(TOOL_HOOKS).flat(), ...NEVER_SHOWN]).forEach(section => section.toggleAttribute("data-ss-off", !shown.has(section)));
 	}
 
+	private readonly onPluginButtonsChanged = (): void => this.buttonEvents.emit("buttons:changed");
+
 	private syncHostButtons(): void {
-		const items = this.buttonRegistry.map(({ id, tooltip }) => ({ name: id, label: tooltip }));
+		const items = this.getButtons().map(({ id, tooltip }) => ({ name: id, label: tooltip }));
 		this.canvasToolbar?.setHostButtons(items, id => this.emitButtonClick(id));
 	}
 
@@ -728,6 +731,7 @@ export class UIController {
 		this.edit.events.off(EditEvent.ClipSelected, this.onClipSelected);
 		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionCleared);
 		this.edit.getInternalEvents().off(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
+		this.edit.getInternalEvents().off(InternalEvent.PluginButtonsChanged, this.onPluginButtonsChanged);
 
 		// Remove keyboard listener
 		document.removeEventListener("keydown", this.onKeyDownBound);
@@ -827,7 +831,7 @@ export class UIController {
 	 * @internal
 	 */
 	getButtons(): ToolbarButtonConfig[] {
-		return [...this.buttonRegistry];
+		return [...this.buttonRegistry, ...this.edit.plugins.buttons.values()];
 	}
 
 	/**
@@ -875,6 +879,7 @@ export class UIController {
 			position: this.edit.playbackTime, // playbackTime is in seconds
 			selectedClip: this.edit.getSelectedClipInfo()
 		};
+		this.edit.plugins.buttons.get(buttonId)?.onClick(payload);
 		this.buttonEvents.emit(`button:${buttonId}`, payload);
 	}
 

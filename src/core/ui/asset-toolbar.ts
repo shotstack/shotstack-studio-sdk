@@ -67,12 +67,16 @@ export class AssetToolbar {
 			.map(
 				btn => `
 			${btn.dividerBefore ? '<div class="ss-asset-toolbar-divider"></div>' : ""}
-			<button class="ss-asset-toolbar-btn" data-button-id="${btn.id}" data-tooltip="${btn.tooltip}">
+			<button class="ss-asset-toolbar-btn">
 				${btn.icon}
 			</button>
 		`
 			)
 			.join("");
+		// The icon is markup, and the id and tooltip are text
+		this.buttonsContainer.querySelectorAll<HTMLElement>(":scope > button").forEach((button, i) => {
+			Object.assign(button.dataset, { buttonId: buttons[i].id, tooltip: buttons[i].tooltip });
+		});
 
 		this.setupEventListeners();
 	}
