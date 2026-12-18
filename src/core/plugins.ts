@@ -1,5 +1,5 @@
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
-import type { AreaButton, AreaChange, ButtonArea } from "./areas";
+import { type AreaButton, type AreaChange, type AreaView, type ButtonArea, type ViewArea, type ViewItem, isViewArea } from "./areas";
 import type { Edit } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
@@ -88,11 +88,13 @@ export interface PluginActions {
 export interface PluginAreas {
 	/** Last, or before the item `before`. The id gets the plugin's name in front, as `name:id`. */
 	add(area: ButtonArea, item: AreaButton, before?: string): void;
-	remove(area: ButtonArea, id: string): void;
+	add(area: ViewArea, item: AreaView, before?: string): void;
+	remove(area: ButtonArea | ViewArea, id: string): void;
 	/** Last, or before the item `before`. */
-	move(area: ButtonArea, id: string, before?: string): void;
+	move(area: ButtonArea | ViewArea, id: string, before?: string): void;
 	/** The new item takes the old one's id and place. */
 	replace(area: ButtonArea, id: string, item: Omit<AreaButton, "id">): void;
+	replace(area: ViewArea, id: string, item: Omit<AreaView, "id">): void;
 }
 
 export interface PluginEditorState {
@@ -175,12 +177,38 @@ export class PluginHost {
 					console.error(`[${name}]`, error);
 				}
 			};
-		const change = (area: ButtonArea, areaChange: AreaChange): void => whileInstalled(() => areas.change(name, area, areaChange));
+		const change = (area: ButtonArea | ViewArea, areaChange: AreaChange): void => whileInstalled(() => areas.change(name, area, areaChange));
+		const attempt = <Result>(call: () => Result): Result | undefined => {
+			try {
+				return call();
+			} catch (error) {
+				console.error(`[${name}]`, error);
+				return undefined;
+			}
+		};
+		// One view in two areas mounts once
+		const views = new WeakMap<Omit<AreaView, "id">, ViewItem["view"]>();
+		const guarded = (view: Omit<AreaView, "id">): ViewItem["view"] => {
+			const safe =
+				<Args extends unknown[]>(call: (...args: Args) => void) =>
+				(...args: Args): void =>
+					attempt(() => call.apply(view, args));
+			const made = views.get(view) ?? {
+				mount: safe(view.mount),
+				show: view.show && safe(view.show),
+				hide: view.hide && safe(view.hide),
+				dispose: safe(view.dispose)
+			};
+			views.set(view, made);
+			return made;
+		};
 		const button = <Item extends Omit<AreaButton, "id">>(item: Item, id: string): Item & AreaButton => ({
 			...item,
 			id,
 			onClick: logged(payload => item.onClick(payload))
 		});
+		const areaItem = (area: ButtonArea | ViewArea, entry: Omit<AreaButton, "id"> | Omit<AreaView, "id">, id: string): AreaButton | ViewItem =>
+			isViewArea(area) ? { id, tiers: entry.tiers, view: guarded(entry as AreaView) } : button(entry as AreaButton, id);
 
 		return {
 			edit: this.calls,
@@ -208,10 +236,12 @@ export class PluginHost {
 				on: listener => whileInstalled(() => edit.editorState.on(logged(listener)))
 			},
 			unstable_areas: {
-				add: (area, item, before) => change(area, { kind: "add", item: button(item, `${name}:${item.id}`), before }),
+				add: (area: ButtonArea | ViewArea, entry: AreaButton | AreaView, before?: string) =>
+					change(area, { kind: "add", item: areaItem(area, entry, `${name}:${entry.id}`), before }),
 				remove: (area, id) => change(area, { kind: "remove", id }),
 				move: (area, id, before) => change(area, { kind: "move", id, before }),
-				replace: (area, id, item) => change(area, { kind: "replace", item: button(item, id) })
+				replace: (area: ButtonArea | ViewArea, id: string, entry: Omit<AreaButton, "id"> | Omit<AreaView, "id">) =>
+					change(area, { kind: "replace", item: areaItem(area, entry, id) })
 			}
 		};
 	}
