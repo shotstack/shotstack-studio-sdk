@@ -1,5 +1,5 @@
 import { Canvas } from "@canvas/shotstack-canvas";
-import { type AreaButton, type PanelItem, type ViewItem, clickPayload, isViewArea } from "@core/areas";
+import { type AreaButton, type AreaItem, type PanelItem, type ToolItem, type ViewItem, clickPayload, isViewArea } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -209,10 +209,12 @@ export class UIController {
 	private canvasSettings: CanvasSettings | null = null;
 	private toolbarMode: ToolbarMode = "asset";
 	// The tool last picked on a touch screen, which outlasts a clip whose row lacks it
-	private tool: PropertiesTool | null = null;
+	private tool: string | null = null;
 	// A clip still to generate opens on Prompt, and a double tap on its target, until the next selection or a tool picked from the row
-	private selectionTool: PropertiesTool | null = null;
+	private selectionTool: string | null = null;
 	private generationListeners: Array<() => void> = [];
+	/** Plugin tools' views, each in a wrapper of ours, so it moves between the canvas and the panel as the panel comes and goes */
+	private readonly toolViews = new Map<ViewItem["view"], HTMLElement>();
 	private currentAssetType: string | null = null;
 	private currentTrackIndex = -1;
 	private currentClipIndex = -1;
@@ -651,19 +653,28 @@ export class UIController {
 		this.canvasToolbar?.setSettingsHidden(settings);
 	}
 
-	private toolRow(): PropertiesTool[] {
+	/** Ours by id, as the plugins leave them, with the plugins' tools for this clip's type */
+	private toolRow(): Array<AreaItem | ToolItem> {
 		if (!this.hasVisibleToolbar()) return [];
-		const own = TOOL_ROWS[this.currentAssetType ?? ""] ?? ["position", "timing"];
-		return this.isGenerateModeAvailable() ? ["prompt", ...own] : own;
+		const type = this.currentAssetType ?? "";
+		const own = TOOL_ROWS[type] ?? ["position", "timing"];
+		const row = this.isGenerateModeAvailable() ? ["prompt", ...own] : own;
+		return this.edit.areas.items<AreaItem | ToolItem>(
+			"properties.tools",
+			row.map(id => ({ id })),
+			this.layoutTier,
+			type
+		);
 	}
 
 	/** The tool picked last while this row has it, as `effectiveMode` keeps generate. */
-	private currentTool(row: PropertiesTool[]): PropertiesTool | null {
-		if (this.selectionTool && row.includes(this.selectionTool)) return this.selectionTool;
-		return this.tool && row.includes(this.tool) ? this.tool : this.defaultTool(row);
+	private currentTool(row: ReadonlyArray<AreaItem>): string | null {
+		const ids = row.map(({ id }) => id);
+		if (this.selectionTool && ids.includes(this.selectionTool)) return this.selectionTool;
+		return this.tool && ids.includes(this.tool) ? this.tool : this.defaultTool(ids);
 	}
 
-	private defaultTool(row: PropertiesTool[]): PropertiesTool | null {
+	private defaultTool(row: string[]): string | null {
 		const asset = this.edit.getResolvedClip(this.currentTrackIndex, this.currentClipIndex)?.asset;
 		const prompt: unknown = asset && Reflect.get(asset, promptProperty(asset));
 		if (row[0] === "prompt" && typeof prompt === "string" && prompt.trim()) return "prompt";
@@ -676,7 +687,7 @@ export class UIController {
 	}
 
 	/** Leaves the bars showing, so text still waiting to apply and a font search outlast the switch. */
-	private showTool(selectionTool: PropertiesTool | null): void {
+	private showTool(selectionTool: string | null): void {
 		this.selectionTool = selectionTool;
 		this.generateToolbar?.showModels(false);
 		this.syncLauncher();
@@ -691,14 +702,54 @@ export class UIController {
 			hooks.flatMap(hook =>
 				[...body.querySelectorAll(/^[a-z-]+$/.test(hook) ? `[data-action="${hook}"]` : hook)].map(el => el.closest(SECTION) ?? el)
 			);
-		const tool = this.currentTool(this.toolRow());
-		const shown = new Set(tool ? sections(TOOL_HOOKS[tool]) : []);
+		const row = this.toolRow();
+		const tool = row.find(({ id }) => id === this.currentTool(row));
+		const view = tool && "view" in tool ? tool.view : null;
+		const shown = new Set(tool && !view ? sections(TOOL_HOOKS[tool.id as PropertiesTool]) : []);
 		sections([...Object.values(TOOL_HOOKS).flat(), ...NEVER_SHOWN]).forEach(section => section.toggleAttribute("data-ss-off", !shown.has(section)));
+		this.showToolViews(new Map(view ? [[view, body]] : []));
+	}
+
+	/** Mounts each view the first time it shows, in its parent */
+	private showToolViews(shown: ReadonlyMap<ViewItem["view"], HTMLElement>): void {
+		for (const [view, parent] of shown) {
+			const wrapper = this.toolViews.get(view) ?? document.createElement("div");
+			if (wrapper.parentElement !== parent) parent.append(wrapper);
+			if (!this.toolViews.has(view)) {
+				wrapper.className = "ss-plugin-tool";
+				this.toolViews.set(view, wrapper);
+				view.mount(wrapper);
+			}
+		}
+		for (const [view, wrapper] of this.toolViews) {
+			const on = shown.has(view);
+			wrapper.hidden = !on;
+			if (on) view.show?.(this.currentTrackIndex, this.currentClipIndex);
+			else view.hide?.();
+		}
+	}
+
+	/** Disposes the views of tools that left the area */
+	private keepToolViews(): void {
+		const views = this.edit.areas.brought<ToolItem>("properties.tools").map(({ view }) => view);
+		this.toolViews.forEach((wrapper, view) => {
+			if (views.includes(view)) return;
+			view.dispose();
+			wrapper.remove();
+			this.toolViews.delete(view);
+		});
+		if (this.toolbarRoot) this.updateToolbarVisibility();
+	}
+
+	/** The tier the panel placement follows */
+	private get layoutTier(): LayoutTier {
+		return this.canvas?.getLayoutTier()?.tier ?? "desktop";
 	}
 
 	private readonly onAreaChanged = (area: string): void => {
 		if (area === "canvas.assets") this.buttonEvents.emit("buttons:changed");
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
+		if (area === "properties.tools") this.keepToolViews();
 		if (!isViewArea(area)) return;
 		this.pluginViews.forEach((type, view) => {
 			if (this.edit.areas.brought<ViewItem>(`toolbar.${type}`).some(item => item.view === view)) return;
@@ -710,10 +761,9 @@ export class UIController {
 
 	/** The asset type's toolbars: ours, as the plugins leave it on the tier the panel placement follows */
 	private toolbarViews(type: string): UIRegistration[] {
-		const tier = this.canvas?.getLayoutTier()?.tier ?? "desktop";
 		const ours = type === "clip" ? this.clipToolbar : this.toolbars.get(type);
 		const own: ViewItem[] = ours ? [{ id: type, view: ours }] : [];
-		return this.edit.areas.items<ViewItem>(`toolbar.${type}`, own, tier).map(({ view }) => view);
+		return this.edit.areas.items<ViewItem>(`toolbar.${type}`, own, this.layoutTier).map(({ view }) => view);
 	}
 
 	/** A plugin's view mounts when first shown */
@@ -844,6 +894,11 @@ export class UIController {
 
 		this.pluginViews.forEach((_, view) => view.dispose());
 		this.pluginViews.clear();
+		this.toolViews.forEach((wrapper, view) => {
+			view.dispose();
+			wrapper.remove();
+		});
+		this.toolViews.clear();
 		this.toolbarRoot = null;
 		this.toolbars.clear();
 		this.utilities = [];
@@ -1004,6 +1059,7 @@ export class UIController {
 		this.clipToolbar?.hide?.();
 		this.generateToolbar?.hide?.();
 		this.pluginViews.forEach((_, view) => view.hide?.());
+		this.showToolViews(new Map());
 	}
 
 	/**
@@ -1027,6 +1083,12 @@ export class UIController {
 		if (hosting || mode === "clip") this.toolbarViews("clip").forEach(view => show(this.mountedView(view, "clip")));
 		const type = this.currentAssetType;
 		if ((hosting || mode === "asset") && type) this.toolbarViews(type).forEach(view => show(this.mountedView(view, type)));
+		const views = new Map<ViewItem["view"], HTMLElement>();
+		if (!hosting && this.toolbarRoot) {
+			// Without the panel our tools are our toolbar's sections, so only the tools plugins add show beside it
+			for (const tool of this.toolRow()) if ("view" in tool && !(tool.id in TOOL_HOOKS)) views.set(tool.view, this.toolbarRoot);
+		}
+		if (!hosting) this.showToolViews(views);
 		this.applyTool();
 	}
 
@@ -1139,7 +1201,7 @@ export class UIController {
 		const { panel } = this;
 		// Desktop never attaches the panel and keeps its double click
 		if (!panel?.element.isConnected) return;
-		this.showTool(this.defaultTool(this.toolRow()));
+		this.showTool(this.defaultTool(this.toolRow().map(({ id }) => id)));
 		panel.open();
 		this.swallowTapEcho();
 	};

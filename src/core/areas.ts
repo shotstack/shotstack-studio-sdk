@@ -5,6 +5,7 @@ import type { ButtonClickPayload } from "./ui/ui-controller";
 export type ButtonArea = "canvas.assets" | "timeline.actions" | "timeline.menu";
 /** `toolbar.clip`, or named by asset type, as `toolbar.text` */
 export type ViewArea = `toolbar.${string}`;
+export type ToolArea = "properties.tools";
 
 export interface AreaItem {
 	id: string;
@@ -29,10 +30,22 @@ export interface AreaView extends AreaItem {
 	dispose(): void;
 }
 
+/** A tool in the properties panel. On desktop, where that panel never shows, an added tool's view shows on the canvas beside our toolbar. */
+export interface AreaTool extends AreaView {
+	label: string;
+	/** SVG markup */
+	icon: string;
+	/** The asset types of the clips it applies to. Left out, it applies to every clip. */
+	types?: readonly string[];
+}
+
 /** @internal */
 export interface ViewItem extends AreaItem {
 	view: Omit<AreaView, keyof AreaItem>;
 }
+
+/** @internal */
+export type ToolItem = ViewItem & Pick<AreaTool, "label" | "icon" | "types">;
 
 /** @internal A plugin panel's item in the `panels` area */
 export interface PanelItem extends ViewItem {
@@ -86,16 +99,20 @@ export class Areas extends Listeners<string> {
 		return this.entries.flatMap(entry => (entry.area === area && "item" in entry.change ? [entry.change.item as Item] : []));
 	}
 
-	/** A change naming an item not yet added by then does nothing. One adding an item on another tier is passed over, so a replacement leaves ours there. */
-	items<Item extends AreaItem = AreaItem>(area: string, own: readonly AreaItem[], tier?: LayoutTier | null): Item[] {
+	/** A change naming an item not yet added by then does nothing. One adding an item on another tier, or for another clip type, is passed over, so a replacement leaves ours there. */
+	items<Item extends AreaItem = AreaItem>(area: string, own: readonly AreaItem[], tier?: LayoutTier | null, type?: string): Item[] {
 		const list = [...own];
 		const find = (id: string | undefined): number => list.findIndex(item => item.id === id);
 		const insert = (item: AreaItem, before?: string): void => {
 			const at = find(before);
 			list.splice(at < 0 ? list.length : at, 0, item);
 		};
-		const onTier = ({ change }: Entry): boolean => !("item" in change) || !tier || !change.item.tiers || change.item.tiers.includes(tier);
-		for (const { change } of this.entries.filter(entry => entry.area === area && onTier(entry))) {
+		const applies = ({ change }: Entry): boolean => {
+			if (!("item" in change)) return true;
+			const { tiers, types } = change.item as Partial<ToolItem>;
+			return (!tier || !tiers || tiers.includes(tier)) && (type === undefined || !types || types.includes(type));
+		};
+		for (const { change } of this.entries.filter(entry => entry.area === area && applies(entry))) {
 			const at = find("item" in change ? change.item.id : change.id);
 			if (change.kind === "add" && at < 0) insert(change.item, change.before);
 			else if (at >= 0 && "item" in change) list[at] = change.item;

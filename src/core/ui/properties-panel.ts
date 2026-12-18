@@ -10,6 +10,13 @@ export interface PropertiesLayout {
 
 export type PropertiesTool = "prompt" | "edit" | "style" | "volume" | "fade" | "duck" | "fit" | "animate" | "source" | "position" | "timing";
 
+/** Ours by id alone. A plugin's tool, or one replacing ours, brings its label and icon. */
+export interface PanelTool {
+	id: string;
+	label?: string;
+	icon?: string;
+}
+
 const toolIcon = (body: string, box = 24, stroke = box === 24 ? 2 : 1.5): string =>
 	`<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
@@ -58,8 +65,8 @@ export class PropertiesPanel {
 	private readonly deleteButton = this.createAction("delete", "Delete", "trash", () => this.deleteSelected());
 	private readonly deleteReason = document.createElement("span");
 	private readonly stopSyncingActions: () => void;
-	private toolIds = "";
-	private current: PropertiesTool | null = null;
+	private toolKey = "";
+	private current: string | null = null;
 	private root: HTMLElement | null = null;
 	private persistent = false;
 
@@ -67,7 +74,7 @@ export class PropertiesPanel {
 	constructor(
 		private readonly edit: Edit,
 		private readonly onDock: (docked: boolean) => void,
-		private readonly onTool: (tool: PropertiesTool) => void
+		private readonly onTool: (tool: string) => void
 	) {
 		this.element.className = "ss-properties";
 		this.element.setAttribute("role", "region");
@@ -170,20 +177,35 @@ export class PropertiesPanel {
 	}
 
 	/** The selected clip's tools. The current one titles the panel; with none, the edit's settings do. */
-	setTools(tools: readonly PropertiesTool[], current: PropertiesTool | null): void {
-		const ids = tools.join();
-		const moved = ids !== this.toolIds || current !== this.current;
-		if (ids !== this.toolIds) {
-			this.toolIds = ids;
-			this.tools.innerHTML = tools
-				.map(
-					id =>
-						`<button type="button" class="ss-properties-tool" data-tool="${id}">${TOOLS[id][1]}<span>${TOOLS[id][0]}</span></button>${id === "prompt" ? '<span class="ss-properties-tools-divider"></span>' : ""}`
-				)
-				.join("");
+	setTools(tools: readonly PanelTool[], current: string | null): void {
+		const described = tools.map(tool => ({
+			id: tool.id,
+			label: tool.label ?? TOOLS[tool.id as PropertiesTool][0],
+			icon: tool.icon ?? TOOLS[tool.id as PropertiesTool][1]
+		}));
+		const key = JSON.stringify(described);
+		const moved = key !== this.toolKey || current !== this.current;
+		if (key !== this.toolKey) {
+			this.toolKey = key;
+			this.tools.replaceChildren(
+				...described.flatMap(({ id, label, icon }) => {
+					const button = document.createElement("button");
+					button.type = "button";
+					button.className = "ss-properties-tool";
+					button.dataset["tool"] = id;
+					button.innerHTML = icon;
+					const name = document.createElement("span");
+					name.textContent = label;
+					button.append(name);
+					if (id !== "prompt") return [button];
+					const divider = document.createElement("span");
+					divider.className = "ss-properties-tools-divider";
+					return [button, divider];
+				})
+			);
 		}
 		this.current = current;
-		const title = current ? TOOLS[current][0] : "Canvas settings";
+		const title = described.find(({ id }) => id === current)?.label ?? "Canvas settings";
 		this.title.textContent = title;
 		this.element.setAttribute("aria-label", title);
 		this.syncCurrent();
@@ -236,7 +258,7 @@ export class PropertiesPanel {
 		this.onDock(this.isOpen && this.element.dataset["position"] === "side");
 	}
 
-	private toolButton(tool: PropertiesTool | null): HTMLButtonElement | null {
+	private toolButton(tool: string | null): HTMLButtonElement | null {
 		return this.tools.querySelector(`[data-tool="${tool}"]`);
 	}
 
@@ -258,7 +280,7 @@ export class PropertiesPanel {
 	}
 
 	private readonly onToolClick = (e: MouseEvent): void => {
-		const tool = (e.target as Element).closest<HTMLElement>(".ss-properties-tool")?.dataset["tool"] as PropertiesTool | undefined;
+		const tool = (e.target as Element).closest<HTMLElement>(".ss-properties-tool")?.dataset["tool"];
 		if (!tool) return;
 		if (this.isOpen && tool === this.current) {
 			if (!this.persistent) this.close();
