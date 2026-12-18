@@ -2,6 +2,7 @@
  * TimelineStateManager Tests
  */
 
+import { EditorStateStore } from "../src/core/editor-state";
 import { TimelineStateManager } from "../src/components/timeline/timeline-state";
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { sec } from "../src/core/timing/types";
@@ -43,6 +44,7 @@ function createMockEdit(tracks: unknown[][] = [], lumaRelations: Map<string, str
 
 	return {
 		events,
+		editorState: new EditorStateStore(),
 		getInternalEvents: jest.fn(() => events),
 		playbackTime: sec(0),
 		isPlaying: false,
@@ -414,6 +416,7 @@ describe("Resolved event cache invalidation regression", () => {
 		const events = createMockEventEmitter();
 		const edit = {
 			events,
+			editorState: new EditorStateStore(),
 			getInternalEvents: jest.fn(() => events),
 			playbackTime: sec(0),
 			isPlaying: false,
@@ -463,6 +466,7 @@ describe("Resolved event cache invalidation regression", () => {
 		const events = createMockEventEmitter();
 		const edit = {
 			events,
+			editorState: new EditorStateStore(),
 			getInternalEvents: jest.fn(() => events),
 			playbackTime: sec(0),
 			isPlaying: false,
@@ -513,6 +517,7 @@ describe("Resolved event cache invalidation regression", () => {
 		const events = createMockEventEmitter();
 		const edit = {
 			events,
+			editorState: new EditorStateStore(),
 			getInternalEvents: jest.fn(() => events),
 			playbackTime: sec(0),
 			isPlaying: false,

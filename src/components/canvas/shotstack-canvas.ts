@@ -561,6 +561,7 @@ export class Canvas {
 		this.overlayContainer.position.x = this.viewportContainer.position.x;
 		this.overlayContainer.position.y = this.viewportContainer.position.y;
 		this.uiController?.updateToolbarPositions();
+		this.edit.editorState.set({ canvasZoom: this.currentZoom });
 	}
 
 	/**

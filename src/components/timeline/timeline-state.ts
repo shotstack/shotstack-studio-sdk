@@ -36,6 +36,7 @@ export class TimelineStateManager {
 			width: initialViewport.width ?? 800,
 			height: initialViewport.height ?? 400
 		};
+		this.edit.editorState.set({ timelineZoom: this.viewport.pixelsPerSecond });
 
 		// Document changes trigger Resolved event
 		this.edit.getInternalEvents().on(InternalEvent.Resolved, this.invalidateCache);
@@ -126,6 +127,7 @@ export class TimelineStateManager {
 
 	public setPixelsPerSecond(pps: number): void {
 		this.viewport.pixelsPerSecond = Math.max(10, Math.min(200, pps));
+		this.edit.editorState.set({ timelineZoom: this.viewport.pixelsPerSecond });
 	}
 
 	public setScroll(scrollX: number, scrollY: number): void {

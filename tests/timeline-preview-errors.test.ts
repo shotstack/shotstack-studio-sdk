@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import { EditorStateStore } from "@core/editor-state";
 import { Timeline } from "@timeline/timeline";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EventEmitter } from "@core/events/event-emitter";
@@ -13,6 +14,7 @@ it("updates a paused timeline on asset failure and recovery, with accessible hel
 	const edit = {
 		events,
 		assetLoader: { loadTracker: tracker },
+		editorState: new EditorStateStore(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,
@@ -81,6 +83,7 @@ it.each([false, true])("clears generation failure styling on retry and success (
 	const edit = {
 		events,
 		assetLoader: { loadTracker: tracker },
+		editorState: new EditorStateStore(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,
