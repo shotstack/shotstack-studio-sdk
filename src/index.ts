@@ -15,7 +15,9 @@ export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptio
 export type { EditConfig } from "@core/schemas";
 export type { PendingCaptures } from "@core/pending-captures";
 export type { EditOptions } from "@core/edit-session";
-export type { PluginActions, PluginButton, PluginContext, PluginEdit, PluginEditorState, StudioPlugin } from "@core/plugins";
+export type { PluginActions, PluginAreas, PluginButton, PluginContext, PluginEdit, PluginEditorState, StudioPlugin } from "@core/plugins";
+export type { AreaButton, AreaItem, ButtonArea } from "@core/areas";
+export type { LayoutTier } from "@core/ui/layout-tier";
 export type { EditorState } from "@core/editor-state";
 export type { Action, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
 export type { ClipChange, ClipUpdate, TransactionChange, TransactionHooks } from "@core/transactions";

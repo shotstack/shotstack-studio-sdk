@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 
+import { Areas } from "@core/areas";
 import { EditorStateStore } from "@core/editor-state";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { ACTION_BAR_BUTTON_COUNT, ActionBar, fitsToolbar } from "@timeline/components/action-bar/action-bar";
@@ -47,6 +48,7 @@ function createEdit() {
 		deleteClip: jest.fn().mockResolvedValue({ status: "success" }),
 		canDeleteClip: jest.fn().mockReturnValue(true),
 		assetLoader: { loadTracker: new AssetLoadTracker() },
+		areas: new Areas(),
 		editorState: new EditorStateStore(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,

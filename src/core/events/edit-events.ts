@@ -147,9 +147,6 @@ export const InternalEvent = {
 	AssetGeneratorChanged: "assetGenerator:changed",
 	GenerationStatusChanged: "generation:statusChanged",
 
-	// Toolbar buttons from plugins
-	PluginButtonsChanged: "plugin:buttonsChanged",
-
 	// html5 bake progress, in steps
 	CaptureProgressChanged: "capture:progressChanged"
 } as const;
@@ -255,7 +252,4 @@ export type InternalEventMap = {
 	[InternalEvent.AssetGeneratorChanged]: void;
 	[InternalEvent.GenerationStatusChanged]: { clipId: string };
 	[InternalEvent.CaptureProgressChanged]: { clipId: string | null };
-
-	// Plugins
-	[InternalEvent.PluginButtonsChanged]: void;
 };

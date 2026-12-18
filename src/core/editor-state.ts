@@ -1,4 +1,5 @@
 import { same } from "./transactions";
+import type { LayoutTier } from "./ui/layout-tier";
 
 /** What the user sees and picks. None of it enters the edit or its history. */
 export interface EditorState {
@@ -14,11 +15,21 @@ export interface EditorState {
 	readonly tool: string | null;
 	/** `properties` while the properties panel is open. */
 	readonly panel: string | null;
+	/** The canvas's layout tier, null without a canvas. */
+	readonly tier: LayoutTier | null;
 }
 
 /** @internal */
 export class EditorStateStore {
-	private state: EditorState = Object.freeze({ selection: Object.freeze([]), playhead: 0, canvasZoom: 1, timelineZoom: 50, tool: null, panel: null });
+	private state: EditorState = Object.freeze({
+		selection: Object.freeze([]),
+		playhead: 0,
+		canvasZoom: 1,
+		timelineZoom: 50,
+		tool: null,
+		panel: null,
+		tier: null
+	});
 	private readonly listeners = new Set<(state: EditorState) => void>();
 
 	get(): EditorState {

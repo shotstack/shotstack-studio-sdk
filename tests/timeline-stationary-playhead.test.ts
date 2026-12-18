@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import { Areas } from "@core/areas";
 import { EditorStateStore } from "@core/editor-state";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EditEvent } from "@core/events/edit-events";
@@ -25,6 +26,7 @@ function createEdit(duration: number) {
 		findClipIndices: () => ({ trackIndex: 0, clipIndex: 0 }),
 		getPlayerClip: () => player,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
+		areas: new Areas(),
 		editorState: new EditorStateStore(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
