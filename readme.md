@@ -702,6 +702,26 @@ const layout: StudioPlugin = {
 - A phone's panels are sheets: along the bottom while the phone is upright, and along a side while it is turned, the side the layout names or the right.
 - The canvas and the timeline stay where the host mounts them.
 
+### Using another plugin
+
+A plugin can build on another one. `unstable_plugin(name)` returns what that plugin's `setup` returned, and throws if it isn't installed, so install it first.
+
+```typescript
+const stillKey: StudioPlugin = {
+  name: "acme-still-key",
+  setup({ unstable_plugin, unstable_actions: actions }) {
+    const { add } = unstable_plugin<{ add(): void }>("acme-stills");
+    actions.add("acme-still-key.add", { run: add });
+    actions.bindKey("KeyS", "acme-still-key.add");
+  }
+};
+
+edit.use(stills("https://example.com/still.jpg"));
+edit.use(stillKey);
+```
+
+Removing `acme-stills` removes `acme-still-key` first.
+
 ## API Reference
 
 For schema-level details and type definitions, see the [Shotstack API Reference](https://shotstack.io/docs/api/#tocs_edit).

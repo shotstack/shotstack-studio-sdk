@@ -152,6 +152,8 @@ export interface PluginContext {
 	unstable_registerPanel(panel: PluginPanel): void;
 	/** Places the editor's parts on each tier named. A part left out keeps its place, and a later plugin's choice wins. */
 	unstable_setLayout(layouts: PluginLayouts): void;
+	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
+	unstable_plugin<Api = unknown>(name: string): Api;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -160,10 +162,17 @@ export interface StudioPlugin<Api = void> {
 	setup(context: PluginContext): Api;
 }
 
+interface Installed {
+	readonly controller: AbortController;
+	api?: unknown;
+	/** The plugins it looked up */
+	readonly uses: Set<string>;
+}
+
 /** @internal */
 export class PluginHost {
 	readonly transactionHooks = new Registry<InstalledHooks>();
-	private readonly installed = new Map<string, AbortController>();
+	private readonly installed = new Map<string, Installed>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
 
@@ -175,16 +184,17 @@ export class PluginHost {
 		const { name } = plugin;
 		if (this.disposed) throw new Error(`Plugin "${name}" cannot be installed: the edit is disposed`);
 		if (this.installed.has(name)) throw new Error(`Plugin "${name}" is already installed`);
-		const controller = new AbortController();
-		this.installed.set(name, controller);
+		const entry: Installed = { controller: new AbortController(), uses: new Set() };
+		this.installed.set(name, entry);
 		const undo = (error: unknown): never => {
 			// An async setup can fail after the same name has been removed and installed again
-			if (this.installed.get(name) === controller) this.installed.delete(name);
-			controller.abort();
+			if (this.installed.get(name) === entry) this.remove(name);
+			entry.controller.abort();
 			throw error;
 		};
 		try {
-			const api = plugin.setup(this.contextFor(name, controller.signal));
+			const api = plugin.setup(this.contextFor(name, entry.controller.signal));
+			entry.api = api;
 			return api instanceof Promise ? (api.catch(undo) as Api) : api;
 		} catch (error) {
 			return undo(error);
@@ -196,8 +206,12 @@ export class PluginHost {
 	}
 
 	remove(name: string): void {
-		this.installed.get(name)?.abort();
+		const entry = this.installed.get(name);
+		if (!entry) return;
+		// Out of the map before its users go, so plugins that use each other stop here
 		this.installed.delete(name);
+		[...this.installed].forEach(([user, { uses }]) => uses.has(name) && this.remove(user));
+		entry.controller.abort();
 	}
 
 	dispose(): void {
@@ -250,6 +264,12 @@ export class PluginHost {
 			id,
 			onClick: logged(payload => item.onClick(payload))
 		});
+		const lookup = <Api>(other: string): Api => {
+			const used = this.installed.get(other);
+			if (!used) throw new Error(`Plugin "${name}" needs "${other}", which is not installed`);
+			if (!signal.aborted) this.installed.get(name)?.uses.add(other);
+			return used.api as Api;
+		};
 		type Entry = Omit<AreaButton, "id"> | Omit<AreaView, "id"> | Omit<AreaTool, "id"> | Omit<AreaDecoration, "id"> | Omit<AreaCompletion, "id">;
 		type Area = ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea;
 		const areaItem = (area: Area, entry: Entry, id: string): AreaButton | ViewItem | ToolItem | DecorationItem | AreaCompletion => {
@@ -310,7 +330,8 @@ export class PluginHost {
 					if (edit.editorState.get().panel === id) edit.editorState.set({ panel: null });
 				});
 			},
-			unstable_setLayout: layouts => whileInstalled(() => edit.areas.setLayout(layouts))
+			unstable_setLayout: layouts => whileInstalled(() => edit.areas.setLayout(layouts)),
+			unstable_plugin: lookup
 		};
 	}
 }

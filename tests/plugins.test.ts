@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
-import type { PluginButton, StudioPlugin } from "@core/plugins";
+import type { PluginButton, PluginContext, StudioPlugin } from "@core/plugins";
 import { LayoutTierObserver } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
 import type { EditConfig } from "@schemas";
@@ -170,6 +170,61 @@ describe("plugins", () => {
 		await expect(install()).rejects.toBe(bug);
 		expect(labels()).toEqual([]);
 		expect(() => edit.use({ name: "acme", setup: () => {} })).not.toThrow();
+	});
+
+	describe("using another plugin", () => {
+		const stills: StudioPlugin<{ add(): string }> = { name: "acme-stills", setup: () => ({ add: () => "still added" }) };
+
+		it("gets the API that plugin's setup returned, by name", () => {
+			edit.use(stills);
+			const { add } = edit.use({ name: "acme-shortcuts", setup: ({ unstable_plugin }) => unstable_plugin<{ add(): string }>("acme-stills") });
+
+			expect(add()).toBe("still added");
+		});
+
+		it("can't install without it, and the error names it", () => {
+			const shortcuts = { name: "acme-shortcuts", setup: ({ unstable_plugin }: PluginContext) => unstable_plugin("acme-stills") };
+
+			expect(() => edit.use(shortcuts)).toThrow('Plugin "acme-shortcuts" needs "acme-stills", which is not installed');
+			edit.use(stills);
+			expect(() => edit.use(shortcuts)).not.toThrow();
+		});
+
+		it("ignores a removed plugin's lookups, even once its name is installed again", () => {
+			edit.use(stills);
+			let lookup!: (name: string) => unknown;
+			edit.use({
+				name: "acme-shortcuts",
+				setup: ({ unstable_plugin }) => {
+					lookup = unstable_plugin;
+				}
+			});
+			edit.removePlugin("acme-shortcuts");
+			edit.use({ name: "acme-shortcuts", setup: () => {} });
+			lookup("acme-stills");
+			edit.removePlugin("acme-stills");
+
+			expect(edit.plugins.has("acme-shortcuts")).toBe(true);
+		});
+
+		it("goes before the plugin it uses, even when they use each other", () => {
+			const gone: string[] = [];
+			const lookups: Record<string, (name: string) => unknown> = {};
+			const plugin = (name: string): StudioPlugin => ({
+				name,
+				setup: ({ signal, unstable_plugin }) => {
+					lookups[name] = unstable_plugin;
+					signal.addEventListener("abort", () => gone.push(name));
+				}
+			});
+			["acme-data", "acme-rows", "acme-diamonds", "acme-other"].forEach(name => edit.use(plugin(name)));
+			lookups["acme-rows"]("acme-data");
+			lookups["acme-diamonds"]("acme-rows");
+			lookups["acme-data"]("acme-diamonds");
+			edit.removePlugin("acme-data");
+
+			expect([gone, edit.plugins.has("acme-other")]).toEqual([["acme-diamonds", "acme-rows", "acme-data"], true]);
+		});
 	});
 
 	it("leaves a reinstalled plugin alone when its first install fails late", async () => {
