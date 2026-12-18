@@ -89,7 +89,7 @@ describe("properties sheet", () => {
 	let updateClip: jest.Mock;
 	let commitClipUpdate: jest.Mock;
 	let updateClipInDocument: jest.Mock;
-	let commitTransaction: jest.Mock;
+	let transaction: Record<"update" | "commit" | "cancel", jest.Mock>;
 	let output: { width: number; height: number };
 	let assetType: string;
 	let duck: unknown;
@@ -198,19 +198,20 @@ describe("properties sheet", () => {
 		updateClipInDocument = jest.fn((id: string, update: object) => {
 			if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
 		});
-		// A slider drag's transaction, whose cancel puts back what its first preview found
-		commitTransaction = jest.fn(async () => ({ status: "success" }));
+		// The open drag's or field's transaction, whose cancel puts back what its first preview found
+		let found: typeof clips = {};
+		transaction = {
+			update: jest.fn((id: string, update: object) => {
+				found[id] ??= clips[id];
+				if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
+				return true;
+			}),
+			commit: jest.fn(async () => ({ status: "success" })),
+			cancel: jest.fn(() => Object.assign(clips, found))
+		};
 		const beginTransaction = jest.fn(() => {
-			const found: typeof clips = {};
-			return {
-				update: (id: string, update: object) => {
-					found[id] ??= clips[id];
-					if (GENERATED.includes(assetType)) clips[id] = { ...clips[id], ...update };
-					return true;
-				},
-				commit: commitTransaction,
-				cancel: () => Object.assign(clips, found)
-			};
+			found = {};
+			return transaction;
 		});
 		output = { width: 1920, height: 1080 };
 		const clip = (id: string) => ({
@@ -258,7 +259,7 @@ describe("properties sheet", () => {
 				removeClipBinding: jest.fn(),
 				getTrackCount: () => 2,
 				getClipsInTrack: (track: number) => (track === 1 ? sources : []),
-				// X, Y, Scale and Rotation snapshot the document's clip around each commit
+				// X, Y, Scale and Rotation write over the document's clip
 				getClipById: (id: string) => ({ clip: clip(id), trackIndex: 0, clipIndex: Number(id.slice("clip-".length)) })
 			}),
 			getTemplateClipText: () => undefined,
@@ -605,15 +606,15 @@ describe("properties sheet", () => {
 		});
 
 		it("drops X's typed text when the header's Undo lands, so leaving the field records nothing and Redo stays", () => {
-			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 			start({ coarse: true });
 			// A commit lands in the clip and, as a new history step, clears Redo
-			updateClipInDocument.mockImplementation((id: string, update: object) => {
+			transaction.update.mockImplementation((id: string, update: object) => {
 				clips[id] = { ...clips[id], ...update };
+				return true;
 			});
-			commitClipUpdate.mockImplementation(() => {
+			transaction.commit.mockImplementation(async () => {
 				history = { canUndo: true, canRedo: false };
-				events.emit(EditEvent.EditChanged, { source: "commitClipUpdate" });
+				events.emit(EditEvent.EditChanged, { source: "commit:setUpdatedClip" });
 			});
 			selectInClipMode();
 			tool("Position").click();
@@ -632,8 +633,8 @@ describe("properties sheet", () => {
 
 			xField().blur();
 			expect([
-				updateClipInDocument.mock.calls,
-				commitClipUpdate.mock.calls,
+				transaction.update.mock.calls,
+				transaction.commit.mock.calls,
 				xField().value,
 				headerButton("redo").getAttribute("aria-disabled")
 			]).toEqual([[], [], "480", "false"]);
@@ -1579,7 +1580,7 @@ describe("properties sheet", () => {
 			});
 			range.dispatchEvent(new Event("change"));
 
-			expect(commitTransaction).toHaveBeenCalledTimes(1);
+			expect(transaction.commit).toHaveBeenCalledTimes(1);
 			expect(updateClip).not.toHaveBeenCalled();
 		});
 
@@ -1596,7 +1597,7 @@ describe("properties sheet", () => {
 			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
 			radius.blur();
 
-			expect([radius.value, commitTransaction.mock.calls]).toEqual(["12", []]);
+			expect([radius.value, transaction.commit.mock.calls]).toEqual(["12", []]);
 		});
 
 		it("puts back an SVG corner radius being typed when an undo of another clip lands in the pane, committing nothing on blur", () => {
@@ -1611,7 +1612,7 @@ describe("properties sheet", () => {
 			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
 			radius.blur();
 
-			expect([clips["clip-1"].asset, radius.value, commitTransaction.mock.calls]).toEqual([
+			expect([clips["clip-1"].asset, radius.value, transaction.commit.mock.calls]).toEqual([
 				expect.objectContaining({ src: svg("#00ff00", 4) }),
 				"4",
 				[]
@@ -1897,7 +1898,6 @@ describe("properties sheet", () => {
 	});
 
 	it("with a mouse, keeps X's typed text through an undo and commits it on blur", () => {
-		globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 		start({ coarse: false, height: 900 });
 		selectInClipMode();
 		const x = root.querySelector<HTMLInputElement>(".ss-clip-toolbar.visible .ss-value-field__input")!;
@@ -1909,7 +1909,8 @@ describe("properties sheet", () => {
 		expect(x.value).toBe("120");
 
 		x.blur();
-		expect(updateClipInDocument).toHaveBeenCalledWith("clip-0", { offset: { x: 120 / 1920, y: 0 } });
+		expect(transaction.update).toHaveBeenCalledWith("clip-0", { offset: { x: 120 / 1920, y: 0 } });
+		expect(transaction.commit).toHaveBeenCalledTimes(1);
 	});
 
 	it("with a mouse, keeps the media bar in the canvas, its popups toggling as before", () => {

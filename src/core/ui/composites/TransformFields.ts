@@ -1,4 +1,4 @@
-import type { Edit } from "@core/edit-session";
+import type { Edit, Transaction } from "@core/edit-session";
 import type { ShotstackEdit } from "@core/shotstack-edit";
 import type { Clip, ResolvedClip } from "@schemas";
 
@@ -23,7 +23,7 @@ const whole = (value: number): string => String(Math.round(value));
 interface Session {
 	row: Row;
 	clipId: string;
-	initial: ResolvedClip;
+	transaction: Transaction;
 }
 
 /**
@@ -154,17 +154,13 @@ export class TransformFields {
 		return name ? `Merge field: {{ ${name} }}` : null;
 	}
 
-	/** Document values, not resolved ones, so "auto" timing and merge placeholders survive undo. */
-	private snapshot(clipId: string): ResolvedClip | null {
-		const doc = this.edit.getDocument()?.getClipById(clipId)?.clip;
-		return doc ? ({ ...structuredClone(doc), id: clipId } as ResolvedClip) : null;
+	private begin(row: Row): Session | null {
+		return this.clipId ? { row, clipId: this.clipId, transaction: this.edit.beginTransaction() } : null;
 	}
 
-	private apply(clipId: string, row: Row, value: number): void {
+	private apply({ clipId, transaction }: Session, row: Row, value: number): void {
 		const doc = this.edit.getDocument()?.getClipById(clipId)?.clip;
-		if (!doc) return;
-		this.edit.updateClipInDocument(clipId, row.write(doc, value, this.edit.size));
-		this.edit.resolveClip(clipId);
+		if (doc) transaction.update(clipId, row.write(doc, value, this.edit.size));
 	}
 
 	private endDrags(): void {
@@ -177,37 +173,30 @@ export class TransformFields {
 	}
 
 	private preview(row: Row, value: number): void {
-		if (!this.session) {
-			const { clipId } = this;
-			const initial = clipId ? this.snapshot(clipId) : null;
-			if (!clipId || !initial) return;
-			this.session = { row, clipId, initial };
-		}
-		this.apply(this.session.clipId, row, value);
+		this.session ??= this.begin(row);
+		if (this.session) this.apply(this.session, row, value);
 	}
 
 	private commit(row: Row, value: number): void {
 		// A second finger on another field ends the drag first, so each entry holds one change.
 		if (this.session && this.session.row !== row) this.session.row.field.endDrag();
-		const clipId = this.session?.clipId ?? this.clipId;
-		const initial = this.session?.initial ?? (clipId ? this.snapshot(clipId) : null);
+		const session = this.session ?? this.begin(row);
 		this.session = null;
-		if (!clipId || !initial) return;
+		if (!session) return;
 
-		this.apply(clipId, row, value);
-		const final = this.snapshot(clipId);
-		if (final && JSON.stringify(initial) !== JSON.stringify(final)) this.edit.commitClipUpdate(clipId, initial, final);
-		if (clipId === this.clipId) this.sync(row);
+		this.apply(session, row, value);
+		const sync = (): void => {
+			if (session.clipId === this.clipId && !this.session) this.sync(row);
+		};
+		// The edit can still refuse the value
+		session.transaction.commit().then(sync);
+		sync();
 	}
 
 	/** A drag that ends where it began leaves no trace: the clip goes back to exactly what it was. */
 	private rollback(): void {
 		const { session } = this;
 		this.session = null;
-		const at = session ? this.edit.getDocument()?.getClipById(session.clipId) : null;
-		if (!session || !at) return;
-
-		this.edit.getDocument()?.replaceClipProperties(at.trackIndex, at.clipIndex, session.initial);
-		this.edit.resolveClip(session.clipId);
+		session?.transaction.cancel();
 	}
 }

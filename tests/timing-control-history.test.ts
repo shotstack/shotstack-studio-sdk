@@ -81,5 +81,36 @@ describe("editing a timing field after an undo", () => {
 			await edit.undo();
 			expect(edit.getDocumentClip(0, 0)?.start).toBe(0);
 		});
+
+		it("shows a transform field's value again when a plugin refuses the one typed", async () => {
+			edit.use({
+				name: "acme-lock",
+				setup: context => context.unstable_onTransaction({ veto: ({ phase }) => (phase === "commit" ? "Locked" : undefined) })
+			});
+			const x = container.querySelector(".ss-value-field__input") as HTMLInputElement;
+			const shown = x.value;
+			x.focus();
+			x.value = "100";
+			x.blur();
+			await settle();
+
+			expect([edit.getDocumentClip(0, 0)?.offset, x.value]).toEqual([undefined, shown]);
+		});
+
+		it("shows a transform field's value again when a drag on the canvas is refused as it settles", async () => {
+			edit.use({
+				name: "acme-lock",
+				setup: context => context.unstable_onTransaction({ veto: ({ phase }) => (phase === "commit" ? "Locked" : undefined) })
+			});
+			const x = container.querySelector(".ss-value-field__input") as HTMLInputElement;
+			const shown = x.value;
+			const transaction = edit.beginTransaction();
+			transaction.update(edit.getClipId(0, 0)!, { offset: { x: 0.1 } });
+			toolbar.show(0, 0);
+			const previewed = x.value;
+			await transaction.commit();
+
+			expect([previewed, x.value]).toEqual(["192", shown]);
+		});
 	});
 });
