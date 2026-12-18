@@ -74,9 +74,23 @@ const cornersOf = ({ width, height }: Size): Vector[] => [
 	{ x: 0, y: height }
 ];
 
+function visual(player: Player | null): Player | null {
+	const type = player?.clipConfiguration.asset.type;
+	return type === "audio" || type === "text-to-speech" ? null : player;
+}
+
+function follow(target: pixi.Container, source: pixi.Container): void {
+	target.position.copyFrom(source.position);
+	target.scale.copyFrom(source.scale);
+	target.rotation = source.rotation; // eslint-disable-line no-param-reassign -- moving the target is the point
+	target.pivot.copyFrom(source.pivot);
+}
+
 export class SelectionHandles implements CanvasOverlayRegistration {
 	private container: pixi.Container;
 	private outline: pixi.Graphics;
+	private others: pixi.Container;
+	private readonly otherOutlines: pixi.Graphics[] = [];
 	private handles: Map<CornerName, pixi.Graphics>;
 	private edgeHandles: Map<EdgeDirection, pixi.Graphics>;
 	private app: pixi.Application | null = null;
@@ -140,6 +154,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.container.sortableChildren = true;
 
 		this.outline = new pixi.Graphics();
+		this.others = new pixi.Container();
 		this.handles = new Map();
 		this.edgeHandles = new Map();
 
@@ -218,6 +233,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		}
 
 		parent.addChild(this.focusContainer);
+		parent.addChild(this.others);
 		parent.addChild(this.container);
 		parent.addChild(this.dimensionContainer);
 
@@ -247,6 +263,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	}
 
 	draw(): void {
+		this.drawOthers();
 		if (!this.selectedPlayer || !this.selectedPlayer.isActive() || this.edit.isInExportMode()) {
 			this.container.visible = false;
 			this.focusContainer.visible = false;
@@ -284,6 +301,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		}
 
 		this.outline.destroy();
+		this.others.destroy({ children: true });
 		for (const handle of this.handles.values()) {
 			handle.destroy();
 		}
@@ -301,9 +319,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	// ─── Selection Event Handlers ────────────────────────────────────────────────
 
 	private getVisualPlayer(trackIndex: number, clipIndex: number): Player | null {
-		const player = this.edit.getPlayerClip(trackIndex, clipIndex);
-		const type = player?.clipConfiguration.asset.type;
-		return type === "audio" || type === "text-to-speech" ? null : player;
+		return visual(this.edit.getPlayerClip(trackIndex, clipIndex));
 	}
 
 	private onClipSelected({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
@@ -341,12 +357,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	// ─── Focus Glow Rendering ───────────────────────────────────────────────────
 
 	private syncFocusToPlayer(): void {
-		if (!this.focusedPlayer) return;
-		const playerContainer = this.focusedPlayer.getContainer();
-		this.focusContainer.position.copyFrom(playerContainer.position);
-		this.focusContainer.scale.copyFrom(playerContainer.scale);
-		this.focusContainer.rotation = playerContainer.rotation;
-		this.focusContainer.pivot.copyFrom(playerContainer.pivot);
+		if (this.focusedPlayer) follow(this.focusContainer, this.focusedPlayer.getContainer());
 	}
 
 	private drawFocusGlow(): void {
@@ -370,15 +381,31 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	// ─── Rendering ───────────────────────────────────────────────────────────────
 
 	private syncToPlayer(): void {
-		if (!this.selectedPlayer) return;
+		if (this.selectedPlayer) follow(this.container, this.selectedPlayer.getContainer());
+	}
 
-		const playerContainer = this.selectedPlayer.getContainer();
-
-		// Match player's transform
-		this.container.position.copyFrom(playerContainer.position);
-		this.container.scale.copyFrom(playerContainer.scale);
-		this.container.rotation = playerContainer.rotation;
-		this.container.pivot.copyFrom(playerContainer.pivot);
+	/** The selected clips other than the one with handles: a plugin can select several. */
+	private drawOthers(): void {
+		const ids = this.edit.isInExportMode() ? [] : this.edit.editorState.get().selection.slice(0, -1);
+		const players = ids.flatMap(clipId => {
+			const player = visual(this.edit.getPlayerByClipId(clipId));
+			return player?.isActive() ? [player] : [];
+		});
+		while (this.otherOutlines.length < players.length) this.otherOutlines.push(this.others.addChild(new pixi.Graphics()));
+		this.others.visible = players.length > 0;
+		for (const [i, outline] of this.otherOutlines.entries()) {
+			const player = players[i];
+			outline.visible = Boolean(player);
+			if (player) {
+				const { width, height } = player.getSize();
+				follow(outline, player.getContainer());
+				const uiScale = player.getScale() * this.edit.getCanvasZoom();
+				outline
+					.clear()
+					.rect(0, 0, width, height)
+					.stroke({ width: SELECTION_CONSTANTS.OUTLINE_WIDTH / uiScale, color: SELECTION_CONSTANTS.DEFAULT_COLOR });
+			}
+		}
 	}
 
 	private drawOutline(): void {

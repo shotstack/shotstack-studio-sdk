@@ -30,7 +30,8 @@ export interface SelectedClipInfo {
 // ─── SelectionManager ─────────────────────────────────────────────────────────
 
 export class SelectionManager {
-	private selectedClip: Player | null = null;
+	/** The clip selected last leads: the toolbars and handles show it. */
+	private selected: Player[] = [];
 	private copiedClip: CopiedClip | null = null;
 
 	constructor(private readonly edit: Edit) {}
@@ -42,16 +43,23 @@ export class SelectionManager {
 	 */
 	selectClip(trackIndex: number, clipIndex: number): void {
 		const player = this.edit.getPlayerClip(trackIndex, clipIndex);
-		if (player) {
-			this.select(player);
-			const clip = this.edit.getDocumentClip(trackIndex, clipIndex);
-			if (clip) {
-				this.edit.getInternalEvents().emit(EditEvent.ClipSelected, {
-					clip: stripInternalProperties(clip),
-					trackIndex,
-					clipIndex
-				});
-			}
+		if (player) this.selectPlayers([player]);
+	}
+
+	selectPlayers(players: Player[]): void {
+		const last = players[players.length - 1];
+		const indices = last && this.findClipIndices(last);
+		if (!indices) {
+			this.clearSelection();
+			return;
+		}
+		this.select(players);
+		const clip = this.edit.getDocumentClip(indices.trackIndex, indices.clipIndex);
+		if (clip) {
+			this.edit.getInternalEvents().emit(EditEvent.ClipSelected, {
+				clip: stripInternalProperties(clip),
+				...indices
+			});
 		}
 	}
 
@@ -69,7 +77,7 @@ export class SelectionManager {
 	 * Clear the current selection.
 	 */
 	clearSelection(): void {
-		this.select(null);
+		this.select([]);
 		this.edit.getInternalEvents().emit(EditEvent.SelectionCleared);
 	}
 
@@ -77,49 +85,43 @@ export class SelectionManager {
 	 * Check if a specific clip is selected by indices.
 	 */
 	isClipSelected(trackIndex: number, clipIndex: number): boolean {
-		if (!this.selectedClip) return false;
-
-		const selectedTrackIndex = this.selectedClip.layer - 1;
-		const tracks = this.edit.getTracks();
-		const track = tracks[selectedTrackIndex];
-		if (!track) return false;
-
-		const selectedClipIndex = track.indexOf(this.selectedClip);
-		return trackIndex === selectedTrackIndex && clipIndex === selectedClipIndex;
+		const player = this.edit.getTracks()[trackIndex]?.[clipIndex];
+		return Boolean(player) && this.selected.includes(player);
 	}
 
 	/**
 	 * Get information about the selected clip.
 	 */
 	getSelectedClipInfo(): SelectedClipInfo | null {
-		if (!this.selectedClip) return null;
+		const player = this.getSelectedClip();
+		if (!player) return null;
 
-		const trackIndex = this.selectedClip.layer - 1;
+		const trackIndex = player.layer - 1;
 		const tracks = this.edit.getTracks();
 		const track = tracks[trackIndex];
 		if (!track) return null; // Track was deleted
 
-		const clipIndex = track.indexOf(this.selectedClip);
-		return { trackIndex, clipIndex, player: this.selectedClip };
+		const clipIndex = track.indexOf(player);
+		return { trackIndex, clipIndex, player };
 	}
 
 	/**
 	 * Get the selected player (for internal use).
 	 */
 	getSelectedClip(): Player | null {
-		return this.selectedClip;
+		return this.selected[this.selected.length - 1] ?? null;
 	}
 
 	/**
 	 * Set the selected player directly (for internal use by commands).
 	 */
 	setSelectedClip(clip: Player | null): void {
-		this.select(clip);
+		this.select(clip ? [clip] : []);
 	}
 
-	private select(player: Player | null): void {
-		this.selectedClip = player;
-		this.edit.editorState.set({ selection: player?.clipId ? [player.clipId] : [] });
+	private select(players: Player[]): void {
+		this.selected = players;
+		this.edit.editorState.set({ selection: players.flatMap(player => player.clipId ?? []) });
 	}
 
 	// ─── Clipboard ────────────────────────────────────────────────────────────
