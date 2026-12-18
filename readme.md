@@ -492,6 +492,8 @@ edit.removePlugin("acme-stills");
 
 `use()` returns what `setup` returns. You can install a plugin before or after creating the `UIController`.
 
+The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin. Listen with `on`, not `edit.events`, for the same reason.
+
 Removing a plugin, or disposing the edit, takes away its buttons and listeners. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time.
 
 - Names are unique per edit. `use()` throws if the name is already installed.
