@@ -72,6 +72,7 @@ describe("transactions", () => {
 			{
 				phase: "commit",
 				output: null,
+				fonts: null,
 				clips: [
 					{
 						id: ids[0],
@@ -189,6 +190,140 @@ describe("transactions", () => {
 
 		await edit.updateClip(0, 0, { opacity: 0.5 });
 		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual(image("https://example.com/a.jpg"));
+	});
+
+	describe("for writes that undo leaves alone", () => {
+		const brand = { src: "https://example.com/brand.ttf" };
+		const other = { src: "https://example.com/other.ttf" };
+		const fontsOf = () => edit.getEdit().timeline.fonts;
+
+		it("shows plugins each font change, keeps it out of history, and sends edit:changed as before", async () => {
+			const fonts: TransactionChange["fonts"][] = [];
+			edit.use(
+				watching("fonts", {
+					veto: change => {
+						fonts.push(change.fonts);
+					}
+				})
+			);
+			const changed = jest.fn();
+			edit.events.on("edit:changed", changed);
+
+			await edit.addFont(brand.src);
+			await edit.setFonts([brand, other]);
+
+			expect(fonts).toEqual([
+				{ before: [], after: [brand] },
+				{ before: [brand], after: [brand, other] }
+			]);
+			expect(changed.mock.calls.map(([{ source }]) => source)).toEqual(["addFont", "setFonts"]);
+			expect(edit.canUndo).toBe(false);
+		});
+
+		it("adds a font from the built-in Google list at once, before the picker's next write, where plugins see it", async () => {
+			const google = { src: "https://fonts.gstatic.com/s/roboto/v1/picked.ttf" };
+			const fonts: TransactionChange["fonts"][] = [];
+			edit.use(
+				watching("fonts", {
+					veto: change => {
+						fonts.push(change.fonts);
+					}
+				})
+			);
+
+			const added = edit.addGoogleFont(google.src);
+
+			expect(fontsOf()).toEqual([google]);
+			await added;
+			expect([fonts, edit.canUndo]).toEqual([[{ before: [], after: [google] }], false]);
+		});
+
+		it("leaves the fonts exactly as they were when a plugin refuses", async () => {
+			edit.use(watching("fixed", { veto: change => (change.fonts ? "fonts are fixed" : undefined) }));
+			const changed = jest.fn();
+			edit.events.on("edit:changed", changed);
+
+			await edit.addFont(brand.src);
+
+			expect([fontsOf(), changed.mock.calls.length]).toEqual([undefined, 0]);
+		});
+
+		it("prunes fonts nothing uses, outside history, where plugins see it", async () => {
+			const google = { src: "https://fonts.gstatic.com/s/roboto/v1/unused.ttf" };
+			await edit.setFonts([google, brand]);
+			const fonts: TransactionChange["fonts"][] = [];
+			edit.use(
+				watching("fonts", {
+					veto: change => {
+						fonts.push(change.fonts);
+					}
+				})
+			);
+
+			await edit.pruneUnusedFonts();
+
+			expect([fontsOf(), fonts, edit.canUndo]).toEqual([[brand], [{ before: [google, brand], after: [brand] }], false]);
+		});
+
+		it("keeps the fonts a refused command pruned on the way", async () => {
+			const google = { src: "https://fonts.gstatic.com/s/roboto/v1/unused.ttf" };
+			await edit.setFonts([google]);
+			edit.use(watching("locked", { veto: change => (change.clips.some(({ after }) => !after) ? "clips are locked" : undefined) }));
+
+			await expect(edit.deleteClip(0, 0)).resolves.toEqual({ status: "noop", message: 'Refused by plugin "locked": clips are locked' });
+			expect([edit.getEdit().timeline.tracks[0].clips.length, fontsOf()]).toEqual([2, [google]]);
+		});
+
+		it("pairs each luma with its content on load, outside history, where plugins see it", async () => {
+			const paired = new Edit({
+				timeline: {
+					tracks: [
+						{
+							clips: [
+								{ asset: image("https://example.com/c.jpg"), start: 0, length: 2 },
+								{ asset: { type: "luma", src: "https://example.com/mask.jpg" }, start: 0.5, length: 1 }
+							]
+						}
+					]
+				},
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			const timings: unknown[] = [];
+			paired.use(
+				watching("timings", {
+					veto: change => {
+						timings.push(change.clips.map(({ before, after }) => [before?.clip.start, after?.clip.start, after?.clip.length]));
+					}
+				})
+			);
+
+			await paired.load();
+
+			expect(timings).toEqual([[[0.5, 0, 2]]]);
+			expect(paired.getEdit().timeline.tracks[0].clips[1]).toMatchObject({ start: 0, length: 2 });
+			expect(paired.canUndo).toBe(false);
+		});
+
+		it("leaves a luma where the edit put it when a plugin refuses the pairing", async () => {
+			const paired = new Edit({
+				timeline: {
+					tracks: [
+						{
+							clips: [
+								{ asset: image("https://example.com/c.jpg"), start: 0, length: 2 },
+								{ asset: { type: "luma", src: "https://example.com/mask.jpg" }, start: 0.5, length: 1 }
+							]
+						}
+					]
+				},
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			paired.use(watching("fixed", { veto: () => "timing is fixed" }));
+
+			await paired.load();
+
+			expect(paired.getEdit().timeline.tracks[0].clips[1]).toMatchObject({ start: 0.5, length: 1 });
+		});
 	});
 
 	describe("for a gesture", () => {

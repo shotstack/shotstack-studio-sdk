@@ -71,6 +71,8 @@ import * as pixi from "pixi.js";
 import { z } from "zod";
 
 import { CommandQueue } from "./commands/command-queue";
+import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
+import { SetFontsCommand } from "./commands/set-fonts-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { EditDocument } from "./edit-document";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
@@ -355,7 +357,7 @@ export class Edit {
 		await this.timingManager.resolveAllTiming();
 
 		// 9.5 Pair each luma with its content once lengths are measured, since the luma copies its content's timing
-		this.normalizeLumaAttachments();
+		await this.normalizeLumaAttachments();
 		this.resolve();
 
 		// 10. Update total duration
@@ -1473,9 +1475,15 @@ export class Edit {
 	 */
 	public async addFont(src: string): Promise<void> {
 		await this.preflightAssetUrls([src]);
-		await this.commandQueue.enqueue(() => {
-			this.document.addFont(src);
-			this.emitEditChanged("addFont");
+		await this.addGoogleFont(src);
+	}
+
+	/** @internal URLs from the built-in Google fonts list need no check, so the font lands before the picker's next write. */
+	public addGoogleFont(src: string): Promise<void> {
+		return this.commandQueue.enqueue(async () => {
+			const fonts = this.document.getFonts();
+			if (fonts.some(font => font.src === src)) this.emitEditChanged("addFont");
+			else await this.writeFonts([...fonts, { src }], "addFont");
 		});
 	}
 
@@ -1484,10 +1492,13 @@ export class Edit {
 	 */
 	public async setFonts(fonts: Array<{ src: string }>): Promise<void> {
 		await this.preflightAssetUrls(fonts.map(f => f.src));
-		await this.commandQueue.enqueue(() => {
-			this.document.setFonts(fonts);
-			this.emitEditChanged("setFonts");
-		});
+		await this.commandQueue.enqueue(() => this.writeFonts(fonts, "setFonts"));
+	}
+
+	/** A font on its own changes nothing on screen, so it gets no undo step. */
+	private async writeFonts(fonts: Array<{ src: string }>, source: string): Promise<void> {
+		const result = await this.runCommand(new SetFontsCommand(fonts), { history: false });
+		if (result.status === "success") this.emitEditChanged(source);
 	}
 
 	/**
@@ -1794,7 +1805,9 @@ export class Edit {
 							return [new SetUpdatedClipCommand(was.clip as ResolvedClip, final as ResolvedClip, { trackIndex, clipIndex })];
 						});
 						if (steps.length === 0) return CommandNoop("Nothing changed");
-						const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), states);
+						const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), {
+							applied: states
+						});
 						if (result.status !== "success") snappedBack();
 						return result;
 					})
@@ -1818,8 +1831,12 @@ export class Edit {
 	 * transactions, its events wait for the commit. Otherwise they go out as the command emits them, which
 	 * callers that don't await rely on.
 	 * `applied` holds the clips' states before a transaction whose updates are already in the document.
+	 * Without `history`, undo leaves the change alone and the caller sends any edit:changed.
 	 */
-	private async runCommand(command: EditCommand, applied?: ReadonlyMap<string, ClipState>): Promise<CommandResult> {
+	private async runCommand(
+		command: EditCommand,
+		{ applied, history = true }: { applied?: ReadonlyMap<string, ClipState>; history?: boolean } = {}
+	): Promise<CommandResult> {
 		const hooks = this.plugins.transactionHooks.items();
 		let before: EditState | null = null;
 		if (hooks.length > 0) {
@@ -1840,17 +1857,17 @@ export class Edit {
 			applied?.forEach((_, clipId) => this.assertClip(clipId));
 			if (before && events) refusal = await this.holdingEvents(events, () => this.runHooks(hooks, before, appended));
 		} catch (error) {
-			await this.rollBack(command, appended);
+			await this.rollBack(command, appended, before);
 			throw error;
 		}
 		if (refusal) {
-			await this.rollBack(command, appended);
+			await this.rollBack(command, appended, before);
 			return CommandNoop(refusal);
 		}
 
-		this.pushCommandToHistory(appended.length > 0 ? new CompositeCommand([command, ...appended]) : command);
+		if (history) this.pushCommandToHistory(appended.length > 0 ? new CompositeCommand([command, ...appended]) : command);
 		events?.forEach(emit => emit());
-		this.emitEditChanged(applied ? `commit:${command.name}` : command.name);
+		if (history) this.emitEditChanged(applied ? `commit:${command.name}` : command.name);
 		return result;
 	}
 
@@ -1912,12 +1929,14 @@ export class Edit {
 		throw new Error(`The edit would fail the schema at ${path}${cause}: ${issue.message}`);
 	}
 
-	private async rollBack(command: EditCommand, appended: readonly EditCommand[]): Promise<void> {
+	private async rollBack(command: EditCommand, appended: readonly EditCommand[], before: EditState | null): Promise<void> {
 		await this.holdingEvents([], async () => {
 			const context = this.createCommandContext();
 			for (const step of [...appended].reverse()) await step.undo?.(context);
 			await command.undo?.(context);
 		});
+		// Disposing a clip prunes fonts outside the command's own undo
+		if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
 	}
 
 	private inHook<T>(run: () => T): T {
@@ -2433,35 +2452,26 @@ export class Edit {
 		this.cleanupUnusedFonts();
 	}
 
-	/**
-	 * Remove fonts from timeline.fonts that are no longer referenced by any clip.
-	 */
-	private cleanupUnusedFonts(): void {
-		if (!this.document) return;
-
-		const fonts = this.document.getFonts();
-		if (fonts.length === 0) return;
-
-		// Collect all font filenames currently used by RichText clips
-		const usedFilenames = new Set<string>();
+	/** Google fonts no rich-text clip uses. Custom fonts stay for the template's sake. */
+	private unusedFonts(): Set<string> {
+		const used = new Set<string>();
 		for (const clip of this.clips) {
 			const { asset } = clip.clipConfiguration;
 			if (asset && (asset.type === "rich-text" || asset.type === "rich-caption") && asset.font?.family) {
-				usedFilenames.add(asset.font.family);
+				used.add(asset.font.family);
 			}
 		}
+		const unused = this.document.getFonts().filter(font => {
+			const filename = font.src.includes("fonts.gstatic.com") ? this.extractFilenameFromUrl(font.src) : null;
+			return filename && !used.has(filename);
+		});
+		return new Set(unused.map(font => font.src));
+	}
 
-		// Check each font URL and remove if its filename is not used
-		// Only prune Google fonts - preserve custom fonts for template integrity
-		for (const font of fonts) {
-			const isGoogleFont = font.src.includes("fonts.gstatic.com");
-			if (isGoogleFont) {
-				const filename = this.extractFilenameFromUrl(font.src);
-				if (filename && !usedFilenames.has(filename)) {
-					this.document.removeFont(font.src);
-				}
-			}
-		}
+	/** Part of whatever disposed the clips, so a command's plugins see it in that command's change. */
+	private cleanupUnusedFonts(): void {
+		if (!this.document) return;
+		this.unusedFonts().forEach(src => this.document.removeFont(src));
 	}
 
 	/**
@@ -3010,9 +3020,13 @@ export class Edit {
 		return null;
 	}
 
-	/** @internal */
-	public pruneUnusedFonts(): void {
-		this.cleanupUnusedFonts();
+	/** @internal Outside history: undoing it alone would bring back a font nothing uses. */
+	public pruneUnusedFonts(): Promise<CommandResult> {
+		return this.commandQueue.enqueue(async () => {
+			const unused = this.unusedFonts();
+			if (unused.size === 0) return CommandNoop("No unused fonts");
+			return this.runCommand(new SetFontsCommand(this.document.getFonts().filter(font => !unused.has(font.src))), { history: false });
+		});
 	}
 
 	public setTimelineBackground(color: string): Promise<CommandResult> {
@@ -3172,8 +3186,8 @@ export class Edit {
 	 * Normalize luma attachments after loading.
 	 * @internal
 	 */
-	public normalizeLumaAttachments(): void {
-		let needsResolve = false;
+	public async normalizeLumaAttachments(): Promise<void> {
+		const timings: LumaTiming[] = [];
 
 		for (let trackIdx = 0; trackIdx < this.tracks.length; trackIdx += 1) {
 			const track = this.tracks[trackIdx];
@@ -3188,20 +3202,15 @@ export class Edit {
 							this.lumaContentRelations.set(player.clipId, contentPlayer.clipId);
 						}
 
-						const lumaIdx = track.indexOf(player);
-						this.document.updateClip(trackIdx, lumaIdx, {
-							start: contentPlayer.getStart(),
-							length: contentPlayer.getLength()
-						});
-						needsResolve = true;
+						const { clipId } = player;
+						if (clipId) timings.push({ clipId, updates: { start: contentPlayer.getStart(), length: contentPlayer.getLength() } });
 					}
 				}
 			}
 		}
 
-		// Single resolve at end → Reconciler syncs all players
-		if (needsResolve) {
-			this.resolve();
+		if (timings.length > 0) {
+			await this.commandQueue.enqueue(() => this.runCommand(new PairLumasCommand(timings), { history: false }));
 		}
 	}
 

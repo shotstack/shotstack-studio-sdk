@@ -247,7 +247,6 @@ describe("properties sheet", () => {
 			getClip: () => null,
 			getDocument: () => ({
 				getFonts: () => [],
-				addFont: jest.fn(),
 				getClipBinding: () => null,
 				removeClipBinding: jest.fn(),
 				getTrackCount: () => 2,
@@ -268,6 +267,7 @@ describe("properties sheet", () => {
 			beginTransaction,
 			isPlaying: false,
 			getFontMetadata: () => new Map(),
+			addGoogleFont: jest.fn(),
 			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,

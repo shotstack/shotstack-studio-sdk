@@ -1128,11 +1128,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private selectFont(font: FontInfo): void {
-		// Add font URL to timeline.fonts via document layer (persists properly)
-		const document = this.edit.getDocument();
-		if (document) {
-			document.addFont(font.url);
-		}
+		this.edit.addGoogleFont(font.url);
 
 		// Set the filename (hash) as the font family - this is what the backend expects
 		this.fontPickerFamily = font.filename;

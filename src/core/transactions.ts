@@ -1,4 +1,4 @@
-import type { Clip, Output } from "@schemas";
+import type { Clip, Font, Output } from "@schemas";
 
 import type { EditDocument } from "./edit-document";
 import { stripInternalProperties } from "./shared/clip-utils";
@@ -13,6 +13,7 @@ export interface TransactionChange {
 	readonly phase: "preview" | "commit";
 	readonly clips: readonly ClipChange[];
 	readonly output: { readonly before: Output; readonly after: Output } | null;
+	readonly fonts: { readonly before: readonly Font[]; readonly after: readonly Font[] } | null;
 }
 
 export interface ClipUpdate {
@@ -40,9 +41,11 @@ export interface InstalledHooks {
 export interface EditState {
 	readonly clips: ReadonlyMap<string, ClipState>;
 	readonly output: Output;
+	/** As stored: undefined when the edit has no `fonts`. */
+	readonly fonts: readonly Font[] | undefined;
 }
 
-/** @internal Copies of the clips, all of them or only those in `ids`, and the output. */
+/** @internal Copies of the clips, all of them or only those in `ids`, the output and the fonts. */
 export function readState(document: EditDocument, ids?: ReadonlySet<string>): EditState {
 	const clips = new Map<string, ClipState>();
 	document.getTracks().forEach((track, index) => {
@@ -50,7 +53,7 @@ export function readState(document: EditDocument, ids?: ReadonlySet<string>): Ed
 			if (clip.id && (!ids || ids.has(clip.id))) clips.set(clip.id, { track: index, clip: stripInternalProperties(clip) });
 		}
 	});
-	return { clips, output: structuredClone(document.getOutput()) };
+	return { clips, output: structuredClone(document.getOutput()), fonts: structuredClone(document.getTimeline().fonts) };
 }
 
 /** @internal */
@@ -64,7 +67,12 @@ export function changeSince(before: EditState, after: EditState, phase: Transact
 		const now = after.clips.get(id) ?? null;
 		return was && now && was.track === now.track && same(was.clip, now.clip) ? [] : [{ id, before: was, after: now }];
 	});
-	return { phase, clips, output: same(before.output, after.output) ? null : { before: before.output, after: after.output } };
+	return {
+		phase,
+		clips,
+		output: same(before.output, after.output) ? null : { before: before.output, after: after.output },
+		fonts: same(before.fonts ?? [], after.fonts ?? []) ? null : { before: before.fonts ?? [], after: after.fonts ?? [] }
+	};
 }
 
 function call<T>(plugin: string, hook: string, run: () => T): T {
