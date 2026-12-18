@@ -1,0 +1,84 @@
+import type { Edit } from "@core/edit-session";
+import { InternalEvent } from "@core/events/edit-events";
+import { sec } from "@core/timing/types";
+
+import type { KeyBinding } from "./actions";
+
+type Place = "start" | "end" | "clipStart" | "clipEnd";
+
+const FRAME = 1 / 60;
+
+/** @internal Our actions, keys and gestures, under any a plugin adds. */
+export function addEditActions(edit: Edit): void {
+	const { actions } = edit;
+	const add = actions.add.bind(actions);
+	const selected = () => edit.getSelectedClipInfo();
+	const needsClip = () => (selected() ? undefined : "No clip is selected");
+
+	add("playback.toggle", { run: () => (edit.isPlaying ? edit.pause() : edit.play()) });
+	add("playback.play", { run: () => edit.play() });
+	add("playback.pause", { run: () => edit.pause() });
+	add("playback.stop", { run: () => edit.stop() });
+	add<number>("playhead.step", { run: seconds => edit.seek(sec(edit.playbackTime + seconds)) });
+	add<Place>("playhead.goTo", {
+		can: place => (place === "clipStart" || place === "clipEnd" ? needsClip() : undefined),
+		run: place => {
+			const clip = selected()?.player;
+			const time = { start: 0, end: edit.totalDuration, clipStart: clip?.getStart() ?? 0, clipEnd: clip?.getEnd() ?? 0 }[place];
+			return edit.seek(sec(time));
+		}
+	});
+	add<{ x: number; y: number }>("clip.nudge", { can: needsClip, run: ({ x, y }) => edit.moveSelectedClip(x, y) });
+	add("clip.delete", {
+		can: needsClip,
+		run: () => {
+			const clip = selected();
+			return clip && edit.deleteClip(clip.trackIndex, clip.clipIndex);
+		}
+	});
+	add("clip.copy", {
+		// Text selected anywhere on the page is the browser's to copy
+		can: () => (window.getSelection()?.isCollapsed === false ? "Text is selected" : needsClip()),
+		run: () => {
+			const clip = selected();
+			if (clip) edit.copyClip(clip.trackIndex, clip.clipIndex);
+		}
+	});
+	add("edit.undo", { run: () => edit.undo() });
+	add("edit.redo", { run: () => edit.redo() });
+	add<{ clipId: string }>("clip.open", {
+		run: ({ clipId }) => {
+			const player = edit.getPlayerByClipId(clipId);
+			if (player) edit.getInternalEvents().emit(InternalEvent.CanvasClipDoubleClicked, { player });
+		}
+	});
+
+	const bind = (key: string, ...bindings: KeyBinding[]) => actions.bindKey("", key, bindings);
+	const shared = (action: string, payload?: unknown): KeyBinding => ({ action, payload, preventDefault: false });
+	bind("Space", { action: "playback.toggle" });
+	for (const [key, x, y, step, bigStep] of [
+		["ArrowLeft", -1, 0, -0.05, -0.5],
+		["ArrowRight", 1, 0, 0.05, 0.5],
+		["ArrowUp", 0, -1, null, null],
+		["ArrowDown", 0, 1, null, null]
+	] as const) {
+		bind(key, { action: "clip.nudge", payload: { x, y } }, ...(step ? [shared("playhead.step", step)] : []));
+		bind(`Shift+${key}`, { action: "clip.nudge", payload: { x: x * 10, y: y * 10 } }, ...(bigStep ? [shared("playhead.step", bigStep)] : []));
+	}
+	bind("KeyJ", shared("playback.stop"));
+	bind("KeyK", shared("playback.pause"));
+	bind("KeyL", shared("playback.play"));
+	bind("Comma", shared("playhead.step", -FRAME));
+	bind("Period", shared("playhead.step", FRAME));
+	bind("Home", { action: "playhead.goTo", payload: "start" });
+	bind("Shift+Home", { action: "playhead.goTo", payload: "clipStart" }, { action: "playhead.goTo", payload: "start" });
+	bind("End", { action: "playhead.goTo", payload: "end" });
+	bind("Shift+End", { action: "playhead.goTo", payload: "clipEnd" }, { action: "playhead.goTo", payload: "end" });
+	bind("Mod+KeyZ", { action: "edit.undo" });
+	bind("Mod+Shift+KeyZ", { action: "edit.redo" });
+	bind("Delete", { action: "clip.delete" });
+	bind("Backspace", { action: "clip.delete" });
+	bind("Mod+KeyC", { action: "clip.copy" });
+	bind("Mod+KeyV", { action: "clip.paste" });
+	actions.bindGesture("", "doubleTap", "clip.open");
+}

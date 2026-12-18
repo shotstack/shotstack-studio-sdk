@@ -549,6 +549,20 @@ const skip: StudioPlugin = {
 - A plugin that binds a key or gesture replaces what it did until the plugin is removed. `bindKey(key)` with no bindings, or `bindGesture(gesture)` with no action, makes it do nothing.
 - `doubleTap` runs its action with `{ clipId }`.
 
+Our own actions sit under anything a plugin binds, so a plugin can rebind their keys or wrap them:
+
+| Action | Payload | Keys |
+| --- | --- | --- |
+| `playback.toggle`, `playback.play`, `playback.pause`, `playback.stop` | | Space, L, K, J |
+| `playhead.step` | seconds | ArrowLeft and ArrowRight with no clip selected, further with Shift; Comma and Period by a frame |
+| `playhead.goTo` | `"start"`, `"end"`, `"clipStart"` or `"clipEnd"` | Home and End, the selected clip's with Shift |
+| `clip.nudge` | `{ x, y }` in pixels | the arrows on a selected clip, 10 px with Shift |
+| `clip.delete`, `clip.copy`, `clip.paste` | | Delete or Backspace, Mod+C, Mod+V |
+| `edit.undo`, `edit.redo` | | Mod+Z, Mod+Shift+Z |
+| `clip.open` | `{ clipId }` | double tap |
+
+`clip.paste` exists while `Controls` is loaded.
+
 ## API Reference
 
 For schema-level details and type definitions, see the [Shotstack API Reference](https://shotstack.io/docs/api/#tocs_edit).

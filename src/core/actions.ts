@@ -127,10 +127,9 @@ export class Actions {
 		return false;
 	}
 
-	/** False when nothing is bound or the bound action refuses, which leaves the gesture to its default. */
-	gesture(gesture: Gesture, payload: unknown): boolean {
-		const bound = topOf(this.gestures.get(gesture));
-		return bound !== undefined && (bound.value === undefined || this.tryRun(bound.value, payload));
+	gesture(gesture: Gesture, payload: unknown): void {
+		const action = topOf(this.gestures.get(gesture))?.value;
+		if (action !== undefined) this.tryRun(action, payload);
 	}
 
 	private resolve(name: string): Action<unknown> | undefined {
