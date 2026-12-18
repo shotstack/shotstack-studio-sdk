@@ -1,117 +1,158 @@
 /**
- * @jest-environment jsdom
+ * @jest-environment node
  */
 
-import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
-import { EventEmitter } from "@core/events/event-emitter";
-import { SelectionHandles } from "@core/ui/selection-handles";
 
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
+import selectOnEdit from "./helpers/selection-handles-edit";
 
-// jsdom has no structuredClone, which the drag code uses.
-if (typeof structuredClone === "undefined") {
-	global.structuredClone = (value: unknown) => JSON.parse(JSON.stringify(value));
-}
-
-const initial = { id: "clip-1", offset: { x: 0.1, y: 0.2 }, width: 400, height: 300, transform: { rotate: { angle: 10 } } };
-const resized = { width: 500, height: 350, offset: { x: 0.3, y: 0.4 } };
-
-// Each interaction, the flag that marks it, and what it writes to the document as it moves.
-const INTERACTIONS: Array<[string, Record<string, unknown>, Record<string, unknown>, string[]]> = [
-	["a drag", { isDragging: true }, { offset: { x: 0.4, y: 0.5 } }, ["offset"]],
-	["a corner resize", { scaleDirection: "bottomRight" }, resized, ["width", "height", "offset"]],
-	["an edge resize", { edgeDragDirection: "left" }, resized, ["width", "height", "offset"]],
-	["a rotation", { isRotating: true }, { transform: { rotate: { angle: 30 } } }, ["transform"]]
+// Where the finger lands in the clip's own pixels, the flag that marks the interaction it starts, and where the finger then moves.
+const INTERACTIONS: Array<[string, [number, number], string, [number, number]]> = [
+	["a drag", [200, 150], "isDragging", [300, 250]],
+	["a corner resize", [2, 2], "scaleDirection", [40, 40]],
+	["an edge resize", [2, 150], "edgeDragDirection", [40, 150]],
+	["a rotation", [-24, -24], "isRotating", [60, -60]]
 ];
 
+let harness: Awaited<ReturnType<typeof selectOnEdit>>;
+
+afterEach(() => harness.dispose());
+
+const flag = (name: string): unknown => (harness.handles as unknown as Record<string, unknown>)[name];
+const secondFinger = (): void => harness.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, { claim: () => {} });
+
 describe("SelectionHandles when a second pointer lands", () => {
-	let internal: EventEmitter;
-	let edit: { [name: string]: jest.Mock };
-	let handles: SelectionHandles;
-	let state: Record<string, unknown>;
-	let disposed = false;
+	it("commits a drag when the pointer lifts, if nothing interrupts it, as one undo", async () => {
+		harness = await selectOnEdit();
+		const before = harness.edit.getEdit();
+		const entries = harness.history();
 
-	beforeEach(() => {
-		disposed = false;
-		internal = new EventEmitter();
-		edit = {
-			updateClipInDocument: jest.fn(),
-			resolveClip: jest.fn(),
-			commitClipUpdate: jest.fn(),
-			clearAlignmentGuides: jest.fn()
-		};
-		const editStub = { ...edit, events: new EventEmitter(), getInternalEvents: () => internal } as unknown as Edit;
-		handles = new SelectionHandles(editStub);
-		state = handles as unknown as Record<string, unknown>;
-		state["selectedPlayer"] = { clipConfiguration: initial, notifyDimensionsChanged: jest.fn() };
-		state["selectedClipId"] = "clip-1";
-		state["initialClipConfiguration"] = structuredClone(initial);
+		harness.touch(200, 150);
+		harness.drag(300, 250);
+		harness.lift(300, 250);
+
+		expect(harness.edit.getEdit()).not.toEqual(before);
+		expect(harness.history()).toBe(entries + 1);
+		await harness.edit.undo();
+		expect(harness.edit.getEdit()).toEqual(before);
 	});
 
-	afterEach(() => {
-		if (!disposed) handles.dispose();
+	it.each(INTERACTIONS)("puts back what %s moved, and leaves no edit behind", async (_name, [x, y], name, [toX, toY]) => {
+		harness = await selectOnEdit();
+		const before = harness.edit.getEdit();
+		const shown = structuredClone(harness.player.clipConfiguration);
+		const entries = harness.history();
+		const clearGuides = jest.spyOn(harness.edit, "clearAlignmentGuides");
+
+		harness.touch(x, y);
+		harness.drag(toX, toY);
+		expect(harness.edit.getEdit()).not.toEqual(before);
+
+		secondFinger();
+
+		expect(harness.edit.getEdit()).toEqual(before);
+		expect(harness.player.clipConfiguration).toEqual(shown);
+		expect([false, null]).toContain(flag(name));
+
+		harness.lift(toX, toY);
+
+		expect(harness.history()).toBe(entries);
+		expect(clearGuides).toHaveBeenCalled();
 	});
 
-	const release = (): void => (state["onPointerUp"] as () => void)();
-	const cancel = (): void => internal.emit(InternalEvent.CanvasGestureStarted, { claim: () => {} });
+	it.each(INTERACTIONS)("leaves the document alone when the second pointer lands before %s has moved", async (_name, [x, y], name) => {
+		harness = await selectOnEdit();
+		const before = harness.edit.getEdit();
+		const entries = harness.history();
 
-	it("commits a drag when the pointer lifts, if nothing interrupts it", () => {
-		Object.assign(state, { isDragging: true, finalDragState: { offset: { x: 0.4, y: 0.5 } } });
+		harness.touch(x, y);
+		expect(flag(name)).toBeTruthy();
+		secondFinger();
+		harness.lift(x, y);
 
-		release();
-
-		expect(edit["commitClipUpdate"]).toHaveBeenCalledTimes(1);
+		expect(harness.edit.getEdit()).toEqual(before);
+		expect(harness.history()).toBe(entries);
+		expect([false, null]).toContain(flag(name));
 	});
 
-	it.each(INTERACTIONS)("puts back only what %s moved, and leaves no edit behind", (_name, flag, moved, keys) => {
-		Object.assign(state, flag, { finalDragState: moved });
+	it("does nothing when no drag is in progress", async () => {
+		harness = await selectOnEdit();
+		const pen = { pointerType: "pen" };
+		harness.press(200, 150, pen);
+		harness.drag(300, 250, pen);
+		harness.lift(300, 250, pen);
+		const after = harness.edit.getEdit();
+		const entries = harness.history();
 
-		cancel();
+		secondFinger();
 
-		expect(edit["updateClipInDocument"]).toHaveBeenCalledTimes(1);
-		const [clipId, restored] = edit["updateClipInDocument"].mock.calls[0];
-		expect(clipId).toBe("clip-1");
-		expect(Object.keys(restored).sort()).toEqual([...keys].sort());
-		keys.forEach(key => expect(restored[key]).toEqual(initial[key as keyof typeof initial]));
-		expect(edit["resolveClip"]).toHaveBeenCalledWith("clip-1");
-		Object.keys(flag).forEach(name => expect([false, null]).toContain(state[name]));
-
-		release();
-
-		expect(edit["commitClipUpdate"]).not.toHaveBeenCalled();
-		expect(edit["clearAlignmentGuides"]).toHaveBeenCalled();
+		expect(harness.edit.getEdit()).toEqual(after);
+		expect(harness.history()).toBe(entries);
 	});
 
-	it.each(INTERACTIONS)("leaves the document alone when the second pointer lands before %s has moved", (_name, flag) => {
-		Object.assign(state, flag, { finalDragState: null });
+	it("stops listening when disposed, keeping a drag in progress as one history entry", async () => {
+		harness = await selectOnEdit();
+		const { edit, handles } = harness;
+		const entries = harness.history();
+		harness.touch(200, 150);
+		harness.drag(300, 250);
+		const moved = edit.getEdit();
 
-		cancel();
-		release();
-
-		expect(edit["updateClipInDocument"]).not.toHaveBeenCalled();
-		expect(edit["resolveClip"]).not.toHaveBeenCalled();
-		expect(edit["commitClipUpdate"]).not.toHaveBeenCalled();
-		Object.keys(flag).forEach(name => expect([false, null]).toContain(state[name]));
-	});
-
-	it("does nothing when no drag is in progress", () => {
-		state["finalDragState"] = { offset: { x: 0.4, y: 0.5 } };
-
-		cancel();
-
-		expect(edit["updateClipInDocument"]).not.toHaveBeenCalled();
-		expect(edit["resolveClip"]).not.toHaveBeenCalled();
-	});
-
-	it("stops listening when disposed", () => {
 		handles.dispose();
-		disposed = true;
-		Object.assign(state, { isDragging: true, finalDragState: { offset: { x: 0.4, y: 0.5 } } });
+		harness.dispose = (): void => edit.dispose();
+		secondFinger();
 
-		cancel();
+		expect(edit.getEdit()).toEqual(moved);
+		expect(harness.history()).toBe(entries + 1);
+	});
+});
 
-		expect(edit["updateClipInDocument"]).not.toHaveBeenCalled();
+describe("SelectionHandles settling a gesture", () => {
+	it("lets a plugin refuse a drag as it settles, snapping the clip back with no history", async () => {
+		harness = await selectOnEdit();
+		harness.edit.use({
+			name: "lock",
+			setup: context => context.unstable_onTransaction({ veto: change => (change.phase === "commit" ? "locked" : undefined) })
+		});
+		const before = harness.edit.getEdit();
+		const entries = harness.history();
+
+		harness.touch(200, 150);
+		harness.drag(300, 250);
+		expect(harness.edit.getEdit()).not.toEqual(before);
+		harness.lift(300, 250);
+		await new Promise(resolve => {
+			setTimeout(resolve, 0);
+		});
+
+		expect(harness.edit.getEdit()).toEqual(before);
+		expect(harness.history()).toBe(entries);
+	});
+
+	it("puts back a drag, with no history, when the selection clears mid-drag", async () => {
+		harness = await selectOnEdit();
+		const before = harness.edit.getEdit();
+		const entries = harness.history();
+
+		harness.touch(200, 150);
+		harness.drag(300, 250);
+		harness.edit.clearSelection();
+		harness.lift(300, 250);
+
+		expect(harness.edit.getEdit()).toEqual(before);
+		expect(harness.history()).toBe(entries);
+	});
+
+	it("leaves a clip with no size as it was after a still press on a corner", async () => {
+		harness = await selectOnEdit({ width: undefined, height: undefined });
+		const before = harness.edit.getEdit();
+		const entries = harness.history();
+
+		harness.touch(0, 0);
+		expect(flag("scaleDirection")).toBe("topLeft");
+		harness.lift(0, 0);
+
+		expect(harness.edit.getEdit()).toEqual(before);
+		expect(harness.history()).toBe(entries);
 	});
 });
