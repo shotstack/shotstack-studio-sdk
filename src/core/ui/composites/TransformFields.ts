@@ -1,6 +1,5 @@
 import { moveLockReason } from "@core/edit-actions";
 import type { Edit, Transaction } from "@core/edit-session";
-import type { ShotstackEdit } from "@core/shotstack-edit";
 import type { Clip, ResolvedClip } from "@schemas";
 
 import { parseDecimal, ValueField, type ValueFieldConfig } from "../primitives/ValueField";
@@ -149,8 +148,8 @@ export class TransformFields {
 	}
 
 	private mergeReason(path: string): string | null {
-		const lookup = (this.edit as Partial<ShotstackEdit>).getMergeFieldForProperty;
-		const name = this.clipId ? lookup?.call(this.edit, this.clipId, path) : null;
+		// Only the edit that shows merge fields locks a bound value
+		const name = this.clipId && "mergeFields" in this.edit ? this.edit.getMergeFieldForProperty(this.clipId, path) : null;
 		return name ? `Merge field: {{ ${name} }}` : null;
 	}
 

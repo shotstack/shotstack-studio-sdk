@@ -1,11 +1,9 @@
-import { SetMergeFieldCommand } from "./commands/set-merge-field-command";
-import { CommandNoop, type CommandResult } from "./commands/types";
+import type { CommandResult } from "./commands/types";
 import { Edit } from "./edit-session";
 import { EditEvent } from "./events/edit-events";
 import { parseFontFamily } from "./fonts/font-config";
 import type { MergeFieldService } from "./merge";
-import { ClipSchema, type Clip, type RichTextAsset, type TextAsset } from "./schemas";
-import { getNestedValue, setNestedValue } from "./shared/utils";
+import type { Clip, RichTextAsset, TextAsset } from "./schemas";
 
 /**
  * Type guard for empty TextAsset (used as shape).
@@ -96,60 +94,6 @@ export class ShotstackEdit extends Edit {
 		return this.mergeFieldService;
 	}
 
-	/**
-	 * Apply a merge field to a clip property.
-	 */
-	public applyMergeField(clipId: string, propertyPath: string, fieldName: string, value: string, originalValue?: string): Promise<CommandResult> {
-		const resolvedClip = this.getResolvedClipById(clipId);
-		const currentValue = resolvedClip ? getNestedValue(resolvedClip, propertyPath) : null;
-		const previousValue = originalValue ?? (currentValue != null ? String(currentValue) : "");
-
-		// Check if there's already a merge field on this property
-		const templateClip = this.getTemplateClipById(clipId);
-		const templateValue = templateClip ? getNestedValue(templateClip, propertyPath) : null;
-		const previousFieldName = typeof templateValue === "string" ? this.mergeFieldService.extractFieldName(templateValue) : null;
-
-		const command = new SetMergeFieldCommand(clipId, propertyPath, fieldName, previousFieldName, previousValue, value);
-		return this.executeCommand(command);
-	}
-
-	/**
-	 * Remove a merge field from a clip property, restoring the original value.
-	 */
-	public removeMergeField(clipId: string, propertyPath: string, restoreValue: string): Promise<CommandResult> {
-		const currentFieldName = this.getMergeFieldForProperty(clipId, propertyPath);
-		if (!currentFieldName) return Promise.resolve(CommandNoop("No merge field on this property"));
-
-		const command = new SetMergeFieldCommand(clipId, propertyPath, null, currentFieldName, restoreValue, restoreValue);
-		return this.executeCommand(command);
-	}
-
-	/**
-	 * Get the merge field name for a clip property, if any.
-	 */
-	public getMergeFieldForProperty(clipId: string, propertyPath: string): string | null {
-		const templateClip = this.getTemplateClipById(clipId);
-		if (!templateClip) return null;
-
-		const value = getNestedValue(templateClip, propertyPath);
-		if (typeof value === "string") return this.mergeFieldService.extractFieldName(value);
-		return null;
-	}
-
-	/**
-	 * Update the placeholder value of a merge field.
-	 */
-	public updateMergeFieldValueLive(fieldName: string, newValue: string): CommandResult {
-		if (!this.mergeFieldService.get(fieldName)) return CommandNoop(`No merge field "${fieldName}"`);
-		try {
-			return this.writeMergeValue(fieldName, newValue);
-		} catch (error) {
-			// Inputs call this as the user types, so a plugin that fails refuses the value rather than throwing into them
-			console.warn("Kept the previous merge value after a plugin failed:", error);
-			return CommandNoop(error instanceof Error ? error.message : String(error));
-		}
-	}
-
 	/** Sets a merge field's value, adding the field when it's missing. It lands at once, and undo leaves it alone. */
 	public setMergeFieldValue(fieldName: string, value: string): CommandResult {
 		return this.writeMergeValue(fieldName, value);
@@ -176,85 +120,6 @@ export class ShotstackEdit extends Edit {
 			}
 		}
 		return false;
-	}
-
-	/**
-	 * Check if a value is type-compatible with all properties a merge field is bound to.
-	 * Resolves each bound clip with the candidate value, which is never stored, and validates
-	 * against ClipSchema — the same Zod schema used at load time.
-	 */
-	public validateMergeFieldValue(fieldName: string, value: string): string | null {
-		const document = this.getDocument();
-		if (!document) return null;
-
-		const field = this.mergeFieldService.get(fieldName);
-		if (!field) return null;
-
-		const candidate = { ...field, defaultValue: value };
-		for (const clipId of document.getClipIdsWithBindings()) {
-			const bindings = document.getClipBindings(clipId);
-			if (bindings && this.clipUsesField(bindings, fieldName)) {
-				const lookup = document.getClipById(clipId);
-				if (lookup) {
-					// Build a validation clip by resolving bindings directly.
-					// Each binding has a placeholder (e.g. "{{ START }}") — resolve it
-					// with the candidate value and set the raw string on the clip.
-					// ClipSchema's z.preprocess handles type coercion (string → number, etc.) during safeParse.
-					const clipForValidation = structuredClone(lookup.clip) as Record<string, unknown>;
-					for (const [path, binding] of bindings) {
-						const resolved = this.mergeFieldService.resolve(binding.placeholder, candidate);
-						setNestedValue(clipForValidation, path, resolved);
-					}
-
-					delete clipForValidation["id"];
-					const result = ClipSchema.safeParse(clipForValidation);
-					if (!result.success) {
-						return result.error.issues[0]?.message ?? "Invalid value";
-					}
-				}
-			}
-		}
-		return null;
-	}
-
-	/**
-	 * Check if a value is compatible with a specific clip property via Zod schema validation.
-	 * Used by the merge field label manager to filter compatible fields in dropdowns.
-	 */
-	public isValueCompatibleWithClipProperty(clipId: string, propertyPath: string, value: string): boolean {
-		const clip = this.getResolvedClipById(clipId);
-		if (!clip) return true;
-
-		const testClip = structuredClone(clip) as Record<string, unknown>;
-		setNestedValue(testClip, propertyPath, value);
-		delete testClip["id"];
-		return ClipSchema.safeParse(testClip).success;
-	}
-
-	/** Check if any binding in a clip references the given field name. */
-	private clipUsesField(bindings: Map<string, { placeholder: string }>, fieldName: string): boolean {
-		for (const [, binding] of bindings) {
-			if (this.mergeFieldService.extractFieldName(binding.placeholder) === fieldName) return true;
-		}
-		return false;
-	}
-
-	/**
-	 * Track/clip index of the first clip bound to the given merge field, or
-	 * null if none. Pairs with `getClipViewportRect` so an overlay can anchor
-	 * UI to the clip a variable drives (e.g. a coach-mark on `{{ADDRESS}}`).
-	 * @internal
-	 */
-	public getMergeFieldClipLocation(fieldName: string): { trackIndex: number; clipIndex: number } | null {
-		const document = this.getDocument();
-		if (!document) return null;
-		for (const clipId of document.getClipIdsWithBindings()) {
-			const bindings = document.getClipBindings(clipId);
-			if (bindings && this.clipUsesField(bindings, fieldName)) {
-				return this.getClipPositionById(clipId);
-			}
-		}
-		return null;
 	}
 
 	/**

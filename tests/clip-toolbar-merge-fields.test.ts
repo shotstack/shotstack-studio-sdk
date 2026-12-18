@@ -1029,6 +1029,20 @@ describe("ClipToolbar merge field integration", () => {
 		toolbar.dispose();
 	});
 
+	it("leaves a bound Scale editable and unlabelled on the public edit", () => {
+		mockGetMergeFieldForProperty.mockImplementation((_clipId, path) => (path === "scale" ? "SIZE" : null));
+		const edit: Partial<ReturnType<typeof createMockShotstackEdit>> = createMockShotstackEdit({
+			getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 0.8 }))
+		});
+		delete edit.mergeFields;
+		const toolbar = new ClipToolbar(edit as never);
+		toolbar.mount(container);
+		toolbar.show(0, 0);
+
+		expect([scaleInput().disabled, scaleField().querySelector(".ss-merge-label")]).toEqual([false, null]);
+		toolbar.dispose();
+	});
+
 	it("shows a bound Scale as locked under its field name, whatever prefix named the field", () => {
 		mockGetMergeFieldForProperty.mockImplementation((_clipId, path) => (path === "scale" ? "MEDIA_SCALE_2" : null));
 		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 0.8 })) });
