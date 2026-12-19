@@ -19,8 +19,8 @@
 	flex-shrink: 0;
 	min-height: 64px;
 	padding-bottom: env(safe-area-inset-bottom, 0px);
-	background: #ffffff;
-	border-top: 1px solid #e5e7eb;
+	background: var(--ss-timeline-bg);
+	border-top: 1px solid var(--ss-timeline-line);
 }
 
 /* Scrolls when the buttons don't fit, inside the bar so the status chip isn't clipped. The padding keeps a focus ring in view. */
@@ -78,7 +78,7 @@
 }
 
 .ss-action-bar .ss-toolbar-btn:focus-visible {
-	outline: 2px solid #374151;
+	outline: 2px solid var(--ss-timeline-strong);
 	outline-offset: 3px;
 }
 
@@ -96,8 +96,8 @@
 .ss-action-bar .ss-action-status:not(:empty) {
 	padding: 6px 10px;
 	border-radius: 6px;
-	background: #1f2937;
-	color: #ffffff;
+	background: var(--ss-timeline-fg);
+	color: var(--ss-timeline-bg);
 }
 
 .ss-action-bar[data-placement="bottom"] .ss-action-status {
@@ -128,13 +128,13 @@
 	flex: 1 1 auto;
 	padding: 0 12px;
 	font-size: 13px;
-	color: #374151;
+	color: var(--ss-timeline-strong);
 }
 
 @media (hover: hover) {
 	.ss-action-bar .ss-toolbar-btn[aria-disabled="true"]:hover {
 		background: transparent;
-		color: #6b7280;
+		color: var(--ss-timeline-muted);
 	}
 }
 
@@ -161,13 +161,13 @@
 		flex: 0 0 auto;
 		max-width: none;
 		padding: 0 10px;
-		border: 1px solid #e5e7eb;
+		border: 1px solid var(--ss-timeline-line);
 		border-radius: 8px;
-		background: #f3f4f6;
+		background: var(--ss-timeline-line-soft);
 	}
 
 	.ss-action-bar .ss-toolbar-btn[data-action="tracks"][aria-expanded="true"] {
-		background: #e5e7eb;
+		background: var(--ss-timeline-line);
 	}
 
 	.ss-action-bar[data-picking] .ss-toolbar-btn[data-action="tracks"]:not([hidden]) {
@@ -183,7 +183,7 @@
 
 /* The More menu is the clip context menu, opened by touch. An aria-disabled item stays tappable, to say why it can't act. */
 .ss-action-menu .ss-clip-context-menu-item[aria-disabled="true"] {
-	color: #9ca3af;
+	color: var(--ss-timeline-faint);
 	cursor: not-allowed;
 }
 

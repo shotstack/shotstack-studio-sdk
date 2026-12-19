@@ -507,7 +507,19 @@ The editor's colours are CSS variables. Set them on `:root`, or on an element ho
 | `--ss-dialog-fg` | `#18181b` | Its title |
 | `--ss-dialog-muted` | `#71717a` | Its text |
 | `--ss-dialog-icon` | `#a1a1aa` | Its icon |
-| `--ss-accent` | `#3b82f6` | The keyframe button |
+| `--ss-timeline-bg` | `#ffffff` | The timeline, its action bar and the clip menu |
+| `--ss-timeline-fg` | `#1f2937` | Their text, and the action bar's status |
+| `--ss-timeline-strong` | `#374151` | The play button, focus rings and prompts |
+| `--ss-timeline-strong-hover` | `#4b5563` | The play button on hover |
+| `--ss-timeline-muted` | `#6b7280` | Buttons, times, ruler labels and menu icons |
+| `--ss-timeline-faint` | `#9ca3af` | Disabled items, shortcuts and an empty timeline's text |
+| `--ss-timeline-line-strong` | `#d1d5db` | Ruler ticks and pressed buttons |
+| `--ss-timeline-line` | `#e5e7eb` | Borders, button hovers and the zoom track |
+| `--ss-timeline-line-soft` | `#f3f4f6` | Lines between tracks, and menu hovers |
+| `--ss-timeline-empty-track` | `#f9fafb` | An empty track |
+| `--ss-timeline-tooltip-bg` | `#1a1a2e` | The time shown while dragging a clip |
+| `--ss-timeline-tooltip-fg` | `#ffffff` | Its text |
+| `--ss-accent` | `#3b82f6` | The keyframe button, the playhead, selections and drop targets |
 | `--ss-accent-strong` | `#2563eb` | Done buttons, focus rings and the canvas settings' controls |
 | `--ss-on-accent` | `#ffffff` | Text on Done buttons |
 | `--ss-control-accent` | `#007aff` | Checkboxes and the selected colour tab |
@@ -520,20 +532,52 @@ The editor's colours are CSS variables. Set them on `:root`, or on an element ho
 | `--ss-custom-font` | `#d4a574` | The edit's own fonts in the font menu |
 | `--ss-custom-font-strong` | `#a67c4a` | Their badge text |
 | `--ss-custom-font-bg` | `#fefdfb` | The top of their section |
+| `--ss-mask` | `#00d4aa` | A luma mask on a clip: its badge, and the rings while attaching one |
+| `--ss-mask-strong` | `#00b496` | The badge's shading |
+| `--ss-mask-stronger` | `#00a082` | The badge when pressed |
+| `--ss-on-mask` | `#0a1a15` | Text on the badge |
+| `--ss-mask-removing` | `#ff5a5a` | The badge while its mask is being removed |
+| `--ss-mask-removing-strong` | `#c83c3c` | Its shading |
 | `--ss-danger` | `#ef4444` | Fields with an error |
 | `--ss-danger-soft` | `#f87171` | Error notes and a model picker that failed |
 | `--ss-danger-softer` | `#fca5a5` | Generation errors |
-| `--ss-danger-strong` | `#dc2626` | Text in a canvas size field with an error |
+| `--ss-danger-strong` | `#dc2626` | Text in a canvas size field with an error, and a clip's error badge |
+| `--ss-on-danger` | `#ffffff` | Text on that badge |
 | `--ss-warning` | `#d97706` | A canvas size loaded over the limit |
 | `--ss-warning-strong` | `#b45309` | Its text |
 | `--ss-warning-soft` | `#fcd34d` | Generation warnings |
-| `--ss-success` | `#22c55e` | A clip's start |
+| `--ss-success` | `#22c55e` | A clip's start, and snap lines |
 | `--ss-success-soft` | `#34d399` | The option that creates a merge field |
-| `--ss-shadow` | `#000000` | Shadows |
+| `--ss-clip-ink` | `#000000` | Tints on clips: trim handles, badges and the menu button |
+| `--ss-clip-highlight` | `#ffffff` | Highlights on clips, and text over thumbnails |
+| `--ss-clip-thumbnail-bg` | `#0d0d0d` | Behind a clip's thumbnails |
+| `--ss-clip-focus` | `#ffab00` | A clip highlighted from outside the timeline |
+| `--ss-clip-generating` | `#6d28d9` | The spinner on a clip being generated |
+| `--ss-shadow` | `#000000` | Shadows, and the shade over thumbnails |
 | `--ss-knob` | `#ffffff` | Slider thumbs, toggle knobs and checks |
+
+Clips are coloured by asset type. A track holding one type takes that type's background at 30%.
+
+| Clips | Background | Text | Border |
+| --- | --- | --- | --- |
+| Any other type | `--ss-clip-bg` `#71717a` | `--ss-clip-fg` `#333333` | `--ss-clip-border` `#555555` |
+| Video | `--ss-clip-video-bg` `#e8def8` | `--ss-clip-video-fg` `#4a148c` | `--ss-clip-video-border` `#7c4dff` |
+| Image | `--ss-clip-image-bg` `#d1e8ff` | `--ss-clip-image-fg` `#0d47a1` | `--ss-clip-image-border` `#2196f3` |
+| Audio | `--ss-clip-audio-bg` `#b8e6d4` | `--ss-clip-audio-fg` `#004d40` | `--ss-clip-audio-border` `#00897b` |
+| Text and rich text | `--ss-clip-text-bg` `#ffe4c9` | `--ss-clip-text-fg` `#bf360c` | `--ss-clip-text-border` `#e65100` |
+| Shape | `--ss-clip-shape-bg` `#fff3b8` | `--ss-clip-shape-fg` `#f57f17` | `--ss-clip-shape-border` `#f9a825` |
+| Caption and rich caption | `--ss-clip-caption-bg` `#fce4ec` | `--ss-clip-caption-fg` `#880e4f` | `--ss-clip-caption-border` `#c2185b` |
+| SVG | `--ss-clip-svg-bg` `#fbe9e7` | `--ss-clip-svg-fg` `#bf360c` | `--ss-clip-svg-border` `#e64a19` |
+| HTML | `--ss-clip-html-bg` `#b3e5fc` | `--ss-clip-html-fg` `#006064` | `--ss-clip-html-border` `#0097a7` |
+| Luma | `--ss-clip-luma-bg` `#cfd8dc` | `--ss-clip-luma-fg` `#37474f` | `--ss-clip-luma-border` `#546e7a` |
+| Text to image | `--ss-clip-text-to-image-bg` `#e8eaf6` | `--ss-clip-text-to-image-fg` `#1a237e` | `--ss-clip-text-to-image-border` `#5c6bc0` |
+| Image to video | `--ss-clip-image-to-video-bg` `#ede7f6` | `--ss-clip-image-to-video-fg` `#311b92` | `--ss-clip-image-to-video-border` `#7e57c2` |
+| Text to speech | `--ss-clip-text-to-speech-bg` `#f3e5f5` | `--ss-clip-text-to-speech-fg` `#4a148c` | `--ss-clip-text-to-speech-border` `#ab47bc` |
+| A clip that failed to load or generate | `--ss-clip-error-bg` `#fef2f2` | `--ss-clip-error-fg` `#991b1b` | `--ss-clip-error-border` `#fca5a5` |
 
 - Each variable is one colour. Our styles mix it with transparency where they use it, so `--ss-toolbar-fg` also sets the toolbars' muted text, lines and hover tints.
 - The menus' greys mix `--ss-menu-fg` into `--ss-menu-bg`, so those two restyle a whole menu.
+- The clip menu and the action bar's More menu open on the page body, so they take variables set on `:root`.
 
 ## Plugins
 
