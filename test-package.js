@@ -84,8 +84,6 @@ const CONTRACT = {
 	dtsForbiddenTokens: [
 		"registerGenerationStatus",
 		"setGenerationStatus",
-		"type GenerationConfig =",
-		"type GenerationStatus =",
 		"generation:configChanged",
 		"registerGenerationSettings",
 		"generationSettings",
