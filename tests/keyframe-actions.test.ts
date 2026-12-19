@@ -155,7 +155,7 @@ describe("keyframe actions", () => {
 		["a merge field holds the property", { opacity: "{{ OPACITY }}" }, "keyframe.add", { time: 0 }, "Merge field: {{ OPACITY }}"],
 		[
 			"Studio didn't write its tweens",
-			{ opacity: [{ from: 0, to: 1, start: 0, length: 2, interpolation: "bezier", easing: "ease" }] },
+			{ opacity: [{ from: 0, to: 1, start: 0, length: 2, interpolation: "bezier" }] },
 			"keyframe.add",
 			{ time: 0 },
 			"This animation can be previewed but not edited"
@@ -179,6 +179,27 @@ describe("keyframe actions", () => {
 		],
 		["no keyframe sits there", {}, "keyframe.remove", { time: 0 }, "No keyframe at that time"],
 		[
+			"no keyframe sits there to ease",
+			{ opacity: [linear(1, 0.5, 0, 1), hold(0.5, 1, 1)] },
+			"keyframe.ease",
+			{ time: 0.5 },
+			"No keyframe at that time"
+		],
+		[
+			"no keyframe follows",
+			{ opacity: [linear(1, 0.5, 0, 1), hold(0.5, 1, 1)] },
+			"keyframe.ease",
+			{ time: 1, easing: "ease" },
+			"No keyframe after this one"
+		],
+		[
+			"the template has no such easing",
+			{ opacity: [linear(1, 0.5, 0, 1), hold(0.5, 1, 1)] },
+			"keyframe.ease",
+			{ time: 0, easing: "wobble" },
+			"Unknown easing"
+		],
+		[
 			"another keyframe sits where it would go",
 			{ opacity: [linear(1, 0.5, 0, 1), hold(0.5, 1, 1)] },
 			"keyframe.move",
@@ -196,6 +217,24 @@ describe("keyframe actions", () => {
 		await load(props);
 
 		expect(experience("acme-timeline", "opacity").can(action, rest)).toBe(reason);
+	});
+
+	it("eases between two keyframes in the clip's own fields, keeping the easing as the keyframe moves", async () => {
+		await load();
+		const timeline = experience("acme-timeline", "offset.x");
+		await timeline.run("keyframe.add", { time: 0, value: 0.2 });
+		await timeline.run("keyframe.add", { time: 1, value: 0.5 });
+		await timeline.run("keyframe.ease", { time: 0, easing: "easeOut" });
+		const eased = clip().offset;
+		await timeline.run("keyframe.move", { time: 0, to: 0.5 });
+		const moved = clip().offset;
+		await timeline.run("keyframe.ease", { time: 0.5 });
+
+		expect([eased, moved, clip().offset]).toEqual([
+			{ x: [{ from: 0.2, to: 0.5, start: 0, length: 1, interpolation: "bezier", easing: "easeOut" }, hold(0.5, 1, 1)] },
+			{ x: [hold(0.2, 0, 0.5), { from: 0.2, to: 0.5, start: 0.5, length: 0.5, interpolation: "bezier", easing: "easeOut" }, hold(0.5, 1, 1)] },
+			{ x: [hold(0.2, 0, 0.5), linear(0.2, 0.5, 0.5, 0.5), hold(0.5, 1, 1)] }
+		]);
 	});
 
 	it("lets a keyframe move within its own frame", async () => {

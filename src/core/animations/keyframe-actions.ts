@@ -3,7 +3,7 @@ import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { Listeners } from "@core/listeners";
 import { deepMerge, getNestedValue } from "@core/shared/utils";
-import { type ResolvedClip, ResolvedClipSchema, type Tween } from "@schemas";
+import { type ResolvedClip, ResolvedClipSchema, type Tween, TweenSchema } from "@schemas";
 
 import { TIME_EPSILON } from "./keyframe-builder";
 import {
@@ -179,6 +179,22 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 			}
 			const moved = [...points.filter(other => other !== point), { ...point!, time }].sort((a, b) => a.time - b.time);
 			await write(clipId, path, encodeKeyframes(moved, length)!);
+		}
+	});
+
+	actions.add<KeyframeAt & { easing?: Keyframe["easing"] }>("keyframe.ease", {
+		can: at => {
+			const refused = refusal(at);
+			if (refused) return refused;
+			const { points, point } = located(at);
+			if (!point) return "No keyframe at that time";
+			if (point === points[points.length - 1]) return "No keyframe after this one";
+			return at.easing === undefined || TweenSchema.shape.easing.safeParse(at.easing).success ? undefined : "Unknown easing";
+		},
+		run: async ({ easing, ...at }) => {
+			const { length, points, point } = located(at);
+			const eased = points.map(other => (other === point ? { time: other.time, value: other.value, ...(easing && { easing }) } : other));
+			await write(at.clipId, at.path, encodeKeyframes(eased, length)!);
 		}
 	});
 

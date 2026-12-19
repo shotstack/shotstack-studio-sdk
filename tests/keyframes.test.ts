@@ -1,4 +1,5 @@
-import { decodeKeyframes, encodeKeyframes, evaluateKeyframes } from "@core/animations/keyframes";
+import { type Keyframe, decodeKeyframes, encodeKeyframes, evaluateKeyframes, upsertKeyframe } from "@core/animations/keyframes";
+import type { Tween } from "@schemas";
 
 describe("keyframes on any numeric property", () => {
 	const points = [
@@ -13,5 +14,25 @@ describe("keyframes on any numeric property", () => {
 
 	it("evaluate past opacity's range", () => {
 		expect(evaluateKeyframes(tweens, 1, 1)).toBe(2.5);
+	});
+});
+
+describe("eased keyframes", () => {
+	const tweens: Tween[] = [
+		{ from: 0, to: 1, start: 0, length: 1, interpolation: "bezier", easing: "easeInOut" },
+		{ from: 1, to: 0.5, start: 1, length: 1, interpolation: "linear" }
+	];
+	const points: Keyframe[] = [
+		{ time: 0, value: 0, easing: "easeInOut" },
+		{ time: 1, value: 1 },
+		{ time: 2, value: 0.5 }
+	];
+
+	it("decode a segment's easing onto the keyframe it leaves, and encode it back", () => {
+		expect([decodeKeyframes(tweens, 2), encodeKeyframes(points, 2)]).toEqual([points, tweens]);
+	});
+
+	it("keep a keyframe's easing when its value changes", () => {
+		expect(upsertKeyframe(points, 0, 0.2, 2, 30)[0]).toEqual({ time: 0, value: 0.2, easing: "easeInOut" });
 	});
 });

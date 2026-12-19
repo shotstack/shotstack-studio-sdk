@@ -134,7 +134,7 @@ describe("opacity keyframes", () => {
 	});
 
 	it("keeps unsupported Tween arrays read-only while showing their evaluated value", async () => {
-		const tweens: Tween[] = [{ from: 0, to: 1, start: 0, length: 5, interpolation: "bezier", easing: "ease" }];
+		const tweens: Tween[] = [{ from: 0, to: 1, start: 0, length: 5, interpolation: "bezier" }];
 		await selectClip({ opacity: tweens }, 2.5);
 		const shown = Number(range().value);
 		range().value = "25";
@@ -142,6 +142,14 @@ describe("opacity keyframes", () => {
 		await settle();
 
 		expect([range().disabled, keyframe().disabled, shown > 50, opacity()]).toEqual([true, true, true, tweens]);
+	});
+
+	it("edits an eased animation, keeping its easing", async () => {
+		await selectClip({ opacity: [{ from: 0.2, to: 0.8, start: 0, length: 5, interpolation: "bezier", easing: "easeIn" }] }, 0);
+		drag("40");
+		await settle();
+
+		expect(opacity()).toEqual([{ from: 0.4, to: 0.8, start: 0, length: 5, interpolation: "bezier", easing: "easeIn" }]);
 	});
 
 	it("keeps Tween arrays with nested merge values read-only", async () => {

@@ -1,3 +1,5 @@
+import type { Tween } from "@schemas";
+
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import {
 	type AreaButton,
@@ -140,8 +142,8 @@ export interface PluginEditorState {
 
 /** Times are seconds from the clip's start */
 export interface PluginKeyframes {
-	/** Past a trimmed end too. Null while the property holds an animation Studio can show but not edit. */
-	get(clipId: string, path: string): Array<{ time: number; value: number }> | null;
+	/** Past a trimmed end too, each with the easing of its curve to the next. Null while the property holds an animation Studio can show but not edit. */
+	get(clipId: string, path: string): Array<{ time: number; value: number; easing?: Tween["easing"] }> | null;
 	/** Null when the property isn't a number */
 	valueAt(clipId: string, path: string, time: number): number | null;
 	/** Hears each change to keyframes, a first one waiting outside the edit included */

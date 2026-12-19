@@ -6,6 +6,8 @@ export type Keyframe = {
 	/** In seconds from the clip's start */
 	time: number;
 	value: number;
+	/** The curve to the next keyframe, which is linear without one */
+	easing?: NonNullable<Tween["easing"]>;
 };
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -14,13 +16,15 @@ function segmentEnd(tween: Tween): number {
 	return (tween.start as number) + (tween.length as number);
 }
 
-/** Decode only the linear Tween shape authored by Studio. Other shapes stay read-only. */
+/** Decode only the shape Studio writes: linear or eased segments between constant pads. Other shapes stay read-only. */
 export function decodeKeyframes(value: Tween[], clipLength: number): Keyframe[] | null {
 	if (value.length === 0 || !Number.isFinite(clipLength) || clipLength < 0) return null;
 
 	for (let index = 0; index < value.length; index += 1) {
 		const tween = value[index];
 		const interpolation = tween.interpolation ?? "linear";
+		// Studio eases with bezier, and writes linear and constant segments without an easing
+		const written = tween.easing === undefined ? interpolation === "linear" || interpolation === "constant" : interpolation === "bezier";
 		if (
 			!isFiniteNumber(tween.from) ||
 			!isFiniteNumber(tween.to) ||
@@ -30,8 +34,7 @@ export function decodeKeyframes(value: Tween[], clipLength: number): Keyframe[] 
 			typeof tween.length !== "number" ||
 			!Number.isFinite(tween.length) ||
 			tween.length <= TIME_EPSILON ||
-			(interpolation !== "linear" && interpolation !== "constant") ||
-			tween.easing !== undefined
+			!written
 		) {
 			return null;
 		}
@@ -44,22 +47,23 @@ export function decodeKeyframes(value: Tween[], clipLength: number): Keyframe[] 
 		}
 	}
 
-	const firstLinear = value.findIndex(tween => (tween.interpolation ?? "linear") === "linear");
-	if (firstLinear === -1) return null;
-	const lastLinear = value.findLastIndex(tween => (tween.interpolation ?? "linear") === "linear");
+	const moves = (tween: Tween) => tween.interpolation !== "constant";
+	const firstMove = value.findIndex(moves);
+	if (firstMove === -1) return null;
+	const lastMove = value.findLastIndex(moves);
 
 	// Constant segments only pad the head and tail, so everything between the first
-	// and last linear segment is linear and the slice below needs no further checks.
+	// and last moving segment moves and the slice below needs no further checks.
 	for (let index = 0; index < value.length; index += 1) {
 		const tween = value[index];
 		const isPad = index === 0 || index === value.length - 1;
 		if ((tween.interpolation ?? "linear") === "constant" && (!isPad || tween.from !== tween.to)) return null;
 	}
 
-	const segments = value.slice(firstLinear, lastLinear + 1);
+	const segments = value.slice(firstMove, lastMove + 1);
 	const last = segments[segments.length - 1];
 	return [
-		...segments.map(({ start, from }) => ({ time: start as number, value: from as number })),
+		...segments.map(({ start, from, easing }) => ({ time: start as number, value: from as number, ...(easing && { easing }) })),
 		{ time: segmentEnd(last), value: last.to as number }
 	];
 }
@@ -82,7 +86,8 @@ export function encodeKeyframes(points: readonly Keyframe[], clipLength: number)
 	for (let index = 0; index < points.length - 1; index += 1) {
 		const from = points[index];
 		const to = points[index + 1];
-		tweens.push({ from: from.value, to: to.value, start: from.time, length: to.time - from.time, interpolation: "linear" });
+		const curve = from.easing ? { interpolation: "bezier" as const, easing: from.easing } : { interpolation: "linear" as const };
+		tweens.push({ from: from.value, to: to.value, start: from.time, length: to.time - from.time, ...curve });
 	}
 
 	const last = points[points.length - 1];
