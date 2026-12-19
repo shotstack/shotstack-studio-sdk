@@ -23,6 +23,7 @@ export type {
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,
+	PluginKeyframes,
 	PluginPanel,
 	StudioPlugin
 } from "@core/plugins";

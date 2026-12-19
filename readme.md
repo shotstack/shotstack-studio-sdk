@@ -577,6 +577,9 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `merge.remove` | `{ find }` | |
 | `merge.bind` | `{ clipId, path, find, replace? }` | |
 | `merge.unbind` | `{ clipId, path }` | |
+| `keyframe.add` | `{ clipId, path, time, value? }` | |
+| `keyframe.move` | `{ clipId, path, time, to }` | |
+| `keyframe.remove` | `{ clipId, path, time }` | |
 | `edit.undo`, `edit.redo` | | Mod+Z, Mod+Shift+Z |
 | `selection.set` | `{ clipIds }` | |
 | `clip.open` | `{ clipId }` | double tap |
@@ -604,6 +607,32 @@ const follow: StudioPlugin = {
 - `get()` returns the state as it stands. It is frozen, so it can be kept.
 - `on` hears each change until the plugin is removed.
 - `selection` holds clip ids, the clip selected last at the end. The `selection.set` action selects several: the canvas and timeline show each, and the toolbars show the last.
+
+### Keyframes
+
+Every edit keyframes any number a clip can animate, named by its path: `opacity`, `scale`, `offset.x`, `transform.rotate.angle`, `asset.volume` or `filters.0.value`. Keyframes stay in the clip's own fields as tweens, so a render matches the preview. `unstable_keyframes` reads them and the `keyframe` actions change them, so plugins that show or edit keyframes see each other's changes.
+
+```typescript
+const diamonds: StudioPlugin = {
+  name: "acme-diamonds",
+  setup({ unstable_keyframes: keyframes, unstable_state: state }) {
+    const draw = () => {
+      const clipId = state.get().selection.at(-1);
+      const times = clipId ? (keyframes.get(clipId, "opacity") ?? []).map(({ time }) => time) : [];
+      // Draw a diamond at each time
+    };
+    keyframes.on(draw);
+    state.on(draw);
+  }
+};
+```
+
+- Times are seconds from the clip's start. They snap to the output's frames, and a keyframe answers to any time within half a frame of it.
+- `keyframe.add` without a `value` keeps what the property shows at that time. A keyframe already at that time takes the value.
+- An action that changes the edit is one undo step.
+- A property `clip.set` also refuses keyframes, with the same reason. So does a number the template can't animate, such as `length`.
+- `get()` returns null for an animation Studio can show but not edit, such as one with easing or a merge field inside its tweens.
+- One keyframe is a static value, so the first keyframe on a property waits outside the edit until a second one joins it. Changing the selection or loading an edit forgets it.
 
 ### Areas
 

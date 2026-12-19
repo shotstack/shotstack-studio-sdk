@@ -138,6 +138,16 @@ export interface PluginEditorState {
 	on(listener: (state: EditorState) => void): void;
 }
 
+/** Times are seconds from the clip's start */
+export interface PluginKeyframes {
+	/** Past a trimmed end too. Null while the property holds an animation Studio can show but not edit. */
+	get(clipId: string, path: string): Array<{ time: number; value: number }> | null;
+	/** Null when the property isn't a number */
+	valueAt(clipId: string, path: string, time: number): number | null;
+	/** Hears each change to keyframes, a first one waiting outside the edit included */
+	on(listener: () => void): void;
+}
+
 export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
@@ -147,6 +157,7 @@ export interface PluginContext {
 	unstable_onTransaction(hooks: TransactionHooks): void;
 	readonly unstable_actions: PluginActions;
 	readonly unstable_state: PluginEditorState;
+	readonly unstable_keyframes: PluginKeyframes;
 	readonly unstable_areas: PluginAreas;
 	/** Adds a button to `canvas.assets` that opens the panel, as `name:id` */
 	unstable_registerPanel(panel: PluginPanel): void;
@@ -312,6 +323,11 @@ export class PluginHost {
 			unstable_state: {
 				get: () => edit.editorState.get(),
 				on: listener => whileInstalled(() => edit.editorState.on(logged(listener)))
+			},
+			unstable_keyframes: {
+				get: (clipId, path) => edit.keyframes.get(clipId, path),
+				valueAt: (clipId, path, time) => edit.keyframes.valueAt(clipId, path, time),
+				on: listener => whileInstalled(() => edit.keyframes.on(logged<void>(listener)))
 			},
 			unstable_areas: {
 				add: (area: Area, entry: AreaButton | AreaView | AreaTool | AreaDecoration | AreaCompletion, before?: string) =>
