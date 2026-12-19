@@ -1,8 +1,6 @@
-import type { Edit } from "@core/edit-session";
+import type { AreaCompletion } from "@core/areas";
 import { InternalEvent } from "@core/events/edit-events";
-import type { MergeField } from "@core/merge";
 import { deepMerge } from "@core/shared/utils";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import type { ResolvedClip, RichTextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
@@ -19,12 +17,7 @@ import { FontColorPicker } from "./font-color-picker";
 import { FontPicker, type FontInfo } from "./font-picker";
 import { trackRangeDrag } from "./range-drag";
 
-export interface RichTextToolbarOptions {
-	mergeFields?: boolean;
-}
-
 export class RichTextToolbar extends BaseToolbar {
-	private showMergeFields: boolean;
 	private fontPopup: HTMLDivElement | null = null;
 	private fontPreview: HTMLSpanElement | null = null;
 	private fontPicker: FontPicker | null = null;
@@ -45,13 +38,10 @@ export class RichTextToolbar extends BaseToolbar {
 	private textEditArea: HTMLTextAreaElement | null = null;
 	private unsubCanvasDoubleClick: (() => void) | null = null;
 
-	// Autocomplete for merge field variables
 	private autocompletePopup: HTMLDivElement | null = null;
 	private autocompleteItems: HTMLDivElement | null = null;
-	private autocompleteVisible: boolean = false;
-	private autocompleteFilter: string = "";
-	private autocompleteStartPos: number = 0;
-	private selectedAutocompleteIndex: number = 0;
+	/** The plugins' suggestions for the typing before the caret, which starts at `from` */
+	private completion: { from: number; items: ReturnType<AreaCompletion["suggest"]>; selected: number } | null = null;
 	private backgroundColorPicker: BackgroundColorPicker | null = null;
 
 	private fontColorPopup: HTMLDivElement | null = null;
@@ -83,18 +73,6 @@ export class RichTextToolbar extends BaseToolbar {
 	// Bound handlers for proper cleanup
 	private boundHandleClick: ((e: MouseEvent) => void) | null = null;
 	private unsubFontCapabilities: (() => void) | null = null;
-
-	constructor(edit: Edit, options: RichTextToolbarOptions = {}) {
-		super(edit);
-		this.showMergeFields = options.mergeFields ?? false;
-	}
-
-	private getShotstackEdit(): ShotstackEdit | null {
-		if (this.edit && "mergeFields" in this.edit) {
-			return this.edit as ShotstackEdit;
-		}
-		return null;
-	}
 
 	override mount(parent: HTMLElement): void {
 		injectShotstackStyles();
@@ -298,13 +276,10 @@ export class RichTextToolbar extends BaseToolbar {
 
 		// Delegated click handler for autocomplete items (set up once, no leak on repeated shows)
 		this.autocompleteItems?.addEventListener("click", (e: MouseEvent) => {
-			const item = (e.target as HTMLElement).closest("[data-var-name]") as HTMLElement | null;
+			const item = (e.target as HTMLElement).closest<HTMLElement>("[data-index]");
 			if (!item) return;
 			e.stopPropagation();
-			const { varName } = item.dataset;
-			if (varName) {
-				this.insertVariable(varName);
-			}
+			this.acceptCompletion(Number(item.dataset["index"]));
 		});
 
 		this.boundHandleClick = this.handleClick.bind(this);
@@ -468,33 +443,26 @@ export class RichTextToolbar extends BaseToolbar {
 
 		// Text edit area handlers
 		this.textEditArea?.addEventListener("input", () => {
-			this.checkAutocomplete();
+			this.checkCompletions();
 			this.debouncedApplyTextEdit();
 		});
 		this.textEditArea?.addEventListener("keydown", e => {
-			// Handle autocomplete navigation when visible
-			if (this.autocompleteVisible) {
-				if (e.key === "ArrowDown") {
+			const { completion } = this;
+			if (completion) {
+				if (e.key === "ArrowDown" || e.key === "ArrowUp") {
 					e.preventDefault();
-					const count = this.getFilteredFieldCount();
-					this.selectedAutocompleteIndex = Math.min(this.selectedAutocompleteIndex + 1, count - 1);
-					this.showAutocomplete();
-					return;
-				}
-				if (e.key === "ArrowUp") {
-					e.preventDefault();
-					this.selectedAutocompleteIndex = Math.max(this.selectedAutocompleteIndex - 1, 0);
-					this.showAutocomplete();
+					completion.selected = Math.min(Math.max(completion.selected + (e.key === "ArrowDown" ? 1 : -1), 0), completion.items.length - 1);
+					this.showCompletions();
 					return;
 				}
 				if (e.key === "Enter" || e.key === "Tab") {
 					e.preventDefault();
-					this.insertSelectedVariable();
+					this.acceptCompletion(completion.selected);
 					return;
 				}
 				if (e.key === "Escape") {
 					e.preventDefault();
-					this.hideAutocomplete();
+					this.hideCompletions();
 					return;
 				}
 			}
@@ -875,108 +843,67 @@ export class RichTextToolbar extends BaseToolbar {
 		return true;
 	}
 
-	// ─── Autocomplete for Merge Field Variables ─────────────────────────────────
+	// ─── Completions from plugins ───────────────────────────────────────────────
 
-	private checkAutocomplete(): void {
-		if (!this.showMergeFields) return;
-		if (!this.textEditArea) return;
-
-		const pos = this.textEditArea.selectionStart;
-		const text = this.textEditArea.value.substring(0, pos);
-		const match = text.match(/\{\{\s*([A-Z_0-9]*)$/i);
-
-		if (match) {
-			this.autocompleteStartPos = pos - match[0].length;
-			this.autocompleteFilter = match[1].toUpperCase();
-			this.showAutocomplete();
-		} else {
-			this.hideAutocomplete();
+	private checkCompletions(): void {
+		const area = this.textEditArea;
+		if (!area) return;
+		const before = area.value.slice(0, area.selectionStart);
+		for (const { trigger, suggest } of this.edit.areas.items<AreaCompletion>("completions", [])) {
+			const match = trigger.exec(before);
+			const items = match ? suggest(match[1] ?? "") : [];
+			if (match && items.length) {
+				this.completion = { from: before.length - match[0].length, items, selected: 0 };
+				this.showCompletions();
+				return;
+			}
 		}
+		this.hideCompletions();
 	}
 
-	private showAutocomplete(): void {
-		if (!this.autocompletePopup || !this.autocompleteItems) return;
-
-		const fields = this.getShotstackEdit()?.mergeFields.getAll() ?? [];
-		const filtered = fields.filter((f: MergeField) => f.name.toUpperCase().includes(this.autocompleteFilter));
-
-		if (filtered.length === 0) {
-			this.hideAutocomplete();
-			return;
-		}
-
-		// Reset selection if out of bounds
-		if (this.selectedAutocompleteIndex >= filtered.length) {
-			this.selectedAutocompleteIndex = 0;
-		}
-
-		// Update HTML content only - click handler is delegated at mount time
-		this.autocompleteItems.innerHTML = filtered
-			.map(
-				(f: MergeField, i: number) => `
-			<div class="ss-autocomplete-item${i === this.selectedAutocompleteIndex ? " selected" : ""}"
-				 data-var-name="${f.name}">
-				<span class="ss-autocomplete-var">{{ ${f.name} }}</span>
-				${f.defaultValue ? `<span class="ss-autocomplete-preview">${f.defaultValue}</span>` : ""}
-			</div>
-		`
-			)
-			.join("");
-
+	private showCompletions(): void {
+		if (!this.autocompletePopup || !this.autocompleteItems || !this.completion) return;
+		const { items, selected } = this.completion;
+		this.autocompleteItems.replaceChildren(
+			...items.map(({ text, detail }, at) => {
+				const item = document.createElement("div");
+				item.className = `ss-autocomplete-item${at === selected ? " selected" : ""}`;
+				item.dataset["index"] = String(at);
+				const shown = document.createElement("span");
+				shown.className = "ss-autocomplete-var";
+				shown.textContent = text;
+				item.append(shown);
+				if (detail) {
+					const preview = document.createElement("span");
+					preview.className = "ss-autocomplete-preview";
+					preview.textContent = detail;
+					item.append(preview);
+				}
+				return item;
+			})
+		);
 		this.autocompletePopup.classList.add("visible");
-		this.autocompleteVisible = true;
 	}
 
-	private hideAutocomplete(): void {
-		if (this.autocompletePopup) {
-			this.autocompletePopup.classList.remove("visible");
-		}
-		this.autocompleteVisible = false;
-		this.selectedAutocompleteIndex = 0;
+	private hideCompletions(): void {
+		this.autocompletePopup?.classList.remove("visible");
+		this.completion = null;
 	}
 
-	private insertVariable(varName: string): void {
-		if (!this.textEditArea) return;
+	/** Puts the suggestion in place of the typing it matched, unless the text would then be too long */
+	private acceptCompletion(at: number): void {
+		const area = this.textEditArea;
+		const suggestion = this.completion?.items[at];
+		if (!area || !this.completion || !suggestion) return;
 		this.cancelTextEdit();
-
-		const before = this.textEditArea.value.substring(0, this.autocompleteStartPos);
-		const after = this.textEditArea.value.substring(this.textEditArea.selectionStart);
-
-		// Build template string (keeps {{ VAR }})
-		const templateText = `${before}{{ ${varName} }}${after}`;
-
-		// Resolve for clipConfiguration (canvas rendering)
-		const resolvedText = this.edit.resolveMergeFields(templateText);
-		if (!this.validateTextEdit(templateText, resolvedText)) return;
-
-		// Keep template in text area (user can see merge fields)
-		this.textEditArea.value = templateText;
-
-		// Position cursor after inserted template
-		const newPos = this.autocompleteStartPos + varName.length + 6; // "{{ " + name + " }}"
-		this.textEditArea.selectionStart = newPos;
-		this.textEditArea.selectionEnd = newPos;
-		this.textEditArea.focus();
-
-		this.hideAutocomplete();
-
-		this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", templateText);
-		this.syncState();
-	}
-
-	private insertSelectedVariable(): void {
-		const selected = this.autocompleteItems?.querySelector(".selected") as HTMLElement | null;
-		if (!selected) return;
-
-		const { varName } = selected.dataset;
-		if (varName) {
-			this.insertVariable(varName);
-		}
-	}
-
-	private getFilteredFieldCount(): number {
-		const fields = this.getShotstackEdit()?.mergeFields.getAll() ?? [];
-		return fields.filter((f: MergeField) => f.name.toUpperCase().includes(this.autocompleteFilter)).length;
+		const upTo = area.value.slice(0, this.completion.from) + suggestion.text;
+		const text = upTo + area.value.slice(area.selectionStart);
+		if (!this.validateTextEdit(text, this.edit.resolveMergeFields(text))) return;
+		area.value = text;
+		area.setSelectionRange(upTo.length, upTo.length);
+		area.focus();
+		this.hideCompletions();
+		this.applyTextEdit();
 	}
 
 	private buildFontPicker(focusSearch = true): void {

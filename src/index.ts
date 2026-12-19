@@ -26,7 +26,19 @@ export type {
 	PluginPanel,
 	StudioPlugin
 } from "@core/plugins";
-export type { AreaButton, AreaDecoration, AreaItem, AreaTool, AreaView, ButtonArea, FieldArea, ToolArea, ViewArea } from "@core/areas";
+export type {
+	AreaButton,
+	AreaCompletion,
+	AreaDecoration,
+	AreaItem,
+	AreaTool,
+	AreaView,
+	ButtonArea,
+	CompletionArea,
+	FieldArea,
+	ToolArea,
+	ViewArea
+} from "@core/areas";
 export type { LayoutTier } from "@core/ui/layout-tier";
 export type { DesktopLayout, PluginLayouts, TouchLayout } from "@core/layouts";
 export type { EditorState } from "@core/editor-state";

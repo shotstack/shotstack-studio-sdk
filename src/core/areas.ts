@@ -9,6 +9,7 @@ export type ViewArea = `toolbar.${string}`;
 /** `modes` holds the switch on the selected clip's toolbar. While a mode is picked, its view shows in place of our toolbar. `sections` holds buttons on that toolbar whose menus hold their views, and `canvas.settings` those on the canvas toolbar. On a touch screen modes and sections are among the properties panel's tools, the modes first. */
 export type ToolArea = "properties.tools" | "modes" | "sections" | "canvas.settings";
 export type FieldArea = "fields";
+export type CompletionArea = "completions";
 
 export interface AreaItem {
 	id: string;
@@ -48,6 +49,14 @@ export interface AreaDecoration extends AreaItem {
 	paths?: readonly string[];
 	/** A view for one field, mounted after its label */
 	decorate(path: string): Omit<AreaView, "id">;
+}
+
+/** Suggestions while typing a rich-text clip's text */
+export interface AreaCompletion extends AreaItem {
+	/** Tried on the text before the caret, so it ends in `$`. Its first group is the query. */
+	trigger: RegExp;
+	/** Each suggestion's `text` takes the place of what `trigger` matched */
+	suggest(query: string): ReadonlyArray<{ text: string; detail?: string }>;
 }
 
 /** @internal */
