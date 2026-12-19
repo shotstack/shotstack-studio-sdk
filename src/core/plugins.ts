@@ -1,4 +1,5 @@
 import type { Tween } from "@schemas";
+import { formatClipErrorMessage } from "@timeline/error-messages";
 import type { Container } from "pixi.js";
 
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
@@ -23,7 +24,7 @@ import {
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
-import type { EditEventMap } from "./events/edit-events";
+import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
 import type { PluginLayouts } from "./layouts";
 import { Registry } from "./registry";
@@ -199,6 +200,14 @@ export interface PluginKeyframes {
 	on(listener: () => void): void;
 }
 
+export interface PluginClipStatus {
+	generating: boolean;
+	/** How far an html5 clip has prepared to play smoothly, from 0 to 1. Null while it isn't preparing. */
+	preparing: number | null;
+	/** Why the clip can't show, worded for people. Null while it can. */
+	error: string | null;
+}
+
 export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
@@ -238,7 +247,23 @@ export interface PluginContext {
 	unstable_getCanvasElement(): HTMLCanvasElement | null;
 	/** Draws the edit at `time` as a data URL, with the playhead left where it is. The canvas holds its last frame meanwhile. */
 	unstable_thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
+	/** Each track's clips with start and length worked out, the top track first */
+	unstable_getTracks(): ResolvedClip[][];
+	/** What our timeline shows on a clip besides its asset. Null for a clip not in the edit. */
+	unstable_getClipStatus(clipId: string): PluginClipStatus | null;
+	/** Runs when any clip's status may have changed */
+	unstable_onClipStatus(listener: () => void): void;
 }
+
+const STATUS_EVENTS = [
+	EditEvent.ClipLoadFailed,
+	EditEvent.ClipGenerationStarted,
+	EditEvent.ClipGenerationCompleted,
+	EditEvent.ClipGenerationFailed,
+	EditEvent.ClipCaptureStarted,
+	EditEvent.ClipCaptureCompleted,
+	EditEvent.ClipCaptureFailed
+] as const;
 
 export interface StudioPlugin<Api = void> {
 	/** Unique per edit. Prefix it with your package name. */
@@ -507,6 +532,27 @@ export class PluginHost {
 			unstable_clipAt: (x, y) => edit.getClipIdAt(x, y),
 			unstable_getCanvasElement: () => edit.getCanvasElement(),
 			unstable_thumbnail: (time, options) => edit.captureThumbnail(time, options),
+			unstable_getTracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
+			unstable_getClipStatus: clipId => {
+				const at = edit.getClipPositionById(clipId);
+				if (!at) return null;
+				const generation = edit.getClipGenerationState(clipId);
+				const failed = edit.getClipError(at.trackIndex, at.clipIndex);
+				return {
+					generating: generation?.status === "generating",
+					preparing: edit.getClipCaptureProgress(clipId),
+					error: generation?.error ?? (failed && formatClipErrorMessage(failed.error, failed.assetType))
+				};
+			},
+			unstable_onClipStatus: listener => {
+				const heard = logged(listener);
+				STATUS_EVENTS.forEach(event => whileInstalled(() => edit.events.on(event, heard)));
+				whileInstalled(() => edit.getInternalEvents().on(InternalEvent.CaptureProgressChanged, heard));
+				whileInstalled(() => {
+					edit.assetLoader.loadTracker.on("onAssetLoadInfoUpdated", heard);
+					return () => edit.assetLoader.loadTracker.off("onAssetLoadInfoUpdated", heard);
+				});
+			},
 			unstable_registerClipRow: row => {
 				// One latch for both calls: a row that throws stops showing, so it takes no room
 				const safely = untilThrows((call: () => unknown) => call());
