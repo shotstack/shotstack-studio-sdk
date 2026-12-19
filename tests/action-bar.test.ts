@@ -16,6 +16,7 @@ import { DELETE_DISABLED_REASON } from "@core/edit-actions";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";
+import pluginRegistries from "./helpers/plugin-registries";
 
 jest.mock("@core/clipboard/paste-from-clipboard", () => ({ pasteFromClipboard: jest.fn() }));
 const mockPaste = jest.mocked(pasteFromClipboard);
@@ -50,6 +51,7 @@ function createEdit() {
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		areas: new Areas(),
 		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,

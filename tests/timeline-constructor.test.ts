@@ -5,6 +5,7 @@
 import { EditorStateStore } from "../src/core/editor-state";
 import { sec } from "../src/core/timing/types";
 import { Timeline } from "../src/components/timeline/timeline";
+import pluginRegistries from "./helpers/plugin-registries";
 
 function createMockEdit() {
 	const events = {
@@ -15,6 +16,7 @@ function createMockEdit() {
 		events,
 		assetLoader: { loadTracker: events },
 		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		getInternalEvents: jest.fn(() => events),
 		playbackTime: sec(0),
 		isPlaying: false,

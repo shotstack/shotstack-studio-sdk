@@ -22,6 +22,7 @@ export type {
 	PluginButton,
 	PluginCanvasOverlay,
 	PluginCanvasTool,
+	PluginClipRenderer,
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,

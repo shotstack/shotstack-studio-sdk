@@ -30,6 +30,7 @@ import type { EditEventMap } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
 import type { PluginLayouts } from "./layouts";
 import { Registry } from "./registry";
+import type { ResolvedClip } from "./schemas";
 import type { InstalledHooks, TransactionHooks } from "./transactions";
 import type { ButtonClickPayload, ToolbarButtonConfig } from "./ui/ui-controller";
 
@@ -163,6 +164,13 @@ export interface PluginCanvasTool {
 	cancel?(): void;
 }
 
+export interface PluginClipRenderer {
+	/** Runs when the clip changes. Draw with the element's background or children of your own, and leave ours be. */
+	render(clip: ResolvedClip, element: HTMLElement): void;
+	/** Undoes `render`: runs when the clip goes, or another renderer takes it over */
+	dispose?(element: HTMLElement): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change. */
@@ -199,6 +207,8 @@ export interface PluginContext {
 	unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void;
 	/** `canvasTool.use` puts it in use as `name:id`. A tool in use takes the canvas's presses from the select tool. */
 	unstable_registerCanvasTool(tool: PluginCanvasTool): void;
+	/** Takes the timeline blocks of clips whose asset is of `type` over from ours. The renderer installed last wins. */
+	unstable_registerClipRenderer(type: string, renderer: PluginClipRenderer): void;
 	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
 	unstable_plugin<Api = unknown>(name: string): Api;
 }
@@ -436,6 +446,15 @@ export class PluginHost {
 				whileInstalled(() => () => {
 					if (edit.editorState.get().canvasTool === id) edit.editorState.set({ canvasTool: null });
 				});
+			},
+			unstable_registerClipRenderer: (type, renderer) => {
+				whileInstalled(() =>
+					edit.clipRenderers.add({
+						type,
+						render: untilThrows((clip, element) => renderer.render(clip, element)),
+						dispose: element => attempt(() => renderer.dispose?.(element))
+					})
+				);
 			},
 			unstable_plugin: lookup
 		};
