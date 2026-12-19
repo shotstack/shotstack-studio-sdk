@@ -336,4 +336,35 @@ describe("actions", () => {
 			host.remove();
 		});
 	});
+
+	describe("clip.set", () => {
+		it("sets a value inside a list and keeps the rest of the list", async () => {
+			const fade = [
+				{ from: 0, to: 1, start: 0, length: 0.5, interpolation: "linear" as const },
+				{ from: 1, to: 0.5, start: 0.5, length: 0.5, interpolation: "linear" as const }
+			];
+			await edit.updateClipById(clipId, { opacity: fade });
+
+			await edit.actions.run("clip.set", { clipId, path: "opacity.1.to", value: 0.25 });
+
+			expect(edit.getDocumentClipById(clipId)?.opacity).toEqual([fade[0], { ...fade[1], to: 0.25 }]);
+		});
+
+		it.each(["__proto__", "asset.__proto__.extra", "asset.constructor", "asset.prototype.extra"])(
+			"refuses %s, a path the clip has no place for",
+			async path => {
+				const before = edit.getEdit();
+				const reason = edit.actions.can("clip.set", { clipId, path });
+				const ran = await edit.actions.run("clip.set", { clipId, path, value: "yes" });
+
+				expect([reason, ran, "extra" in structuredClone({}), edit.canUndo, edit.getEdit()]).toEqual([
+					`${path} isn't a clip property`,
+					false,
+					false,
+					false,
+					before
+				]);
+			}
+		);
+	});
 });

@@ -1,13 +1,24 @@
 import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { isKeyframedValue } from "@core/shared/clip-utils";
+import { getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
+import type { Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
 
 const FRAME = 1 / 60;
+
+/** @internal An update to the whole top field, so a value inside a list changes that item and keeps the rest */
+export function changeAt(edit: Edit, clipId: string, path: string, value: unknown): Partial<Clip> {
+	const [field = "", ...rest] = path.split(".");
+	if (!rest.length) return { [field]: value };
+	const update = structuredClone(getNestedValue(edit.getDocumentClipById(clipId), field) ?? {});
+	setNestedValue(update, rest.join("."), value);
+	return { [field]: update };
+}
 
 /** @internal A refused move by nothing means a plugin holds the clip where it is */
 export function moveLockReason(edit: Edit, clipId: string): string | undefined {
@@ -45,6 +56,15 @@ export function addEditActions(edit: Edit): void {
 			const clip = edit.getResolvedClipById(clipId);
 			if (player && clip) edit.setUpdatedClip(player, structuredClone(clip), { ...structuredClone(clip), offset: player.calculateMoveOffset(x, y) });
 		}
+	});
+	add<{ clipId: string; path: string; value: unknown }>("clip.set", {
+		can: ({ path }) => {
+			// Nothing is written at a path that leads out of the clip
+			const written = {};
+			setNestedValue(written, path, true);
+			return getNestedValue(written, path) === true ? undefined : `${path} isn't a clip property`;
+		},
+		run: ({ clipId, path, value }) => edit.updateClipById(clipId, changeAt(edit, clipId, path, value))
 	});
 	add<{ x: number; y: number }>("clip.nudge", {
 		can: needsClip,

@@ -231,6 +231,8 @@ export class UIController {
 	private generationListeners: Array<() => void> = [];
 	/** Plugin tools' views, each in a wrapper of ours, so it moves between the canvas and the panel as the panel comes and goes */
 	private readonly toolViews = new Map<ViewItem["view"], HTMLElement>();
+	/** The shown toolbars, whose fields' locks follow the edit */
+	private fieldRoots: readonly HTMLElement[] = [];
 	/** Plugins' decorations on each of our fields, by the item that made them */
 	private readonly decorations = new Map<HTMLElement, Map<DecorationItem, { view: ViewItem["view"]; slot: HTMLElement }>>();
 	private currentAssetType: string | null = null;
@@ -340,6 +342,7 @@ export class UIController {
 		this.edit.events.on(EditEvent.SelectionCleared, this.onSelectionCleared);
 		// Subscribed before the bars mount, so the sheet is open by the time a text bar focuses its field
 		this.edit.getInternalEvents().on(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
+		this.edit.getInternalEvents().on(EditEvent.EditChanged, this.onEditChanged);
 		this.stopListening = [this.edit.areas.on(this.onAreaChanged), this.edit.editorState.on(this.onEditorState)];
 	}
 
@@ -890,6 +893,7 @@ export class UIController {
 		this.edit.events.off(EditEvent.ClipSelected, this.onClipSelected);
 		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionCleared);
 		this.edit.getInternalEvents().off(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
+		this.edit.getInternalEvents().off(EditEvent.EditChanged, this.onEditChanged);
 		this.stopListening.forEach(stop => stop());
 		this.stopListening = [];
 
@@ -1116,6 +1120,7 @@ export class UIController {
 
 		// No selection = nothing to show
 		if (this.currentTrackIndex < 0 || this.currentClipIndex < 0) {
+			this.fieldRoots = [];
 			this.decorateFields([]);
 			this.applyTool();
 			return;
@@ -1154,8 +1159,26 @@ export class UIController {
 			for (const tool of this.tools()) if ("view" in tool && !(tool.id in TOOL_HOOKS)) views.set(tool.view, this.toolbarRoot);
 		}
 		if (!hosting) this.showToolViews(views);
+		this.fieldRoots = roots;
 		this.decorateFields(roots);
+		this.lockFields();
 		this.applyTool();
+	}
+
+	private readonly onEditChanged = (): void => this.lockFields();
+
+	/** A field is a `[data-path]` label and the control after it, which stays locked while `clip.set` refuses its path */
+	private lockFields(): void {
+		const clipId = this.edit.getClipId(this.currentTrackIndex, this.currentClipIndex);
+		this.fieldRoots.forEach(root =>
+			root.querySelectorAll<HTMLElement>("[data-path]").forEach(field => {
+				const reason = clipId ? this.edit.actions.can("clip.set", { clipId, path: field.dataset["path"] }) : undefined;
+				if (typeof reason === "string") field.setAttribute("title", reason);
+				else if (field.hasAttribute("data-ss-locked")) field.removeAttribute("title");
+				field.toggleAttribute("data-ss-locked", typeof reason === "string");
+				field.nextElementSibling?.toggleAttribute("inert", typeof reason === "string");
+			})
+		);
 	}
 
 	/** Decorates the fields under `roots` for the selected clip, hides the rest, and takes off decorations that left */

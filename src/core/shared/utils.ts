@@ -47,6 +47,8 @@ export function deepMerge<T extends Record<string, unknown>, U extends Record<st
  */
 export function setNestedValue(obj: unknown, path: string, value: unknown): void {
 	const parts = path.split(".");
+	// These lead out of the object, to what every other one shares
+	if (parts.some(part => part === "__proto__" || part === "constructor" || part === "prototype")) return;
 	let current: unknown = obj;
 	for (let i = 0; i < parts.length - 1; i += 1) {
 		if (current === null || current === undefined || typeof current !== "object") return;
