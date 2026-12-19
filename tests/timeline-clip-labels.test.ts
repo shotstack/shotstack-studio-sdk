@@ -4,6 +4,7 @@ import { Timeline } from "@timeline/timeline";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
+import pluginRegistries from "./helpers/plugin-registries";
 
 async function mountClips(clips: Array<{ asset: Record<string, unknown> }>) {
 	const events = new EventEmitter();
@@ -12,6 +13,7 @@ async function mountClips(clips: Array<{ asset: Record<string, unknown> }>) {
 		events,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,

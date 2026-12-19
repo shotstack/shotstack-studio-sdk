@@ -804,6 +804,32 @@ const stamp = (src: string): StudioPlugin => ({
 - Removing the plugin gives the select tool back.
 - An error in a tool is logged with the plugin's name.
 
+### Clip renderers
+
+`unstable_registerClipRenderer(type, renderer)` takes the timeline's blocks for clips of one asset type over from ours. If two plugins draw the same type, the one installed last wins.
+
+```typescript
+const swatches: StudioPlugin = {
+  name: "acme-swatches",
+  setup({ unstable_registerClipRenderer: registerClipRenderer }) {
+    registerClipRenderer("text", {
+      render(clip, element) {
+        if (clip.asset.type !== "text") return;
+        // A text clip's block takes the text's colour
+        element.style.borderLeft = `4px solid ${clip.asset.font?.color ?? "#ffffff"}`;
+      },
+      dispose(element) {
+        element.style.borderLeft = "";
+      }
+    });
+  }
+};
+```
+
+- `render` runs each time the clip changes, a drag included, so keep it cheap.
+- The element holds our label, badges and resize handles. Draw with its background or with children of your own.
+- `dispose` undoes `render`. It runs when the clip goes, and when another renderer takes the clip over. Removing the plugin hands its clips back to ours.
+
 ### Using another plugin
 
 A plugin can build on another one. `unstable_plugin(name)` returns what that plugin's `setup` returned, and throws if it isn't installed, so install it first.

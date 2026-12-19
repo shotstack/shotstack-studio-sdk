@@ -6,6 +6,7 @@ import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import type { PendingCaptures, PlaybackReadiness } from "@core/pending-captures";
 import { sec } from "@core/timing/types";
+import pluginRegistries from "./helpers/plugin-registries";
 
 async function mountTimeline() {
 	const events = new EventEmitter();
@@ -17,6 +18,7 @@ async function mountTimeline() {
 		events,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,

@@ -10,6 +10,7 @@ import { TOUCH_MIN_TRACK_HEIGHT, TOUCH_TRACK_HEIGHTS, getTrackHeight } from "@ti
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
+import pluginRegistries from "./helpers/plugin-registries";
 
 jest.mock("@core/clipboard/paste-from-clipboard", () => ({ pasteFromClipboard: jest.fn() }));
 
@@ -37,6 +38,7 @@ function createEdit() {
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		areas: new Areas(),
 		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,

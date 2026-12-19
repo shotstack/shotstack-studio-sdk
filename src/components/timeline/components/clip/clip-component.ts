@@ -93,6 +93,8 @@ export class ClipComponent {
 	private errorBadge: HTMLElement | null = null;
 	private currentError: { error: string; assetType: string } | null = null;
 	private needsUpdate = true;
+	// The renderer that drew the element last, so the one that drew it is the one that cleans up
+	private renderer: ClipRenderer | undefined;
 
 	// Cached element references (avoid querySelector every frame)
 	private iconEl: HTMLElement | null = null;
@@ -264,11 +266,12 @@ export class ClipComponent {
 		// Update generation state (show while an AI asset is generating)
 		this.updateGenerationState();
 
-		// Apply custom renderer if available
 		const renderer = this.options.getRenderer(assetType);
-		if (renderer) {
-			renderer.render(config, this.element);
+		if (renderer !== this.renderer) {
+			this.renderer?.dispose?.(this.element);
+			this.renderer = renderer;
 		}
+		renderer?.render(config, this.element);
 	}
 
 	/** Show/hide mask badge based on attached luma */
@@ -360,15 +363,7 @@ export class ClipComponent {
 	}
 
 	public dispose(): void {
-		// Call dispose on custom renderer if exists
-		if (this.currentState) {
-			const assetType = this.getAssetType(this.currentState.config);
-			const renderer = this.options.getRenderer(assetType);
-			if (renderer?.dispose) {
-				renderer.dispose(this.element);
-			}
-		}
-
+		this.renderer?.dispose?.(this.element);
 		this.element.remove();
 	}
 

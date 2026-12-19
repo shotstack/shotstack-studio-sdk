@@ -7,6 +7,7 @@ import { Timeline } from "@timeline/timeline";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";
+import pluginRegistries from "./helpers/plugin-registries";
 
 async function mountTimeline() {
 	const events = new EventEmitter();
@@ -14,6 +15,7 @@ async function mountTimeline() {
 	const edit = {
 		events,
 		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,

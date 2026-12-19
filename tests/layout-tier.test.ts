@@ -6,6 +6,7 @@ import { Areas } from "../src/core/areas";
 import { EditorStateStore } from "../src/core/editor-state";
 import { Timeline } from "../src/components/timeline/timeline";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
+import pluginRegistries from "./helpers/plugin-registries";
 
 describe("LayoutTierObserver", () => {
 	let coarse: boolean;
@@ -218,6 +219,7 @@ describe("LayoutTierObserver", () => {
 			assetLoader: { loadTracker: events },
 			areas: new Areas(),
 			editorState: new EditorStateStore(),
+			...pluginRegistries(),
 			getInternalEvents: () => events,
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
 			getEdit: () => ({ timeline: { tracks: [] } }),
