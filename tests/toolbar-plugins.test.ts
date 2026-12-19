@@ -8,9 +8,20 @@ import { Edit } from "@core/edit-session";
 import type { PluginAreas } from "@core/plugins";
 import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
+import * as pixi from "pixi.js";
 
 // earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
 jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
+
+// jsdom loads no fonts, and a text clip loads its font again once it changes
+Object.assign(globalThis, {
+	FontFace: class {
+		load(): Promise<this> {
+			return Promise.resolve(this);
+		}
+	}
+});
+Object.defineProperty(document, "fonts", { value: { add: () => {} } });
 
 describe("plugins adding to our toolbars", () => {
 	let edit: Edit;
@@ -353,6 +364,47 @@ describe("plugins adding to our toolbars", () => {
 			edit.removePlugin("acme");
 
 			expect([count > 0, every.made.filter(({ element, item }) => element.isConnected || item.dispose.mock.calls.length !== 1)]).toEqual([true, []]);
+		});
+	});
+
+	describe("field locks", () => {
+		// jsdom has no canvas to measure text with, and a changed text clip lays its text out again
+		beforeEach(() => jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics));
+		afterEach(() => jest.restoreAllMocks());
+
+		const lineHeight = (): HTMLElement => document.querySelector<HTMLElement>('.ss-text-toolbar [data-path="asset.font.lineHeight"]')!;
+		const lock = (field: HTMLElement): [string, boolean] => [field.title, !!field.nextElementSibling?.hasAttribute("inert")];
+
+		it("locks a field while a plugin refuses to set its property, with the reason as its title", async () => {
+			await start();
+			let reason: string | undefined = "Bound to LINE";
+			edit.use({
+				name: "acme",
+				setup: ({ unstable_actions: actions }) =>
+					actions.wrap<{ clipId: string; path: string; value: unknown }>("clip.set", action => ({
+						...action,
+						can: payload => (payload.path === "asset.font.lineHeight" && reason) || action.can?.(payload)
+					}))
+			});
+			edit.selectClip(0, 0);
+			const locked = lock(lineHeight());
+
+			reason = undefined;
+			await edit.updateClip(0, 0, { length: 3 });
+
+			expect([locked, lock(lineHeight())]).toEqual([
+				["Bound to LINE", true],
+				["", false]
+			]);
+		});
+
+		it("sets a clip's property by path through clip.set", async () => {
+			await start();
+			const clipId = edit.getClipId(0, 0)!;
+
+			await edit.actions.run("clip.set", { clipId, path: "asset.font.lineHeight", value: 2 });
+
+			expect(edit.getResolvedClip(0, 0)?.asset).toMatchObject({ type: "text", text: "Hi", font: { lineHeight: 2 } });
 		});
 	});
 });

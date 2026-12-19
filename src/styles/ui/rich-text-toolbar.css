@@ -1163,6 +1163,10 @@
 	opacity: 0.3;
 	pointer-events: none;
 }
+/* The control of a field a plugin locks */
+[data-ss-locked] + * {
+	opacity: 0.3;
+}
 .ss-toolbar-slider:disabled {
 	opacity: 0.3;
 	pointer-events: none;
