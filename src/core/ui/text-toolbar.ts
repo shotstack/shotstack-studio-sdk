@@ -416,7 +416,7 @@ export class TextToolbar extends BaseToolbar {
 		// SpacingPanel - line height only for TextToolbar
 		const spacingContainer = this.container?.querySelector("[data-spacing-panel-container]") as HTMLElement | null;
 		if (spacingContainer) {
-			this.spacingPanel = new SpacingPanel({ showLetterSpacing: false });
+			this.spacingPanel = new SpacingPanel({ showLetterSpacing: false, lineHeightPath: "asset.font.lineHeight" });
 			this.spacingPanel.onChange(state => {
 				this.updateAssetProperty({ font: { ...this.getCurrentAsset()?.font, lineHeight: state.lineHeight } });
 			});

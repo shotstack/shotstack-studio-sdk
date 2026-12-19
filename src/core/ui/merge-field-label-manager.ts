@@ -63,6 +63,7 @@ export class MergeFieldLabelManager {
 				// Preserve the original CSS class so labels in different panels keep their styling.
 				const mountPoint = document.createElement("div");
 				mountPoint.className = labelEl.className;
+				if (labelEl.dataset["path"]) mountPoint.dataset["path"] = labelEl.dataset["path"];
 				labelEl.replaceWith(mountPoint);
 				mergeLabel.mount(mountPoint);
 

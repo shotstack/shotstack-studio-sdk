@@ -609,6 +609,7 @@ const tidy: StudioPlugin = {
 | `modes` | The mode switch on the selected clip's toolbar | `asset`, `clip`, and `generate` while the clip can be generated |
 | `sections` | Buttons in the selected clip's toolbar, each opening its menu | None |
 | `canvas.settings` | Buttons in the canvas toolbar after its settings, each opening its menu | None |
+| `fields` | Our fields, found by property path | None |
 
 - `add` and `move` put an item last, or before the item named by their last argument. A plugin's ids get its name in front, as `acme-tidy:tidy`.
 - `tiers` keeps an item to the layout tiers it names, so a replacement kept to one tier leaves ours on the others. `unstable_state` reports the tier, and the canvas and timeline carry it as `data-ss-tier` for plugin CSS.
@@ -620,6 +621,7 @@ const tidy: StudioPlugin = {
 - A mode in `modes` applies to the clips its `types` lists, or to every clip. It adds a button to the switch on our toolbars, and while picked its view shows in place of our toolbar, under the switch. On a touch screen a plugin's mode leads the panel's tools. A clip without the picked mode shows the first one, and the next clip with it shows it again.
 - A section in `sections` applies to the clips its `types` lists, or to every clip. On desktop it is a button at the end of our toolbar whose menu holds its view. On a touch screen it follows our tools in the properties panel.
 - A section in `canvas.settings` stays in the canvas toolbar on every tier, folding into More when the strip runs out of room. Its view's `show` runs as its menu opens, with the selected clip or `-1`s, and `hide` as it closes.
+- A decoration in `fields` applies to the fields whose property paths its `paths` lists, as `opacity` or `asset.font.color`, or to every field. `decorate` makes a view for each field, mounted after its label and shown for the selected clip. It is disposed when the decoration or the field goes.
 
 ### Panels
 

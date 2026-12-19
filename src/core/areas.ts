@@ -7,6 +7,7 @@ export type ViewArea = `toolbar.${string}`;
 export type ToolArea = "properties.tools";
 export type ModeArea = "modes";
 export type SectionArea = "sections" | "canvas.settings";
+export type FieldArea = "fields";
 
 export interface AreaItem {
 	id: string;
@@ -46,6 +47,14 @@ export type AreaMode = AreaTool;
 /** A button whose menu holds its view. On a touch screen, one in `sections` is a properties panel tool instead. */
 export type AreaSection = AreaTool;
 
+/** A label or a menu on each of our fields whose property path it lists */
+export interface AreaDecoration extends AreaItem {
+	/** As `opacity` or `asset.font.color`. Left out, every field. */
+	paths?: readonly string[];
+	/** A view for one field, mounted after its label */
+	decorate(path: string): Omit<AreaView, "id">;
+}
+
 /** @internal */
 export interface ViewItem extends AreaItem {
 	view: Omit<AreaView, keyof AreaItem>;
@@ -53,6 +62,12 @@ export interface ViewItem extends AreaItem {
 
 /** @internal */
 export type ToolItem = ViewItem & Pick<AreaTool, "label" | "icon" | "types">;
+
+/** @internal */
+export interface DecorationItem extends AreaItem {
+	paths?: readonly string[];
+	decorate(path: string): ViewItem["view"] | null;
+}
 
 /** @internal A plugin panel's item in the `panels` area */
 export interface PanelItem extends ViewItem {

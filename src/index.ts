@@ -27,12 +27,14 @@ export type {
 } from "@core/plugins";
 export type {
 	AreaButton,
+	AreaDecoration,
 	AreaItem,
 	AreaMode,
 	AreaSection,
 	AreaTool,
 	AreaView,
 	ButtonArea,
+	FieldArea,
 	ModeArea,
 	SectionArea,
 	ToolArea,
