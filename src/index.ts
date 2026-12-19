@@ -26,6 +26,7 @@ export type {
 	PluginClipDecoration,
 	PluginClipRenderer,
 	PluginClipRow,
+	PluginClipStatus,
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,

@@ -953,6 +953,38 @@ const scenes: StudioPlugin = {
 
 A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: context => context })` returns the context.
 
+### Reading the timeline
+
+`unstable_getTracks()` gives each track's clips, the top track first, with `start` and `length` in seconds where the edit says `"auto"` or `"end"`. `unstable_getClipStatus(clipId)` says what our timeline shows on a clip besides its asset, and `unstable_onClipStatus` runs when any clip's status may have changed.
+
+```typescript
+const outline: StudioPlugin = {
+  name: "acme-outline",
+  setup({ on, unstable_getTracks: getTracks, unstable_getClipStatus: getStatus, unstable_onClipStatus: onStatus }) {
+    const list = document.body.appendChild(document.createElement("ol"));
+    const draw = () =>
+      list.replaceChildren(
+        ...getTracks()
+          .flat()
+          .map(({ id, start, length }) => {
+            const item = document.createElement("li");
+            const status = getStatus(id);
+            item.textContent = `${start}s for ${length}s${status?.generating ? ", generating" : ""}`;
+            item.title = status?.error ?? "";
+            return item;
+          })
+      );
+    draw();
+    on("edit:changed", draw);
+    onStatus(draw);
+  }
+};
+```
+
+- `generating` is true while an asset generates for the clip.
+- `preparing` runs from 0 to 1 while an html5 clip prepares to play smoothly.
+- `error` says why the clip can't show, worded for people. A failed generation's message comes first.
+
 ### Using another plugin
 
 A plugin can build on another one. `unstable_plugin(name)` returns what that plugin's `setup` returned, and throws if it isn't installed, so install it first.
