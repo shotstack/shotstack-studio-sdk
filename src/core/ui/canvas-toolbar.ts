@@ -1,3 +1,4 @@
+import type { ToolItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge";
@@ -43,14 +44,11 @@ export const FPS_OPTIONS = [24, 25, 30, 60];
 const POPUP_GAP = 10;
 const POPUP_MARGIN = 8;
 
-const TOOLS = { resolution: "Resolution", background: "Background", fps: "Frame rate", variables: "Merge Fields" } as const;
+const TOOLS = { resolution: "Resolution", background: "Background", fps: "Frame rate" } as const;
 type Tool = keyof typeof TOOLS;
-const TOOL_NAMES = Object.keys(TOOLS) as Tool[];
-const toItem = (name: Tool): MoreMenuItem => ({ name, label: TOOLS[name] });
-
-const SETTINGS = TOOL_NAMES.slice(0, 3);
+const SETTINGS = Object.keys(TOOLS) as Tool[];
 // What the vertical strip folds into its one Canvas settings button
-const SETTINGS_ITEMS = SETTINGS.map(toItem);
+const SETTINGS_ITEMS = SETTINGS.map((name): MoreMenuItem => ({ name, label: TOOLS[name] }));
 
 export const COLOR_SWATCHES = [
 	"#000000",
@@ -90,8 +88,20 @@ interface StripParts {
 	zoom: HTMLElement;
 	settings: HTMLButtonElement;
 	more: HTMLButtonElement;
-	/** The dividers between the tools; a strip keeps only the one before Merge fields */
+	/** The dividers between the settings, which a strip hides */
 	rules: HTMLElement[];
+}
+
+/** A menu after the settings: Merge Fields, or a plugin's section */
+interface Section {
+	id: string;
+	label: string;
+	/** The divider before it */
+	rule: HTMLElement;
+	dropdown: HTMLElement;
+	btn: HTMLButtonElement;
+	popup: HTMLElement;
+	view?: ToolItem["view"];
 }
 
 export class CanvasToolbar {
@@ -154,6 +164,7 @@ export class CanvasToolbar {
 	private hostItems: MoreMenuItem[] = [];
 	private onHostSelect: (id: string) => void = () => {};
 	private settingsHidden = false;
+	private sections: Section[] = [];
 
 	// Feature flags
 	private showMergeFields: boolean;
@@ -270,7 +281,7 @@ export class CanvasToolbar {
 		const zoom = this.strip?.zoom.querySelector(".ss-canvas-zoom-out") ? [["zoom"]] : [];
 		// Vertically, the three settings share one button
 		const settings = this.layout === "strip-vertical" ? [["fps", "background", "resolution"]] : [["fps"], ["background"], ["resolution"]];
-		return [...(this.variablesBtn ? [["variables"]] : []), ...(this.settingsHidden ? [] : settings), ...zoom];
+		return [...this.sections.map(({ id }) => [id]).reverse(), ...(this.settingsHidden ? [] : settings), ...zoom];
 	}
 
 	private overflows(container: HTMLElement): boolean {
@@ -288,7 +299,9 @@ export class CanvasToolbar {
 	private syncMore(folded: ReadonlySet<string>): void {
 		const zoom = [...(this.strip?.zoom.querySelectorAll<HTMLElement>(".ss-canvas-zoom-out, .ss-canvas-zoom-in") ?? [])];
 		const items: MoreMenuItem[] = [
-			...TOOL_NAMES.filter(name => folded.has(name)).map(name => ({ ...toItem(name), name: `tool:${name}` })),
+			...[...SETTINGS_ITEMS, ...this.sections.map(({ id, label }) => ({ name: id, label }))]
+				.filter(({ name }) => folded.has(name))
+				.map(item => ({ ...item, name: `tool:${item.name}` })),
 			...(folded.has("zoom")
 				? zoom.map(button => ({
 						name: `zoom:${button.classList.contains("ss-canvas-zoom-out") ? "out" : "in"}`,
@@ -307,7 +320,7 @@ export class CanvasToolbar {
 	private selectMore(name: string): void {
 		const at = name.indexOf(":");
 		const [kind, id] = [name.slice(0, at), name.slice(at + 1)];
-		if (kind === "tool") this.togglePopup(id as Tool);
+		if (kind === "tool") this.togglePopup(id);
 		else if (kind === "zoom") this.strip?.zoom.querySelector<HTMLElement>(`.ss-canvas-zoom-${id}`)?.click();
 		else this.onHostSelect(id);
 	}
@@ -330,11 +343,11 @@ export class CanvasToolbar {
 		zoom.className = "ss-canvas-toolbar-zoom-slot";
 		const settings = iconButton("ss-canvas-toolbar-btn", "Canvas settings", ICONS.settings);
 		const more = iconButton("ss-canvas-toolbar-btn", "More", ICONS.more);
-		const rules = [...container.querySelectorAll<HTMLElement>(":scope > .ss-canvas-toolbar-divider")];
+		const rules = [...container.querySelectorAll<HTMLElement>(":scope > .ss-canvas-toolbar-divider")].slice(0, 2);
 
 		this.resolutionBtn?.closest(".ss-canvas-toolbar-dropdown")?.before(settings);
 		container.append(divider, zoom, more);
-		this.settingsMenu = this.createMenu(settings, SETTINGS_ITEMS, name => this.togglePopup(name as Tool));
+		this.settingsMenu = this.createMenu(settings, SETTINGS_ITEMS, name => this.togglePopup(name));
 		settings.addEventListener("click", () => {
 			this.closeAllPopups();
 			this.settingsMenu?.toggle();
@@ -356,36 +369,38 @@ export class CanvasToolbar {
 		const tools: Record<Tool, HTMLElement | null> = {
 			resolution: this.resolutionBtn,
 			background: this.backgroundBtn,
-			fps: this.fpsBtn,
-			variables: this.variablesBtn
+			fps: this.fpsBtn
 		};
 		const zoomButtons = [...zoom.querySelectorAll<HTMLElement>(".ss-canvas-zoom-btn")];
 		// Settings a docked pane shows are drawn nowhere here, but they aren't folded, so More doesn't list them
 		const gone = this.settingsHidden ? new Set([...folded, ...SETTINGS]) : folded;
-		TOOL_NAMES.forEach(name => tools[name]?.toggleAttribute("hidden", !sidebar && (gone.has(name) || (vertical && name !== "variables"))));
+		SETTINGS.forEach(name => tools[name]?.toggleAttribute("hidden", !sidebar && (gone.has(name) || vertical)));
+		this.sections.forEach(({ id, btn }) => btn.toggleAttribute("hidden", !sidebar && gone.has(id)));
 		zoomButtons.forEach(button => button.toggleAttribute("hidden", folded.has("zoom") && !button.classList.contains("ss-canvas-zoom-fit")));
 		settings.hidden = !vertical || gone.has("resolution");
 		zoom.hidden = sidebar;
 		more.hidden = sidebar || (this.hostItems.length === 0 && folded.size === 0);
-		rules.forEach((rule, at) => rule.toggleAttribute("hidden", !sidebar && at < 2));
+		rules.forEach(rule => rule.toggleAttribute("hidden", !sidebar));
+		this.sections.forEach(({ rule }) => rule.removeAttribute("hidden"));
 		divider.hidden = sidebar;
 		if (sidebar) return;
 
 		// A divider is drawn only once something is drawn before it and after it
 		const shown = (...parts: Array<HTMLElement | null>) => parts.some(part => part && !part.hidden);
-		const sections: Array<[boolean, HTMLElement | undefined]> = [
+		const groups: Array<[boolean, HTMLElement | undefined]> = [
 			[shown(settings, tools.resolution, tools.background, tools.fps), undefined],
-			[shown(tools.variables), rules[2]],
+			...this.sections.map(({ btn, rule }): [boolean, HTMLElement] => [shown(btn), rule]),
 			[shown(more, ...zoomButtons), divider]
 		];
 		let drawn = false;
-		sections.forEach(([visible, rule]) => {
+		groups.forEach(([visible, rule]) => {
 			rule?.toggleAttribute("hidden", !(drawn && visible));
 			drawn ||= visible;
 		});
 	}
 
 	mount(parent: HTMLElement, options?: { onDragReset?: () => void }): void {
+		this.sections.forEach(({ view }) => view?.dispose());
 		this.container?.remove();
 		this.settingsMenu?.close();
 		this.moreMenu?.close();
@@ -522,6 +537,12 @@ export class CanvasToolbar {
 		this.variablesEmpty = this.container.querySelector("[data-variables-empty]");
 		this.variablesAddForm = this.container.querySelector("[data-variables-add-form]");
 		this.variablesAddInput = this.container.querySelector("[data-variables-add-input]");
+		const dropdown = this.variablesBtn?.parentElement;
+		const rule = dropdown?.previousElementSibling;
+		this.sections =
+			this.variablesBtn && this.variablesPopup && dropdown && rule instanceof HTMLElement
+				? [{ id: "variables", label: "Merge Fields", rule, dropdown, btn: this.variablesBtn, popup: this.variablesPopup }]
+				: [];
 
 		this.resolutionLabel = this.container.querySelector("[data-resolution-label]");
 		this.fpsLabel = this.container.querySelector("[data-fps-label]");
@@ -655,24 +676,28 @@ export class CanvasToolbar {
 		document.addEventListener("click", this.clickOutsideHandler);
 	}
 
-	private togglePopup(popup: "resolution" | "background" | "fps" | "variables"): void {
-		const popupMap = {
+	private togglePopup(popup: string): void {
+		const popupMap: Record<string, { popup: HTMLElement | null; btn: HTMLElement | null }> = {
 			resolution: { popup: this.resolutionPopup, btn: this.resolutionBtn },
 			background: { popup: this.backgroundPopup, btn: this.backgroundBtn },
-			fps: { popup: this.fpsPopup, btn: this.fpsBtn },
-			variables: { popup: this.variablesPopup, btn: this.variablesBtn }
+			fps: { popup: this.fpsPopup, btn: this.fpsBtn }
 		};
+		const section = this.sections.find(({ id }) => id === popup);
+		const target = section ?? popupMap[popup];
+		if (!target) return;
 
-		const isCurrentlyOpen = popupMap[popup].popup?.classList.contains("visible");
+		const isCurrentlyOpen = target.popup?.classList.contains("visible");
 
 		// Close all popups
 		this.closeAllPopups();
 
 		// If it wasn't open, open it
 		if (!isCurrentlyOpen) {
-			popupMap[popup].popup?.classList.add("visible");
-			popupMap[popup].btn?.classList.add("active");
-			this.fitPopup(popupMap[popup].popup);
+			target.popup?.classList.add("visible");
+			target.btn?.classList.add("active");
+			this.fitPopup(target.popup);
+			const selected = this.edit?.getSelectedClipInfo();
+			section?.view?.show?.(selected?.trackIndex ?? -1, selected?.clipIndex ?? -1);
 
 			// Sync custom inputs when opening resolution popup
 			if (popup === "resolution") {
@@ -697,11 +722,56 @@ export class CanvasToolbar {
 		this.resolutionPopup?.classList.remove("visible");
 		this.backgroundPopup?.classList.remove("visible");
 		this.fpsPopup?.classList.remove("visible");
-		this.variablesPopup?.classList.remove("visible");
 		this.resolutionBtn?.classList.remove("active");
 		this.backgroundBtn?.classList.remove("active");
 		this.fpsBtn?.classList.remove("active");
-		this.variablesBtn?.classList.remove("active");
+		for (const { popup, btn, view } of this.sections) {
+			if (popup.classList.contains("visible")) view?.hide?.();
+			popup.classList.remove("visible");
+			btn.classList.remove("active");
+		}
+	}
+
+	/** @internal Plugins' sections in order after Merge Fields. Each view mounts in its menu once, and is disposed when it leaves. */
+	setSections(items: readonly ToolItem[]): void {
+		const { container } = this;
+		if (!container) return;
+		this.sections.forEach(({ view, popup, rule, dropdown }) => {
+			if (!view || items.some(item => item.view === view)) return;
+			if (popup.classList.contains("visible")) view.hide?.();
+			view.dispose();
+			rule.remove();
+			dropdown.remove();
+		});
+		const ours = this.sections.filter(({ view }) => !view);
+		const theirs = items.map(item => this.sections.find(({ view }) => view === item.view) ?? this.createSection(container, item));
+		let next: Element | null = this.strip?.divider ?? null;
+		[...theirs].reverse().forEach(({ rule, dropdown }) => {
+			if (dropdown.nextElementSibling !== next) container.insertBefore(dropdown, next);
+			if (rule.nextElementSibling !== dropdown) container.insertBefore(rule, dropdown);
+			next = rule;
+		});
+		this.sections = [...ours, ...theirs];
+	}
+
+	private createSection(container: HTMLElement, { id, label, icon, view }: ToolItem): Section {
+		const rule = document.createElement("div");
+		rule.className = "ss-canvas-toolbar-divider";
+		const dropdown = document.createElement("div");
+		dropdown.className = "ss-canvas-toolbar-dropdown";
+		const btn = iconButton("ss-canvas-toolbar-btn", label, icon);
+		btn.dataset["section"] = id;
+		btn.dataset["tooltip"] = label;
+		const popup = document.createElement("div");
+		popup.className = "ss-canvas-toolbar-popup";
+		btn.addEventListener("click", e => {
+			e.stopPropagation();
+			this.togglePopup(id);
+		});
+		dropdown.append(btn, popup);
+		container.insertBefore(dropdown, this.strip?.divider ?? null);
+		view.mount(popup);
+		return { id, label, rule, dropdown, btn, popup, view };
 	}
 
 	private handleResolutionSelect(width: number, height: number): void {
@@ -1016,6 +1086,8 @@ export class CanvasToolbar {
 		this.settingsMenu = null;
 		this.moreMenu = null;
 		this.strip = null;
+		this.sections.forEach(({ view }) => view?.dispose());
+		this.sections = [];
 
 		this.container?.remove();
 		this.container = null;

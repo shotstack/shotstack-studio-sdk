@@ -467,6 +467,7 @@ export class UIController {
 				this.assetToolbar.mount(canvasContainer, { onDragReset: resetPositions });
 			} else if (utility === this.canvasToolbar) {
 				this.canvasToolbar.mount(canvasContainer, { onDragReset: resetPositions });
+				this.syncCanvasSections();
 			} else {
 				utility.mount(canvasContainer);
 			}
@@ -607,7 +608,13 @@ export class UIController {
 			this.zoomControls?.mount(canvasToolbar.getZoomMount() ?? root, layout === "strip-vertical");
 			this.updateToolbarPositions();
 		}
-		canvasToolbar.fitStrip();
+		this.syncCanvasSections();
+	}
+
+	/** Plugins' sections for the tier, then the strip refit around them */
+	private syncCanvasSections(): void {
+		this.canvasToolbar?.setSections(this.edit.areas.items<ToolItem>("canvas.settings", [], this.layoutTier));
+		this.canvasToolbar?.fitStrip();
 	}
 
 	/** Tablets keep a pane docked to the side; a phone docks its sheet to the side while wider than tall. */
@@ -770,6 +777,7 @@ export class UIController {
 		if (area === "canvas.assets") this.buttonEvents.emit("buttons:changed");
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (area === "modes") this.syncModes();
+		if (area === "canvas.settings") this.syncCanvasSections();
 		if (area === "properties.tools" || area === "modes" || area === "sections") this.keepToolViews();
 		if (!isViewArea(area)) return;
 		this.pluginViews.forEach((type, view) => {
