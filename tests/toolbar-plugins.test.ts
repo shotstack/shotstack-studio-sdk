@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import type { AreaTool } from "@core/areas";
+import type { AreaDecoration, AreaTool } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginAreas } from "@core/plugins";
 import type { LayoutTier } from "@core/ui/layout-tier";
@@ -282,6 +282,58 @@ describe("plugins adding to our toolbars", () => {
 			edit.removePlugin("acme");
 
 			expect([trigger("acme:fields"), fields.item.dispose.mock.calls.length]).toEqual([null, 1]);
+		});
+	});
+
+	describe("field decorations", () => {
+		function decoration(id: string, paths?: string[]) {
+			const made: Array<{ path: string } & ReturnType<typeof view>> = [];
+			const decorate = (path: string) => {
+				const decorated = view(path);
+				made.push({ path, ...decorated });
+				return decorated.item;
+			};
+			return { item: { id, paths, decorate } as AreaDecoration, made };
+		}
+
+		it("puts a plugin's decoration on each of our fields with a path it lists, shown for the selected clip", async () => {
+			await start();
+			const text = decoration("text", ["asset.font.lineHeight"]);
+			const richText = decoration("rich-text", ["asset.style.lineHeight"]);
+			install(areas => {
+				areas.add("fields", text.item);
+				areas.add("fields", richText.item);
+			});
+			edit.selectClip(0, 0);
+			const [made] = text.made;
+
+			expect([
+				text.made.map(({ path }) => path),
+				!!made?.element.closest('.ss-text-toolbar [data-path="asset.font.lineHeight"]'),
+				made?.item.show.mock.calls,
+				richText.made.length
+			]).toEqual([["asset.font.lineHeight"], true, [[0, 0]], 0]);
+		});
+
+		it("keeps a plugin's decoration on its field in the properties panel on a phone", async () => {
+			await start("compact");
+			const text = decoration("text", ["asset.font.lineHeight"]);
+			install(areas => areas.add("fields", text.item));
+			edit.selectClip(0, 0);
+
+			expect(text.made.map(({ element }) => !!element.closest('.ss-properties [data-path="asset.font.lineHeight"]'))).toEqual([true]);
+		});
+
+		it("takes a removed plugin's decorations off our fields, disposing their views", async () => {
+			await start();
+			const every = decoration("every");
+			install(areas => areas.add("fields", every.item));
+			edit.selectClip(0, 0);
+			const count = every.made.length;
+
+			edit.removePlugin("acme");
+
+			expect([count > 0, every.made.filter(({ element, item }) => element.isConnected || item.dispose.mock.calls.length !== 1)]).toEqual([true, []]);
 		});
 	});
 });

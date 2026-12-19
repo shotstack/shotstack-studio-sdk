@@ -7,6 +7,7 @@ export type ButtonArea = "canvas.assets" | "timeline.actions" | "timeline.menu";
 export type ViewArea = `toolbar.${string}`;
 /** `modes` holds the switch on the selected clip's toolbar. While a mode is picked, its view shows in place of our toolbar. `sections` holds buttons on that toolbar whose menus hold their views, and `canvas.settings` those on the canvas toolbar. On a touch screen modes and sections are among the properties panel's tools, the modes first. */
 export type ToolArea = "properties.tools" | "modes" | "sections" | "canvas.settings";
+export type FieldArea = "fields";
 
 export interface AreaItem {
 	id: string;
@@ -40,6 +41,14 @@ export interface AreaTool extends AreaView {
 	types?: readonly string[];
 }
 
+/** A label or a menu on each of our fields whose property path it lists */
+export interface AreaDecoration extends AreaItem {
+	/** As `opacity` or `asset.font.color`. Left out, every field. */
+	paths?: readonly string[];
+	/** A view for one field, mounted after its label */
+	decorate(path: string): Omit<AreaView, "id">;
+}
+
 /** @internal */
 export interface ViewItem extends AreaItem {
 	view: Omit<AreaView, keyof AreaItem>;
@@ -47,6 +56,12 @@ export interface ViewItem extends AreaItem {
 
 /** @internal */
 export type ToolItem = ViewItem & Pick<AreaTool, "label" | "icon" | "types">;
+
+/** @internal */
+export interface DecorationItem extends AreaItem {
+	paths?: readonly string[];
+	decorate(path: string): ViewItem["view"] | null;
+}
 
 /** @internal A plugin panel's item in the `panels` area */
 export interface PanelItem extends ViewItem {

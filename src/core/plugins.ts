@@ -2,9 +2,12 @@ import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import {
 	type AreaButton,
 	type AreaChange,
+	type AreaDecoration,
 	type AreaTool,
 	type AreaView,
 	type ButtonArea,
+	type DecorationItem,
+	type FieldArea,
 	type PanelItem,
 	type ToolArea,
 	type ToolItem,
@@ -102,13 +105,15 @@ export interface PluginAreas {
 	add(area: ButtonArea, item: AreaButton, before?: string): void;
 	add(area: ViewArea, item: AreaView, before?: string): void;
 	add(area: ToolArea, item: AreaTool, before?: string): void;
-	remove(area: ButtonArea | ViewArea | ToolArea, id: string): void;
+	add(area: FieldArea, item: AreaDecoration, before?: string): void;
+	remove(area: ButtonArea | ViewArea | ToolArea | FieldArea, id: string): void;
 	/** Last, or before the item `before`. */
-	move(area: ButtonArea | ViewArea | ToolArea, id: string, before?: string): void;
+	move(area: ButtonArea | ViewArea | ToolArea | FieldArea, id: string, before?: string): void;
 	/** The new item takes the old one's id and place. */
 	replace(area: ButtonArea, id: string, item: Omit<AreaButton, "id">): void;
 	replace(area: ViewArea, id: string, item: Omit<AreaView, "id">): void;
 	replace(area: ToolArea, id: string, item: Omit<AreaTool, "id">): void;
+	replace(area: FieldArea, id: string, item: Omit<AreaDecoration, "id">): void;
 }
 
 export interface PluginPanel {
@@ -234,9 +239,13 @@ export class PluginHost {
 			id,
 			onClick: logged(payload => item.onClick(payload))
 		});
-		type Entry = Omit<AreaButton, "id"> | Omit<AreaView, "id"> | Omit<AreaTool, "id">;
-		type Area = ButtonArea | ViewArea | ToolArea;
-		const areaItem = (area: Area, entry: Entry, id: string): AreaButton | ViewItem | ToolItem => {
+		type Entry = Omit<AreaButton, "id"> | Omit<AreaView, "id"> | Omit<AreaTool, "id"> | Omit<AreaDecoration, "id">;
+		type Area = ButtonArea | ViewArea | ToolArea | FieldArea;
+		const areaItem = (area: Area, entry: Entry, id: string): AreaButton | ViewItem | ToolItem | DecorationItem => {
+			if (area === "fields") {
+				const { paths, tiers, decorate } = entry as AreaDecoration;
+				return { id, tiers, paths, decorate: (path: string) => attempt(() => guarded(decorate(path))) ?? null };
+			}
 			if (area === "properties.tools" || area === "modes" || area === "sections" || area === "canvas.settings") {
 				const { label, icon, types, tiers } = entry as AreaTool;
 				return { id, tiers, label, icon, types, view: guarded(entry as AreaView) };
@@ -270,7 +279,7 @@ export class PluginHost {
 				on: listener => whileInstalled(() => edit.editorState.on(logged(listener)))
 			},
 			unstable_areas: {
-				add: (area: Area, entry: AreaButton | AreaView | AreaTool, before?: string) =>
+				add: (area: Area, entry: AreaButton | AreaView | AreaTool | AreaDecoration, before?: string) =>
 					change(area, { kind: "add", item: areaItem(area, entry, `${name}:${entry.id}`), before }),
 				remove: (area, id) => change(area, { kind: "remove", id }),
 				move: (area, id, before) => change(area, { kind: "move", id, before }),

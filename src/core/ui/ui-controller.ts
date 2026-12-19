@@ -1,5 +1,14 @@
 import { Canvas } from "@canvas/shotstack-canvas";
-import { type AreaButton, type AreaItem, type PanelItem, type ToolItem, type ViewItem, clickPayload, isViewArea } from "@core/areas";
+import {
+	type AreaButton,
+	type AreaItem,
+	type DecorationItem,
+	type PanelItem,
+	type ToolItem,
+	type ViewItem,
+	clickPayload,
+	isViewArea
+} from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -222,6 +231,8 @@ export class UIController {
 	private generationListeners: Array<() => void> = [];
 	/** Plugin tools' views, each in a wrapper of ours, so it moves between the canvas and the panel as the panel comes and goes */
 	private readonly toolViews = new Map<ViewItem["view"], HTMLElement>();
+	/** Plugins' decorations on each of our fields, by the item that made them */
+	private readonly decorations = new Map<HTMLElement, Map<DecorationItem, { view: ViewItem["view"]; slot: HTMLElement }>>();
 	private currentAssetType: string | null = null;
 	private currentTrackIndex = -1;
 	private currentClipIndex = -1;
@@ -778,6 +789,7 @@ export class UIController {
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (area === "modes") this.syncModes();
 		if (area === "canvas.settings") this.syncCanvasSections();
+		if (area === "fields" && this.toolbarRoot) this.updateToolbarVisibility();
 		if (area === "properties.tools" || area === "modes" || area === "sections") this.keepToolViews();
 		if (!isViewArea(area)) return;
 		this.pluginViews.forEach((type, view) => {
@@ -929,6 +941,8 @@ export class UIController {
 			wrapper.remove();
 		});
 		this.toolViews.clear();
+		this.decorations.forEach(made => made.forEach(({ view }) => view.dispose()));
+		this.decorations.clear();
 		this.toolbarRoot = null;
 		this.toolbars.clear();
 		this.utilities = [];
@@ -1102,6 +1116,7 @@ export class UIController {
 
 		// No selection = nothing to show
 		if (this.currentTrackIndex < 0 || this.currentClipIndex < 0) {
+			this.decorateFields([]);
 			this.applyTool();
 			return;
 		}
@@ -1110,7 +1125,12 @@ export class UIController {
 		const hosting = this.isHosting();
 		const modes = this.modes();
 		const mode = this.effectiveMode(modes);
-		const show = (toolbar: UIRegistration | null | undefined): void => toolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
+		const roots: HTMLElement[] = [];
+		const show = (toolbar: UIRegistration | null | undefined): void => {
+			toolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
+			const root = toolbar instanceof BaseToolbar && toolbar.getContainer();
+			if (root) roots.push(root);
+		};
 		if (hosting ? this.isGenerateModeAvailable() : mode === "generate") show(this.generateToolbar);
 		if (hosting || mode === "clip") this.toolbarViews("clip").forEach(view => show(this.mountedView(view, "clip")));
 		const type = this.currentAssetType;
@@ -1134,7 +1154,44 @@ export class UIController {
 			for (const tool of this.tools()) if ("view" in tool && !(tool.id in TOOL_HOOKS)) views.set(tool.view, this.toolbarRoot);
 		}
 		if (!hosting) this.showToolViews(views);
+		this.decorateFields(roots);
 		this.applyTool();
+	}
+
+	/** Decorates the fields under `roots` for the selected clip, hides the rest, and takes off decorations that left */
+	private decorateFields(roots: readonly HTMLElement[]): void {
+		const items = this.edit.areas.items<DecorationItem>("fields", [], this.layoutTier);
+		const fields = roots.flatMap(root => [...root.querySelectorAll<HTMLElement>("[data-path]")]);
+		new Set([...this.decorations.keys(), ...fields]).forEach(field => {
+			const path = field.dataset["path"] ?? "";
+			const wanted = field.isConnected ? items.filter(item => !item.paths || item.paths.includes(path)) : [];
+			const made = this.decorations.get(field) ?? new Map<DecorationItem, { view: ViewItem["view"]; slot: HTMLElement }>();
+			made.forEach(({ view, slot }, item) => {
+				if (wanted.includes(item)) return;
+				view.dispose();
+				slot.remove();
+				made.delete(item);
+			});
+			const shown = fields.includes(field);
+			if (shown)
+				wanted
+					.filter(item => !made.has(item))
+					.forEach(item => {
+						const view = item.decorate(path);
+						if (!view) return;
+						const slot = document.createElement("span");
+						slot.className = "ss-field-decoration";
+						field.append(slot);
+						view.mount(slot);
+						made.set(item, { view, slot });
+					});
+			const slots = wanted.flatMap(item => made.get(item)?.slot ?? []);
+			const tail = [...field.children].slice(-slots.length);
+			if (slots.some((slot, at) => tail[at] !== slot)) field.append(...slots);
+			made.forEach(({ view }) => (shown ? view.show?.(this.currentTrackIndex, this.currentClipIndex) : view.hide?.()));
+			if (made.size) this.decorations.set(field, made);
+			else this.decorations.delete(field);
+		});
 	}
 
 	private isGenerateModeAvailable(): boolean {

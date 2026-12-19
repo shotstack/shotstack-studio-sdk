@@ -288,7 +288,7 @@ export class MediaToolbar extends BaseToolbar {
 						<span data-volume-value>100%</span>
 					</button>
 					<div class="ss-media-toolbar-popup ss-media-toolbar-popup--slider" data-popup="volume">
-						<div class="ss-media-toolbar-popup-header"${this.showMergeFields ? ' data-merge-path="asset.volume" data-merge-prefix="MEDIA_VOLUME"' : ""}>Volume</div>
+						<div class="ss-media-toolbar-popup-header" data-path="asset.volume"${this.showMergeFields ? ' data-merge-path="asset.volume" data-merge-prefix="MEDIA_VOLUME"' : ""}>Volume</div>
 						<div class="ss-media-toolbar-slider-row">
 							<input type="range" class="ss-media-toolbar-slider" data-volume-slider min="0" max="100" value="100" />
 							<input type="text" class="ss-media-toolbar-slider-value" data-volume-display value="100%" />
@@ -471,7 +471,10 @@ export class MediaToolbar extends BaseToolbar {
 				max: 100,
 				initialValue: 100,
 				formatValue: v => `${Math.round(v)}%`,
-				labelAttributes: this.showMergeFields ? { "data-merge-path": "opacity", "data-merge-prefix": "MEDIA_OPACITY" } : undefined
+				labelAttributes: {
+					"data-path": "opacity",
+					...(this.showMergeFields && { "data-merge-path": "opacity", "data-merge-prefix": "MEDIA_OPACITY" })
+				}
 			});
 			this.opacitySlider.onDragStart(() => this.startSliderDrag("opacity"));
 			this.opacitySlider.onChange(value => this.handleOpacityChange(value));
