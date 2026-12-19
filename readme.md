@@ -259,6 +259,9 @@ edit.registerAssetGenerator(async ({ clipId, asset, signal }) => {
 });
 ```
 
+A plugin can register the generator instead, with a price and settings of its own: see
+[Generating assets](#generating-assets) under Plugins.
+
 A host can trigger the same generation directly, without the toolbar: `await
 edit.generateClip(clipId)` runs it for a prompt-bearing clip. Track progress with the events
 `"clip:generationStarted"`, `"clip:generationCompleted"` and `"clip:generationFailed"`.
@@ -1102,6 +1105,29 @@ const outline: StudioPlugin = {
 - `generating` is true while an asset generates for the clip.
 - `preparing` runs from 0 to 1 while an html5 clip prepares to play smoothly.
 - `error` says why the clip can't show, worded for people. A failed generation's message comes first.
+
+### Generating assets
+
+`unstable_registerGenerator` gives the edit its generator, as `registerAssetGenerator` does, with two more parts for the generate bar. `status` writes a note beside Generate, such as the selected clip's price, and `onSettings` runs when Options is picked, to open your own settings for the model's options.
+
+```typescript
+const acmeGenerator: StudioPlugin = {
+  name: "acme-generator",
+  async setup({ unstable_registerGenerator: registerGenerator }) {
+    registerGenerator({
+      catalogue: await acme.models(),
+      generate: async ({ asset, signal }) => ({ url: await acme.generate(asset, { signal }) }),
+      status: async ({ model, options, length, signal }) => ({ text: `${await acme.price(model, options, length, { signal })} credits` }),
+      onSettings: ({ clipId, model }) => acme.openSettings(clipId, model)
+    });
+  }
+};
+```
+
+- `status` hears the selected clip's prompt, model, options and length. Its `signal` aborts when they change, and the bar reads "Checking generation…" while a promise is pending.
+- A status with `tone: "error"` disables Generate. With `onActivate`, its note becomes a button, such as one to buy credits.
+- An edit holds one generator. A second plugin's `unstable_registerGenerator` throws, and so does `registerAssetGenerator` while a plugin's generator is in place.
+- Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
 
 ### Using another plugin
 

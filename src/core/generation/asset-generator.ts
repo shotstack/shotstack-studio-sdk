@@ -65,6 +65,17 @@ export class AssetGenerator {
 		this.models = options?.catalogue === undefined ? undefined : readGenerationModels(options.catalogue);
 	}
 
+	/** Generations under way fail with `reason` */
+	public unregister(reason: string): void {
+		this.handler = undefined;
+		this.models = undefined;
+		for (const clipId of [...this.controllers.keys()]) {
+			this.abort(clipId);
+			this.states.set(clipId, { status: "failed", error: reason });
+			this.deps.emitFailed(clipId, reason);
+		}
+	}
+
 	public registerStatus(provider: GenerationStatusProvider): () => void {
 		const callback: GenerationStatusProvider = request => provider(request);
 		this.statusProvider = callback;

@@ -30,6 +30,9 @@ import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
+import type { AssetGeneratorHandler } from "./generation/asset-generator";
+import type { GenerationStatusProvider } from "./generation/generation-status";
+import type { GenerationModelCatalogueResponse } from "./generation/model-catalogue";
 import type { PluginLayouts } from "./layouts";
 import { Registry } from "./registry";
 import type { Clip, ResolvedClip } from "./schemas";
@@ -215,6 +218,15 @@ export interface PluginClipStatus {
 	error: string | null;
 }
 
+export interface PluginGenerator {
+	generate: AssetGeneratorHandler;
+	catalogue?: GenerationModelCatalogueResponse;
+	/** A note beside Generate on the selected clip, such as its price */
+	status?: GenerationStatusProvider;
+	/** Runs when Options is picked on the generate bar */
+	onSettings?: (request: { clipId: string; model: string }) => void;
+}
+
 export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
@@ -260,6 +272,8 @@ export interface PluginContext {
 	unstable_getClipStatus(clipId: string): PluginClipStatus | null;
 	/** Runs when any clip's status may have changed */
 	unstable_onClipStatus(listener: () => void): void;
+	/** One per edit. Removing the plugin cancels the generations under way, which fail. */
+	unstable_registerGenerator(generator: PluginGenerator): void;
 }
 
 const STATUS_EVENTS = [
@@ -577,6 +591,7 @@ export class PluginHost {
 					})
 				);
 			},
+			unstable_registerGenerator: generator => whileInstalled(() => edit.registerPluginGenerator(name, generator)),
 			unstable_plugin: lookup
 		};
 	}

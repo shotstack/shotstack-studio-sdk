@@ -94,6 +94,7 @@ import {
 	type PluginClipDecoration,
 	type PluginClipRenderer,
 	type PluginClipRow,
+	type PluginGenerator,
 	PluginHost,
 	type StudioPlugin
 } from "./plugins";
@@ -182,6 +183,8 @@ export class Edit {
 	private lumaMaskController: LumaMaskController;
 	private playerReconciler: PlayerReconciler;
 	private assetGenerator: AssetGenerator;
+	/** The plugin whose generator is registered */
+	private generatorPlugin?: string;
 	private duckLevels: DuckLevelService;
 	/** @internal */
 	public generationSettings?: GenerationSettingsHandler;
@@ -454,13 +457,14 @@ export class Edit {
 
 	/** Call it last: disposing the UI can still save text the user has just typed. */
 	public dispose(): void {
+		// Before a plugin's generator goes, which would fail the generations under way
+		this.assetGenerator.abortAll();
 		this.plugins.dispose();
 		this.generationSettings = undefined;
 		this.clearClips();
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForGeneration);
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForDucking);
 		for (const name of Edit.GenerationConfigTriggers) this.internalEvents.off(name, this.emitGenerationConfig);
-		this.assetGenerator.abortAll();
 		this.duckLevels.dispose();
 		this.lumaMaskController.dispose();
 		this.playerReconciler.dispose();
@@ -616,8 +620,27 @@ export class Edit {
 	 * message says. Without a handler, no generate affordance is shown.
 	 */
 	public registerAssetGenerator(handler: AssetGeneratorHandler, options?: AssetGeneratorOptions): void {
+		if (this.generatorPlugin) throw new Error(`registerAssetGenerator() cannot replace the generator of plugin "${this.generatorPlugin}"`);
 		this.assetGenerator.register(handler, options);
 		this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
+	}
+
+	/** @internal */
+	public registerPluginGenerator(plugin: string, { generate, catalogue, status, onSettings }: PluginGenerator): () => void {
+		if (this.assetGenerator.hasHandler()) {
+			const holder = this.generatorPlugin ? `plugin "${this.generatorPlugin}" has one` : "the edit has one from registerAssetGenerator()";
+			throw new Error(`Plugin "${plugin}" cannot register a generator: ${holder}`);
+		}
+		this.generatorPlugin = plugin;
+		this.assetGenerator.register(generate, { catalogue });
+		const unregister = [status && this.registerGenerationStatus(status), onSettings && this.registerGenerationSettings(onSettings)];
+		this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
+		return () => {
+			unregister.forEach(undo => undo?.());
+			this.generatorPlugin = undefined;
+			this.assetGenerator.unregister("Generation was cancelled");
+			this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
+		};
 	}
 
 	/** @internal */

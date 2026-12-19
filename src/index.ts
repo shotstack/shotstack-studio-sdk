@@ -30,6 +30,7 @@ export type {
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,
+	PluginGenerator,
 	PluginKeyframes,
 	PluginPanel,
 	StudioPlugin
