@@ -24,6 +24,20 @@ describe("theme variables", () => {
 		expect([...new Set(used)].filter(name => !theme.includes(name) && !layout.includes(name))).toEqual([]);
 	});
 
+	it.each(SHEETS)("scales every corner in %s", file => {
+		const radii = [...styles(file).matchAll(/border(?:-[a-z]+)*-radius:([^;}]+)/g)].map(([, value]) =>
+			value.replace(/calc\([\d.]+px \* var\(--ss-radius-scale\)\)/g, "")
+		);
+
+		expect(radii.filter(value => /(?<![\w.])(?!0px)\d*\.?\d+px/.test(value))).toEqual([]);
+	});
+
+	it.each(SHEETS)("lets a font variable replace every font stack in %s", file => {
+		const stacks = [...styles(file).matchAll(/font-family:([^;}]+)/g)].map(([, value]) => value.trim());
+
+		expect(stacks.filter(stack => stack !== "inherit" && !/^var\(--ss-font(-mono)?,/.test(stack))).toEqual([]);
+	});
+
 	it("lists every variable in the readme", () => {
 		const readme = readFileSync(join(__dirname, "../readme.md"), "utf8");
 

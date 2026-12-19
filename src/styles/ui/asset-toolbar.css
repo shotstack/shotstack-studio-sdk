@@ -9,11 +9,11 @@
 	padding: 6px;
 	background: color-mix(in srgb, var(--ss-sidebar-bg) 98%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-sidebar-fg) 6%, transparent);
-	border-radius: 14px;
+	border-radius: calc(14px * var(--ss-radius-scale));
 	box-shadow:
 		0 2px 8px color-mix(in srgb, var(--ss-shadow) 6%, transparent),
 		0 8px 24px color-mix(in srgb, var(--ss-shadow) 8%, transparent);
-	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+	font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif);
 	z-index: 9;
 	backdrop-filter: blur(20px);
 	-webkit-backdrop-filter: blur(20px);
@@ -33,7 +33,7 @@
 	justify-content: center;
 	background: transparent;
 	border: none;
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-sidebar-fg) 65%, transparent);
 	cursor: pointer;
 	transition: all 0.15s ease;
@@ -76,7 +76,7 @@
 	font-size: 12px;
 	font-weight: 500;
 	white-space: nowrap;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	opacity: 0;
 	visibility: hidden;
 	transition:

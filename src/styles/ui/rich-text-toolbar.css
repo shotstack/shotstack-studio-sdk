@@ -8,11 +8,11 @@
 	backdrop-filter: blur(12px);
 	-webkit-backdrop-filter: blur(12px);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 10px;
+	border-radius: calc(10px * var(--ss-radius-scale));
 	padding: 6px 8px;
 	gap: 2px;
 	z-index: 10;
-	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
 	align-items: center;
 	box-shadow:
 		0 4px 24px color-mix(in srgb, var(--ss-shadow) 40%, transparent),
@@ -30,7 +30,7 @@
 }
 .ss-toolbar-group--bordered {
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	padding: 2px;
 }
 .ss-toolbar-divider {
@@ -48,7 +48,7 @@
 	height: 32px;
 	background: transparent;
 	border: none;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 65%, transparent);
 	cursor: pointer;
 	transition: all 0.15s ease;
@@ -137,7 +137,7 @@
 	backdrop-filter: blur(16px);
 	-webkit-backdrop-filter: blur(16px);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
-	border-radius: 12px;
+	border-radius: calc(12px * var(--ss-radius-scale));
 	padding: 14px 16px;
 	min-width: 200px;
 	z-index: 13;
@@ -188,7 +188,7 @@
 	/* Input reset for editable field */
 	background: transparent;
 	border: 1px solid transparent;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 	padding: 2px 4px;
 	outline: none;
 	font-family: inherit;
@@ -234,7 +234,7 @@
 	flex: 1;
 	height: 4px;
 	background: transparent;
-	border-radius: 2px;
+	border-radius: calc(2px * var(--ss-radius-scale));
 	cursor: pointer;
 }
 .ss-toolbar-slider::-webkit-slider-thumb {
@@ -263,12 +263,12 @@
 .ss-toolbar-slider::-webkit-slider-runnable-track {
 	height: 4px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 15%, transparent);
-	border-radius: 2px;
+	border-radius: calc(2px * var(--ss-radius-scale));
 }
 .ss-toolbar-slider::-moz-range-track {
 	height: 4px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 15%, transparent);
-	border-radius: 2px;
+	border-radius: calc(2px * var(--ss-radius-scale));
 }
 
 .ss-toolbar-anchor-btn {
@@ -279,7 +279,7 @@
 	justify-content: center;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 6%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 	cursor: pointer;
 	transition: all 0.15s ease;
@@ -302,7 +302,7 @@
 	gap: 4px;
 	background: transparent;
 	border: none;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 65%, transparent);
 	cursor: pointer;
 	font-size: 13px;
@@ -338,7 +338,7 @@
 	align-items: center;
 	justify-content: space-between;
 	padding: 10px 12px;
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	cursor: pointer;
 	transition: all 0.12s ease;
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 85%, transparent);
@@ -380,7 +380,7 @@
 	font-variant-numeric: tabular-nums;
 	cursor: pointer;
 	padding: 4px 2px;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 }
 .ss-toolbar-size-input:hover {
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
@@ -401,7 +401,7 @@
 	text-align: center;
 	font-size: 13px;
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 85%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	cursor: pointer;
 	transition: background 0.12s ease;
 }
@@ -433,7 +433,7 @@
 	padding: 8px 12px;
 	font-size: 13px;
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 85%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	cursor: pointer;
 	transition: background 0.12s ease;
 }
@@ -498,7 +498,7 @@
 	max-height: 200px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 6%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	padding: 10px 12px;
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 90%, transparent);
 	font-size: 14px;
@@ -527,7 +527,7 @@
 	backdrop-filter: blur(12px);
 	-webkit-backdrop-filter: blur(12px);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	max-height: 160px;
 	overflow-y: auto;
 	z-index: 15;
@@ -549,7 +549,7 @@
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
 }
 .ss-autocomplete-var {
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+	font-family: var(--ss-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, monospace);
 	color: color-mix(in srgb, var(--ss-secondary) 90%, transparent);
 	font-size: 13px;
 	font-weight: 500;
@@ -582,7 +582,7 @@
 	padding: 10px 6px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 6%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 70%, transparent);
 	cursor: pointer;
 	transition: all 0.15s ease;
@@ -611,7 +611,7 @@
 .ss-transition-tabs {
 	display: flex;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 6%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	padding: 2px;
 	margin-bottom: 12px;
 }
@@ -620,7 +620,7 @@
 	padding: 6px 12px;
 	background: transparent;
 	border: none;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 	font-size: 11px;
 	font-weight: 600;
@@ -646,7 +646,7 @@
 	padding: 8px 4px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 	font-size: 11px;
 	font-weight: 500;
@@ -691,7 +691,7 @@
 	padding: 6px 8px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 5px;
+	border-radius: calc(5px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 	font-size: 12px;
 	cursor: pointer;
@@ -724,7 +724,7 @@
 	align-items: center;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	overflow: hidden;
 }
 .ss-transition-speed-btn {
@@ -778,7 +778,7 @@
 	padding: 10px 8px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 	font-size: 12px;
 	font-weight: 500;
@@ -818,7 +818,7 @@
 	padding: 6px 12px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 	font-size: 11px;
 	font-weight: 500;
@@ -858,7 +858,7 @@
 	padding: 6px 8px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 	font-size: 13px;
 	cursor: pointer;
@@ -900,7 +900,7 @@
 	align-items: center;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	overflow: hidden;
 }
 .ss-effect-speed-btn {
@@ -949,7 +949,7 @@
 .ss-style-tabs {
 	display: flex;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 6%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	padding: 2px;
 	margin-bottom: 12px;
 }
@@ -959,7 +959,7 @@
 	padding: 6px 8px;
 	background: transparent;
 	border: none;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 	font-size: 10px;
 	font-weight: 600;
@@ -1038,7 +1038,7 @@
 	background: none;
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 40%, transparent);
 	cursor: pointer;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 	padding: 0;
 	transition:
 		color 0.15s,
@@ -1077,7 +1077,7 @@
 	backdrop-filter: blur(16px);
 	-webkit-backdrop-filter: blur(16px);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
-	border-radius: 10px;
+	border-radius: calc(10px * var(--ss-radius-scale));
 	box-shadow:
 		0 8px 32px color-mix(in srgb, var(--ss-shadow) 50%, transparent),
 		0 0 0 1px color-mix(in srgb, var(--ss-shadow) 20%, transparent);
@@ -1225,7 +1225,7 @@ input.ss-toolbar-popup-value:disabled {
 	padding: 8px 12px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 70%, transparent);
 	cursor: pointer;
 	transition: all 0.15s ease;

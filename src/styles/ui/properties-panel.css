@@ -5,7 +5,7 @@
 		box-sizing: border-box;
 		background: color-mix(in srgb, var(--ss-toolbar-raised-bg) 98%, transparent);
 		color: color-mix(in srgb, var(--ss-toolbar-fg) 95%, transparent);
-		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+		font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
 		outline: none;
 		/* Over the timeline below the canvas, whose own layers reach 20 */
 		z-index: 30;
@@ -26,7 +26,7 @@
 		max-height: 50vh;
 		padding: 6px 16px 0;
 		padding-bottom: env(safe-area-inset-bottom);
-		border-radius: 12px 12px 0 0;
+		border-radius: calc(12px * var(--ss-radius-scale)) calc(12px * var(--ss-radius-scale)) 0 0;
 		box-shadow: 0 -8px 32px color-mix(in srgb, var(--ss-shadow) 35%, transparent);
 	}
 
@@ -43,7 +43,7 @@
 		padding-right: max(12px, env(safe-area-inset-right));
 		background: color-mix(in srgb, var(--ss-toolbar-bg) 95%, transparent);
 		border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-		border-radius: 10px;
+		border-radius: calc(10px * var(--ss-radius-scale));
 	}
 
 	.ss-properties[data-side="left"] {
@@ -102,7 +102,7 @@
 	/* The action bar's labelled buttons, at Done's height */
 	.ss-properties-action {
 		height: 44px;
-		border-radius: 8px;
+		border-radius: calc(8px * var(--ss-radius-scale));
 		color: inherit;
 		font: inherit;
 	}
@@ -137,7 +137,7 @@
 		height: 44px;
 		padding: 0 16px;
 		border: none;
-		border-radius: 8px;
+		border-radius: calc(8px * var(--ss-radius-scale));
 		background: var(--ss-accent-strong);
 		color: var(--ss-on-accent);
 		font: inherit;
@@ -215,7 +215,7 @@
 		padding: 4px;
 		background: color-mix(in srgb, var(--ss-toolbar-bg) 95%, transparent);
 		border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
-		border-radius: 10px;
+		border-radius: calc(10px * var(--ss-radius-scale));
 		box-shadow:
 			0 4px 24px color-mix(in srgb, var(--ss-shadow) 40%, transparent),
 			0 0 0 1px color-mix(in srgb, var(--ss-shadow) 20%, transparent);
@@ -252,9 +252,9 @@
 		flex: 1 0 44px;
 		max-width: 64px;
 		height: 52px;
-		border-radius: 6px;
+		border-radius: calc(6px * var(--ss-radius-scale));
 		color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
-		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+		font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
 	}
 
 	.ss-properties-tool svg {
@@ -369,7 +369,7 @@
 		margin: 0;
 		padding: 0;
 		border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 12%, transparent);
-		border-radius: 8px;
+		border-radius: calc(8px * var(--ss-radius-scale));
 	}
 
 	.ss-canvas-settings-swatch {

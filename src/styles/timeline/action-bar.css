@@ -95,7 +95,7 @@
 
 .ss-action-bar .ss-action-status:not(:empty) {
 	padding: 6px 10px;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	background: var(--ss-timeline-fg);
 	color: var(--ss-timeline-bg);
 }
@@ -162,7 +162,7 @@
 		max-width: none;
 		padding: 0 10px;
 		border: 1px solid var(--ss-timeline-line);
-		border-radius: 8px;
+		border-radius: calc(8px * var(--ss-radius-scale));
 		background: var(--ss-timeline-line-soft);
 	}
 

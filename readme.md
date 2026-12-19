@@ -480,7 +480,7 @@ ui.unregisterButton("text");
 
 ## Theme
 
-The editor's colours are CSS variables. Set them on `:root`, or on an element holding the editor. Our defaults have no specificity, so your rule wins wherever it sits in the page.
+The editor's colours, corners and fonts are CSS variables. Set them on `:root`, or on an element holding the editor. Our defaults have no specificity, so your rule wins wherever it sits in the page.
 
 ```css
 :root {
@@ -578,6 +578,12 @@ Clips are coloured by asset type. A track holding one type takes that type's bac
 - Each variable is one colour. Our styles mix it with transparency where they use it, so `--ss-toolbar-fg` also sets the toolbars' muted text, lines and hover tints.
 - The menus' greys mix `--ss-menu-fg` into `--ss-menu-bg`, so those two restyle a whole menu.
 - The clip menu and the action bar's More menu open on the page body, so they take variables set on `:root`.
+
+| Variable | Default | Sets |
+| --- | --- | --- |
+| `--ss-radius-scale` | `1` | A multiplier on every corner's radius. `0` squares them |
+| `--ss-font` | None | The typeface of the editor's text, in place of each part's system font stack |
+| `--ss-font-mono` | None | The typeface of times, merge field names and shortcuts |
 
 ## Plugins
 
