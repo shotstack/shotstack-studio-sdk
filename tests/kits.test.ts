@@ -8,6 +8,7 @@ import { UIController } from "@core/ui/ui-controller";
 import { Timeline } from "@timeline/timeline";
 
 import designKit from "./helpers/design-kit";
+import keyframeKit from "./helpers/keyframe-kit";
 import stubMatchMedia from "./helpers/match-media";
 import standInCanvas from "./helpers/stand-in-canvas";
 import timelineKit from "./helpers/timeline-kit";
@@ -20,7 +21,7 @@ let timeline: Timeline;
 let controls: Controls;
 
 /** The editor a host builds, over a stand-in canvas, as a desktop or a phone shows it */
-async function openEditor(phone: boolean): Promise<void> {
+async function openEditor(phone: boolean, beforeUI?: () => void): Promise<void> {
 	stubMatchMedia(media => phone && media === "(pointer: coarse)");
 	Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, get: () => 800 });
 	document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div><div data-shotstack-timeline></div>";
@@ -33,6 +34,7 @@ async function openEditor(phone: boolean): Promise<void> {
 		output: { size: { width: 1280, height: 720 }, format: "mp4" }
 	});
 	await edit.load();
+	beforeUI?.();
 	ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => observer }), { selectionHandles: false });
 	const container = document.querySelector<HTMLDivElement>("[data-shotstack-timeline]")!;
 	container.getBoundingClientRect = () => ({ width, height: 300 }) as DOMRect;
@@ -161,5 +163,31 @@ describe.each([
 
 		const clip = { src: src("clip"), start: 3, length: 2, opacity: 0.5 };
 		expect([reordered, exported()]).toEqual([[[clip, { src: src("a"), start: 5, length: 3 }]], [[{ src: src("a"), start: 0, length: 3 }, clip]]]);
+	});
+});
+
+describe("a keyframe kit", () => {
+	const count = (selector: string) => document.querySelectorAll(selector).length;
+	const add = (time: number) => edit.actions.run("keyframe.add", { clipId: edit.getClipId(0, 0), path: "opacity", time, value: time / 2 });
+
+	it.each([
+		["after", false],
+		["before", true]
+	])("installed %s our UI stands in for our markers until it is removed", async (_, first) => {
+		await openEditor(false, first ? () => edit.use(keyframeKit()) : undefined);
+		if (!first) edit.use(keyframeKit());
+		await add(0);
+		await add(1);
+		await add(2);
+		edit.selectClip(0, 0);
+		await settled();
+		const standing = [count(".ss-clip-keyframe"), count(".acme-keyframe")];
+		button("1.00 s").click();
+		await settled();
+		const times = edit.keyframes.get(edit.getClipId(0, 0)!, "opacity")!.map(({ time }) => time);
+		edit.removePlugin("acme-keyframes");
+		await settled();
+
+		expect([standing, times, count(".ss-clip-keyframe"), count(".acme-keyframe")]).toEqual([[0, 3], [0, 2], 2, 0]);
 	});
 });
