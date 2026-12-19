@@ -227,6 +227,68 @@ describe("plugins", () => {
 		});
 	});
 
+	describe("installing plugins of its own", () => {
+		const stills: StudioPlugin<{ add(): string }> = { name: "acme-stills", setup: () => ({ add: () => "still added" }) };
+		const kit = (after: () => void = () => {}): StudioPlugin<{ add(): string }> => ({
+			name: "acme-kit",
+			setup: ({ unstable_use }) => {
+				const api = unstable_use(stills);
+				after();
+				return api;
+			}
+		});
+
+		it("installs one that goes when it goes, and hands back its API", () => {
+			const { add } = edit.use(kit());
+			const installed = edit.plugins.has("acme-stills");
+			edit.removePlugin("acme-kit");
+
+			expect([add(), installed, edit.plugins.has("acme-stills")]).toEqual(["still added", true, false]);
+		});
+
+		it("shares one installed already, and leaves it when it goes", () => {
+			edit.use(stills);
+			const { add } = edit.use(kit());
+			edit.removePlugin("acme-kit");
+
+			expect([add(), edit.plugins.has("acme-stills")]).toEqual(["still added", true]);
+		});
+
+		it("goes when one it installed is removed", () => {
+			edit.use(kit());
+			edit.removePlugin("acme-stills");
+
+			expect(edit.plugins.has("acme-kit")).toBe(false);
+		});
+
+		it("takes what it installed back when the rest of its setup throws", () => {
+			const failing = kit(() => {
+				throw new Error("No theme");
+			});
+
+			expect(() => edit.use(failing)).toThrow("No theme");
+			expect(edit.plugins.has("acme-stills")).toBe(false);
+		});
+
+		it("installs nothing once it is removed", async () => {
+			let resume!: () => void;
+			const late = edit.use({
+				name: "acme-kit",
+				setup: async ({ unstable_use }) => {
+					await new Promise<void>(resolve => {
+						resume = resolve;
+					});
+					unstable_use(stills);
+				}
+			});
+			edit.removePlugin("acme-kit");
+			resume();
+
+			await expect(late).rejects.toThrow('Plugin "acme-kit" is removed');
+			expect(edit.plugins.has("acme-stills")).toBe(false);
+		});
+	});
+
 	it("leaves a reinstalled plugin alone when its first install fails late", async () => {
 		const { labels } = openEditor(edit);
 		const first = edit.use({ name: "acme", setup: () => Promise.reject(bug) });
