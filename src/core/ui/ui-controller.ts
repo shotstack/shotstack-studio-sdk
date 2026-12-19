@@ -9,6 +9,7 @@ import {
 	clickPayload,
 	isViewArea
 } from "@core/areas";
+import { lockReason } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -1187,11 +1188,11 @@ export class UIController {
 		const clipId = this.edit.getClipId(this.currentTrackIndex, this.currentClipIndex);
 		this.fieldRoots.forEach(root =>
 			root.querySelectorAll<HTMLElement>("[data-path]").forEach(field => {
-				const reason = clipId ? this.edit.actions.can("clip.set", { clipId, path: field.dataset["path"] }) : undefined;
-				if (typeof reason === "string") field.setAttribute("title", reason);
+				const reason = clipId ? lockReason(this.edit, clipId, field.dataset["path"] ?? "") : null;
+				if (reason !== null) field.setAttribute("title", reason);
 				else if (field.hasAttribute("data-ss-locked")) field.removeAttribute("title");
-				field.toggleAttribute("data-ss-locked", typeof reason === "string");
-				field.nextElementSibling?.toggleAttribute("inert", typeof reason === "string");
+				field.toggleAttribute("data-ss-locked", reason !== null);
+				field.nextElementSibling?.toggleAttribute("inert", reason !== null);
 			})
 		);
 	}

@@ -321,33 +321,33 @@
 	transform: translateX(-50%);
 }
 
-/* ─── Merge Field Bound State ────────────────────────────────────────────── */
+/* ─── Locked State ─────────────────────────────────────────────────────────── */
 
-/* Container: remove scrub cursor when bound */
-.ss-timing-control[data-merge-bound] {
+/* Container: remove scrub cursor when locked */
+.ss-timing-control[data-locked] {
 	cursor: default;
 }
 
 /* Label: teal accent (overrides green/indigo per-type colors) */
-.ss-timing-control[data-merge-bound] .ss-timing-label {
+.ss-timing-control[data-locked] .ss-timing-label {
 	background: rgba(78, 205, 196, 0.12);
 	color: rgba(78, 205, 196, 0.75);
 }
 
-/* Mode icon area: teal accent when bound */
-.ss-timing-control[data-merge-bound] .ss-timing-mode {
+/* Mode icon area: teal accent when locked */
+.ss-timing-control[data-locked] .ss-timing-mode {
 	color: #4ecdc4;
 	cursor: default;
 }
-.ss-timing-control[data-merge-bound] .ss-timing-mode:hover {
+.ss-timing-control[data-locked] .ss-timing-mode:hover {
 	color: #5df5eb;
 }
-.ss-timing-control[data-merge-bound] .ss-timing-mode:hover .ss-timing-label {
+.ss-timing-control[data-locked] .ss-timing-mode:hover .ss-timing-label {
 	color: rgba(78, 205, 196, 0.85);
 }
 
 /* Value: dimmed and non-interactive */
-.ss-timing-control[data-merge-bound] .ss-timing-value {
+.ss-timing-control[data-locked] .ss-timing-value {
 	color: rgba(255, 255, 255, 0.45);
 	cursor: default;
 }

@@ -89,7 +89,7 @@ function cleanupTestContainer(container: HTMLDivElement): void {
 // TimingControl merge field bound state
 // ============================================================================
 
-describe("TimingControl merge field bound state", () => {
+describe("TimingControl lock", () => {
 	let container: HTMLDivElement;
 
 	beforeEach(() => {
@@ -100,41 +100,40 @@ describe("TimingControl merge field bound state", () => {
 		cleanupTestContainer(container);
 	});
 
-	it("sets data-merge-bound attribute when bound", () => {
+	it("sets data-locked when locked", () => {
 		const control = new TimingControl("length");
 		control.mount(container);
 
-		control.setMergeFieldBound("LENGTH");
+		control.setLocked("Merge field: {{ LENGTH }}");
 
 		const el = container.querySelector(".ss-timing-control");
-		expect(el?.hasAttribute("data-merge-bound")).toBe(true);
+		expect(el?.hasAttribute("data-locked")).toBe(true);
 
 		control.dispose();
 	});
 
-	it("removes data-merge-bound attribute when cleared", () => {
+	it("removes data-locked when unlocked", () => {
 		const control = new TimingControl("start");
 		control.mount(container);
 
-		control.setMergeFieldBound("START_TIME");
-		control.setMergeFieldBound(null);
+		control.setLocked("Merge field: {{ START_TIME }}");
+		control.setLocked(null);
 
 		const el = container.querySelector(".ss-timing-control");
-		expect(el?.hasAttribute("data-merge-bound")).toBe(false);
+		expect(el?.hasAttribute("data-locked")).toBe(false);
 
 		control.dispose();
 	});
 
-	it("does not change mode icon when bound (MergeFieldLabel handles icon)", () => {
+	it("does not change the mode icon when locked", () => {
 		const control = new TimingControl("length");
 		control.mount(container);
 
 		const svg = container.querySelector(".ss-timing-mode svg");
 		const originalIcon = svg?.innerHTML;
 
-		control.setMergeFieldBound("DURATION");
+		control.setLocked("Merge field: {{ DURATION }}");
 
-		// Mode icon should remain unchanged — MergeFieldLabel handles its own icon
 		expect(svg?.innerHTML).toBe(originalIcon);
 
 		control.dispose();
@@ -151,11 +150,11 @@ describe("TimingControl merge field bound state", () => {
 		control.dispose();
 	});
 
-	it("updates tooltip to show field name when bound", () => {
+	it("shows the lock's reason in its tooltip", () => {
 		const control = new TimingControl("length");
 		control.mount(container);
 
-		control.setMergeFieldBound("CLIP_LENGTH");
+		control.setLocked("Merge field: {{ CLIP_LENGTH }}");
 
 		const tooltip = container.querySelector(".ss-timing-tooltip");
 		expect(tooltip?.textContent).toBe("Merge field: {{ CLIP_LENGTH }}");
@@ -163,43 +162,28 @@ describe("TimingControl merge field bound state", () => {
 		control.dispose();
 	});
 
-	it("restores tooltip to mode tooltip when unbound", () => {
+	it("restores the mode tooltip when unlocked", () => {
 		const control = new TimingControl("start");
 		control.mount(container);
 
 		const tooltip = container.querySelector(".ss-timing-tooltip");
 		const originalTooltip = tooltip?.textContent;
 
-		control.setMergeFieldBound("START_TIME");
-		control.setMergeFieldBound(null);
+		control.setLocked("Merge field: {{ START_TIME }}");
+		control.setLocked(null);
 
 		expect(tooltip?.textContent).toBe(originalTooltip);
 
 		control.dispose();
 	});
 
-	it("reports bound state via isMergeFieldBound()", () => {
-		const control = new TimingControl("length");
-		control.mount(container);
-
-		expect(control.isMergeFieldBound()).toBe(false);
-
-		control.setMergeFieldBound("LEN");
-		expect(control.isMergeFieldBound()).toBe(true);
-
-		control.setMergeFieldBound(null);
-		expect(control.isMergeFieldBound()).toBe(false);
-
-		control.dispose();
-	});
-
-	it("does not emit on mode click when bound", () => {
+	it("does not emit on mode click when locked", () => {
 		const control = new TimingControl("length");
 		control.mount(container);
 		const handler = jest.fn();
 		control.onChange(handler);
 
-		control.setMergeFieldBound("LEN");
+		control.setLocked("Merge field: {{ LEN }}");
 
 		// Click mode button
 		const modeBtn = container.querySelector(".ss-timing-mode");
@@ -348,11 +332,11 @@ describe("TimingControl scrub and steppers", () => {
 		expect(capture).toHaveBeenCalledWith(1);
 	});
 
-	it("does not scrub in auto mode or when merge-bound", () => {
+	it("does not scrub in auto mode or when locked", () => {
 		control.setFromClip("auto");
 		scrub(10);
 		control.setFromClip(1000);
-		control.setMergeFieldBound("START");
+		control.setLocked("Merge field: {{ START }}");
 		scrub(10);
 
 		expect(onChange).not.toHaveBeenCalled();
@@ -400,12 +384,12 @@ describe("TimingControl scrub and steppers", () => {
 		expect(input.readOnly).toBe(true);
 	});
 
-	it("ignores a touch tap in auto mode and when merge-bound", () => {
+	it("ignores a touch tap in auto mode and when locked", () => {
 		control.setFromClip("auto");
 		touch();
 		fire(input, "click");
 		control.setFromClip(1000);
-		control.setMergeFieldBound("START");
+		control.setLocked("Merge field: {{ START }}");
 		touch();
 		fire(input, "click");
 
@@ -414,7 +398,7 @@ describe("TimingControl scrub and steppers", () => {
 
 	it("forgets a touch tap that never clicked, so a later mouse click does not edit a bound field", () => {
 		touch();
-		control.setMergeFieldBound("START");
+		control.setLocked("Merge field: {{ START }}");
 		fire(input, "pointerdown", { clientX: 100 });
 		fire(input, "pointerup", { clientX: 100 });
 		fire(input, "click");
@@ -520,7 +504,7 @@ describe("TimingControl scrub and steppers", () => {
 		expect(onChange).not.toHaveBeenCalled();
 	});
 
-	it("disables − at zero and both steppers in auto mode or when merge-bound", () => {
+	it("disables − at zero and both steppers in auto mode or when locked", () => {
 		control.setFromClip(0);
 		expect(stepper(-1).disabled).toBe(true);
 		expect(stepper(1).disabled).toBe(false);
@@ -529,7 +513,7 @@ describe("TimingControl scrub and steppers", () => {
 		expect(stepper(1).disabled).toBe(true);
 
 		control.setFromClip(1000);
-		control.setMergeFieldBound("START");
+		control.setLocked("Merge field: {{ START }}");
 		expect(stepper(1).disabled).toBe(true);
 		expect(stepper(-1).disabled).toBe(true);
 	});
@@ -573,6 +557,7 @@ describe("TimingControl scrub and steppers", () => {
 			getClipId: jest.fn(() => "clip"),
 			getDocumentClip: jest.fn(() => ({ start: 1, length: "alias://a" })),
 			getResolvedClipById: jest.fn(() => ({ start: 1, length: 4 })),
+			getMergeFieldForProperty: jest.fn(() => null),
 			updateClipTiming: jest.fn(),
 			canDeleteClip: jest.fn(() => true)
 		};
@@ -635,6 +620,28 @@ describe("ClipToolbar merge field integration", () => {
 		return edit;
 	}
 
+	it("locks a start that clip.set refuses, on an edit without the merge-field calls", () => {
+		mockGetMergeFieldForProperty.mockImplementation((_clipId: string, path: string) => (path === "start" ? "START_TIME" : null));
+		const edit = createMockShotstackEdit();
+		delete (edit as { mergeFields?: unknown }).mergeFields;
+		const toolbar = new ClipToolbar(edit as never);
+		toolbar.mount(container);
+
+		toolbar.show(0, 0);
+
+		const control = (mount: string) => container.querySelector(`[data-${mount}-mount] .ss-timing-control`)!;
+		expect(
+			["start", "length"].map(mount => [
+				control(mount).querySelector<HTMLButtonElement>('.ss-step-btn[data-step="1"]')?.disabled,
+				control(mount).querySelector(".ss-timing-tooltip")?.textContent
+			])
+		).toEqual([
+			[true, "Merge field: {{ START_TIME }}"],
+			[false, expect.not.stringContaining("Merge field")]
+		]);
+		toolbar.dispose();
+	});
+
 	it("marks start control as merge-bound when start has a merge field", () => {
 		mockGetMergeFieldForProperty.mockImplementation((_clipId: string, path: string) => {
 			if (path === "start") return "START_TIME";
@@ -648,11 +655,11 @@ describe("ClipToolbar merge field integration", () => {
 
 		const startSection = container.querySelector("[data-start-mount]");
 		const startControl = startSection?.querySelector(".ss-timing-control");
-		expect(startControl?.hasAttribute("data-merge-bound")).toBe(true);
+		expect(startControl?.hasAttribute("data-locked")).toBe(true);
 
 		const lengthSection = container.querySelector("[data-length-mount]");
 		const lengthControl = lengthSection?.querySelector(".ss-timing-control");
-		expect(lengthControl?.hasAttribute("data-merge-bound")).toBe(false);
+		expect(lengthControl?.hasAttribute("data-locked")).toBe(false);
 
 		toolbar.dispose();
 	});
@@ -670,11 +677,11 @@ describe("ClipToolbar merge field integration", () => {
 
 		const startSection = container.querySelector("[data-start-mount]");
 		const startControl = startSection?.querySelector(".ss-timing-control");
-		expect(startControl?.hasAttribute("data-merge-bound")).toBe(false);
+		expect(startControl?.hasAttribute("data-locked")).toBe(false);
 
 		const lengthSection = container.querySelector("[data-length-mount]");
 		const lengthControl = lengthSection?.querySelector(".ss-timing-control");
-		expect(lengthControl?.hasAttribute("data-merge-bound")).toBe(true);
+		expect(lengthControl?.hasAttribute("data-locked")).toBe(true);
 
 		toolbar.dispose();
 	});
@@ -693,8 +700,8 @@ describe("ClipToolbar merge field integration", () => {
 
 		const startControl = container.querySelector("[data-start-mount] .ss-timing-control");
 		const lengthControl = container.querySelector("[data-length-mount] .ss-timing-control");
-		expect(startControl?.hasAttribute("data-merge-bound")).toBe(true);
-		expect(lengthControl?.hasAttribute("data-merge-bound")).toBe(true);
+		expect(startControl?.hasAttribute("data-locked")).toBe(true);
+		expect(lengthControl?.hasAttribute("data-locked")).toBe(true);
 
 		toolbar.dispose();
 	});
@@ -770,7 +777,7 @@ describe("ClipToolbar merge field integration", () => {
 		toolbar.show(0, 0);
 
 		const startControl = container.querySelector("[data-start-mount] .ss-timing-control");
-		expect(startControl?.hasAttribute("data-merge-bound")).toBe(true);
+		expect(startControl?.hasAttribute("data-locked")).toBe(true);
 
 		// Clear binding
 		mockGetMergeFieldForProperty.mockReturnValue(null);
@@ -778,7 +785,7 @@ describe("ClipToolbar merge field integration", () => {
 		// Trigger syncState via MergeFieldChanged event
 		edit.events.emit(EditEvent.MergeFieldChanged, {});
 
-		expect(startControl?.hasAttribute("data-merge-bound")).toBe(false);
+		expect(startControl?.hasAttribute("data-locked")).toBe(false);
 
 		toolbar.dispose();
 	});
@@ -1029,7 +1036,7 @@ describe("ClipToolbar merge field integration", () => {
 		toolbar.dispose();
 	});
 
-	it("leaves a bound Scale editable and unlabelled on the public edit", () => {
+	it("locks a bound Scale on the public edit, without a label", () => {
 		mockGetMergeFieldForProperty.mockImplementation((_clipId, path) => (path === "scale" ? "SIZE" : null));
 		const edit: Partial<ReturnType<typeof createMockShotstackEdit>> = createMockShotstackEdit({
 			getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 0.8 }))
@@ -1039,7 +1046,7 @@ describe("ClipToolbar merge field integration", () => {
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
-		expect([scaleInput().disabled, scaleField().querySelector(".ss-merge-label")]).toEqual([false, null]);
+		expect([scaleInput().disabled, scaleField().querySelector(".ss-merge-label")]).toEqual([true, null]);
 		toolbar.dispose();
 	});
 
@@ -1086,6 +1093,7 @@ describe("ClipToolbar timing updates", () => {
 			getClipId: jest.fn(() => "clip"),
 			getDocumentClip: jest.fn(() => ({ start: 1, length: "alias://a" })),
 			getResolvedClipById: jest.fn(() => ({ start: 1, length: 4 })),
+			getMergeFieldForProperty: jest.fn(() => null),
 			updateClipTiming: jest.fn(),
 			canDeleteClip: jest.fn(() => true)
 		};
