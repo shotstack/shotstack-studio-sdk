@@ -33,6 +33,7 @@ type MockEdit = ReturnType<typeof createMockEdit>;
 function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt: "a cat" }) {
 	const internalEvents = { on: jest.fn(), off: jest.fn(), emit: jest.fn() };
 	return {
+		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn().mockReturnValue({ asset }),
 		getDocumentClip: jest.fn().mockReturnValue({ asset }),

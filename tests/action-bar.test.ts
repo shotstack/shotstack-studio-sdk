@@ -12,7 +12,7 @@ import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
-import { DELETE_DISABLED_REASON } from "@core/ui/base-toolbar";
+import { DELETE_DISABLED_REASON } from "@core/edit-actions";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";

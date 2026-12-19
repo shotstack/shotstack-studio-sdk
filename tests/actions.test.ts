@@ -2,12 +2,15 @@
  * @jest-environment jsdom
  */
 import "./helpers/text-encoding";
+import { DELETE_DISABLED_REASON } from "@core/edit-actions";
 import { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { Controls } from "@core/inputs/controls";
 import type { PluginActions, StudioPlugin } from "@core/plugins";
 import { TransformFields } from "@core/ui/composites/TransformFields";
+import { MediaToolbar } from "@core/ui/media-toolbar";
 import { SelectionHandles } from "@core/ui/selection-handles";
+import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
 
 // earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
 jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
@@ -365,6 +368,66 @@ describe("actions", () => {
 			await edit.actions.run("clip.set", { clipId, path: "opacity.1.to", value: 0.25 });
 
 			expect(edit.getDocumentClipById(clipId)?.opacity).toEqual([fade[0], { ...fade[1], to: 0.25 }]);
+		});
+	});
+
+	describe("clip.delete", () => {
+		const clipCount = () => edit.getEdit().timeline.tracks[0].clips.length;
+
+		it("refuses to delete the timeline's only clip", () => {
+			expect(edit.actions.can("clip.delete", { clipId })).toBe(DELETE_DISABLED_REASON);
+		});
+
+		describe("with a second clip", () => {
+			let host: HTMLElement;
+
+			beforeEach(async () => {
+				await edit.duplicateClip(0, 0);
+				edit.selectClip(0, 0);
+				host = document.body.appendChild(document.createElement("div"));
+			});
+
+			afterEach(() => {
+				document.body.replaceChildren();
+			});
+
+			/** The selected clip's toolbar and an open clip menu, each with its delete button */
+			const deleteButtons = () => {
+				const toolbar = new MediaToolbar(edit);
+				toolbar.mount(host);
+				toolbar.show(0, 0);
+				const tracks = host.appendChild(document.createElement("div"));
+				const block = tracks.appendChild(document.createElement("div"));
+				block.className = "ss-clip";
+				Object.assign(block.dataset, { trackIndex: "0", clipIndex: "0" });
+				new ClipContextMenu(edit, tracks).mount();
+				block.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+				return [
+					host.querySelector<HTMLButtonElement>(".ss-toolbar-delete-btn")!,
+					document.querySelector<HTMLButtonElement>('.ss-clip-context-menu [data-action="delete"]')!
+				];
+			};
+
+			it("dims every delete button with a plugin's reason, and leaves the Delete key deleting nothing", async () => {
+				edit.use(plugin("acme-lock", actions => actions.wrap("clip.delete", remove => ({ ...remove, can: () => "Locked" }))));
+				const [toolbar, menu] = deleteButtons();
+
+				press("Delete");
+				await settle();
+
+				expect([toolbar.disabled, toolbar.title, menu.disabled, menu.title, clipCount()]).toEqual([true, "Locked", true, "Locked", 2]);
+			});
+
+			it("sends the clip's id from every delete button and the Delete key, so a plugin can take deleting over", async () => {
+				const deleted: unknown[] = [];
+				edit.use(plugin("acme-bin", actions => actions.wrap("clip.delete", remove => ({ ...remove, run: payload => deleted.push(payload) }))));
+
+				deleteButtons().forEach(button => button.click());
+				press("Delete");
+				await settle();
+
+				expect([deleted, clipCount()]).toEqual([Array(3).fill({ clipId }), 2]);
+			});
 		});
 	});
 });

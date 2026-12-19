@@ -1,6 +1,6 @@
 import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
 import type { Edit } from "@core/edit-session";
-import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "@core/ui/base-toolbar";
+import { TOOLBAR_ICONS } from "@core/ui/base-toolbar";
 
 interface OpenState {
 	menu: HTMLElement;
@@ -72,7 +72,8 @@ export class ClipContextMenu {
 	private show(clientX: number, clientY: number, trackIndex: number, clipIndex: number): void {
 		this.hide();
 
-		const canDelete = this.edit.canDeleteClip(trackIndex, clipIndex);
+		const deleting = { clipId: this.edit.getClipId(trackIndex, clipIndex) };
+		const deleteRefusal = this.edit.actions.can("clip.delete", deleting);
 		// Read once: playback keeps moving while the menu is open, and the split must land where its state was checked
 		const splitTime = this.edit.playbackTime;
 		const splitRefusal = this.edit.getSplitRefusal(trackIndex, clipIndex, splitTime);
@@ -102,8 +103,8 @@ export class ClipContextMenu {
 
 		const icon = (paths: string): string =>
 			`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
-		const deleteBtn = item("delete", "Delete", icon(TOOLBAR_ICONS.trash), canDelete ? null : DELETE_DISABLED_REASON, () =>
-			this.edit.deleteClip(trackIndex, clipIndex)
+		const deleteBtn = item("delete", "Delete", icon(TOOLBAR_ICONS.trash), typeof deleteRefusal === "string" ? deleteRefusal : null, () =>
+			this.edit.actions.run("clip.delete", deleting)
 		);
 		deleteBtn.classList.add("ss-clip-context-menu-item--danger");
 		deleteBtn.insertAdjacentHTML("beforeend", '<span class="ss-clip-context-menu-shortcut">Del</span>');

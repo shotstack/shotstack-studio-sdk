@@ -60,6 +60,7 @@ function createMockEditSession() {
 	};
 	const transaction = { update: jest.fn(), commit: jest.fn(), cancel: jest.fn() };
 	return {
+		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-tti-1"),
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),

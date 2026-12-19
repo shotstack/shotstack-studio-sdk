@@ -16,11 +16,10 @@ jest.mock("../src/core/edit-session", () => ({}));
 import { Areas } from "../src/core/areas";
 import { EditorStateStore } from "../src/core/editor-state";
 import { Actions } from "../src/core/actions";
-import { addEditActions } from "../src/core/edit-actions";
+import { addEditActions, DELETE_DISABLED_REASON } from "../src/core/edit-actions";
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { GOOGLE_FONTS } from "../src/core/fonts/google-fonts";
-import { DELETE_DISABLED_REASON } from "../src/core/ui/base-toolbar";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
 
@@ -258,6 +257,7 @@ describe("properties sheet", () => {
 			getDocumentClip: (_track: number, clipIndex: number) =>
 				["rich-caption", "text-to-speech", "svg"].includes(assetType) ? clip(`clip-${clipIndex}`) : { start: 0, length: 4 },
 			getClipId: (_track: number, clipIndex: number) => `clip-${clipIndex}`,
+			getClipPositionById: (clipId: string) => ({ trackIndex: 0, clipIndex: Number(clipId.replace("clip-", "")) }),
 			getClipGenerationState: () => generation,
 			getPlayerClip: () => null,
 			getClip: () => null,

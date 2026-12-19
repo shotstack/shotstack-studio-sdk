@@ -23,6 +23,7 @@ import { TextToSpeechToolbar } from "@core/ui/text-to-speech-toolbar";
 function createMockEdit(clip: ResolvedClip) {
 	const transaction = { update: jest.fn(), commit: jest.fn(), cancel: jest.fn() };
 	return {
+		actions: { can: () => undefined },
 		getClipId: jest.fn(() => "clip-tts-1"),
 		getResolvedClip: jest.fn(() => clip),
 		getDocumentClip: jest.fn(() => undefined),

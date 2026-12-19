@@ -84,6 +84,7 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		getInternalEvents: jest.fn(() => events),
 		getPlayerClip: jest.fn(() => null),
 		getClip: jest.fn(() => null),
+		actions: { can: () => undefined },
 		getClipId: jest.fn<string, [number, number]>().mockReturnValue("mock-clip-id"),
 		getResolvedClip: jest.fn(() => null),
 		getResolvedClipById: jest.fn(() => null),

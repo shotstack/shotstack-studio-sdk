@@ -130,6 +130,7 @@ describe("canvas strip overflow", () => {
 			getResolvedClip: () => null,
 			getPlayerClip: () => null,
 			getClip: () => null,
+			getClipId: () => null,
 			getDocument: () => ({ getFonts: () => [], getClipBinding: () => null }),
 			getFontMetadata: () => new Map(),
 			getMergeFieldForProperty: () => null,

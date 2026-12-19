@@ -2,10 +2,11 @@ import type { Player } from "@canvas/players/player";
 import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { type CommandResult, CommandSuccess } from "@core/commands/types";
+import { DELETE_DISABLED_REASON } from "@core/edit-actions";
 import type { ClipMove, Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { generateUuid } from "@core/shared/utils";
-import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "@core/ui/base-toolbar";
+import { TOOLBAR_ICONS } from "@core/ui/base-toolbar";
 import type { LayoutTier } from "@core/ui/layout-tier";
 
 import type { InteractionController } from "../../interaction/interaction-controller";
