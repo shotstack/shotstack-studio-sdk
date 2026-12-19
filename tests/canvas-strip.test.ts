@@ -67,6 +67,7 @@ describe("canvas strip", () => {
 			events,
 			editorState: new EditorStateStore(),
 			getInternalEvents: () => events,
+			plugins: { has: () => true },
 			areas: new Areas(),
 			size: { width: 1920, height: 1080 },
 			getOutputFps: () => 25,

@@ -26,6 +26,7 @@ import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
+import { keyframeMarkers } from "./keyframe-markers-plugin";
 import { isEditable, type LayoutTier } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { ModeToolbar } from "./mode-toolbar";
@@ -332,7 +333,7 @@ export class UIController {
 		// Auto-detect Shotstack mode unless explicitly overridden
 		this.mergeFieldsEnabled = options.mergeFields ?? edit instanceof ShotstackEdit;
 		// A host that installs one of ours itself keeps it
-		[this.mergeFieldsEnabled && mergeFields()].forEach(plugin => {
+		[this.mergeFieldsEnabled && mergeFields(), keyframeMarkers()].forEach(plugin => {
 			if (!plugin || edit.plugins.has(plugin.name)) return;
 			edit.use(plugin);
 			this.installed.push(plugin.name);

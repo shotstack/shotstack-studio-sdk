@@ -641,6 +641,8 @@ const diamonds: StudioPlugin = {
 - `get()` returns null for an animation Studio can show but not edit, such as tweens with gaps between them or a merge field inside them.
 - One keyframe is a static value, so the first keyframe on a property waits outside the edit until a second one joins it. Changing the selection or loading an edit forgets it.
 
+`UIController.create()` also installs `keyframeMarkers()`, which marks the selected clip's opacity keyframes on its timeline block. Clicking a marker seeks to its keyframe. Dragging it, or pressing Left or Right while it has focus, moves the keyframe to another frame with `keyframe.move`. A keyframe waiting for a second gets its marker once the second joins it. `edit.removePlugin("keyframe-markers")` takes the markers away, and a plugin of yours can stand in for them.
+
 ### Areas
 
 `unstable_areas` adds a plugin's buttons and views to the editor's areas, and removes, moves or replaces what is there. Removing the plugin undoes each change.
