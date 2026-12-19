@@ -1,4 +1,4 @@
-import type { PluginClipDecoration } from "@core/plugins";
+import type { PluginClipDecoration, PluginClipRow } from "@core/plugins";
 import { aiAssetKind, getAiAssetTypeLabel, isAiAsset, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
 import type { ResolvedClip } from "@schemas";
 
@@ -18,6 +18,7 @@ export interface ClipComponentOptions {
 	onSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
 	getRenderer: (type: string) => ClipRenderer | undefined;
 	getDecorations: () => readonly Required<PluginClipDecoration>[];
+	getRows: () => readonly Required<PluginClipRow>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
@@ -99,6 +100,10 @@ export class ClipComponent {
 	private renderer: ClipRenderer | undefined;
 	// Each decoration's layer, the one added last on top
 	private readonly decorations = new Map<Required<PluginClipDecoration>, HTMLElement>();
+	private readonly rows = new Map<Required<PluginClipRow>, HTMLElement>();
+	private rowsEl: HTMLElement | null = null;
+	/** The height of the clip's rows, in pixels */
+	public rowsHeight = 0;
 
 	// Cached element references (avoid querySelector every frame)
 	private iconEl: HTMLElement | null = null;
@@ -202,8 +207,9 @@ export class ClipComponent {
 
 		// Once the browser takes a touch as a pan it sends pointercancel, so pointerup means a tap
 		this.element.addEventListener("pointerup", e => {
-			// A pinch cancels its fingers' lifts, and a tap on a decoration is its plugin's
-			if (!isTouchPointer(e) || e.defaultPrevented || !this.currentState || (e.target as Element).closest(".ss-clip-decoration")) return;
+			// A pinch cancels its fingers' lifts, and a tap on a decoration or a row is its plugin's
+			if (!isTouchPointer(e) || e.defaultPrevented || !this.currentState || (e.target as Element).closest(".ss-clip-decoration, .ss-clip-rows"))
+				return;
 			this.options.onSelect(this.currentState.trackIndex, this.currentState.clipIndex, false);
 		});
 	}
@@ -277,6 +283,7 @@ export class ClipComponent {
 		}
 		renderer?.render(config, this.element);
 		this.drawDecorations(config);
+		this.drawRows(config);
 	}
 
 	private drawDecorations(clip: ResolvedClip): void {
@@ -299,6 +306,39 @@ export class ClipComponent {
 			}
 			decoration.render(clip, layer);
 		});
+	}
+
+	private drawRows(clip: ResolvedClip): void {
+		const shown = this.options.getRows().filter(row => row.shows(clip));
+		this.rows.forEach((element, row) => {
+			if (shown.includes(row)) return;
+			row.dispose(element);
+			element.remove();
+			this.rows.delete(row);
+		});
+		const elements = shown.map(row => {
+			let element = this.rows.get(row);
+			if (!element) {
+				element = document.createElement("div");
+				element.className = "ss-clip-row";
+				element.style.height = `${row.height}px`;
+				this.rows.set(row, element);
+			}
+			return element;
+		});
+		if (elements.length && !this.rowsEl) {
+			this.rowsEl = document.createElement("div");
+			this.rowsEl.className = "ss-clip-rows";
+			// A press in a row is its plugin's, so it neither selects nor drags the clip
+			this.rowsEl.addEventListener("pointerdown", event => event.stopPropagation());
+			this.element.appendChild(this.rowsEl);
+		}
+		// Moving an element drops its focus and pointer capture, so the rows move only to take a new one
+		const container = this.rowsEl;
+		if (container && elements.some((element, i) => container.children[i] !== element)) container.replaceChildren(...elements);
+		shown.forEach((row, i) => row.render(clip, elements[i]));
+		this.rowsHeight = shown.reduce((sum, row) => sum + row.height, 0);
+		this.element.style.setProperty("--ss-clip-rows-height", `${this.rowsHeight}px`);
 	}
 
 	/** Show/hide mask badge based on attached luma */
@@ -392,6 +432,7 @@ export class ClipComponent {
 	public dispose(): void {
 		this.renderer?.dispose?.(this.element);
 		this.decorations.forEach((layer, decoration) => decoration.dispose(layer));
+		this.rows.forEach((element, row) => row.dispose(element));
 		this.element.remove();
 	}
 

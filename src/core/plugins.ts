@@ -171,6 +171,17 @@ export interface PluginClipDecoration {
 	dispose?(layer: HTMLElement): void;
 }
 
+export interface PluginClipRow {
+	/** In pixels */
+	height: number;
+	/** Runs when the clip changes. Without it, every clip has the row. */
+	shows?(clip: ResolvedClip): boolean;
+	/** Runs when the clip changes. The row spans the clip's length, so `left` as a percentage places along it at any zoom. A press in the row never selects or drags the clip. */
+	render(clip: ResolvedClip, row: HTMLElement): void;
+	/** Runs when the row goes: its clip goes or stops showing it, or the plugin goes */
+	dispose?(row: HTMLElement): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change. */
@@ -211,6 +222,8 @@ export interface PluginContext {
 	unstable_registerClipRenderer(type: string, renderer: PluginClipRenderer): void;
 	/** Draws on every clip's timeline block. Decorations stack, the plugin installed last on top, and a press on one never drags its clip. */
 	unstable_registerClipDecoration(decoration: PluginClipDecoration): void;
+	/** Adds a row under each clip that shows it. The track grows to fit, and the row added first sits nearest the clip. */
+	unstable_registerClipRow(row: PluginClipRow): void;
 	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
 	unstable_plugin<Api = unknown>(name: string): Api;
 }
@@ -468,6 +481,18 @@ export class PluginHost {
 					edit.clipDecorations.add({
 						render: untilThrows((clip, layer) => decoration.render(clip, layer)),
 						dispose: layer => attempt(() => decoration.dispose?.(layer))
+					})
+				);
+			},
+			unstable_registerClipRow: row => {
+				// One latch for both calls: a row that throws stops showing, so it takes no room
+				const safely = untilThrows((call: () => unknown) => call());
+				whileInstalled(() =>
+					edit.clipRows.add({
+						height: row.height,
+						shows: clip => Boolean(safely(() => row.shows?.(clip) ?? true)),
+						render: (clip, element) => safely(() => row.render(clip, element)),
+						dispose: element => attempt(() => row.dispose?.(element))
 					})
 				);
 			},

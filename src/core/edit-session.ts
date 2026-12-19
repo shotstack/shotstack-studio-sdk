@@ -92,6 +92,7 @@ import {
 	type PluginCanvasTool,
 	type PluginClipDecoration,
 	type PluginClipRenderer,
+	type PluginClipRow,
 	PluginHost,
 	type StudioPlugin
 } from "./plugins";
@@ -208,6 +209,8 @@ export class Edit {
 	public readonly clipRenderers = new Registry<Required<PluginClipRenderer> & { type: string }>();
 	/** @internal */
 	public readonly clipDecorations = new Registry<Required<PluginClipDecoration>>();
+	/** @internal */
+	public readonly clipRows = new Registry<Required<PluginClipRow>>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;

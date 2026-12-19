@@ -40,6 +40,7 @@ describe("ClipComponent selection by pointer type", () => {
 			onSelect,
 			getRenderer: () => undefined,
 			getDecorations: () => [],
+			getRows: () => [],
 			aiAssetNumbers: new Map()
 		});
 		return { onSelect, element };
@@ -103,6 +104,7 @@ describe("clip touch-action", () => {
 				onMenuClick: jest.fn(),
 				getRenderer: () => undefined,
 				getDecorations: () => [],
+				getRows: () => [],
 				aiAssetNumbers: new Map()
 			}
 		);

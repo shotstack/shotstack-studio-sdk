@@ -370,11 +370,15 @@
 .ss-clip {
 	position: absolute;
 	top: 4px;
-	bottom: 4px;
+	/* A clip with fewer rows than the track's tallest stack ends where the band of the clip with that stack does */
+	bottom: calc(4px + var(--ss-track-rows-height, 0px) - var(--ss-clip-rows-height, 0px));
 	left: calc(var(--clip-start, 0) * var(--ss-timeline-pixels-per-second) * 1px);
 	width: calc(var(--clip-length, 1) * var(--ss-timeline-pixels-per-second) * 1px);
 	min-width: 20px;
 	background: var(--clip-bg, #71717a);
+	/* Plugins' rows sit in the padding, under the band that the content and backgrounds fill */
+	padding-bottom: var(--ss-clip-rows-height, 0px);
+	background-origin: content-box;
 	border-left: 3px solid var(--clip-border, #555);
 	border-radius: 4px;
 	cursor: grab;
@@ -507,7 +511,7 @@
 .ss-clip.ss-clip--thumbnails::before {
 	content: "";
 	position: absolute;
-	inset: 0;
+	inset: 0 0 var(--ss-clip-rows-height, 0px);
 	background: linear-gradient(90deg, rgba(0, 0, 0, 0.4) 0%, transparent 8%, transparent 92%, rgba(0, 0, 0, 0.4) 100%);
 	pointer-events: none;
 	z-index: 1;
@@ -636,7 +640,7 @@
 .ss-clip-resize-handle {
 	position: absolute;
 	top: 0;
-	bottom: 0;
+	bottom: var(--ss-clip-rows-height, 0px);
 	width: 12px;
 	cursor: ew-resize;
 	z-index: 2;
@@ -1072,11 +1076,24 @@
 	font-size: 13px;
 }
 
+/* Plugins' rows. They start under the left border, as decorations do. */
+.ss-clip-rows {
+	position: absolute;
+	left: -3px;
+	right: 0;
+	bottom: 0;
+	cursor: default;
+}
+
+.ss-clip-row {
+	position: relative;
+}
+
 /* A plugin's decoration: presses pass through it except where the plugin takes them.
    It starts under the left border, so a percentage of its width is one of the clip's length. */
 .ss-clip-decoration {
 	position: absolute;
-	inset: 0 0 0 -3px;
+	inset: 0 0 var(--ss-clip-rows-height, 0px) -3px;
 	pointer-events: none;
 }
 
@@ -1088,7 +1105,7 @@
 /* Error badge - compact, high-contrast indicator */
 .ss-clip-error-badge {
 	position: absolute;
-	top: 50%;
+	top: calc((100% - var(--ss-clip-rows-height, 0px)) / 2);
 	left: 6px;
 	transform: translateY(-50%);
 	width: 24px;
