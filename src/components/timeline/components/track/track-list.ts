@@ -1,4 +1,4 @@
-import type { PluginClipDecoration } from "@core/plugins";
+import type { PluginClipDecoration, PluginClipRow } from "@core/plugins";
 
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
 
@@ -9,6 +9,7 @@ export interface TrackListOptions {
 	onClipSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
 	getClipRenderer: (type: string) => ClipRenderer | undefined;
 	getClipDecorations: () => readonly Required<PluginClipDecoration>[];
+	getClipRows: () => readonly Required<PluginClipRow>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
@@ -91,6 +92,7 @@ export class TrackListComponent {
 				onClipSelect: this.options.onClipSelect,
 				getClipRenderer: this.options.getClipRenderer,
 				getClipDecorations: this.options.getClipDecorations,
+				getClipRows: this.options.getClipRows,
 				getClipError: this.options.getClipError,
 				getClipGenerationState: this.options.getClipGenerationState,
 				getClipCaptureProgress: this.options.getClipCaptureProgress,

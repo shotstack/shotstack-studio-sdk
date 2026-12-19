@@ -861,6 +861,38 @@ const beats = (every: number): StudioPlugin => ({
 - `render` runs each time the clip changes. Removing the plugin takes its layers away.
 - A decoration that throws stops drawing, and the error names its plugin.
 
+### Clip rows
+
+`unstable_registerClipRow` adds a row under each clip that shows it. This one marks the selected clip's opacity keyframes.
+
+```typescript
+const opacityKeys: StudioPlugin = {
+  name: "acme-opacity-keys",
+  setup({ unstable_registerClipRow: registerClipRow, unstable_state: state }) {
+    registerClipRow({
+      height: 16,
+      shows: clip => state.get().selection.includes(clip.id ?? ""),
+      render(clip, row) {
+        const tweens = Array.isArray(clip.opacity) ? clip.opacity : [];
+        row.replaceChildren(
+          ...tweens.map(tween => {
+            const key = document.createElement("div");
+            key.style.cssText = `position: absolute; top: 4px; width: 8px; height: 8px; margin-left: -4px; rotate: 45deg; background: #fff; left: ${((tween.start ?? 0) / clip.length) * 100}%`;
+            return key;
+          })
+        );
+      }
+    });
+  }
+};
+```
+
+- `shows` and `render` run each time the clip changes, a change of selection included. Without `shows`, every clip has the row.
+- The track grows to fit the tallest stack of rows on any of its clips. The row added first sits nearest the clip.
+- The row spans the clip's length, so `left` as a percentage places along it at any zoom.
+- A press or a tap in a row never selects or drags the clip. To drag something in a row on a touch screen, give it `touch-action: none`.
+- Removing the plugin takes its rows away. A row that throws stops showing, and the error names its plugin.
+
 ### Using another plugin
 
 A plugin can build on another one. `unstable_plugin(name)` returns what that plugin's `setup` returned, and throws if it isn't installed, so install it first.

@@ -1,4 +1,4 @@
-import type { PluginClipDecoration } from "@core/plugins";
+import type { PluginClipDecoration, PluginClipRow } from "@core/plugins";
 
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT, TOUCH_MIN_TRACK_HEIGHT, getTrackHeight } from "../../timeline.types";
@@ -9,6 +9,7 @@ export interface TrackComponentOptions {
 	onClipSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
 	getClipRenderer: (type: string) => ClipRenderer | undefined;
 	getClipDecorations: () => readonly Required<PluginClipDecoration>[];
+	getClipRows: () => readonly Required<PluginClipRow>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
@@ -44,6 +45,8 @@ export class TrackComponent {
 	private currentTrack: TrackState | null = null;
 	private currentPixelsPerSecond = 50;
 	private currentHeight = 0;
+	// The tallest stack of plugins' rows under one of the track's clips
+	private rowsHeight = 0;
 	private needsUpdate = true;
 
 	// Per-track resize state (component-local)
@@ -74,7 +77,7 @@ export class TrackComponent {
 			e.stopPropagation(); // Prevent InteractionController from clearing clip selection
 
 			startY = e.clientY;
-			startHeight = this.element.offsetHeight;
+			startHeight = this.element.offsetHeight - this.rowsHeight;
 			this.isResizing = true;
 
 			this.element.classList.add("ss-track--resizing");
@@ -117,10 +120,10 @@ export class TrackComponent {
 		this.resizeHandle.addEventListener("dblclick", onDblClick);
 	}
 
-	/** Get the effective height (custom override or default for asset type) */
+	/** Get the effective height (custom override or default for asset type), with room for plugins' rows */
 	public getEffectiveHeight(): number {
-		if (this.customHeight === null) return getTrackHeight(this.currentTrack?.primaryAssetType ?? "default", this.touch);
-		return this.touch ? Math.max(this.customHeight, TOUCH_MIN_TRACK_HEIGHT) : this.customHeight;
+		if (this.customHeight === null) return getTrackHeight(this.currentTrack?.primaryAssetType ?? "default", this.touch) + this.rowsHeight;
+		return (this.touch ? Math.max(this.customHeight, TOUCH_MIN_TRACK_HEIGHT) : this.customHeight) + this.rowsHeight;
 	}
 
 	/** Switches between the desktop and touch row heights; `updateTrack` skips an unchanged track, so this applies the height itself */
@@ -170,6 +173,7 @@ export class TrackComponent {
 							onSelect: this.options.onClipSelect,
 							getRenderer: this.options.getClipRenderer,
 							getDecorations: this.options.getClipDecorations,
+							getRows: this.options.getClipRows,
 							getClipError: this.options.getClipError,
 							getClipGenerationState: this.options.getClipGenerationState,
 							getClipCaptureProgress: this.options.getClipCaptureProgress,
@@ -201,6 +205,7 @@ export class TrackComponent {
 						onSelect: this.options.onClipSelect,
 						getRenderer: this.options.getClipRenderer,
 						getDecorations: this.options.getClipDecorations,
+						getRows: this.options.getClipRows,
 						getClipError: this.options.getClipError,
 						getClipGenerationState: this.options.getClipGenerationState,
 						getClipCaptureProgress: this.options.getClipCaptureProgress,
@@ -229,6 +234,9 @@ export class TrackComponent {
 		for (const clipComponent of this.clipComponents.values()) {
 			clipComponent.draw();
 		}
+		this.rowsHeight = Math.max(0, ...[...this.clipComponents.values()].map(clip => clip.rowsHeight));
+		this.element.style.setProperty("--ss-track-rows-height", `${this.rowsHeight}px`);
+		this.applyHeight();
 	}
 
 	public dispose(): void {

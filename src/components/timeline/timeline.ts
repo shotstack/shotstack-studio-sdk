@@ -308,7 +308,7 @@ export class Timeline {
 			this.stateManager.invalidateCache();
 			this.requestRender();
 		};
-		this.stopRegistries = [this.edit.clipRenderers.on(redrawClips), this.edit.clipDecorations.on(redrawClips)];
+		this.stopRegistries = [this.edit.clipRenderers, this.edit.clipDecorations, this.edit.clipRows].map(registry => registry.on(redrawClips));
 
 		// Listen for timeline data changes (single render when idle)
 		this.edit.events.on(EditEvent.TimelineUpdated, this.handleTimelineUpdated);
@@ -707,6 +707,7 @@ export class Timeline {
 			},
 			getClipRenderer: type => this.edit.clipRenderers.items().findLast(renderer => renderer.type === type) ?? this.clipRenderers.get(type),
 			getClipDecorations: () => this.edit.clipDecorations.items(),
+			getClipRows: () => this.edit.clipRows.items(),
 			getClipError: (trackIndex, clipIndex) => this.edit.getClipError(trackIndex, clipIndex),
 			getClipGenerationState: clipId => this.edit.getClipGenerationState(clipId),
 			getClipCaptureProgress: clipId => this.edit.getClipCaptureProgress(clipId),
