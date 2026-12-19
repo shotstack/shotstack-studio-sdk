@@ -4,7 +4,7 @@ import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
-import type { Clip } from "@schemas";
+import { ClipSchema, type Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
 
@@ -154,6 +154,10 @@ export function addEditActions(edit: Edit): void {
 	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
+	add<{ clip: Clip; trackIndex?: number; start?: number }>("clip.add", {
+		can: ({ clip }) => (ClipSchema.safeParse(clip).success ? undefined : "Not a clip"),
+		run: ({ clip, trackIndex, start }) => edit.addClipFromJson(clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
+	});
 	add<{ clipId: string }>("clip.open", {
 		run: ({ clipId }) => {
 			const player = edit.getPlayerByClipId(clipId);

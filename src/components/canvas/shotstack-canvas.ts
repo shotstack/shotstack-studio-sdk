@@ -98,6 +98,7 @@ export class Canvas {
 	private readonly overlayLayers = new Map<PluginCanvasOverlay, pixi.Container>();
 	private stopOverlays: (() => void) | null = null;
 	private tools: CanvasTools | null = null;
+	private stopDrops: (() => void) | null = null;
 
 	constructor(edit: Edit) {
 		this.application = new pixi.Application();
@@ -189,6 +190,11 @@ export class Canvas {
 		this.stopOverlays = this.edit.canvasOverlays.on(this.syncOverlays);
 		this.syncOverlays();
 		this.tools = new CanvasTools(this.edit, this.application, this.viewportContainer);
+		this.stopDrops = this.edit.dropTargets.add({
+			element: this.application.canvas,
+			// On top of what plays at the playhead
+			drop: clip => this.edit.actions.run("clip.add", { clip, trackIndex: 0, start: this.edit.playbackTime })
+		});
 
 		// Auto-mount UIController to canvas root (toolbars sit inside canvas)
 		// mount() handles deferred positioning via double rAF
@@ -928,6 +934,7 @@ export class Canvas {
 		this.gestures?.dispose();
 		this.gestures = null;
 		this.tools?.dispose();
+		this.stopDrops?.();
 		this.tools = null;
 		this.layoutTier?.dispose();
 		this.layoutTier = undefined;

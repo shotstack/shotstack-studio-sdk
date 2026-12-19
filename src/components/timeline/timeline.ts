@@ -67,6 +67,7 @@ export class Timeline {
 	// Custom renderers
 	private clipRenderers = new Map<string, ClipRenderer>();
 	private stopRegistries: (() => void)[] = [];
+	private stopDrops: (() => void) | null = null;
 
 	// Media thumbnail generation (video and image)
 	private thumbnailGenerator: ThumbnailGenerator;
@@ -784,6 +785,17 @@ export class Timeline {
 			onRequestRender: () => this.requestRender()
 		});
 		this.interactionController.mount();
+		const controller = this.interactionController;
+		const tracks = this.trackList.element;
+		this.stopDrops = this.edit.dropTargets.add({
+			element: tracks,
+			hover: (x, y) => {
+				const at = String(controller.dropPoint(x, y).trackIndex);
+				tracks.querySelectorAll<HTMLElement>(".ss-track").forEach(track => track.classList.toggle("drop-target", track.dataset["trackIndex"] === at));
+			},
+			leave: () => tracks.querySelectorAll(".ss-track.drop-target").forEach(track => track.classList.remove("drop-target")),
+			drop: (clip, x, y) => this.edit.actions.run("clip.add", { clip, ...controller.dropPoint(x, y) })
+		});
 
 		this.pinch = new TimelinePinch(this.element, {
 			scroller: this.trackList.element,
@@ -970,6 +982,7 @@ export class Timeline {
 		this.resizeHandle = null;
 
 		this.interactionController?.dispose();
+		this.stopDrops?.();
 		this.interactionController = null;
 
 		this.pinch?.dispose();
