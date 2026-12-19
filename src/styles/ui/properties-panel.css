@@ -434,11 +434,9 @@
 		color: rgba(255, 255, 255, 0.6);
 	}
 
-	/* The icon-only trigger's section names itself */
 	.ss-properties .ss-media-toolbar-divider,
 	.ss-properties .ss-media-toolbar-popup::before,
 	.ss-properties .ss-media-toolbar-btn .chevron,
-	.ss-properties .ss-media-toolbar-btn--icon,
 	.ss-properties .ss-toolbar-divider,
 	.ss-properties .ss-toolbar-popup::before {
 		display: none;

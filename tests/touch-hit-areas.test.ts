@@ -380,8 +380,7 @@ describe("properties sheet and pane", () => {
 		[
 			".ss-properties .ss-media-toolbar-divider",
 			".ss-properties .ss-media-toolbar-popup::before",
-			".ss-properties .ss-media-toolbar-btn .chevron",
-			".ss-properties .ss-media-toolbar-btn--icon"
+			".ss-properties .ss-media-toolbar-btn .chevron"
 		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
 		expect(coarse(".ss-properties .ss-media-toolbar-btn")).toMatchObject({ background: "none", "pointer-events": "none" });
 	});

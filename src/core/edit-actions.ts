@@ -107,17 +107,19 @@ export function addEditActions(edit: Edit): void {
 		can: ({ find }) => (mergeValue(find) === undefined ? `No merge field "${find}"` : undefined),
 		run: ({ find }) => edit.changeMergeValue(find, null)
 	});
-	add<{ clipId: string; path: string; find: string }>("merge.bind", {
-		can: ({ clipId, path, find }) => {
-			const value = mergeValue(find);
+	add<{ clipId: string; path: string; find: string; replace?: string }>("merge.bind", {
+		can: ({ clipId, path, find, replace }) => {
+			const existing = mergeValue(find);
+			const value = replace ?? existing;
 			const clip = edit.getResolvedClipById(clipId);
+			if (replace !== undefined && existing !== undefined) return `Merge field "${find}" exists`;
 			if (value === undefined) return `No merge field "${find}"`;
 			if (!clip) return `No clip with id ${clipId}`;
 			if (Array.isArray(getNestedValue(clip, path))) return `${path} is keyframed`;
 			return edit.isValueCompatibleWithClipProperty(clipId, path, value) ? undefined : `${path} can't take ${find}'s value`;
 		},
-		run: ({ clipId, path, find }) => {
-			const value = mergeValue(find);
+		run: ({ clipId, path, find, replace }) => {
+			const value = replace ?? mergeValue(find);
 			return value === undefined ? undefined : edit.applyMergeField(clipId, path, find, value);
 		}
 	});

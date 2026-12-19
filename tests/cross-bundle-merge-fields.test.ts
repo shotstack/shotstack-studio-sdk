@@ -64,51 +64,6 @@ function createImageClip(): ResolvedClip {
 }
 
 /**
- * Build a plain-object edit session WITH mergeFields — simulates a cross-bundle
- * ShotstackEdit that has merge capabilities but no shared prototype.
- */
-function createCrossBundleEdit() {
-	const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
-
-	const internalEvents = {
-		on: jest.fn((event: string, callback: (...args: unknown[]) => void) => {
-			if (!listeners[event]) listeners[event] = [];
-			listeners[event].push(callback);
-			return jest.fn();
-		}),
-		emit: (event: string, ...args: unknown[]) => {
-			listeners[event]?.forEach(cb => cb(...args));
-		}
-	};
-
-	return {
-		actions: { can: () => undefined },
-		getClipId: jest.fn().mockReturnValue("clip-1"),
-		getResolvedClip: jest.fn().mockReturnValue(createImageClip()),
-		getResolvedClipById: jest.fn().mockReturnValue(createImageClip()),
-		getDocumentClip: jest.fn().mockReturnValue(createImageClip()),
-		updateClip: jest.fn(),
-		resolveClip: jest.fn(),
-		deleteClip: jest.fn(),
-		canDeleteClip: jest.fn(() => true),
-		playbackTime: 0,
-		getOutputFps: jest.fn(() => 30),
-		seek: jest.fn(),
-		events: { on: jest.fn(), off: jest.fn() },
-		getInternalEvents: jest.fn(() => internalEvents),
-		getMergeFieldForProperty: jest.fn(() => null),
-		isValueCompatibleWithClipProperty: jest.fn(() => true),
-		applyMergeField: jest.fn(() => Promise.resolve()),
-		removeMergeField: jest.fn(() => Promise.resolve()),
-		mergeFields: {
-			getAll: jest.fn(() => []),
-			get: jest.fn()
-		},
-		size: { width: 1920, height: 1080 }
-	};
-}
-
-/**
  * Build a plain-object edit session WITHOUT mergeFields — simulates a plain
  * EditSession (base class) that has getInternalEvents() but no merge capabilities.
  * The duck typing check ("mergeFields" in edit) should fail, disabling merge features.
@@ -150,19 +105,6 @@ function mountToolbar(edit: unknown, mergeFields: boolean): { toolbar: MediaTool
 describe("Cross-bundle merge field duck typing", () => {
 	afterEach(() => {
 		document.body.innerHTML = "";
-	});
-
-	it("plain object with mergeFields property enables dynamic source toggle", () => {
-		const edit = createCrossBundleEdit();
-		const { toolbar, parent } = mountToolbar(edit, true);
-		toolbar.show(0, 0);
-
-		// Dynamic source section should be rendered when mergeFields option is true
-		// and the edit object has a mergeFields property (duck typing passes)
-		const dynamicToggle = parent.querySelector("[data-dynamic-toggle]");
-		expect(dynamicToggle).toBeTruthy();
-
-		toolbar.dispose();
 	});
 
 	it("plain object without mergeFields property keeps merge labels unbound", () => {

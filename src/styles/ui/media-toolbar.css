@@ -570,18 +570,6 @@
 	border-right: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-/* Advanced menu button - icon only */
-.ss-media-toolbar-btn--icon {
-	min-width: 32px;
-	padding: 0 8px;
-}
-
-/* Advanced popup */
-.ss-media-toolbar-popup--advanced {
-	min-width: 200px;
-	padding: 12px;
-}
-
 /* Advanced option row */
 .ss-advanced-option {
 	display: flex;
