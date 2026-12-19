@@ -172,6 +172,17 @@ export function addEditActions(edit: Edit): void {
 		can: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.getTrimRefusal(track, index, edge, time)) ?? undefined,
 		run: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.trimClipToPlayhead(track, index, edge, time))
 	});
+	type Step = { clipId: string; direction: -1 | 1 };
+	const stepping = (kind: "nudge" | "track") => ({
+		can: ({ clipId, direction }: Step) => atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind, direction })) ?? undefined,
+		run: ({ clipId, direction }: Step) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind, direction }))
+	});
+	add<Step>("clip.stepFrame", stepping("nudge"));
+	add<Step>("clip.stepTrack", stepping("track"));
+	add<{ clipId: string }>("clip.duplicate", {
+		can: ({ clipId }) => atClip(clipId, () => undefined),
+		run: ({ clipId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index))
+	});
 	add<{ clipId: string }>("clip.open", {
 		run: ({ clipId }) => {
 			const player = edit.getPlayerByClipId(clipId);

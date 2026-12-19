@@ -12,7 +12,8 @@ import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
-import { DELETE_DISABLED_REASON } from "@core/edit-actions";
+import { Actions } from "@core/actions";
+import { addEditActions, DELETE_DISABLED_REASON } from "@core/edit-actions";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";
@@ -28,8 +29,9 @@ const WIDTHS: Record<Tier, number> = { compact: 390, "touch-wide": 1100, desktop
 function createEdit() {
 	const events = new EventEmitter();
 	const config = { timeline: { tracks: [] } };
-	return {
+	const edit = {
 		events,
+		actions: new Actions(),
 		canUndo: false,
 		canRedo: false,
 		undo: jest.fn().mockResolvedValue({ status: "success" }),
@@ -56,6 +58,9 @@ function createEdit() {
 		getResolvedEdit: () => config,
 		getEdit: () => config,
 		getClipId: () => "clip-1",
+		getClipPositionById() {
+			return this.selected;
+		},
 		isClipSelected: () => false,
 		selectClip: jest.fn(),
 		clearSelection: jest.fn(),
@@ -69,6 +74,8 @@ function createEdit() {
 		play: jest.fn(),
 		pause: jest.fn()
 	};
+	addEditActions(edit as never);
+	return edit;
 }
 
 const changed = (edit: ReturnType<typeof createEdit>) => edit.events.emit(EditEvent.EditChanged, { source: "test", timestamp: 0 });
@@ -150,6 +157,29 @@ describe("ActionBar", () => {
 		expect([undo.disabled, redo.disabled]).toEqual([false, false]);
 	});
 
+	it("sends Undo, Redo and Play through the actions", () => {
+		const heard: string[] = [];
+		["edit.undo", "edit.redo", "playback.toggle"].forEach(name =>
+			edit.actions.wrap(name, inner => ({
+				...inner,
+				run: payload => {
+					heard.push(name);
+					return inner.run(payload);
+				}
+			}))
+		);
+		edit.canUndo = true;
+		edit.canRedo = true;
+		changed(edit);
+		const { undo, redo } = buttons(bar.element);
+
+		undo.click();
+		redo.click();
+		bar.element.querySelector<HTMLButtonElement>('[data-action="play"]')!.click();
+
+		expect(heard).toEqual(["edit.undo", "edit.redo", "playback.toggle"]);
+	});
+
 	it("warns, rather than throwing, when an undo fails", async () => {
 		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 		edit.undo.mockRejectedValue(new Error("boom"));
@@ -157,7 +187,9 @@ describe("ActionBar", () => {
 		changed(edit);
 
 		buttons(bar.element).undo.click();
-		await Promise.resolve();
+		await new Promise(resolve => {
+			setTimeout(resolve, 0);
+		});
 
 		expect(warn).toHaveBeenCalledTimes(1);
 		warn.mockRestore();
@@ -402,6 +434,19 @@ describe("ActionBar clip actions", () => {
 		expect(edit.splitClip).toHaveBeenCalledWith(1, 2, 1);
 	});
 
+	it("sends its clip buttons through the actions, so a plugin that wraps one refuses it with its reason", () => {
+		edit.actions.wrap("clip.split", inner => ({ ...inner, can: () => "Locked" }));
+		select();
+
+		action("split").click();
+
+		expect([action("split").getAttribute("aria-disabled"), status(bar.element).textContent, edit.splitClip.mock.calls.length]).toEqual([
+			"true",
+			"Locked",
+			0
+		]);
+	});
+
 	it("announces the planner's reason for a refused Split, and leaves the edit alone", () => {
 		edit.getSplitRefusal.mockReturnValue("Split after the text animation finishes");
 		select();
@@ -549,6 +594,17 @@ describe("ActionBar clip actions", () => {
 			await settle();
 
 			expect(status(bar.element).textContent).toBe("There's no room to move this clip");
+		});
+
+		it("sends Duplicate and the moves through the actions, so a plugin that wraps one dims it", () => {
+			["clip.duplicate", "clip.stepTrack"].forEach(name => edit.actions.wrap(name, inner => ({ ...inner, can: () => "Locked" })));
+			open();
+
+			expect(["duplicate", ...moves.map(([name]) => name)].filter(name => item(name).getAttribute("aria-disabled") === "true")).toEqual([
+				"duplicate",
+				"move-up",
+				"move-down"
+			]);
 		});
 
 		it("dims the moves the Edit refuses as it opens, and follows them while it is open", () => {

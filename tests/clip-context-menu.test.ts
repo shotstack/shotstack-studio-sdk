@@ -229,6 +229,17 @@ describe("ClipContextMenu", () => {
 			expect(mockEdit.getSplitRefusal).toHaveBeenCalledWith(0, 0, 4.2);
 		});
 
+		it("asks clip.split, so a plugin that wraps it disables Split with its reason", () => {
+			const { mockEdit, tracksContainer, getSplitItem } = setup();
+			mockEdit.actions.wrap("clip.split", inner => ({ ...inner, can: () => "Locked" }));
+			const clip = createClipEl(0, 0);
+			tracksContainer.appendChild(clip);
+
+			rightClick(clip);
+
+			expect([getSplitItem()!.disabled, getSplitItem()!.title]).toEqual([true, "Locked"]);
+		});
+
 		it("is disabled with the refusal as its tooltip", () => {
 			const { tracksContainer, getSplitItem } = setup(true, "Move the playhead inside the clip");
 			const clip = createClipEl(0, 0);

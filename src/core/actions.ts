@@ -111,11 +111,15 @@ export class Actions {
 	}
 
 	async run(name: string, payload: unknown): Promise<boolean> {
+		return !("refused" in (await this.attempt(name, payload)));
+	}
+
+	/** Our buttons read what a run resolved, to say why an edit that passed the check changed nothing */
+	async attempt(name: string, payload: unknown): Promise<{ refused: string } | { returned: unknown }> {
 		const action = this.resolve(name);
 		if (!action) throw new Error(`Unknown action "${name}"`);
-		if (this.can(name, payload) !== undefined) return false;
-		await action.run(payload);
-		return true;
+		const refused = this.can(name, payload);
+		return refused === undefined ? { returned: await action.run(payload) } : { refused };
 	}
 
 	/** The most specific chord held runs the first of its bindings that can run. Modifiers a chord doesn't name are ignored. */
