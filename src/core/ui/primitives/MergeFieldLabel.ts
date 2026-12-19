@@ -200,10 +200,13 @@ export class MergeFieldLabel extends UIComponent<void> {
 			btn.className = className;
 
 			btn.dataset["fieldName"] = field.name;
-			btn.innerHTML = `
-				<span class="ss-merge-label__field-name">{{ ${field.name} }}</span>
-				<span class="ss-merge-label__field-value">${field.defaultValue}</span>
-			`;
+			const name = document.createElement("span");
+			name.className = "ss-merge-label__field-name";
+			name.textContent = `{{ ${field.name} }}`;
+			const value = document.createElement("span");
+			value.className = "ss-merge-label__field-value";
+			value.textContent = field.defaultValue;
+			btn.append(name, value);
 
 			if (isCompatible) {
 				btn.addEventListener("click", (e: MouseEvent) => {
