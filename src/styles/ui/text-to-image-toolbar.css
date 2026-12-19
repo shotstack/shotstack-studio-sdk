@@ -31,7 +31,7 @@
 .ss-tti-prompt-popup .ss-media-toolbar-popup-header {
 	font-size: 11px;
 	font-weight: 600;
-	color: rgba(255, 255, 255, 0.5);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 	text-transform: uppercase;
 	letter-spacing: 0.05em;
 	margin-bottom: 8px;
@@ -41,11 +41,11 @@
 	width: 100%;
 	min-height: 80px;
 	max-height: 200px;
-	background: rgba(255, 255, 255, 0.06);
-	border: 1px solid rgba(255, 255, 255, 0.1);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 6%, transparent);
+	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
 	border-radius: 8px;
 	padding: 10px 12px;
-	color: rgba(255, 255, 255, 0.9);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 90%, transparent);
 	font-size: 13px;
 	font-family: inherit;
 	line-height: 1.5;
@@ -55,18 +55,18 @@
 }
 
 .ss-tti-prompt-textarea:focus {
-	border-color: rgba(255, 255, 255, 0.25);
-	background: rgba(255, 255, 255, 0.08);
+	border-color: color-mix(in srgb, var(--ss-toolbar-fg) 25%, transparent);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
 }
 
 .ss-tti-prompt-textarea::placeholder {
-	color: rgba(255, 255, 255, 0.3);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 30%, transparent);
 }
 
 .ss-tti-prompt-hint {
 	margin-top: 6px;
 	font-size: 11px;
-	color: rgba(255, 255, 255, 0.3);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 30%, transparent);
 }
 
 /* Dimensions section */
@@ -81,7 +81,7 @@
 	justify-content: center;
 	width: 16px;
 	height: 16px;
-	color: rgba(255, 255, 255, 0.4);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 40%, transparent);
 	margin-right: 4px;
 	flex-shrink: 0;
 	cursor: default;
@@ -94,7 +94,7 @@
 
 .ss-tti-dim-separator {
 	font-size: 11px;
-	color: rgba(255, 255, 255, 0.3);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 30%, transparent);
 	margin: 0 2px;
 }
 
@@ -106,7 +106,7 @@
 .ss-tti-dim-description {
 	font-size: 11px;
 	font-weight: 400;
-	color: rgba(255, 255, 255, 0.35);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 35%, transparent);
 	margin-bottom: 8px;
 }
 

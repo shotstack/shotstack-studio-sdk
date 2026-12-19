@@ -5,8 +5,8 @@
 	.ss-properties,
 	.ss-panel {
 		box-sizing: border-box;
-		background: rgba(32, 32, 36, 0.98);
-		color: rgba(255, 255, 255, 0.95);
+		background: color-mix(in srgb, var(--ss-toolbar-raised-bg) 98%, transparent);
+		color: color-mix(in srgb, var(--ss-toolbar-fg) 95%, transparent);
 		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 		outline: none;
 		/* Over the timeline below the canvas, whose own layers reach 20 */
@@ -31,7 +31,7 @@
 		padding: 6px 16px 0;
 		padding-bottom: env(safe-area-inset-bottom);
 		border-radius: 12px 12px 0 0;
-		box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.35);
+		box-shadow: 0 -8px 32px color-mix(in srgb, var(--ss-shadow) 35%, transparent);
 	}
 
 	/* Inside the root, beside the stage the canvas narrows for it */
@@ -46,8 +46,8 @@
 		padding: 6px 12px 0;
 		/* A landscape phone's notch can sit on this edge */
 		padding-right: max(12px, env(safe-area-inset-right));
-		background: rgba(24, 24, 27, 0.95);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: color-mix(in srgb, var(--ss-toolbar-bg) 95%, transparent);
+		border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
 		border-radius: 10px;
 	}
 
@@ -148,8 +148,8 @@
 		padding: 0 16px;
 		border: none;
 		border-radius: 8px;
-		background: #2563eb;
-		color: #ffffff;
+		background: var(--ss-accent-strong);
+		color: var(--ss-on-accent);
 		font: inherit;
 		font-size: 15px;
 		font-weight: 600;
@@ -224,12 +224,12 @@
 		align-items: center;
 		gap: 4px;
 		padding: 4px;
-		background: rgba(24, 24, 27, 0.95);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: color-mix(in srgb, var(--ss-toolbar-bg) 95%, transparent);
+		border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
 		border-radius: 10px;
 		box-shadow:
-			0 4px 24px rgba(0, 0, 0, 0.4),
-			0 0 0 1px rgba(0, 0, 0, 0.2);
+			0 4px 24px color-mix(in srgb, var(--ss-shadow) 40%, transparent),
+			0 0 0 1px color-mix(in srgb, var(--ss-shadow) 20%, transparent);
 	}
 
 	.ss-properties-launcher:not([hidden]) {
@@ -264,7 +264,7 @@
 		max-width: 64px;
 		height: 52px;
 		border-radius: 6px;
-		color: rgba(255, 255, 255, 0.6);
+		color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 		font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 	}
 
@@ -281,8 +281,8 @@
 	}
 
 	.ss-properties-tool[aria-current="true"] {
-		background: rgba(255, 255, 255, 0.1);
-		color: rgba(255, 255, 255, 0.95);
+		background: color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
+		color: color-mix(in srgb, var(--ss-toolbar-fg) 95%, transparent);
 	}
 
 	.ss-properties-tools[data-generating] [data-tool="prompt"] {
@@ -294,7 +294,7 @@
 		flex: none;
 		width: 1px;
 		margin: 8px 2px;
-		background: rgba(255, 255, 255, 0.14);
+		background: color-mix(in srgb, var(--ss-toolbar-fg) 14%, transparent);
 	}
 
 	/* The edit's settings, in a docked pane that holds nothing of the selection's */
@@ -313,7 +313,7 @@
 
 	.ss-canvas-settings-group legend {
 		padding: 0 0 4px;
-		color: rgba(255, 255, 255, 0.6);
+		color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 		font-size: 12px;
 		font-weight: 600;
 	}
@@ -330,12 +330,12 @@
 		width: 20px;
 		height: 20px;
 		margin: 0;
-		accent-color: #2563eb;
+		accent-color: var(--ss-accent-strong);
 	}
 
 	.ss-canvas-settings-detail {
 		margin-left: auto;
-		color: rgba(255, 255, 255, 0.5);
+		color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 		font-size: 12px;
 	}
 
@@ -352,16 +352,16 @@
 		width: auto;
 		min-width: 0;
 		height: 44px;
-		background: rgba(255, 255, 255, 0.08);
+		background: color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
 		color: inherit;
 	}
 
 	.ss-canvas-settings .ss-canvas-toolbar-custom-input:not(.error) {
-		border-color: rgba(255, 255, 255, 0.4);
+		border-color: color-mix(in srgb, var(--ss-toolbar-fg) 40%, transparent);
 	}
 
 	.ss-canvas-settings .ss-canvas-toolbar-custom-input:focus-visible {
-		outline: 2px solid #2563eb;
+		outline: 2px solid var(--ss-accent-strong);
 		outline-offset: -2px;
 	}
 
@@ -379,7 +379,7 @@
 		height: 44px;
 		margin: 0;
 		padding: 0;
-		border: 1px solid rgba(255, 255, 255, 0.12);
+		border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 12%, transparent);
 		border-radius: 8px;
 	}
 
@@ -389,12 +389,12 @@
 	}
 
 	.ss-canvas-settings-swatch:checked {
-		outline: 2px solid #ffffff;
+		outline: 2px solid var(--ss-toolbar-fg);
 		outline-offset: 2px;
 	}
 
 	.ss-canvas-settings-swatch:focus-visible {
-		outline: 2px solid #2563eb;
+		outline: 2px solid var(--ss-accent-strong);
 		outline-offset: 2px;
 	}
 
@@ -431,7 +431,7 @@
 	.ss-properties .ss-media-toolbar-popup-item-sublabel,
 	.ss-properties .ss-scrollable-list-group-header,
 	.ss-properties .ss-scrollable-list-group-detail {
-		color: rgba(255, 255, 255, 0.6);
+		color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 	}
 
 	.ss-properties .ss-media-toolbar-divider,
@@ -477,7 +477,7 @@
 
 	.ss-properties .ss-media-toolbar-btn:disabled::after {
 		content: attr(title);
-		color: rgba(255, 255, 255, 0.6);
+		color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 		flex-basis: 100%;
 		font-weight: 400;
 		text-align: left;
@@ -524,12 +524,12 @@
 	}
 
 	.ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:enabled:not(.has-error) {
-		background: rgba(255, 255, 255, 0.08);
+		background: color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
 	}
 
 	/* A touch can't hover for Options' missing settings, so its red is all that says why Generate is dimmed */
 	.ss-properties .ss-generate-toolbar .ss-ai-picker.has-error {
-		background: rgba(248, 113, 113, 0.12);
+		background: color-mix(in srgb, var(--ss-danger-soft) 12%, transparent);
 	}
 
 	/* Their titles are tooltips, not a locked section's reason */
@@ -617,7 +617,7 @@
 	.ss-properties input.ss-media-toolbar-slider-value,
 	.ss-properties input.ss-toolbar-popup-value,
 	.ss-properties .ss-dynamic-input:not(.error) {
-		border-color: rgba(255, 255, 255, 0.4);
+		border-color: color-mix(in srgb, var(--ss-toolbar-fg) 40%, transparent);
 	}
 
 	/* The media slider paints its track with its own background, which would fill the taller box */
@@ -642,7 +642,7 @@
 	.ss-properties .ss-tts-toolbar :focus-visible,
 	.ss-properties .ss-generate-toolbar :focus-visible,
 	.ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider {
-		outline: 2px solid #2563eb;
+		outline: 2px solid var(--ss-accent-strong);
 		outline-offset: -2px;
 	}
 
@@ -763,7 +763,7 @@
 	.ss-properties .ss-toolbar-size-input,
 	.ss-properties .ss-toolbar-text-area {
 		box-sizing: border-box;
-		border: 1px solid rgba(255, 255, 255, 0.4);
+		border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 40%, transparent);
 	}
 
 	.ss-properties .ss-toolbar-size-input {

@@ -31,12 +31,12 @@
 }
 
 .ss-scrollable-list-viewport::-webkit-scrollbar-thumb {
-	background: rgba(255, 255, 255, 0.15);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 15%, transparent);
 	border-radius: 3px;
 }
 
 .ss-scrollable-list-viewport::-webkit-scrollbar-thumb:hover {
-	background: rgba(255, 255, 255, 0.25);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 25%, transparent);
 }
 
 /* Group */
@@ -45,7 +45,7 @@
 }
 
 .ss-scrollable-list-group + .ss-scrollable-list-group {
-	border-top: 1px solid rgba(255, 255, 255, 0.06);
+	border-top: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 6%, transparent);
 }
 
 /* Group header */
@@ -58,14 +58,14 @@
 	font-weight: 600;
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
-	color: rgba(255, 255, 255, 0.4);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 40%, transparent);
 }
 
 .ss-scrollable-list-group-detail {
 	font-weight: 400;
 	text-transform: none;
 	letter-spacing: normal;
-	color: rgba(255, 255, 255, 0.25);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 25%, transparent);
 }
 
 /* Item */
@@ -73,7 +73,7 @@
 	padding: 8px 12px;
 	font-size: 13px;
 	font-weight: 400;
-	color: rgba(255, 255, 255, 0.75);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 75%, transparent);
 	cursor: pointer;
 	border-radius: 6px;
 	margin: 0 4px;
@@ -81,16 +81,16 @@
 }
 
 .ss-scrollable-list-item:hover {
-	background: rgba(255, 255, 255, 0.08);
-	color: rgba(255, 255, 255, 0.95);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 95%, transparent);
 }
 
 .ss-scrollable-list-item--selected {
-	background: rgba(255, 255, 255, 0.12);
-	color: #fff;
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 12%, transparent);
+	color: var(--ss-toolbar-fg);
 	font-weight: 500;
 }
 
 .ss-scrollable-list-item--selected:hover {
-	background: rgba(255, 255, 255, 0.16);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 16%, transparent);
 }

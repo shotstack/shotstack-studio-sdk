@@ -5,6 +5,8 @@
  * The order matters - shared styles first, then components.
  */
 
+@import "./theme.css";
+
 /* UI Component Styles */
 @import "./ui/toolbar-drag.css";
 @import "./ui/toolbar-delete.css";

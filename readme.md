@@ -478,6 +478,47 @@ ui.on("button:text", ({ position, selectedClip }) => {
 ui.unregisterButton("text");
 ```
 
+## Theme
+
+The editor's colours are CSS variables. Set them on `:root`, or on an element holding the editor. Our defaults have no specificity, so your rule wins wherever it sits in the page.
+
+```css
+:root {
+  --ss-toolbar-bg: #ffffff;
+  --ss-toolbar-fg: #111827;
+  --ss-accent-strong: #7c3aed;
+}
+```
+
+| Variable | Default | Colours |
+| --- | --- | --- |
+| `--ss-toolbar-bg` | `#18181b` | The toolbars above the canvas |
+| `--ss-toolbar-raised-bg` | `#202024` | Their popups, the properties panel and its sheets |
+| `--ss-toolbar-fg` | `#ffffff` | Text, icons, lines and hover tints on those |
+| `--ss-toolbar-inset` | `#000000` | Fields and tooltips set into them |
+| `--ss-toolbar-input-fg` | `#fafafa` | Text typed into a prompt |
+| `--ss-notice-bg` | `#111827` | The buffering notice on the canvas |
+| `--ss-notice-fg` | `#ffffff` | Its text and spinner |
+| `--ss-accent` | `#3b82f6` | The keyframe button |
+| `--ss-accent-strong` | `#2563eb` | Done buttons, focus rings and the canvas settings' controls |
+| `--ss-on-accent` | `#ffffff` | Text on Done buttons |
+| `--ss-control-accent` | `#007aff` | Checkboxes and the selected colour tab |
+| `--ss-secondary` | `#6366f1` | A timing field being edited, a clip's length and toggles that are on |
+| `--ss-secondary-soft` | `#818cf8` | The length label |
+| `--ss-merge` | `#4ecdc4` | Values linked to merge fields |
+| `--ss-merge-soft` | `#5df5eb` | Those on hover |
+| `--ss-on-merge` | `#1a1a2e` | Text on a picked merge field |
+| `--ss-danger` | `#ef4444` | Fields with an error |
+| `--ss-danger-soft` | `#f87171` | Error notes and a model picker that failed |
+| `--ss-danger-softer` | `#fca5a5` | Generation errors |
+| `--ss-warning-soft` | `#fcd34d` | Generation warnings |
+| `--ss-success` | `#22c55e` | A clip's start |
+| `--ss-success-soft` | `#34d399` | The option that creates a merge field |
+| `--ss-shadow` | `#000000` | Shadows |
+| `--ss-knob` | `#ffffff` | Slider thumbs, toggle knobs and checks |
+
+- Each variable is one colour. Our styles mix it with transparency where they use it, so `--ss-toolbar-fg` also sets the toolbars' muted text, lines and hover tints.
+
 ## Plugins
 
 A plugin bundles what you add to the editor, so one call installs it and one call removes it.
