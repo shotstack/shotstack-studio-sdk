@@ -44,3 +44,21 @@ describe("theme variables", () => {
 		expect(theme.filter(name => !readme.includes(`| \`${name}\``))).toEqual([]);
 	});
 });
+
+describe("a second theme", () => {
+	const declared = (css: string) =>
+		new Map([...css.matchAll(/(--ss-[a-z0-9-]+):\s*([^;]+);/g)].map(([, name, value]): [string, string] => [name, value.trim()]));
+	const second = declared(readFileSync(join(__dirname, "fixtures/theme-dark.css"), "utf8"));
+	const ours = declared(styles("theme.css"));
+	const uses = (file: string) => [...styles(file).matchAll(/var\((--ss-[a-z0-9-]+)[,)]/g)].map(([, name]) => name).filter(name => second.has(name));
+
+	it("sets every variable, and the two fonts we leave unset", () => {
+		expect([...second.keys()].sort()).toEqual([...ours.keys(), "--ss-font", "--ss-font-mono"].sort());
+	});
+
+	const colours = (file: string) => uses(file).filter(name => ours.get(name)?.startsWith("#"));
+
+	it.each(SHEETS.filter(file => colours(file).length > 0))("recolours %s", file => {
+		expect(colours(file).some(name => second.get(name) !== ours.get(name))).toBe(true);
+	});
+});
