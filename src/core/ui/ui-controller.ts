@@ -662,10 +662,14 @@ export class UIController {
 		this.canvasToolbar?.setSettingsHidden(settings);
 	}
 
-	/** The plugins' modes lead the selected clip's tools. */
+	/** The plugins' modes lead the selected clip's tools, and their sections follow. */
 	private toolRow(): Array<AreaItem | ToolItem> {
 		if (!this.hasVisibleToolbar()) return [];
-		return [...this.modes().filter(mode => "view" in mode), ...this.tools()];
+		return [...this.modes().filter(mode => "view" in mode), ...this.tools(), ...this.sections()];
+	}
+
+	private sections(): ToolItem[] {
+		return this.edit.areas.items<ToolItem>("sections", [], this.layoutTier, this.currentAssetType ?? "");
 	}
 
 	/** Ours by id, as the plugins leave them, with the plugins' tools for this clip's type */
@@ -747,7 +751,7 @@ export class UIController {
 	/** Disposes the views of tools that left the area */
 	private keepToolViews(): void {
 		const { areas } = this.edit;
-		const views = [...areas.brought<ToolItem>("properties.tools"), ...areas.brought<ToolItem>("modes")].map(({ view }) => view);
+		const views = (["properties.tools", "modes", "sections"] as const).flatMap(area => areas.brought<ToolItem>(area).map(({ view }) => view));
 		this.toolViews.forEach((wrapper, view) => {
 			if (views.includes(view)) return;
 			view.dispose();
@@ -766,7 +770,7 @@ export class UIController {
 		if (area === "canvas.assets") this.buttonEvents.emit("buttons:changed");
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (area === "modes") this.syncModes();
-		if (area === "properties.tools" || area === "modes") this.keepToolViews();
+		if (area === "properties.tools" || area === "modes" || area === "sections") this.keepToolViews();
 		if (!isViewArea(area)) return;
 		this.pluginViews.forEach((type, view) => {
 			if (this.edit.areas.brought<ViewItem>(`toolbar.${type}`).some(item => item.view === view)) return;
@@ -1102,8 +1106,16 @@ export class UIController {
 		if (hosting ? this.isGenerateModeAvailable() : mode === "generate") show(this.generateToolbar);
 		if (hosting || mode === "clip") this.toolbarViews("clip").forEach(view => show(this.mountedView(view, "clip")));
 		const type = this.currentAssetType;
-		if ((hosting || mode === "asset") && type) this.toolbarViews(type).forEach(view => show(this.mountedView(view, type)));
+		const bars = type ? this.toolbarViews(type) : [];
+		if ((hosting || mode === "asset") && type) bars.forEach(view => show(this.mountedView(view, type)));
+		// The panel lists sections as tools
+		const sections = hosting || mode !== "asset" ? [] : this.sections();
 		const views = new Map<ViewItem["view"], HTMLElement>();
+		bars.forEach(bar => {
+			if (!(bar instanceof BaseToolbar)) return;
+			const menus = bar.setSections(sections);
+			sections.forEach((section, at) => views.set(section.view, menus[at]!));
+		});
 		const picked = modes.find(({ id }) => id === mode);
 		const modeView = !hosting && picked && "view" in picked ? picked.view : null;
 		if (modeView && this.modeToolbar?.view) {

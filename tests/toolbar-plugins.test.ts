@@ -3,7 +3,7 @@
  */
 import "./helpers/text-encoding";
 import type { Canvas } from "@canvas/shotstack-canvas";
-import type { AreaMode } from "@core/areas";
+import type { AreaMode, AreaSection } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginAreas } from "@core/plugins";
 import type { LayoutTier } from "@core/ui/layout-tier";
@@ -75,6 +75,7 @@ describe("plugins adding to our toolbars", () => {
 	const pick = (bar: string, mode: string): void =>
 		[...document.querySelectorAll<HTMLElement>(`${bar} .ss-toolbar-mode-btn`)].find(button => button.dataset["mode"] === mode)!.click();
 	const row = (): string[] => [...document.querySelectorAll<HTMLElement>(".ss-properties-tool")].map(button => button.dataset["tool"]!);
+	const press = (tool: string): void => document.querySelector<HTMLElement>(`.ss-properties-tool[data-tool="${tool}"]`)!.click();
 
 	describe("modes", () => {
 		it("adds a plugin's mode to the switch for the clip types it lists, and shows its view in place of our toolbar while picked", async () => {
@@ -103,12 +104,12 @@ describe("plugins adding to our toolbars", () => {
 			await start();
 			install(areas => areas.add("modes", { ...view("Ease").item, id: "ease" } as AreaMode));
 			edit.selectClip(0, 0);
-			const press = (): string | null => {
+			const backtick = (): string | null => {
 				document.dispatchEvent(new KeyboardEvent("keydown", { key: "`" }));
 				return document.querySelector(".ss-text-toolbar .ss-toolbar-mode-toggle")!.getAttribute("data-mode");
 			};
 
-			expect([press(), press(), press()]).toEqual(["clip", "acme:ease", "asset"]);
+			expect([backtick(), backtick(), backtick()]).toEqual(["clip", "acme:ease", "asset"]);
 		});
 
 		it("lets a plugin remove one of our modes from the switch", async () => {
@@ -126,7 +127,7 @@ describe("plugins adding to our toolbars", () => {
 			edit.selectClip(0, 0);
 			const tools = row();
 
-			document.querySelector<HTMLElement>('.ss-properties-tool[data-tool="acme:ease"]')!.click();
+			press("acme:ease");
 
 			expect([tools, visible(ease.element), !!ease.element.closest(".ss-properties"), ease.item.show.mock.calls]).toEqual([
 				["acme:ease", "edit", "style", "animate", "position", "timing"],
@@ -151,6 +152,86 @@ describe("plugins adding to our toolbars", () => {
 				true,
 				false
 			]);
+		});
+	});
+
+	describe("sections", () => {
+		const trigger = (bar: string, section: string): HTMLElement | null =>
+			[...document.querySelectorAll<HTMLElement>(`${bar} [data-section]`)].find(button => button.dataset["section"] === section) ?? null;
+
+		it("adds a plugin's section to the toolbar of the clip types it lists, as a button whose menu holds its view", async () => {
+			await start();
+			const fields = view("Fields", ["text"]);
+			install(areas => {
+				areas.add("sections", { ...fields.item, id: "fields" } as AreaSection);
+				areas.add("sections", { ...view("Grade", ["video"]).item, id: "grade" } as AreaSection);
+			});
+			edit.selectClip(0, 0);
+			const found = [trigger(".ss-text-toolbar", "acme:fields")?.getAttribute("aria-label"), trigger(".ss-text-toolbar", "acme:grade")];
+
+			trigger(".ss-text-toolbar", "acme:fields")!.click();
+			const menu = fields.element.closest(".ss-toolbar-popup");
+
+			expect([found, fields.item.show.mock.calls, menu?.classList.contains("visible"), !!menu?.closest(".ss-text-toolbar")]).toEqual([
+				["Fields", null],
+				[[0, 0]],
+				true,
+				true
+			]);
+		});
+
+		it("makes a plugin's section one of the properties panel's tools on a phone", async () => {
+			await start("compact");
+			const fields = view("Fields", ["text"]);
+			install(areas => areas.add("sections", { ...fields.item, id: "fields" } as AreaSection));
+			edit.selectClip(0, 0);
+			const tools = row();
+
+			press("acme:fields");
+
+			expect([
+				tools,
+				visible(fields.element),
+				!!fields.element.closest(".ss-properties"),
+				document.querySelector(".ss-properties [data-section]")
+			]).toEqual([["edit", "style", "animate", "position", "timing", "acme:fields"], true, true, null]);
+		});
+
+		it("keeps our toolbar's sections in the order the area gives, through a move and a replace", async () => {
+			await start();
+			install(areas => {
+				areas.add("sections", { ...view("One").item, id: "one" } as AreaSection);
+				areas.add("sections", { ...view("Two").item, id: "two" } as AreaSection);
+				areas.add("sections", { ...view("Three").item, id: "three" } as AreaSection);
+			});
+			edit.selectClip(0, 0);
+			const order = (): (string | null)[] =>
+				[...document.querySelectorAll(".ss-text-toolbar [data-section]")].map(button => button.getAttribute("aria-label"));
+			const before = order();
+
+			edit.use({
+				name: "tidy",
+				setup: ({ unstable_areas }) => {
+					unstable_areas.move("sections", "acme:three", "acme:one");
+					unstable_areas.replace("sections", "acme:one", { ...view("Uno").item } as Omit<AreaSection, "id">);
+				}
+			});
+
+			expect([before, order()]).toEqual([
+				["One", "Two", "Three"],
+				["Three", "Uno", "Two"]
+			]);
+		});
+
+		it("takes a removed plugin's section out of our toolbar, disposing its view", async () => {
+			await start();
+			const fields = view("Fields");
+			install(areas => areas.add("sections", { ...fields.item, id: "fields" } as AreaSection));
+			edit.selectClip(0, 0);
+
+			edit.removePlugin("acme");
+
+			expect([trigger(".ss-text-toolbar", "acme:fields"), fields.item.dispose.mock.calls.length]).toEqual([null, 1]);
 		});
 	});
 });
