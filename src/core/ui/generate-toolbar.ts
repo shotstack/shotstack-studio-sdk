@@ -1,6 +1,5 @@
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { missingGenerationOptions, reconcileGenerationOptions, type GenerationModelDefinition } from "@core/generation/model-catalogue";
-import { MERGE_FIELD_TEST_PATTERN } from "@core/merge/merge-field-service";
 import { canCarryPrompt, GENERATION_TYPE, promptProperty } from "@core/shared/ai-asset-utils";
 import { AssetSchema } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
@@ -221,27 +220,11 @@ export class GenerateToolbar extends BaseToolbar {
 		this.cancelTextEdit();
 
 		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clip) return;
-		const property = promptProperty(clip.asset);
-		const path = `asset.${property}`;
 		const rawText = this.promptInput?.value ?? "";
-		const cleared = rawText.trim() === "";
-		const resolvedText = this.edit.resolveMergeFields(rawText);
-		const document = this.edit.getDocument();
-		const clipId = this.getSelectedClipId();
-		if (clipId && document) {
-			if (!cleared && MERGE_FIELD_TEST_PATTERN.test(rawText)) {
-				document.setClipBinding(clipId, path, { placeholder: rawText, resolvedValue: resolvedText });
-			} else {
-				document.removeClipBinding(clipId, path);
-			}
-		}
 		// Empty/undefined prompt fails Zod (required string, or src-or-prompt refine). Skip
 		// the clip update rather than writing invalid asset state.
-		if (cleared) return;
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
-			asset: { ...clip.asset, [property]: resolvedText }
-		} as never);
+		if (!clip || rawText.trim() === "") return;
+		this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, `asset.${promptProperty(clip.asset)}`, rawText);
 	}
 
 	private selectModel(model: GenerationModelDefinition): void {

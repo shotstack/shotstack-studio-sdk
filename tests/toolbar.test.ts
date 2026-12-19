@@ -1262,10 +1262,9 @@ describe("TextToolbar", () => {
 			expect(textArea).not.toBeNull();
 		});
 
-		it("binds a typed placeholder on any edit, so the export keeps it while the canvas shows its value", () => {
+		it("hands a typed placeholder to any edit, which binds it so the export keeps it while the canvas shows its value", () => {
 			jest.useFakeTimers();
-			const document = { getFonts: jest.fn(() => []), getClipBinding: jest.fn(() => null), setClipBinding: jest.fn(), removeClipBinding: jest.fn() };
-			Object.assign(mockEdit, { getDocument: jest.fn(() => document), resolveMergeFields: (text: string) => text.replace("{{ NAME }}", "Jane") });
+			Object.assign(mockEdit, { updateClipTemplate: jest.fn() });
 			delete (mockEdit as { mergeFields?: unknown }).mergeFields;
 			toolbar.mount(container);
 			toolbar.show(0, 0);
@@ -1276,10 +1275,7 @@ describe("TextToolbar", () => {
 			jest.advanceTimersByTime(150);
 			jest.useRealTimers();
 
-			expect([document.setClipBinding.mock.calls, mockEdit.updateClip.mock.calls.at(-1)?.[2]]).toEqual([
-				[["mock-clip-id", "asset.text", { placeholder: "Hi {{ NAME }}", resolvedValue: "Hi Jane" }]],
-				expect.objectContaining({ asset: expect.objectContaining({ text: "Hi Jane" }) })
-			]);
+			expect((mockEdit as unknown as { updateClipTemplate: jest.Mock }).updateClipTemplate).toHaveBeenCalledWith(0, 0, "asset.text", "Hi {{ NAME }}");
 		});
 	});
 

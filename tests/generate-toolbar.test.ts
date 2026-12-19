@@ -32,7 +32,7 @@ type MockEdit = ReturnType<typeof createMockEdit>;
 
 function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt: "a cat" }) {
 	const internalEvents = { on: jest.fn(), off: jest.fn(), emit: jest.fn() };
-	return {
+	const edit = {
 		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn().mockReturnValue({ asset }),
@@ -50,6 +50,11 @@ function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt
 		getInternalEvents: jest.fn(() => internalEvents),
 		events: { on: jest.fn(), off: jest.fn() }
 	};
+	// A real edit writes typed text as one clip update, its merge fields resolved
+	const updateClipTemplate = jest.fn((track: number, clip: number, path: string, text: string) =>
+		edit.updateClip(track, clip, { asset: { [path.replace("asset.", "")]: edit.resolveMergeFields(text) } })
+	);
+	return { ...edit, updateClipTemplate };
 }
 
 const model = (
@@ -375,13 +380,7 @@ describe("GenerateToolbar", () => {
 	});
 
 	it("edits the legacy text-to-speech text property", () => {
-		const document = {
-			setClipBinding: jest.fn(),
-			removeClipBinding: jest.fn(),
-			getClipBinding: jest.fn()
-		};
 		const edit = createMockEdit({ type: "text-to-speech", text: "Welcome" });
-		edit.getDocument.mockReturnValue(document);
 		const { toolbar, container } = mountToolbar(edit);
 
 		const input = container.querySelector<HTMLInputElement>("[data-prompt-input]");
@@ -389,38 +388,25 @@ describe("GenerateToolbar", () => {
 		input!.value = "Updated welcome";
 		input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
-		expect(document.removeClipBinding).toHaveBeenCalledWith("clip-1", "asset.text");
-		expect(edit.updateClip).toHaveBeenCalledWith(0, 0, expect.objectContaining({ asset: expect.objectContaining({ text: "Updated welcome" }) }));
+		expect(edit.updateClipTemplate).toHaveBeenCalledWith(0, 0, "asset.text", "Updated welcome");
 
 		toolbar.dispose();
 	});
 
 	it("keeps a merge-field prompt editable when using the base Edit class", () => {
 		const rawPrompt = "a calm image of {{ SUBJECT }}";
-		const resolvedPrompt = "a calm image of a red apple";
-		let binding: { placeholder: string; resolvedValue: string } | undefined;
-		const document = {
-			setClipBinding: jest.fn((_clipId: string, _path: string, value: { placeholder: string; resolvedValue: string }) => {
-				binding = value;
-			}),
-			removeClipBinding: jest.fn(),
-			getClipBinding: jest.fn(() => binding)
-		};
+		const document = { getClipBinding: jest.fn() };
 		const edit = createMockEdit();
 		edit.getDocument.mockReturnValue(document);
-		edit.resolveMergeFields.mockReturnValue(resolvedPrompt);
 		const { toolbar, container } = mountToolbar(edit);
 
 		const input = container.querySelector<HTMLInputElement>("[data-prompt-input]");
 		input!.value = rawPrompt;
 		input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
-		expect(document.setClipBinding).toHaveBeenCalledWith("clip-1", "asset.prompt", {
-			placeholder: rawPrompt,
-			resolvedValue: resolvedPrompt
-		});
-		expect(edit.updateClip).toHaveBeenCalledWith(0, 0, expect.objectContaining({ asset: expect.objectContaining({ prompt: resolvedPrompt }) }));
+		expect(edit.updateClipTemplate).toHaveBeenCalledWith(0, 0, "asset.prompt", rawPrompt);
 
+		document.getClipBinding.mockReturnValue({ placeholder: rawPrompt, resolvedValue: "a calm image of a red apple" });
 		input?.blur();
 		toolbar.show(0, 0);
 		expect(input?.value).toBe(rawPrompt);
@@ -489,16 +475,13 @@ describe("GenerateToolbar", () => {
 
 	it("skips clip update when the prompt is cleared, so Zod never sees undefined prompt", () => {
 		const edit = createMockEdit({ type: "image", prompt: "a cat", src: "https://cdn/out.png" });
-		const document = { setClipBinding: jest.fn(), removeClipBinding: jest.fn(), getClipBinding: jest.fn() };
-		edit.getDocument.mockReturnValue(document);
 		const { toolbar, container } = mountToolbar(edit);
 
 		const input = container.querySelector<HTMLInputElement>("[data-prompt-input]");
 		input!.value = "   ";
 		input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
-		expect(edit.updateClip).not.toHaveBeenCalled();
-		expect(document.removeClipBinding).toHaveBeenCalledWith("clip-1", "asset.prompt");
+		expect(edit.updateClipTemplate).not.toHaveBeenCalled();
 		expect(edit.generateClip).not.toHaveBeenCalled();
 
 		toolbar.dispose();

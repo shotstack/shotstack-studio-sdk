@@ -1,6 +1,6 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
-import { type MergeField, MERGE_FIELD_TEST_PATTERN } from "@core/merge";
+import type { MergeField } from "@core/merge";
 import { deepMerge } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import type { ResolvedClip, RichTextAsset } from "@schemas";
@@ -1061,32 +1061,9 @@ export class RichTextToolbar extends BaseToolbar {
 	private applyTextEdit(): boolean {
 		if (!this.textEditArea) return false;
 		const templateText = this.textEditArea.value;
+		if (!this.validateTextEdit(templateText, this.edit.resolveMergeFields(templateText))) return false;
 
-		// Resolve any merge field templates in the text for canvas rendering
-		const resolvedText = this.edit.resolveMergeFields(templateText);
-		if (!this.validateTextEdit(templateText, resolvedText)) return false;
-
-		// Update merge field binding for export to preserve templates
-		const document = this.edit.getDocument();
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-
-		if (MERGE_FIELD_TEST_PATTERN.test(templateText)) {
-			const binding = {
-				placeholder: templateText,
-				resolvedValue: resolvedText
-			};
-			// Document binding (source of truth)
-			if (clipId && document) {
-				document.setClipBinding(clipId, "asset.text", binding);
-			}
-		} else if (clipId && document) {
-			// Document binding (source of truth)
-			document.removeClipBinding(clipId, "asset.text");
-		}
-
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
-			asset: { text: resolvedText } as ResolvedClip["asset"]
-		});
+		this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", templateText);
 		this.syncState();
 		return true;
 	}
@@ -1176,22 +1153,7 @@ export class RichTextToolbar extends BaseToolbar {
 
 		this.hideAutocomplete();
 
-		// Update merge field binding for export to preserve templates
-		const document = this.edit.getDocument();
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-
-		// Document binding (source of truth)
-		if (clipId && document) {
-			const binding = {
-				placeholder: templateText,
-				resolvedValue: resolvedText
-			};
-			document.setClipBinding(clipId, "asset.text", binding);
-		}
-
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
-			asset: { text: resolvedText } as ResolvedClip["asset"]
-		});
+		this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", templateText);
 		this.syncState();
 	}
 

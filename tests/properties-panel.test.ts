@@ -279,6 +279,8 @@ describe("properties sheet", () => {
 			generateClip,
 			resolveMergeFields: (text: string) => text,
 			updateClip,
+			updateClipTemplate: (track: number, index: number, path: string, text: string) =>
+				updateClip(track, index, { asset: { [path.replace("asset.", "")]: text } }),
 			resolveClip: jest.fn(),
 			beginTransaction,
 			isPlaying: false,
