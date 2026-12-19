@@ -9,7 +9,7 @@ import { ShotstackEdit } from "@core/shotstack-edit";
 import type * as pixi from "pixi.js";
 
 import { AssetToolbar } from "./asset-toolbar";
-import { BaseToolbar } from "./base-toolbar";
+import { BaseToolbar, iconButton } from "./base-toolbar";
 import { CanvasSettings } from "./canvas-settings";
 import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
@@ -17,6 +17,7 @@ import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
 import { isEditable, type LayoutTier } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
+import { ModeToolbar } from "./mode-toolbar";
 import { PanelDock } from "./panel-dock";
 import { PropertiesPanel, type PropertiesLayout, type PropertiesTool } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
@@ -32,9 +33,6 @@ import type { ToolbarDragState } from "./toolbar-drag";
 const TOOLBAR_WIDTH = 48;
 const TOOLBAR_PADDING = 12;
 const TOOLBAR_MIN_Y = 80; // Minimum Y to avoid overlapping with top navigation
-
-/** Which pane the top toolbar shows. */
-type ToolbarMode = "asset" | "clip" | "generate";
 
 /** The controls each tool shows in the panel, as selectors. A bare name is a data-action. */
 const TOOL_HOOKS: Record<PropertiesTool, string[]> = {
@@ -92,6 +90,14 @@ const TOOL_ROWS: Record<string, PropertiesTool[]> = {
 	"rich-caption": ["style", "animate", "source", "position", "timing"],
 	svg: ["style", "animate", "position", "timing"]
 };
+
+function modeButton({ id, label, icon }: ToolItem): HTMLElement {
+	const button = iconButton("ss-toolbar-mode-btn", label, icon);
+	button.dataset["mode"] = id;
+	button.toggleAttribute("data-plugin-mode", true);
+	button.title = label;
+	return button;
+}
 
 /** The stage edge each canvas toolbar layout sits along, which the edit has to stay clear of */
 const STRIP_EDGE = { sidebar: null, strip: "bottom", "strip-vertical": "right" } as const;
@@ -201,13 +207,14 @@ export class UIController {
 	// Toolbar mode switching
 	private clipToolbar: ClipToolbar | null = null;
 	private generateToolbar: GenerateToolbar | null = null;
+	private modeToolbar: ModeToolbar | null = null;
 	private panel: PropertiesPanel | null = null;
 	private dock: PanelDock | null = null;
 	/** The open panel, as this UI last showed it */
 	private openPanel: string | null = null;
 	private tapEcho: AbortController | null = null;
 	private canvasSettings: CanvasSettings | null = null;
-	private toolbarMode: ToolbarMode = "asset";
+	private toolbarMode = "asset";
 	// The tool last picked on a touch screen, which outlasts a clip whose row lacks it
 	private tool: string | null = null;
 	// A clip still to generate opens on Prompt, and a double tap on its target, until the next selection or a tool picked from the row
@@ -366,6 +373,7 @@ export class UIController {
 
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
+		this.modeToolbar = new ModeToolbar(this.edit);
 		this.panel = new PropertiesPanel(
 			this.edit,
 			docked => this.canvas?.setStageInset(docked),
@@ -450,6 +458,7 @@ export class UIController {
 		// Mount ClipToolbar to canvas container (managed separately for mode toggle)
 		this.clipToolbar?.mount(canvasContainer);
 		this.generateToolbar?.mount(canvasContainer);
+		this.modeToolbar?.mount(canvasContainer);
 
 		// Mount utilities, passing drag reset to sidebar toolbars
 		const resetPositions = () => this.updateToolbarPositions();
@@ -483,14 +492,14 @@ export class UIController {
 		// Keep the generate segment's in-flight marker current.
 		const internalEvents = this.edit.getInternalEvents();
 		for (const name of [EditEvent.ClipGenerationStarted, EditEvent.ClipGenerationCompleted, EditEvent.ClipGenerationFailed] as const) {
-			const handler = (): void => this.syncGenerateSegments();
+			const handler = (): void => this.syncModes();
 			internalEvents.on(name, handler);
 			this.generationListeners.push(() => internalEvents.off(name, handler));
 		}
 
 		// Registering a generator after mount can make the generate segment newly available.
 		const onGeneratorChanged = (): void => {
-			this.syncGenerateSegments();
+			this.syncModes();
 			this.updateToolbarVisibility();
 		};
 		internalEvents.on(InternalEvent.AssetGeneratorChanged, onGeneratorChanged);
@@ -653,9 +662,14 @@ export class UIController {
 		this.canvasToolbar?.setSettingsHidden(settings);
 	}
 
-	/** Ours by id, as the plugins leave them, with the plugins' tools for this clip's type */
+	/** The plugins' modes lead the selected clip's tools. */
 	private toolRow(): Array<AreaItem | ToolItem> {
 		if (!this.hasVisibleToolbar()) return [];
+		return [...this.modes().filter(mode => "view" in mode), ...this.tools()];
+	}
+
+	/** Ours by id, as the plugins leave them, with the plugins' tools for this clip's type */
+	private tools(): Array<AreaItem | ToolItem> {
 		const type = this.currentAssetType ?? "";
 		const own = TOOL_ROWS[type] ?? ["position", "timing"];
 		const row = this.isGenerateModeAvailable() ? ["prompt", ...own] : own;
@@ -678,7 +692,8 @@ export class UIController {
 		const asset = this.edit.getResolvedClip(this.currentTrackIndex, this.currentClipIndex)?.asset;
 		const prompt: unknown = asset && Reflect.get(asset, promptProperty(asset));
 		if (row[0] === "prompt" && typeof prompt === "string" && prompt.trim()) return "prompt";
-		return row.find(tool => tool !== "prompt") ?? null;
+		const modes = new Set(this.modes().map(({ id }) => id));
+		return row.find(tool => tool !== "prompt" && !modes.has(tool)) ?? null;
 	}
 
 	private isHosting(): boolean {
@@ -731,7 +746,8 @@ export class UIController {
 
 	/** Disposes the views of tools that left the area */
 	private keepToolViews(): void {
-		const views = this.edit.areas.brought<ToolItem>("properties.tools").map(({ view }) => view);
+		const { areas } = this.edit;
+		const views = [...areas.brought<ToolItem>("properties.tools"), ...areas.brought<ToolItem>("modes")].map(({ view }) => view);
 		this.toolViews.forEach((wrapper, view) => {
 			if (views.includes(view)) return;
 			view.dispose();
@@ -749,7 +765,8 @@ export class UIController {
 	private readonly onAreaChanged = (area: string): void => {
 		if (area === "canvas.assets") this.buttonEvents.emit("buttons:changed");
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
-		if (area === "properties.tools") this.keepToolViews();
+		if (area === "modes") this.syncModes();
+		if (area === "properties.tools" || area === "modes") this.keepToolViews();
 		if (!isViewArea(area)) return;
 		this.pluginViews.forEach((type, view) => {
 			if (this.edit.areas.brought<ViewItem>(`toolbar.${type}`).some(item => item.view === view)) return;
@@ -870,6 +887,7 @@ export class UIController {
 
 		this.clipToolbar?.dispose();
 		this.generateToolbar?.dispose();
+		this.modeToolbar?.dispose();
 		this.panel?.dispose();
 		this.panel = null;
 		this.dock?.dispose();
@@ -1039,9 +1057,9 @@ export class UIController {
 	 * Set the toolbar mode and update visibility accordingly.
 	 * @param mode - "asset" shows asset-specific toolbar, "clip" shows ClipToolbar
 	 */
-	private setToolbarMode(mode: ToolbarMode): void {
+	private setToolbarMode(mode: string): void {
 		this.toolbarMode = mode;
-		this.syncGenerateSegments();
+		this.syncModes();
 		this.updateToolbarVisibility();
 	}
 
@@ -1058,6 +1076,7 @@ export class UIController {
 		}
 		this.clipToolbar?.hide?.();
 		this.generateToolbar?.hide?.();
+		this.modeToolbar?.hide();
 		this.pluginViews.forEach((_, view) => view.hide?.());
 		this.showToolViews(new Map());
 	}
@@ -1077,16 +1096,22 @@ export class UIController {
 
 		// The panel holds all of the clip's bars, and its tool picks the sections that show
 		const hosting = this.isHosting();
-		const mode = this.effectiveMode();
+		const modes = this.modes();
+		const mode = this.effectiveMode(modes);
 		const show = (toolbar: UIRegistration | null | undefined): void => toolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
 		if (hosting ? this.isGenerateModeAvailable() : mode === "generate") show(this.generateToolbar);
 		if (hosting || mode === "clip") this.toolbarViews("clip").forEach(view => show(this.mountedView(view, "clip")));
 		const type = this.currentAssetType;
 		if ((hosting || mode === "asset") && type) this.toolbarViews(type).forEach(view => show(this.mountedView(view, type)));
 		const views = new Map<ViewItem["view"], HTMLElement>();
-		if (!hosting && this.toolbarRoot) {
+		const picked = modes.find(({ id }) => id === mode);
+		const modeView = !hosting && picked && "view" in picked ? picked.view : null;
+		if (modeView && this.modeToolbar?.view) {
+			show(this.modeToolbar);
+			views.set(modeView, this.modeToolbar.view);
+		} else if (!hosting && this.toolbarRoot) {
 			// Without the panel our tools are our toolbar's sections, so only the tools plugins add show beside it
-			for (const tool of this.toolRow()) if ("view" in tool && !(tool.id in TOOL_HOOKS)) views.set(tool.view, this.toolbarRoot);
+			for (const tool of this.tools()) if ("view" in tool && !(tool.id in TOOL_HOOKS)) views.set(tool.view, this.toolbarRoot);
 		}
 		if (!hosting) this.showToolViews(views);
 		this.applyTool();
@@ -1097,28 +1122,49 @@ export class UIController {
 		return isAiAsset(clip?.asset) || (this.edit.hasAssetGenerator() && canCarryPrompt(clip?.asset));
 	}
 
-	/**
-	 * The mode actually shown. `generate` is intent rather than state: selecting a clip
-	 * that cannot be generated falls back to `asset` without discarding the choice, so
-	 * returning to a generative clip lands back on generate.
-	 */
-	private effectiveMode(): ToolbarMode {
-		return this.toolbarMode === "generate" && !this.isGenerateModeAvailable() ? "asset" : this.toolbarMode;
+	/** The selected clip's modes: ours, as the plugins leave them, with the plugins' modes for its type */
+	private modes(): Array<AreaItem | ToolItem> {
+		const own = ["asset", "clip", ...(this.isGenerateModeAvailable() ? ["generate"] : [])].map(id => ({ id }));
+		return this.edit.areas.items<AreaItem | ToolItem>("modes", own, this.layoutTier, this.currentAssetType ?? "");
 	}
 
-	/** Queries the document because toolbar mode toggles mount outside this.container. */
-	private syncGenerateSegments(): void {
+	/**
+	 * The mode actually shown. A picked mode is intent rather than state: selecting a clip
+	 * without it falls back to the first mode without discarding the choice, so returning
+	 * to a clip that has it lands back on it.
+	 */
+	private effectiveMode(modes = this.modes()): string {
+		const ids = modes.map(({ id }) => id);
+		return ids.includes(this.toolbarMode) ? this.toolbarMode : (ids[0] ?? "asset");
+	}
+
+	/** Queries the document because toolbar mode toggles mount outside this.container. Buttons follow the modes' order, so the indicator slides by index. */
+	private syncModes(): void {
+		const modes = this.modes();
 		const generative = this.isGenerateModeAvailable();
-		const mode = this.effectiveMode();
+		const mode = this.effectiveMode(modes);
 		const clipId = this.edit.getClipId(this.currentTrackIndex, this.currentClipIndex);
 		const generating = clipId ? this.edit.getClipGenerationState(clipId)?.status === "generating" : false;
-		document.querySelectorAll(".ss-toolbar-mode-toggle").forEach(toggle => {
+		document.querySelectorAll<HTMLElement>(".ss-toolbar-mode-toggle").forEach(toggle => {
 			toggle.setAttribute("data-mode", mode);
 			toggle.toggleAttribute("data-generative", generative);
+			const indicator = toggle.querySelector(".ss-toolbar-mode-indicator");
+			const buttons = [...toggle.querySelectorAll<HTMLElement>(".ss-toolbar-mode-btn")];
+			for (const item of modes) {
+				const button = buttons.find(btn => btn.dataset["mode"] === item.id) ?? ("view" in item ? modeButton(item) : null);
+				if (button) toggle.insertBefore(button, indicator);
+			}
 			toggle.querySelectorAll<HTMLElement>(".ss-toolbar-mode-btn").forEach(btn => {
+				const offered = modes.some(({ id }) => id === btn.dataset["mode"]);
+				if (!offered && btn.hasAttribute("data-plugin-mode")) {
+					btn.remove();
+					return;
+				}
+				btn.toggleAttribute("hidden", !offered);
 				btn.classList.toggle("active", btn.dataset["mode"] === mode);
 				if (btn.dataset["mode"] === "generate") btn.classList.toggle("is-generating", generating);
 			});
+			toggle.style.setProperty("--ss-mode-index", String(modes.findIndex(({ id }) => id === mode)));
 		});
 		this.panel?.tools.toggleAttribute("data-generating", generating);
 	}
@@ -1146,7 +1192,7 @@ export class UIController {
 		const isBacktick = e.key === "`" || e.code === "Backquote";
 		if (isBacktick && this.hasVisibleToolbar() && !this.isInputFocused()) {
 			e.preventDefault();
-			const modes: ToolbarMode[] = this.isGenerateModeAvailable() ? ["asset", "clip", "generate"] : ["asset", "clip"];
+			const modes = this.modes().map(({ id }) => id);
 			const next = modes[(modes.indexOf(this.effectiveMode()) + 1) % modes.length];
 			this.setToolbarMode(next ?? "asset");
 		}
@@ -1156,7 +1202,7 @@ export class UIController {
 
 	private onModeClick = (event: MouseEvent): void => {
 		const btn = (event.target as Element).closest<HTMLElement>(".ss-toolbar-mode-btn");
-		const mode = btn?.dataset["mode"] as ToolbarMode | undefined;
+		const mode = btn?.dataset["mode"];
 		if (mode) {
 			this.setToolbarMode(mode);
 		}
@@ -1181,7 +1227,7 @@ export class UIController {
 		}
 
 		// Update visibility based on mode
-		this.syncGenerateSegments();
+		this.syncModes();
 		this.updateToolbarVisibility();
 	};
 

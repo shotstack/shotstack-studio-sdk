@@ -1,6 +1,7 @@
 /* ─── Clip Toolbar ─────────────────────────────────────────────────────────── */
 
-.ss-clip-toolbar {
+.ss-clip-toolbar,
+.ss-mode-toolbar {
 	display: none;
 	position: absolute;
 	top: 12px;
@@ -27,7 +28,8 @@
 		inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
-.ss-clip-toolbar.visible {
+.ss-clip-toolbar.visible,
+.ss-mode-toolbar.visible {
 	display: flex;
 }
 
@@ -516,16 +518,19 @@
 	height: 24px;
 	background: rgba(255, 255, 255, 0.1);
 	border-radius: 4px;
+	transform: translateX(calc(var(--ss-mode-index, 0) * (100% + 2px)));
 	transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 	pointer-events: none;
 }
 
-.ss-toolbar-mode-toggle[data-mode="clip"] .ss-toolbar-mode-indicator {
-	transform: translateX(calc(100% + 2px));
+.ss-toolbar-mode-btn[hidden] {
+	display: none;
 }
 
-.ss-toolbar-mode-toggle[data-mode="generate"] .ss-toolbar-mode-indicator {
-	transform: translateX(calc(200% + 4px));
+.ss-mode-toolbar-view {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 }
 
 .ss-toolbar-mode-toggle:not([data-generative]) .ss-toolbar-mode-btn[data-mode="generate"] {

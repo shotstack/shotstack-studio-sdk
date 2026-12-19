@@ -5,6 +5,7 @@ export type ButtonArea = "canvas.assets" | "timeline.actions" | "timeline.menu";
 /** `toolbar.clip`, or named by asset type, as `toolbar.text` */
 export type ViewArea = `toolbar.${string}`;
 export type ToolArea = "properties.tools";
+export type ModeArea = "modes";
 
 export interface AreaItem {
 	id: string;
@@ -37,6 +38,9 @@ export interface AreaTool extends AreaView {
 	/** The asset types of the clips it applies to. Left out, it applies to every clip. */
 	types?: readonly string[];
 }
+
+/** A mode in the switch on the selected clip's toolbar. While picked, its view shows in place of our toolbar. On a touch screen it leads the properties panel's tools. */
+export type AreaMode = AreaTool;
 
 /** @internal */
 export interface ViewItem extends AreaItem {
