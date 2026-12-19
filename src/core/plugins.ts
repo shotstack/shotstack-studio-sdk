@@ -253,6 +253,8 @@ export interface PluginContext {
 	unstable_plugin<Api = unknown>(name: string): Api;
 	/** Installs `plugin` until this one is removed, or shares it if it is installed already. Removing it removes this plugin first. */
 	unstable_use<Api>(plugin: StudioPlugin<Api>): Api;
+	/** Holds plugin `name` out and installs `plugin` in its place until this one is removed, then puts `name` back. Removing `plugin` removes this one first. */
+	unstable_replace<Api>(name: string, plugin: StudioPlugin<Api>): Api;
 	/** Resolves once every asset has loaded, those that start loading while it waits included */
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip draws nothing at the playhead. */
@@ -290,15 +292,32 @@ export interface StudioPlugin<Api = void> {
 
 interface Installed {
 	readonly controller: AbortController;
+	readonly plugin: StudioPlugin<unknown>;
 	api?: unknown;
 	/** The plugins it looked up */
 	readonly uses: Set<string>;
+}
+
+/** Undoes a plugin's change once: as the signal aborts, or before that by the call returned. A plugin can go while it makes the change. An aborted signal means that it has, and the change is undone at once. */
+function undoWith(signal: AbortSignal, undo: () => void): () => void {
+	let undone = false;
+	const undoOnce = (): void => {
+		if (undone) return;
+		undone = true;
+		signal.removeEventListener("abort", undoOnce);
+		undo();
+	};
+	if (signal.aborted) undoOnce();
+	else signal.addEventListener("abort", undoOnce);
+	return undoOnce;
 }
 
 /** @internal Its listeners hear a plugin installed or removed */
 export class PluginHost extends Listeners {
 	readonly transactionHooks = new Registry<InstalledHooks>();
 	private readonly installed = new Map<string, Installed>();
+	/** By the plugin each stands in for: the kit that installed it, and the plugin it holds out */
+	private readonly standIns = new Map<string, { kit: string; ours?: StudioPlugin<unknown> }>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
 
@@ -310,8 +329,13 @@ export class PluginHost extends Listeners {
 	use<Api>(plugin: StudioPlugin<Api>): Api {
 		const { name } = plugin;
 		if (this.disposed) throw new Error(`Plugin "${name}" cannot be installed: the edit is disposed`);
-		if (this.installed.has(name)) throw new Error(`Plugin "${name}" is already installed`);
-		const entry: Installed = { controller: new AbortController(), uses: new Set() };
+		const standIn = this.standIns.get(name);
+		if (this.installed.has(name) || standIn?.ours) throw new Error(`Plugin "${name}" is already installed`);
+		if (standIn) {
+			standIn.ours = plugin;
+			return undefined as Api;
+		}
+		const entry: Installed = { controller: new AbortController(), uses: new Set(), plugin };
 		this.installed.set(name, entry);
 		const undo = (error: unknown): never => {
 			// An async setup can fail after the same name has been removed and installed again
@@ -335,7 +359,11 @@ export class PluginHost extends Listeners {
 
 	remove(name: string): void {
 		const entry = this.installed.get(name);
-		if (!entry) return;
+		if (!entry) {
+			const standIn = this.standIns.get(name);
+			if (standIn) delete standIn.ours;
+			return;
+		}
 		// Out of the map before its users go, so plugins that use each other stop here
 		this.installed.delete(name);
 		[...this.installed].forEach(([user, { uses }]) => uses.has(name) && this.remove(user));
@@ -351,8 +379,9 @@ export class PluginHost extends Listeners {
 	private contextFor(name: string, signal: AbortSignal): PluginContext {
 		const { edit, transactionHooks } = this;
 		const { actions, areas } = edit;
+		const untilGivenBack = (register: () => () => void): (() => void) => (signal.aborted ? () => {} : undoWith(signal, register()));
 		const whileInstalled = (register: () => () => void): void => {
-			if (!signal.aborted) signal.addEventListener("abort", register());
+			untilGivenBack(register);
 		};
 		const logged =
 			<Payload>(handler: (payload: Payload) => unknown) =>
@@ -454,11 +483,7 @@ export class PluginHost extends Listeners {
 			},
 			unstable_beginTransaction: () => {
 				const transaction = edit.beginTransaction();
-				const cancel = () => transaction.cancel();
-				if (signal.aborted) cancel();
-				signal.addEventListener("abort", cancel);
-				// A settled transaction holds the clips it began from, so the signal lets it go
-				const settled = () => signal.removeEventListener("abort", cancel);
+				const cancel = undoWith(signal, () => transaction.cancel());
 				return {
 					...transaction,
 					update: (clipId, updates) => {
@@ -469,13 +494,12 @@ export class PluginHost extends Listeners {
 						return transaction.update(clipId, given);
 					},
 					commit: () => {
-						settled();
-						return transaction.commit();
-					},
-					cancel: () => {
-						settled();
+						const committed = transaction.commit();
+						// A settled transaction holds the clips it began from, so the signal lets it go
 						cancel();
-					}
+						return committed;
+					},
+					cancel
 				};
 			},
 			unstable_keyframes: {
@@ -594,6 +618,36 @@ export class PluginHost extends Listeners {
 					whileInstalled(() => () => this.remove(plugin.name));
 				}
 				return lookup<Api>(plugin.name);
+			},
+			unstable_replace: <Api>(other: string, plugin: StudioPlugin<Api>): Api => {
+				if (signal.aborted) throw new Error(`Plugin "${name}" is removed`);
+				const held = this.standIns.get(other);
+				if (held) throw new Error(`Plugin "${held.kit}" stands in for "${other}"`);
+				const standIn: { kit: string; ours?: StudioPlugin<unknown> } = { kit: name, ours: this.installed.get(other)?.plugin };
+				const restore = (): void => {
+					this.standIns.delete(other);
+					if (!standIn.ours || this.disposed) return;
+					// Runs in an abort listener, where a throw has no caller to reach
+					try {
+						this.use(standIn.ours);
+					} catch (error) {
+						console.error(`[${other}]`, error);
+					}
+				};
+				this.remove(other);
+				let api: Api;
+				try {
+					api = this.use(plugin);
+				} catch (error) {
+					restore();
+					throw error;
+				}
+				this.standIns.set(other, standIn);
+				// After the stand-in's own cleanup, so the two never run together
+				this.installed.get(plugin.name)?.controller.signal.addEventListener("abort", restore);
+				this.installed.get(name)?.uses.add(plugin.name);
+				whileInstalled(() => () => this.remove(plugin.name));
+				return api;
 			}
 		};
 	}

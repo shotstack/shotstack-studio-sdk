@@ -1175,6 +1175,7 @@ edit.use(designKit);
 
 - Removing the kit removes the plugins it installed and undoes its area and layout changes. Its `signal` aborts too, for anything else it set, such as theme variables.
 - Removing a plugin the kit installed removes the kit first.
+- `unstable_replace(name, plugin)` holds one of our plugins out, such as `keyframe-markers` or `generation`, and installs yours in its place. Ours returns when the kit is removed, even one `UIController.create()` installs after the kit.
 - A kit changes the editor `UIController.create()` builds. Leave the UIController out and only the canvas and the timeline render, so a kit shows its own parts in elements it places itself.
 
 ## API Reference

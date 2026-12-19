@@ -77,6 +77,10 @@ describe("plugins", () => {
 		expect(edit.use(new Greeter())).toBe("hello");
 	});
 
+	it("hands the host nothing from a setup that returns a call with nothing to give", () => {
+		expect(edit.use({ name: "acme", setup: ({ unstable_setLayout }) => unstable_setLayout({ desktop: { toolbars: "bottom" } }) })).toBeUndefined();
+	});
+
 	it("gives a plugin the edit's public calls, reading its live values", () => {
 		const calls = edit.use({ name: "acme", setup: context => context.edit });
 		calls.play();
@@ -286,6 +290,126 @@ describe("plugins", () => {
 
 			await expect(late).rejects.toThrow('Plugin "acme-kit" is removed');
 			expect(edit.plugins.has("acme-stills")).toBe(false);
+		});
+	});
+
+	describe("standing in for one of ours", () => {
+		let log: string[];
+		const logged = (name: string): StudioPlugin => ({
+			name,
+			setup: ({ signal }) => {
+				log.push(name);
+				signal.addEventListener("abort", () => log.push(`${name} gone`));
+			}
+		});
+		const kit = (name = "acme-kit"): StudioPlugin => ({
+			name,
+			setup: ({ unstable_replace }) => unstable_replace("markers", logged(`${name}-markers`))
+		});
+
+		beforeEach(() => {
+			log = [];
+		});
+
+		it.each(["acme-kit", "acme-kit-markers"])("holds ours out until %s is removed", removed => {
+			edit.use(logged("markers"));
+			edit.use(kit());
+			const standing = edit.plugins.has("markers");
+			edit.removePlugin(removed);
+
+			expect([log, standing, edit.plugins.has("acme-kit")]).toEqual([
+				["markers", "markers gone", "acme-kit-markers", "acme-kit-markers gone", "markers"],
+				false,
+				false
+			]);
+		});
+
+		it("holds back ours when it comes after the kit", () => {
+			edit.use(kit());
+			edit.use(logged("markers"));
+			const standing = edit.plugins.has("markers");
+			edit.removePlugin("acme-kit");
+
+			expect([log, standing]).toEqual([["acme-kit-markers", "acme-kit-markers gone", "markers"], false]);
+		});
+
+		it.each([
+			["ours is removed", () => edit.removePlugin("markers")],
+			["the edit goes", () => edit.dispose()]
+		])("leaves ours out once %s", (_, leave) => {
+			const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+			edit.use(logged("markers"));
+			edit.use(kit());
+			leave();
+			edit.removePlugin("acme-kit");
+
+			expect([log, edit.plugins.has("markers"), reported.mock.calls]).toEqual([
+				["markers", "markers gone", "acme-kit-markers", "acme-kit-markers gone"],
+				false,
+				[]
+			]);
+		});
+
+		it("puts ours back when its stand-in fails", () => {
+			edit.use(logged("markers"));
+			const failing: StudioPlugin = {
+				name: "acme-kit",
+				setup: ({ unstable_replace }) => unstable_replace("markers", { name: "acme-kit-markers", setup: failures.throws })
+			};
+
+			expect(() => edit.use(failing)).toThrow(bug);
+			expect([log, edit.plugins.has("markers")]).toEqual([["markers", "markers gone", "markers"], true]);
+		});
+
+		it("takes one stand-in at a time", () => {
+			edit.use(kit());
+
+			expect(() => edit.use(kit("acme-other"))).toThrow('"acme-kit" stands in for "markers"');
+		});
+	});
+
+	describe("a change", () => {
+		let context: PluginContext;
+
+		beforeEach(() => {
+			edit.use({
+				name: "acme",
+				setup: made => {
+					context = made;
+				}
+			});
+		});
+
+		it.each<[string, (listener: () => void) => void, () => void, () => unknown]>([
+			[
+				"an area's item",
+				listener => edit.areas.on(listener),
+				() => context.unstable_areas.add("canvas.assets", { id: "title", label: "Title", icon: "<svg></svg>", onClick: () => {} }),
+				() => edit.areas.items("canvas.assets", [])
+			],
+			[
+				"a layout",
+				listener => edit.areas.on(listener),
+				() => context.unstable_setLayout({ desktop: { toolbars: "bottom" } }),
+				() => edit.areas.layout("desktop")
+			],
+			[
+				"a canvas overlay",
+				listener => edit.canvasOverlays.on(listener),
+				() => context.unstable_registerCanvasOverlay({ mount: () => {} }),
+				() => edit.canvasOverlays.items()
+			]
+		])("is undone at once when its plugin is removed as it makes it: %s", (_, listen, make, state) => {
+			const before = state();
+			let during: unknown;
+			listen(() => {
+				during ??= state();
+				edit.removePlugin("acme");
+			});
+			make();
+
+			expect(during).not.toEqual(before);
+			expect([state(), edit.plugins.has("acme")]).toEqual([before, false]);
 		});
 	});
 
