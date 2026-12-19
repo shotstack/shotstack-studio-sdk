@@ -3,7 +3,7 @@ import { encodeOpacityPoints, evaluateOpacity } from "../src/core/animations/opa
 import type { Tween } from "../src/core/schemas";
 
 const UNSUPPORTED_TWEENS: Tween[][] = [
-	[{ from: 0, to: 1, start: 0, length: 1, interpolation: "bezier", easing: "ease" }],
+	[{ from: 0, to: 1, start: 0, length: 1, interpolation: "bezier" }],
 	[{ from: 0, to: 1, start: 0, length: 1, interpolation: "linear", easing: "ease" }],
 	[
 		{ from: 0, to: 0.5, start: 0, length: 1, interpolation: "linear" },
