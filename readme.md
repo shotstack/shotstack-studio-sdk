@@ -593,6 +593,8 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.place` | `{ clipId, start, trackIndex? }`, start in seconds | |
 | `clip.split` | `{ clipId, time? }`, the playhead by default | |
 | `clip.trim` | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default | |
+| `clip.stepFrame`, `clip.stepTrack` | `{ clipId, direction }`, -1 for earlier or the track above | |
+| `clip.duplicate` | `{ clipId }` | |
 
 `clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
@@ -600,7 +602,9 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 Our fields with a property path ask `clip.set` with no `value`, so a wrapper that refuses a path locks those fields, with its reason as their title. They ask again as the selection or the edit changes. `clip.set` refuses a property a merge field holds, so a bound field stays locked until `merge.unbind` takes its field off.
 
-`clip.place`, `clip.split` and `clip.trim` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip.
+`clip.place`, `clip.split`, `clip.trim`, `clip.stepFrame` and `clip.stepTrack` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip. `clip.stepFrame` moves a clip a frame, and the clips that follow it with an `"auto"` start go with it. `clip.duplicate` copies a clip to straight after its end, without its matte.
+
+The timeline's action bar and clip menu send these actions for each of their buttons, Undo, Redo and Play included, so a plugin that wraps one dims the button with its reason.
 
 ### Editor state
 

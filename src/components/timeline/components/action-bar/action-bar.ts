@@ -1,9 +1,8 @@
 import type { Player } from "@canvas/players/player";
 import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
-import { type CommandResult, CommandSuccess } from "@core/commands/types";
-import { DELETE_DISABLED_REASON } from "@core/edit-actions";
-import type { ClipMove, Edit } from "@core/edit-session";
+import type { CommandResult } from "@core/commands/types";
+import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { generateUuid } from "@core/shared/utils";
 import { TOOLBAR_ICONS } from "@core/ui/base-toolbar";
@@ -34,63 +33,34 @@ type ClipRef = NonNullable<ReturnType<Edit["getSelectedClipInfo"]>>;
 interface ClipAction {
 	name: string;
 	label: string;
-	/** Why the action can't run at timeline time `at`, or null */
-	refusal(edit: Edit, clip: ClipRef, at: number): string | null;
-	run(edit: Edit, clip: ClipRef, at: number): Promise<CommandResult>;
+	action: string;
+	/** For the clip at timeline time `time` */
+	payload(clipId: string, time: number): object;
 }
 
 const CLIP_ACTIONS: (ClipAction & { icon: keyof typeof TOOLBAR_ICONS })[] = [
-	{
-		name: "split",
-		label: "Split",
-		icon: "scissors",
-		refusal: (edit, clip, at) => edit.getSplitRefusal(clip.trackIndex, clip.clipIndex, at),
-		run: (edit, clip, at) => edit.splitClip(clip.trackIndex, clip.clipIndex, at)
-	},
-	{
-		name: "trim-start",
-		label: "Trim start",
-		icon: "trimStart",
-		refusal: (edit, clip, at) => edit.getTrimRefusal(clip.trackIndex, clip.clipIndex, "start", at),
-		run: (edit, clip, at) => edit.trimClipToPlayhead(clip.trackIndex, clip.clipIndex, "start", at)
-	},
-	{
-		name: "trim-end",
-		label: "Trim end",
-		icon: "trimEnd",
-		refusal: (edit, clip, at) => edit.getTrimRefusal(clip.trackIndex, clip.clipIndex, "end", at),
-		run: (edit, clip, at) => edit.trimClipToPlayhead(clip.trackIndex, clip.clipIndex, "end", at)
-	},
-	{
-		name: "delete",
-		label: "Delete",
-		icon: "trash",
-		refusal: (edit, clip) => (edit.canDeleteClip(clip.trackIndex, clip.clipIndex) ? null : DELETE_DISABLED_REASON),
-		run: (edit, clip) => edit.deleteClip(clip.trackIndex, clip.clipIndex)
-	}
+	{ name: "split", label: "Split", icon: "scissors", action: "clip.split", payload: (clipId, time) => ({ clipId, time }) },
+	{ name: "trim-start", label: "Trim start", icon: "trimStart", action: "clip.trim", payload: (clipId, time) => ({ clipId, edge: "start", time }) },
+	{ name: "trim-end", label: "Trim end", icon: "trimEnd", action: "clip.trim", payload: (clipId, time) => ({ clipId, edge: "end", time }) },
+	{ name: "delete", label: "Delete", icon: "trash", action: "clip.delete", payload: clipId => ({ clipId }) }
 ];
 
-const move = (name: string, label: string, to: ClipMove, keepOpen = false): ClipAction & { keepOpen: boolean } => ({
+const step = (name: string, label: string, action: string, direction: -1 | 1, keepOpen = false): ClipAction & { keepOpen: boolean } => ({
 	name,
 	label,
 	keepOpen,
-	refusal: (edit, clip) => edit.getMoveRefusal(clip.trackIndex, clip.clipIndex, to),
-	run: (edit, clip) => edit.moveClipWithMatte(clip.trackIndex, clip.clipIndex, to)
+	action,
+	payload: clipId => ({ clipId, direction })
 });
 
-const DUPLICATE: ClipAction = {
-	name: "duplicate",
-	label: "Duplicate",
-	refusal: () => null,
-	run: (edit, clip) => edit.duplicateClip(clip.trackIndex, clip.clipIndex).then(CommandSuccess)
-};
+const DUPLICATE: ClipAction = { name: "duplicate", label: "Duplicate", action: "clip.duplicate", payload: clipId => ({ clipId }) };
 
 // A nudge stays open so a clip can be walked frame by frame
 const MOVES = [
-	move("nudge-left", "Nudge left", { kind: "nudge", direction: -1 }, true),
-	move("nudge-right", "Nudge right", { kind: "nudge", direction: 1 }, true),
-	move("move-up", "Move up a track", { kind: "track", direction: -1 }),
-	move("move-down", "Move down a track", { kind: "track", direction: 1 })
+	step("nudge-left", "Nudge left", "clip.stepFrame", -1, true),
+	step("nudge-right", "Nudge right", "clip.stepFrame", 1, true),
+	step("move-up", "Move up a track", "clip.stepTrack", -1),
+	step("move-down", "Move down a track", "clip.stepTrack", 1)
 ];
 const MORE_ACTIONS = [DUPLICATE, ...MOVES];
 const USE_AS_MASK = "use-as-mask";
@@ -143,8 +113,8 @@ export class ActionBar {
 		this.element = document.createElement("div");
 		this.element.className = "ss-action-bar";
 
-		this.undoButton = this.createButton("undo", "Undo", "undo", () => this.stepHistory(this.undoButton, "undo", () => this.edit.undo()));
-		this.redoButton = this.createButton("redo", "Redo", "redo", () => this.stepHistory(this.redoButton, "redo", () => this.edit.redo()));
+		this.undoButton = this.createButton("undo", "Undo", "undo", () => this.stepHistory(this.undoButton, "edit.undo"));
+		this.redoButton = this.createButton("redo", "Redo", "redo", () => this.stepHistory(this.redoButton, "edit.redo"));
 		// Shown by refresh() until a clip is selected, when Paste moves into More
 		this.pasteButton = this.createButton("paste", "Paste", "paste", () => this.paste());
 		for (const action of CLIP_ACTIONS) {
@@ -159,7 +129,7 @@ export class ActionBar {
 		this.menu = new MoreMenu(this.moreButton, MORE_ITEMS, name => this.choose(name));
 
 		// The three below belong to a folded timeline, whose toolbar is hidden: setFolded and setTracksToggle show them
-		this.playButton = this.createButton("play", "Play", "play", () => (this.edit.isPlaying ? this.edit.pause() : this.edit.play()));
+		this.playButton = this.createButton("play", "Play", "play", () => this.send("playback.toggle"));
 		this.timeDisplay = document.createElement("span");
 		this.timeDisplay.className = "ss-action-time";
 		this.tracksButton = this.createButton("tracks", "Tracks", "chevronUp", () => this.onTracks?.());
@@ -347,22 +317,32 @@ export class ActionBar {
 		return info && info.clipIndex >= 0 ? info : null;
 	}
 
+	private selectedId(): string | null {
+		const selected = this.selected();
+		return selected && this.edit.getClipId(selected.trackIndex, selected.clipIndex);
+	}
+
+	private refusal({ action, payload }: ClipAction, clipId: string, time: number): string | null {
+		return this.edit.actions.can(action, payload(clipId, time)) ?? null;
+	}
+
 	/** Shows the clip actions for a selection and dims those that would refuse. Advisory: a tap asks again. */
 	private readonly refresh = (): void => {
 		const selected = this.selected();
+		const clipId = this.selectedId();
 		this.hasSelection = selected !== null;
 		const at = this.edit.playbackTime;
 		const focused = document.activeElement;
 		for (const [action, button] of this.clipButtons) {
 			button.hidden = !selected;
-			if (selected) button.setAttribute("aria-disabled", String(action.refusal(this.edit, selected, at) !== null));
+			if (clipId) button.setAttribute("aria-disabled", String(this.refusal(action, clipId, at) !== null));
 		}
 		this.moreButton.hidden = !selected;
 		this.pasteButton.hidden = selected !== null;
 
 		// A move reselects the same clip, which keeps the menu open for the next one
-		if (!selected || (this.menu.isOpen && selected.player !== this.menuClip)) this.menu.close();
-		else if (this.menu.isOpen) this.menu.update(this.dimmedMoves(selected, at));
+		if (!selected || !clipId || (this.menu.isOpen && selected.player !== this.menuClip)) this.menu.close();
+		else if (this.menu.isOpen) this.menu.update(this.dimmedMoves(clipId, at));
 		// A button that hides while focused would leave focus on the page
 		if (focused instanceof HTMLElement && focused.hidden && this.element.contains(focused)) this.undoButton.focus();
 		if (this.folded) this.showTransport();
@@ -378,15 +358,16 @@ export class ActionBar {
 		this.timeDisplay.textContent = `${formatTime(this.edit.playbackTime)} / ${formatTime(this.edit.totalDuration)}`;
 	}
 
-	private dimmedMoves(clip: ClipRef, at: number): Set<string> {
-		return new Set(MORE_ACTIONS.filter(action => action.refusal(this.edit, clip, at) !== null).map(({ name }) => name));
+	private dimmedMoves(clipId: string, at: number): Set<string> {
+		return new Set(MORE_ACTIONS.filter(action => this.refusal(action, clipId, at) !== null).map(({ name }) => name));
 	}
 
 	private toggleMore(): void {
 		const selected = this.selected();
-		if (!selected) return;
+		const clipId = this.selectedId();
+		if (!selected || !clipId) return;
 		this.menuClip = selected.player;
-		this.menu.update(this.dimmedMoves(selected, this.edit.playbackTime));
+		this.menu.update(this.dimmedMoves(clipId, this.edit.playbackTime));
 		this.menu.toggle(this.masks?.canPickMask(selected.player) ? undefined : NO_MASK_ITEM);
 	}
 
@@ -438,26 +419,29 @@ export class ActionBar {
 	}
 
 	/** Acts on the clip and playhead as they are at the tap, even for a button that looks dimmed */
-	private tap(action: ClipAction): void {
-		const selected = this.selected();
-		if (!selected) return;
-		const at = this.edit.playbackTime;
-		const refusal = action.refusal(this.edit, selected, at);
-		if (refusal) {
-			this.announce(refusal);
-			return;
-		}
-		action
-			.run(this.edit, selected, at)
-			.then(result => {
-				if (result.status === "noop" && result.message) this.announce(result.message);
-			})
-			.catch(err => console.warn(`[shotstack-studio:action-bar] ${action.name} failed`, err));
+	private tap({ action, payload }: ClipAction): void {
+		const clipId = this.selectedId();
+		if (clipId) this.send(action, payload(clipId, this.edit.playbackTime));
 	}
 
-	private stepHistory(button: HTMLButtonElement, name: string, run: () => Promise<unknown>): void {
-		if (button.getAttribute("aria-disabled") === "true") return;
-		run().catch(err => console.warn(`[shotstack-studio:action-bar] ${name} failed`, err));
+	/** Says why the action refused, or why an Edit that passed the check changed nothing */
+	private send(action: string, payload?: unknown): void {
+		const refused = this.edit.actions.can(action, payload);
+		if (typeof refused === "string") {
+			this.announce(refused);
+			return;
+		}
+		this.edit.actions
+			.attempt(action, payload)
+			.then(outcome => {
+				const result = ("refused" in outcome ? { status: "noop", message: outcome.refused } : outcome.returned) as Partial<CommandResult> | undefined;
+				if (result?.status === "noop" && result.message) this.announce(result.message);
+			})
+			.catch(err => console.warn(`[shotstack-studio:action-bar] ${action} failed`, err));
+	}
+
+	private stepHistory(button: HTMLButtonElement, action: string): void {
+		if (button.getAttribute("aria-disabled") !== "true") this.send(action);
 	}
 
 	// aria-disabled, not disabled: a disabled button swallows the tap and drops out of the focus order.

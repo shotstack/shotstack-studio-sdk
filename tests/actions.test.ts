@@ -167,6 +167,15 @@ describe("actions", () => {
 		expect(calls).toEqual(["double", "count 2", "double", "replaced 2"]);
 	});
 
+	it("hands our UI what a run resolved, or the reason it refused", async () => {
+		edit.use(plugin("count", actions => actions.add<number>("acme.count", { can: n => (n > 10 ? "Too many" : undefined), run: async n => n * 2 })));
+
+		expect([await edit.actions.attempt("acme.count", 2), await edit.actions.attempt("acme.count", 11)]).toEqual([
+			{ returned: 4 },
+			{ refused: "Too many" }
+		]);
+	});
+
 	it("refuses a second action with the same name, undoing the plugin that tried", () => {
 		const run = jest.fn();
 		edit.use(plugin("first", actions => actions.add("acme.mark", { run })));

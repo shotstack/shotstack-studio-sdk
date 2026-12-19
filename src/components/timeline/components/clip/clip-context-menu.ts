@@ -72,11 +72,12 @@ export class ClipContextMenu {
 	private show(clientX: number, clientY: number, trackIndex: number, clipIndex: number): void {
 		this.hide();
 
-		const deleting = { clipId: this.edit.getClipId(trackIndex, clipIndex) };
-		const deleteRefusal = this.edit.actions.can("clip.delete", deleting);
+		const clipId = this.edit.getClipId(trackIndex, clipIndex);
+		const deleting = { clipId };
 		// Read once: playback keeps moving while the menu is open, and the split must land where its state was checked
 		const splitTime = this.edit.playbackTime;
-		const splitRefusal = this.edit.getSplitRefusal(trackIndex, clipIndex, splitTime);
+		const splitting = { clipId, time: splitTime };
+		const reason = (action: string, payload: object) => this.edit.actions.can(action, payload) ?? null;
 
 		const menu = document.createElement("div");
 		menu.className = "ss-clip-context-menu";
@@ -107,7 +108,7 @@ export class ClipContextMenu {
 
 		const icon = (paths: string): string =>
 			`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
-		const deleteBtn = item("delete", "Delete", icon(TOOLBAR_ICONS.trash), typeof deleteRefusal === "string" ? deleteRefusal : null, () =>
+		const deleteBtn = item("delete", "Delete", icon(TOOLBAR_ICONS.trash), reason("clip.delete", deleting), () =>
 			this.edit.actions.run("clip.delete", deleting)
 		);
 		deleteBtn.classList.add("ss-clip-context-menu-item--danger");
@@ -116,7 +117,7 @@ export class ClipContextMenu {
 		const own = new Map<AreaItem, HTMLButtonElement>([
 			[
 				{ id: "split" },
-				item("split", "Split", icon(TOOLBAR_ICONS.scissors), splitRefusal, () => this.edit.splitClip(trackIndex, clipIndex, splitTime))
+				item("split", "Split", icon(TOOLBAR_ICONS.scissors), reason("clip.split", splitting), () => this.edit.actions.run("clip.split", splitting))
 			],
 			[{ id: "delete" }, deleteBtn]
 		]);

@@ -204,3 +204,82 @@ describe("clip.trim", () => {
 		expect(actions.can("clip.trim", payload())).toBe(reason);
 	});
 });
+
+describe("clip.stepFrame", () => {
+	it("moves a clip and its matte a frame, as one undo step", async () => {
+		await mount();
+		const before = timing();
+		await actions.run("clip.stepFrame", { clipId: id(0, 0), direction: 1 });
+		const stepped = timing()[0];
+		await edit.undo();
+
+		expect([stepped, timing()]).toEqual([
+			[
+				["a", 0.033333, 2],
+				["m", 0.033333, 2]
+			],
+			before
+		]);
+	});
+
+	it.each([
+		["a step back from the start", () => ({ clipId: id(0, 0), direction: -1 }), "This clip is already at the start"],
+		["a clip that is gone", () => ({ clipId: "gone", direction: 1 }), "No clip with id gone"]
+	])("refuses %s", async (_, payload, reason) => {
+		await mount();
+
+		expect(actions.can("clip.stepFrame", payload())).toBe(reason);
+	});
+});
+
+describe("clip.stepTrack", () => {
+	it("moves a clip and its matte to the next track, as one undo step", async () => {
+		await mount();
+		const clipId = id(0, 0);
+		await actions.run("clip.place", { clipId, start: 3 });
+		const before = timing();
+		await actions.run("clip.stepTrack", { clipId, direction: 1 });
+		// The track it leaves empty goes
+		const stepped = timing()[0];
+		await edit.undo();
+
+		expect([stepped, timing()]).toEqual([
+			[
+				["b", 0, 1],
+				["c", 1, 1],
+				["a", 3, 2],
+				["m", 3, 2]
+			],
+			before
+		]);
+	});
+
+	it.each([
+		["a step up from the top track", () => ({ clipId: id(0, 0), direction: -1 }), "This clip is already on the top track"],
+		["a track with no room", () => ({ clipId: id(0, 0), direction: 1 }), "There's no room to move this clip"],
+		["a clip that is gone", () => ({ clipId: "gone", direction: 1 }), "No clip with id gone"]
+	])("refuses %s", async (_, payload, reason) => {
+		await mount();
+
+		expect(actions.can("clip.stepTrack", payload())).toBe(reason);
+	});
+});
+
+describe("clip.duplicate", () => {
+	it("copies a clip to straight after its end, leaving its matte", async () => {
+		await mount();
+		await actions.run("clip.duplicate", { clipId: id(0, 0) });
+
+		expect(timing()[0]).toEqual([
+			["a", 0, 2],
+			["m", 0, 2],
+			["a", 2, 2]
+		]);
+	});
+
+	it("refuses a clip that is gone", async () => {
+		await mount();
+
+		expect(actions.can("clip.duplicate", { clipId: "gone" })).toBe("No clip with id gone");
+	});
+});
