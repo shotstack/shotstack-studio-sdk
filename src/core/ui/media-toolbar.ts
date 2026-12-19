@@ -9,9 +9,9 @@ import {
 	type OpacityPoint,
 	upsertOpacityPoint
 } from "@core/animations/opacity-keyframes";
+import { lockReason } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import type { AudioAsset, Duck, ResolvedClip } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
@@ -101,14 +101,6 @@ export class MediaToolbar extends BaseToolbar {
 	constructor(edit: Edit, options: MediaToolbarOptions = {}) {
 		super(edit);
 		this.showMergeFields = options.mergeFields ?? false;
-	}
-
-	/** Get the edit as ShotstackEdit if it has merge field capabilities */
-	private getShotstackEdit(): ShotstackEdit | null {
-		if (this.edit && "mergeFields" in this.edit) {
-			return this.edit as ShotstackEdit;
-		}
-		return null;
 	}
 
 	// Current values
@@ -819,10 +811,9 @@ export class MediaToolbar extends BaseToolbar {
 
 		if (clip) {
 			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-			const shotstackEdit = this.getShotstackEdit();
 			const { volume } = clip.asset as { volume?: unknown };
 			const volumeKeyframed = Array.isArray(volume);
-			const volumeEnabled = !volumeKeyframed && !shotstackEdit?.getMergeFieldForProperty(clipId ?? "", "asset.volume");
+			const volumeEnabled = !volumeKeyframed && !(clipId && lockReason(this.edit, clipId, "asset.volume"));
 			if (this.volumeSlider) this.volumeSlider.disabled = !volumeEnabled;
 			if (this.volumeDisplayInput) this.volumeDisplayInput.disabled = !volumeEnabled;
 			if (this.volumeBtn) {
@@ -866,9 +857,8 @@ export class MediaToolbar extends BaseToolbar {
 		this.updateOpacityDisplay();
 		if (!clipId) return;
 
-		const shotstackEdit = this.getShotstackEdit();
-		const isBound = Boolean(shotstackEdit?.getMergeFieldForProperty(clipId, "opacity"));
-		if (Array.isArray(clip.opacity) || isBound) this.pendingOpacityTimes.delete(clipId);
+		const locked = lockReason(this.edit, clipId, "opacity");
+		if (Array.isArray(clip.opacity) || locked) this.pendingOpacityTimes.delete(clipId);
 		const points = this.getOpacityPoints(clip, clipId);
 		const editable = points !== null;
 		const visiblePoints = this.visibleOpacityPoints(points ?? [], clip);
@@ -878,13 +868,13 @@ export class MediaToolbar extends BaseToolbar {
 		const animated = Array.isArray(clip.opacity) || (points?.length ?? 0) > 0;
 		let disabledReason = "";
 		if (!editable) disabledReason = "This opacity animation can be previewed but not edited";
-		else if (isBound) disabledReason = "Remove the merge field before keyframing opacity";
+		else if (locked) disabledReason = locked;
 		else if (localTime === null) disabledReason = "Move the playhead over the clip to edit opacity keyframes";
 		else if (currentPoint && points?.length === 2 && points.some(point => point !== currentPoint && point.time > clip.length + TIME_EPSILON)) {
 			disabledReason = "Extend the clip before removing this keyframe";
 		}
 
-		this.opacitySlider?.setEnabled(!isBound && editable && (!animated || localTime !== null));
+		this.opacitySlider?.setEnabled(!locked && editable && (!animated || localTime !== null));
 
 		if (this.opacityKeyframeBtn) {
 			let state: keyof typeof KEYFRAME_BUTTON_STATES = "static";
@@ -962,8 +952,7 @@ export class MediaToolbar extends BaseToolbar {
 		if (!clip || !clipId) return;
 
 		const points = this.getOpacityPoints(clip, clipId);
-		const isBound = Boolean(this.getShotstackEdit()?.getMergeFieldForProperty(clipId, "opacity"));
-		if (points === null || isBound) {
+		if (points === null || lockReason(this.edit, clipId, "opacity")) {
 			this.syncOpacityState(clip);
 			return;
 		}
@@ -1002,7 +991,7 @@ export class MediaToolbar extends BaseToolbar {
 
 		const points = this.getOpacityPoints(clip, clipId);
 		const localTime = this.getOpacityTime(clip);
-		if (points === null || localTime === null || this.getShotstackEdit()?.getMergeFieldForProperty(clipId, "opacity")) {
+		if (points === null || localTime === null || lockReason(this.edit, clipId, "opacity")) {
 			this.syncOpacityState(clip);
 			return;
 		}
@@ -1068,7 +1057,7 @@ export class MediaToolbar extends BaseToolbar {
 
 		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 		if (!clipId) return;
-		if (this.getShotstackEdit()?.getMergeFieldForProperty(clipId, "asset.volume")) {
+		if (lockReason(this.edit, clipId, "asset.volume")) {
 			this.syncState();
 			return;
 		}

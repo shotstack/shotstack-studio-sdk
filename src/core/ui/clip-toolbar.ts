@@ -1,4 +1,5 @@
 import type { TimingUpdateParams } from "@core/commands/update-clip-timing-command";
+import { lockReason } from "@core/edit-actions";
 import { EditEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge/types";
 import { getNestedValue } from "@core/shared/utils";
@@ -229,11 +230,10 @@ export class ClipToolbar extends BaseToolbar {
 		this.startControl?.setFromClip(typeof startIntent === "number" ? toMs(sec(startIntent)) : startIntent);
 		this.lengthControl?.setFromClip(typeof lengthIntent === "number" ? toMs(sec(lengthIntent)) : lengthIntent);
 
-		// Update merge field bound state on timing controls and labels
-		if (clipId && shotstackEdit) {
-			this.startControl?.setMergeFieldBound(startFieldName);
-			this.lengthControl?.setMergeFieldBound(lengthFieldName);
+		this.startControl?.setLocked(clipId ? lockReason(this.edit, clipId, "start") : null);
+		this.lengthControl?.setLocked(clipId ? lockReason(this.edit, clipId, "length") : null);
 
+		if (clipId && shotstackEdit) {
 			// Sync MergeFieldLabel states (field list, compatibility, bound state)
 			const allFields = shotstackEdit.mergeFields.getAll();
 			this.syncMergeLabel(this.startMergeLabel, allFields, "start", clipId, startFieldName, shotstackEdit);
@@ -241,9 +241,6 @@ export class ClipToolbar extends BaseToolbar {
 			this.syncMergeLabel(this.scaleMergeLabel, allFields, "scale", clipId, scaleFieldName, shotstackEdit);
 			this.scaleMergeLabel?.setEnabled(!Array.isArray(resolvedClip?.scale), ARRAY_VALUE_DISABLED_REASON);
 		} else {
-			this.startControl?.setMergeFieldBound(null);
-			this.lengthControl?.setMergeFieldBound(null);
-
 			this.startMergeLabel?.setState(false);
 			this.lengthMergeLabel?.setState(false);
 			this.scaleMergeLabel?.setState(false);

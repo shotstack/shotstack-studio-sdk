@@ -28,6 +28,11 @@ export function moveLockReason(edit: Edit, clipId: string): string | undefined {
 	return edit.actions.can("clip.move", { clipId, x: 0, y: 0 });
 }
 
+/** @internal Why the clip's property can't be set, as a locked field shows it */
+export function lockReason(edit: Edit, clipId: string, path: string): string | null {
+	return edit.actions.can("clip.set", { clipId, path }) ?? null;
+}
+
 /** @internal Our actions, keys and gestures, under any a plugin adds. */
 export function addEditActions(edit: Edit): void {
 	const { actions } = edit;
@@ -72,6 +77,10 @@ export function addEditActions(edit: Edit): void {
 		}
 	});
 	add<{ clipId: string; path: string; value: unknown }>("clip.set", {
+		can: ({ clipId, path }) => {
+			const name = edit.getMergeFieldForProperty(clipId, path);
+			return name ? `Merge field: {{ ${name} }}` : undefined;
+		},
 		run: ({ clipId, path, value }) => edit.updateClipById(clipId, changeAt(edit, clipId, path, value))
 	});
 	add<{ x: number; y: number }>("clip.nudge", {

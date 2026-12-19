@@ -111,8 +111,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	private linked = false;
 	private tooltipTimeout: number | null = null;
 
-	// Merge field bound state
-	private mergeFieldName: string | null = null;
+	private lockReason: string | null = null;
 
 	constructor(type: TimingType) {
 		super({ className: "ss-timing-control", attributes: { "data-type": type } });
@@ -155,10 +154,10 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	}
 
 	protected setupEvents(): void {
-		// Mode cycling (click to cycle) — disabled when merge field bound
+		// Mode cycling (click to cycle) — disabled when locked
 		this.events.on(this.modeBtn, "click", e => {
 			e.preventDefault();
-			if (this.mergeFieldName) return;
+			if (this.lockReason) return;
 			this.cycleMode();
 		});
 
@@ -168,10 +167,10 @@ export class TimingControl extends UIComponent<TimingControlState> {
 
 		// Value input events
 		if (this.valueInput) {
-			// Scrub: pointerdown starts drag — disabled when merge field bound
+			// Scrub: pointerdown starts drag — disabled when locked
 			this.events.on(this.valueInput, "pointerdown", e => {
 				this.tapPending = false;
-				if (this.mergeFieldName) return;
+				if (this.lockReason) return;
 				// Only start drag if not already editing
 				if (this.valueInput?.readOnly && this.state.mode === "manual") {
 					this.startDrag(e);
@@ -190,9 +189,9 @@ export class TimingControl extends UIComponent<TimingControlState> {
 				this.enterEditMode();
 			});
 
-			// Double-click to enter edit mode — disabled when merge field bound
+			// Double-click to enter edit mode — disabled when locked
 			this.events.on(this.valueInput, "dblclick", () => {
-				if (this.mergeFieldName) return;
+				if (this.lockReason) return;
 				if (this.state.mode === "manual") {
 					this.enterEditMode();
 				}
@@ -351,7 +350,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 
 	private handleKeydown(e: KeyboardEvent): void {
 		if (!this.valueInput) return;
-		if (this.mergeFieldName) return;
+		if (this.lockReason) return;
 
 		// Handle edit mode keys
 		if (!this.valueInput.readOnly) {
@@ -495,7 +494,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	}
 
 	private syncSteppers(): void {
-		const locked = this.mergeFieldName !== null || this.state.mode !== "manual" || this.linked;
+		const locked = this.lockReason !== null || this.state.mode !== "manual" || this.linked;
 		const atFloor = this.type === "length" ? this.state.value - STEP_MS < MIN_LENGTH_MS : this.state.value <= 0;
 		if (this.decBtn) this.decBtn.disabled = locked || atFloor;
 		if (this.incBtn) this.incBtn.disabled = locked;
@@ -546,41 +545,12 @@ export class TimingControl extends UIComponent<TimingControlState> {
 		return { ...this.state };
 	}
 
-	/**
-	 * Set merge field bound state.
-	 * When bound, the micro-label turns teal, the value becomes non-interactive,
-	 * and the tooltip shows the bound field name. The MergeFieldLabel component
-	 * (mounted externally into the merge mount point) handles its own icon state.
-	 * Pass `null` to clear.
-	 */
-	setMergeFieldBound(fieldName: string | null): void {
-		this.mergeFieldName = fieldName;
-		const isBound = fieldName !== null;
+	/** Locks the value, with the reason its tooltip shows. `null` unlocks it. */
+	setLocked(reason: string | null): void {
+		this.lockReason = reason;
 		this.syncSteppers();
-
-		// Toggle data attribute for CSS styling
-		if (isBound) {
-			this.container?.setAttribute("data-merge-bound", "");
-		} else {
-			this.container?.removeAttribute("data-merge-bound");
-		}
-
-		// Update tooltip
-		if (this.tooltipEl) {
-			if (isBound) {
-				this.tooltipEl.textContent = `Merge field: {{ ${fieldName} }}`;
-			} else {
-				const mode = this.modes.find(m => m.id === this.state.mode) ?? this.modes[0];
-				this.tooltipEl.textContent = mode.tooltip;
-			}
-		}
-	}
-
-	/**
-	 * Whether this control is currently bound to a merge field.
-	 */
-	isMergeFieldBound(): boolean {
-		return this.mergeFieldName !== null;
+		this.container?.toggleAttribute("data-locked", reason !== null);
+		if (this.tooltipEl) this.tooltipEl.textContent = reason ?? (this.modes.find(m => m.id === this.state.mode) ?? this.modes[0]).tooltip;
 	}
 
 	/**

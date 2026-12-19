@@ -585,7 +585,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. `merge.bind` puts a field's placeholder on a clip's property, and refuses a field whose value the property can't take. Given `replace`, it adds the field with that value in the same step, and refuses a field the edit has. `merge.unbind` puts back the value the property shows, and drops the field once no clip uses it. Each is one undo step.
 
-Our fields with a property path ask `clip.set` with no `value`, so a wrapper that refuses a path locks those fields, with its reason as their title. They ask again as the selection or the edit changes.
+Our fields with a property path ask `clip.set` with no `value`, so a wrapper that refuses a path locks those fields, with its reason as their title. They ask again as the selection or the edit changes. `clip.set` refuses a property a merge field holds, so a bound field stays locked until `merge.unbind` takes its field off.
 
 ### Editor state
 

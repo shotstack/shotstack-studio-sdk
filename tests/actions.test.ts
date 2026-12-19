@@ -556,6 +556,17 @@ describe("actions", () => {
 			bound.dispose();
 		});
 
+		it("refuses to set a property a merge field holds", async () => {
+			const bound = await loadBound();
+			const id = bound.getClipId(0, 0)!;
+
+			expect([
+				bound.actions.can("clip.set", { clipId: id, path: "length", value: 3 }),
+				bound.actions.can("clip.set", { clipId: id, path: "start", value: 1 })
+			]).toEqual(["Merge field: {{ LENGTH }}", undefined]);
+			bound.dispose();
+		});
+
 		it("refuses to bind a field a property can't take, or unbind a property no field holds", async () => {
 			const bound = await loadBound();
 			const id = bound.getClipId(0, 0)!;

@@ -438,6 +438,22 @@ describe("TransformFields", () => {
 		expect(reasons).toEqual(["Merge field: {{ LEFT }}", "Merge field: {{ TOP }}", "", "Merge field: {{ SPIN }}"]);
 	});
 
+	it("disables a value a plugin refuses to set, with its reason", () => {
+		const { edit } = mount();
+		edit.actions.wrap<{ path: string }>("clip.set", action => ({
+			...action,
+			can: payload => (payload.path === "offset.x" ? "Held by the layout" : action.can?.(payload))
+		}));
+
+		fields.show("clip");
+
+		expect([text("X").disabled, field("X").querySelector(".ss-value-field__reason")?.textContent, text("Y").disabled]).toEqual([
+			true,
+			"Held by the layout",
+			false
+		]);
+	});
+
 	it("reads the new values on show, and re-enables fields that are no longer refused", () => {
 		const { edit, state } = mount({ bound: { scale: "SIZE" } });
 		expect(text("Scale").disabled).toBe(true);

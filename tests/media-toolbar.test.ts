@@ -46,6 +46,8 @@ jest.mock("@styles/inject", () => ({
 	injectShotstackStyles: jest.fn()
 }));
 
+import { Actions } from "@core/actions";
+import { addEditActions } from "@core/edit-actions";
 import { MediaToolbar } from "@core/ui/media-toolbar";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -99,36 +101,34 @@ function createMergeFieldMockEditSession() {
 		}
 	};
 
-	return {
-		mockEdit: {
-			actions: { can: () => undefined },
-			getClipId: jest.fn().mockReturnValue("clip-1"),
-			getResolvedClip: jest.fn(),
-			getResolvedClipById: jest.fn(),
-			getDocumentClip: jest.fn(),
-			updateClip: jest.fn(),
-			resolveClip: jest.fn(),
-			deleteClip: jest.fn(),
-			canDeleteClip: jest.fn(() => true),
-			playbackTime: 0,
-			isPlaying: false,
-			pause: jest.fn(),
-			getOutputFps: jest.fn(() => 30),
-			seek: jest.fn(),
-			events: { on: jest.fn(), off: jest.fn() },
-			getInternalEvents: jest.fn(() => internalEvents),
-			getMergeFieldForProperty: jest.fn((): string | null => null),
-			removeMergeField: jest.fn().mockResolvedValue(undefined),
-			isValueCompatibleWithClipProperty: jest.fn(() => true),
-			mergeFields: {
-				getAll: jest.fn(() => []),
-				get: jest.fn()
-			},
-			size: { width: 1920, height: 1080 }
+	const mockEdit = {
+		actions: new Actions(),
+		getClipId: jest.fn().mockReturnValue("clip-1"),
+		getResolvedClip: jest.fn(),
+		getResolvedClipById: jest.fn(),
+		getDocumentClip: jest.fn(),
+		updateClip: jest.fn(),
+		resolveClip: jest.fn(),
+		deleteClip: jest.fn(),
+		canDeleteClip: jest.fn(() => true),
+		playbackTime: 0,
+		isPlaying: false,
+		pause: jest.fn(),
+		getOutputFps: jest.fn(() => 30),
+		seek: jest.fn(),
+		events: { on: jest.fn(), off: jest.fn() },
+		getInternalEvents: jest.fn(() => internalEvents),
+		getMergeFieldForProperty: jest.fn((): string | null => null),
+		removeMergeField: jest.fn().mockResolvedValue(undefined),
+		isValueCompatibleWithClipProperty: jest.fn(() => true),
+		mergeFields: {
+			getAll: jest.fn(() => []),
+			get: jest.fn()
 		},
-		internalEvents,
-		unsubFns
+		size: { width: 1920, height: 1080 }
 	};
+	addEditActions(mockEdit as never);
+	return { mockEdit, internalEvents, unsubFns };
 }
 
 function createImageClip(overrides: Partial<ResolvedClip> = {}): ResolvedClip {
@@ -695,6 +695,19 @@ describe("MediaToolbar", () => {
 			expect(mockEdit.updateClip).not.toHaveBeenCalled();
 			expect(mockEdit.transaction.update).not.toHaveBeenCalled();
 			expect(volume).toHaveLength(1);
+			toolbar.dispose();
+		});
+
+		it("locks a volume that clip.set refuses", () => {
+			const mockEdit = createMockEditSession();
+			mockEdit.actions.can = ((name: string, payload: { path?: string }) =>
+				name === "clip.set" && payload.path === "asset.volume" ? "Merge field: {{ VOLUME }}" : undefined) as () => undefined;
+			mockEdit.getResolvedClip.mockReturnValue(createVideoClip());
+
+			const { toolbar, parent } = mountToolbar(mockEdit);
+			toolbar.show(0, 0);
+
+			expect(parent.querySelector<HTMLInputElement>("[data-volume-slider]")?.disabled).toBe(true);
 			toolbar.dispose();
 		});
 

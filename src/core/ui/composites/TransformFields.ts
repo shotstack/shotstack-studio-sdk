@@ -1,4 +1,4 @@
-import { moveLockReason } from "@core/edit-actions";
+import { lockReason, moveLockReason } from "@core/edit-actions";
 import type { Edit, Transaction } from "@core/edit-session";
 import type { Clip, ResolvedClip } from "@schemas";
 
@@ -9,7 +9,7 @@ const OFFSET_LIMIT = 10;
 
 interface Row {
 	field: ValueField;
-	/** Merge-field binding path of the property this row edits. */
+	/** The property this row edits */
 	path: string;
 	keyframed: (clip: ResolvedClip) => string | null;
 	read: (clip: ResolvedClip, size: Edit["size"]) => number;
@@ -108,7 +108,7 @@ export class TransformFields {
 		if (!clip) return;
 		this.rows.forEach(row => {
 			row.field.setValue(row.read(clip, this.edit.size));
-			row.field.setDisabled(row.keyframed(clip) ?? this.mergeReason(row.path));
+			row.field.setDisabled(row.keyframed(clip) ?? lockReason(this.edit, clipId, row.path));
 		});
 	}
 
@@ -145,12 +145,6 @@ export class TransformFields {
 			write
 		};
 		return row;
-	}
-
-	private mergeReason(path: string): string | null {
-		// Only the edit that shows merge fields locks a bound value
-		const name = this.clipId && "mergeFields" in this.edit ? this.edit.getMergeFieldForProperty(this.clipId, path) : null;
-		return name ? `Merge field: {{ ${name} }}` : null;
 	}
 
 	private begin(row: Row): Session | null {
