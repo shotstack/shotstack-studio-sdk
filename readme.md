@@ -563,6 +563,8 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.copy`, `clip.paste` | | Mod+C, Mod+V |
 | `merge.set` | `{ find, replace }` | |
 | `merge.remove` | `{ find }` | |
+| `merge.bind` | `{ clipId, path, find }` | |
+| `merge.unbind` | `{ clipId, path }` | |
 | `edit.undo`, `edit.redo` | | Mod+Z, Mod+Shift+Z |
 | `selection.set` | `{ clipIds }` | |
 | `clip.open` | `{ clipId }` | double tap |
@@ -570,7 +572,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
-`merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. Each is one undo step.
+`merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. `merge.bind` puts a field's placeholder on a clip's property, and refuses a field whose value the property can't take. `merge.unbind` puts back the value the property shows, and drops the field once no clip uses it. Each is one undo step.
 
 Our fields with a property path ask `clip.set` with no `value`, so a wrapper that refuses a path locks those fields, with its reason as their title. They ask again as the selection or the edit changes.
 
