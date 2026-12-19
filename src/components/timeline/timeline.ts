@@ -66,7 +66,7 @@ export class Timeline {
 
 	// Custom renderers
 	private clipRenderers = new Map<string, ClipRenderer>();
-	private stopRenderers: (() => void) | null = null;
+	private stopRegistries: (() => void)[] = [];
 
 	// Media thumbnail generation (video and image)
 	private thumbnailGenerator: ThumbnailGenerator;
@@ -304,10 +304,11 @@ export class Timeline {
 
 	private setupEventListeners(): void {
 		// Each clip redraws, so one a plugin took over goes back to ours
-		this.stopRenderers = this.edit.clipRenderers.on(() => {
+		const redrawClips = () => {
 			this.stateManager.invalidateCache();
 			this.requestRender();
-		});
+		};
+		this.stopRegistries = [this.edit.clipRenderers.on(redrawClips), this.edit.clipDecorations.on(redrawClips)];
 
 		// Listen for timeline data changes (single render when idle)
 		this.edit.events.on(EditEvent.TimelineUpdated, this.handleTimelineUpdated);
@@ -357,7 +358,7 @@ export class Timeline {
 	}
 
 	private removeEventListeners(): void {
-		this.stopRenderers?.();
+		this.stopRegistries.forEach(stop => stop());
 		this.edit.events.off(EditEvent.ClipUpdated, this.noteUpdate);
 		this.edit.events.off(EditEvent.ClipAdded, this.noteClip);
 		this.edit.events.off(EditEvent.ClipRestored, this.noteClip);
@@ -705,6 +706,7 @@ export class Timeline {
 				this.requestRender();
 			},
 			getClipRenderer: type => this.edit.clipRenderers.items().findLast(renderer => renderer.type === type) ?? this.clipRenderers.get(type),
+			getClipDecorations: () => this.edit.clipDecorations.items(),
 			getClipError: (trackIndex, clipIndex) => this.edit.getClipError(trackIndex, clipIndex),
 			getClipGenerationState: clipId => this.edit.getClipGenerationState(clipId),
 			getClipCaptureProgress: clipId => this.edit.getClipCaptureProgress(clipId),

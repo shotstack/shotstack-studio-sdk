@@ -87,7 +87,14 @@ import type { GenerationSettingsHandler } from "./generation/generation-settings
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
-import { type PluginCanvasOverlay, type PluginCanvasTool, type PluginClipRenderer, PluginHost, type StudioPlugin } from "./plugins";
+import {
+	type PluginCanvasOverlay,
+	type PluginCanvasTool,
+	type PluginClipDecoration,
+	type PluginClipRenderer,
+	PluginHost,
+	type StudioPlugin
+} from "./plugins";
 import { Registry } from "./registry";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
 import {
@@ -199,6 +206,8 @@ export class Edit {
 	public readonly canvasTools = new Registry<Required<PluginCanvasTool>>();
 	/** @internal */
 	public readonly clipRenderers = new Registry<Required<PluginClipRenderer> & { type: string }>();
+	/** @internal */
+	public readonly clipDecorations = new Registry<Required<PluginClipDecoration>>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;
