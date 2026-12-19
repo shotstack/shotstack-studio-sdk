@@ -1097,6 +1097,51 @@
 	pointer-events: none;
 }
 
+/* An opacity keyframe: the toolbar's keyframe diamond in the clip's ink. It sits over the resize handles, so a keyframe at either end stays in reach. */
+.ss-clip-keyframe {
+	position: absolute;
+	bottom: 0;
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	translate: -50% 0;
+	background: none;
+	border: none;
+	border-radius: 3px;
+	color: var(--clip-fg, #333);
+	cursor: grab;
+	pointer-events: auto;
+	z-index: 3;
+}
+
+.ss-clip-keyframe::before {
+	content: "";
+	position: absolute;
+	inset: 4px;
+	background: currentColor;
+	rotate: 45deg;
+}
+
+.ss-clip-keyframe:active {
+	cursor: grabbing;
+}
+
+.ss-clip-keyframe:focus-visible {
+	outline: 2px solid #3b82f6;
+	outline-offset: 1px;
+}
+
+.ss-clip.ss-clip--thumbnails .ss-clip-keyframe {
+	color: #ffffff;
+	filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+
+@media (hover: hover) {
+	.ss-clip-keyframe:hover {
+		background: rgba(0, 0, 0, 0.12);
+	}
+}
+
 /* ═══════════════════════════════════════════════════════════════
    ERROR STATE - Clean Industrial
    Single badge indicator. Muted content. Subtle atmosphere.

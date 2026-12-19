@@ -144,6 +144,7 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 	return {
 		areas: new Areas(),
 		editorState: new EditorStateStore(),
+		plugins: { has: () => true },
 		getInternalEvents: jest.fn(() => events),
 		getPlayerClip: jest.fn((): MockPlayer | null => null),
 		getClip: jest.fn(() => null),
