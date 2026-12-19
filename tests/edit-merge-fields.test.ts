@@ -2,7 +2,7 @@
  * Edit Class Merge Field Tests
  *
  * Tests the merge field system: applyMergeField, removeMergeField, getMergeFieldForProperty,
- * updateMergeFieldValueLive, deleteMergeFieldGlobally.
+ * updateMergeFieldValueLive and the merge.remove action.
  *
  * Merge fields enable dynamic content substitution using {{ FIELD_NAME }} templates.
  * The system uses dual storage: originalEdit stores templates, clipConfiguration stores resolved values.
@@ -840,7 +840,7 @@ describe("Edit Merge Fields", () => {
 		});
 	});
 
-	describe("deleteMergeFieldGlobally()", () => {
+	describe("merge.remove", () => {
 		it("removes field from registry", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
@@ -849,7 +849,7 @@ describe("Edit Merge Fields", () => {
 			await edit.applyMergeField(clipId, "asset.src", "DELETE_ME", "https://example.com/value.jpg");
 			expect(edit.mergeFields.get("DELETE_ME")).toBeDefined();
 
-			await edit.deleteMergeFieldGlobally("DELETE_ME");
+			await edit.actions.run("merge.remove", { find: "DELETE_ME" });
 			expect(edit.mergeFields.get("DELETE_ME")).toBeUndefined();
 		});
 
@@ -860,7 +860,7 @@ describe("Edit Merge Fields", () => {
 			await edit.applyMergeField(clipId, "asset.src", "DELETE_EVENT_CONTRACT", "https://example.com/value.jpg");
 			emitSpy.mockClear();
 
-			await edit.deleteMergeFieldGlobally("DELETE_EVENT_CONTRACT");
+			await edit.actions.run("merge.remove", { find: "DELETE_EVENT_CONTRACT" });
 
 			expect(emitSpy).not.toHaveBeenCalledWith("mergefield:removed", expect.anything());
 			expect(emitSpy).toHaveBeenCalledWith(
@@ -875,7 +875,7 @@ describe("Edit Merge Fields", () => {
 			edit.mergeFields.register({ name: "REGISTRY_ONLY", defaultValue: "value" });
 			emitSpy.mockClear();
 
-			await edit.deleteMergeFieldGlobally("REGISTRY_ONLY");
+			await edit.actions.run("merge.remove", { find: "REGISTRY_ONLY" });
 
 			const changedCalls = emitSpy.mock.calls.filter(([eventName]) => eventName === "mergefield:changed");
 			expect(changedCalls).toHaveLength(1);
@@ -889,7 +889,7 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 			await edit.applyMergeField(clipId, "asset.src", "RESTORE_TEST", "https://example.com/merged.jpg");
 
-			await edit.deleteMergeFieldGlobally("RESTORE_TEST");
+			await edit.actions.run("merge.remove", { find: "RESTORE_TEST" });
 
 			// The clip should have the default value restored
 			const player = edit.getPlayerClip(0, 0);
@@ -914,7 +914,7 @@ describe("Edit Merge Fields", () => {
 			await edit.applyMergeField(clipId1, "asset.src", "SHARED", "https://example.com/shared.jpg");
 
 			// Delete globally
-			await edit.deleteMergeFieldGlobally("SHARED");
+			await edit.actions.run("merge.remove", { find: "SHARED" });
 
 			// Both should have merge field removed
 			expect(edit.getMergeFieldForProperty(clipId0, "asset.src")).toBeNull();
@@ -923,7 +923,7 @@ describe("Edit Merge Fields", () => {
 
 		it("removes binding after updateMergeFieldValueLive (regression)", async () => {
 			// Bug: After updateMergeFieldValueLive wrote resolved values into the document clip,
-			// deleteMergeFieldGlobally still needs to find and remove the binding from each clip.
+			// merge.remove still needs to find and remove the binding from each clip.
 			await edit.loadEdit({
 				timeline: {
 					tracks: [
@@ -945,7 +945,7 @@ describe("Edit Merge Fields", () => {
 			edit.updateMergeFieldValueLive("START", "5");
 
 			// Delete globally — should still find and remove the binding
-			await edit.deleteMergeFieldGlobally("START");
+			await edit.actions.run("merge.remove", { find: "START" });
 
 			// Field should be gone from both registry and clip binding
 			expect(edit.mergeFields.get("START")).toBeUndefined();
@@ -963,7 +963,7 @@ describe("Edit Merge Fields", () => {
 
 			const { commandIndex: beforeIndex } = getEditState(edit);
 
-			await edit.deleteMergeFieldGlobally("NONEXISTENT");
+			await edit.actions.run("merge.remove", { find: "NONEXISTENT" });
 
 			const { commandIndex: afterIndex } = getEditState(edit);
 			// No commands added for non-existent field
@@ -1995,7 +1995,7 @@ describe("Edit Merge Fields", () => {
 			expect(edit.getMergeFieldForProperty(clipId, "opacity")).toBe("FADE_LEVEL");
 		});
 
-		it("deleting one field globally does not remove another field on the same clip", async () => {
+		it("removing one field does not remove another field on the same clip", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
 
@@ -2006,7 +2006,7 @@ describe("Edit Merge Fields", () => {
 			await edit.applyMergeField(clipId, "opacity", "FADE_LEVEL", "0.8");
 
 			// Delete only IMAGE_URL globally
-			await edit.deleteMergeFieldGlobally("IMAGE_URL");
+			await edit.actions.run("merge.remove", { find: "IMAGE_URL" });
 
 			// IMAGE_URL should be gone
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBeNull();
@@ -2156,7 +2156,7 @@ describe("Edit Merge Fields", () => {
 			expect(edit.isValueCompatibleWithClipProperty(clipId, "asset.border.width", "5")).toBe(true);
 		});
 
-		it("deleteMergeFieldGlobally removes deep-path merge field from all clips", async () => {
+		it("merge.remove removes deep-path merge field from all clips", async () => {
 			await edit.loadEdit({
 				timeline: {
 					tracks: [
@@ -2193,7 +2193,7 @@ describe("Edit Merge Fields", () => {
 			expect(edit.getMergeFieldForProperty(clipId1, "asset.shadow.offsetX")).toBe("SHADOW_X");
 			expect(edit.getMergeFieldForProperty(clipId2, "asset.shadow.offsetX")).toBe("SHADOW_X");
 
-			await edit.deleteMergeFieldGlobally("SHADOW_X");
+			await edit.actions.run("merge.remove", { find: "SHADOW_X" });
 
 			// Both clips should be unbound
 			expect(edit.getMergeFieldForProperty(clipId1, "asset.shadow.offsetX")).toBeNull();

@@ -175,12 +175,10 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		hasAssetGenerator: jest.fn(() => false),
 		mergeFields: {
 			getAll: jest.fn(() => []),
-			register: jest.fn(),
-			deleteMergeFieldGlobally: jest.fn()
+			register: jest.fn()
 		},
 		events,
 		playbackTime: 0,
-		isSrcMergeField: jest.fn(() => false),
 		updateMergeFieldValueLive: jest.fn(),
 		setOutputSize: jest.fn(),
 		setOutputFps: jest.fn(),
@@ -656,20 +654,6 @@ describe("CanvasToolbar", () => {
 
 			simulateClick(btn);
 			expect(popup?.classList.contains("visible")).toBe(true);
-		});
-
-		it("clicking variables button toggles popup", () => {
-			toolbar.mount(container);
-
-			const btn = container.querySelector('[data-action="variables"]');
-			const popup = container.querySelector('[data-popup="variables"]');
-
-			if (btn && popup) {
-				expect(popup.classList.contains("visible")).toBe(false);
-
-				simulateClick(btn);
-				expect(popup.classList.contains("visible")).toBe(true);
-			}
 		});
 	});
 
@@ -1925,12 +1909,10 @@ describe("RichTextToolbar MergeFieldChanged", () => {
 			mergeFields: {
 				getAll: jest.fn(() => []),
 				register: jest.fn(),
-				get: jest.fn(),
-				deleteMergeFieldGlobally: jest.fn()
+				get: jest.fn()
 			},
 			events,
 			playbackTime: 0,
-			isSrcMergeField: jest.fn(() => false),
 			updateMergeFieldValueLive: jest.fn(),
 			setOutputSize: jest.fn(),
 			setOutputFps: jest.fn(),

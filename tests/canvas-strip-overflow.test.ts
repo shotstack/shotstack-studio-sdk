@@ -26,6 +26,8 @@ const HOSTS = [
 	{ id: "title", icon: "<svg></svg>", tooltip: "Add title" },
 	{ id: "logo", icon: "<svg></svg>", tooltip: "Add logo" }
 ];
+// The section the merge-fields plugin adds
+const MERGE_FIELDS = { id: "merge-fields:variables", label: "Merge Fields", icon: "<svg></svg>", view: { mount: () => {}, dispose: () => {} } };
 
 // A control is 44 px plus its 2 px gap, a divider 1 px plus 12 px of margin and its gap. n parts have n - 1 gaps, so the 10 px of padding and border is 8 here.
 const ITEM = 46;
@@ -65,7 +67,8 @@ describe("canvas strip overflow", () => {
 		return labels;
 	};
 	const zoomShown = () => [...toolbar().querySelectorAll(".ss-canvas-zoom button")].filter(shown).map(button => button.getAttribute("aria-label"));
-	const toolsShown = () => ["resolution", "background", "fps", "variables"].filter(action => shown(trigger(action)));
+	const tool = (name: string) => (name === "variables" ? toolbar().querySelector(`[data-section="${MERGE_FIELDS.id}"]`) : trigger(name));
+	const toolsShown = () => ["resolution", "background", "fps", "variables"].filter(name => shown(tool(name)));
 
 	/** Dividers with no control on a side, or beside another divider */
 	const orphans = (): number => {
@@ -96,7 +99,7 @@ describe("canvas strip overflow", () => {
 		return (vertical ? { width: 54, height: size } : { width: size, height: 54 }) as DOMRect;
 	}
 
-	function start(options: { width?: number; stage?: number; landscape?: boolean; mergeFields?: boolean; hosts?: boolean }): void {
+	function start(options: { width?: number; stage?: number; landscape?: boolean; hosts?: boolean }): void {
 		coarse = true;
 		landscape = options.landscape ?? false;
 		rootWidth = options.width ?? 390;
@@ -114,11 +117,13 @@ describe("canvas strip overflow", () => {
 			overlayContainer: {}
 		};
 		const events = new EventEmitter<never>();
+		const areas = new Areas();
+		areas.change("merge-fields", "canvas.settings", { kind: "add", item: MERGE_FIELDS });
 		const edit = {
 			events,
 			editorState: new EditorStateStore(),
 			getInternalEvents: () => events,
-			areas: new Areas(),
+			areas,
 			size: { width: 1920, height: 1080 },
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
@@ -134,10 +139,9 @@ describe("canvas strip overflow", () => {
 			getDocument: () => ({ getFonts: () => [], getClipBinding: () => null }),
 			getFontMetadata: () => new Map(),
 			getMergeFieldForProperty: () => null,
-			hasAssetGenerator: () => false,
-			mergeFields: { getAll: () => [] }
+			hasAssetGenerator: () => false
 		};
-		ui = UIController.create(edit as never, canvas as never, { selectionHandles: false, mergeFields: options.mergeFields ?? true });
+		ui = UIController.create(edit as never, canvas as never, { selectionHandles: false });
 		if (options.hosts ?? true) HOSTS.forEach(button => ui.registerButton(button));
 	}
 
@@ -418,8 +422,9 @@ describe("canvas strip overflow", () => {
 					getOutputFps: () => 25,
 					getTimelineBackground: () => "#000000"
 				};
-				const bar = new CanvasToolbar(edit as never, { mergeFields: true });
+				const bar = new CanvasToolbar(edit as never);
 				bar.mount(root);
+				bar.setSections([MERGE_FIELDS]);
 				bar.setLayout(layout);
 				bar.setHostButtons([{ name: "title", label: "Add title" }], jest.fn());
 

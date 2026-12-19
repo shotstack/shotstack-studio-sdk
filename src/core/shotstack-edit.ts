@@ -1,6 +1,4 @@
-import type { CommandResult } from "./commands/types";
 import { Edit } from "./edit-session";
-import { EditEvent } from "./events/edit-events";
 import { parseFontFamily } from "./fonts/font-config";
 import type { MergeFieldService } from "./merge";
 import type { Clip, RichTextAsset, TextAsset } from "./schemas";
@@ -92,57 +90,6 @@ export class ShotstackEdit extends Edit {
 	 */
 	public get mergeFields(): MergeFieldService {
 		return this.mergeFieldService;
-	}
-
-	/** Sets a merge field's value, adding the field when it's missing. It lands at once, and undo leaves it alone. */
-	public setMergeFieldValue(fieldName: string, value: string): CommandResult {
-		return this.writeMergeValue(fieldName, value);
-	}
-
-	/**
-	 * Check if a merge field is used for asset.src in any clip.
-	 * Used by UI to determine if URL validation should be applied.
-	 */
-	public isSrcMergeField(fieldName: string): boolean {
-		for (const [clipId, player] of this.getPlayerMap()) {
-			if (player.clipId) {
-				const templateClip = this.getTemplateClipById(clipId);
-				if (templateClip) {
-					const assetType = (templateClip.asset as { type?: string })?.type;
-					const isUrlBasedAsset = assetType === "image" || assetType === "video" || assetType === "audio";
-					if (isUrlBasedAsset) {
-						const usageInfo = this.getMergeFieldUsage(templateClip, fieldName);
-						if (usageInfo.used && usageInfo.isSrcField) {
-							return true;
-						}
-					}
-				}
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * Remove a merge field globally from all clips and the registry.
-	 */
-	public async deleteMergeFieldGlobally(fieldName: string): Promise<void> {
-		const field = this.mergeFieldService.get(fieldName);
-		if (!field) return;
-
-		const template = this.mergeFieldService.createTemplate(fieldName);
-		const restoreValue = field.defaultValue;
-
-		// Find and restore all clips using this merge field
-		for (const [clipId] of this.getPlayerMap()) {
-			const templateClip = this.getTemplateClipById(clipId);
-			if (templateClip) {
-				await this.restoreMergeFieldInClip(clipId, templateClip, template, restoreValue); // eslint-disable-line no-await-in-loop
-			}
-		}
-
-		// Taking the field off a property removes it from the edit, so it may be gone already
-		if (this.mergeFieldService.get(fieldName)) this.writeMergeValue(fieldName, null);
-		else this.getInternalEvents().emit(EditEvent.MergeFieldChanged, { fields: this.mergeFieldService.getAll() });
 	}
 
 	// ─── Text Conversion API ───────────────────────────────────────────────────
@@ -299,58 +246,5 @@ export class ShotstackEdit extends Edit {
 		}
 
 		return newClip;
-	}
-
-	// ─── Private Helpers ───────────────────────────────────────────────────────
-
-	/** Helper: Check if and how a clip uses a specific merge field */
-	private getMergeFieldUsage(clip: unknown, fieldName: string, path: string = ""): { used: boolean; isSrcField: boolean } {
-		if (!clip || typeof clip !== "object") return { used: false, isSrcField: false };
-
-		for (const [key, value] of Object.entries(clip as Record<string, unknown>)) {
-			const currentPath = path ? `${path}.${key}` : key;
-
-			if (typeof value === "string") {
-				const extractedField = this.mergeFieldService.extractFieldName(value);
-				if (extractedField === fieldName) {
-					// Check if this is an asset.src property
-					const isSrcField = currentPath === "asset.src" || currentPath.endsWith(".src");
-					return { used: true, isSrcField };
-				}
-			} else if (typeof value === "object" && value !== null) {
-				const nested = this.getMergeFieldUsage(value, fieldName, currentPath);
-				if (nested.used) return nested;
-			}
-		}
-		return { used: false, isSrcField: false };
-	}
-
-	/**
-	 * Helper: Find and restore merge field occurrences in a clip
-	 */
-	private async restoreMergeFieldInClip(
-		clipId: string,
-		templateClip: unknown,
-		template: string,
-		restoreValue: string,
-		path: string = ""
-	): Promise<void> {
-		if (!templateClip || typeof templateClip !== "object") return;
-
-		for (const key of Object.keys(templateClip as Record<string, unknown>)) {
-			const value = (templateClip as Record<string, unknown>)[key];
-			const propertyPath = path ? `${path}.${key}` : key;
-
-			if (typeof value === "string") {
-				const extractedField = this.mergeFieldService.extractFieldName(value);
-				const templateFieldName = this.mergeFieldService.extractFieldName(template);
-				if (extractedField && templateFieldName && extractedField === templateFieldName) {
-					const substitutedValue = value.replace(new RegExp(`\\{\\{\\s*${extractedField}\\s*\\}\\}`, "gi"), restoreValue);
-					await this.removeMergeField(clipId, propertyPath, substitutedValue); // eslint-disable-line no-await-in-loop
-				}
-			} else if (typeof value === "object" && value !== null) {
-				await this.restoreMergeFieldInClip(clipId, value, template, restoreValue, propertyPath); // eslint-disable-line no-await-in-loop
-			}
-		}
 	}
 }

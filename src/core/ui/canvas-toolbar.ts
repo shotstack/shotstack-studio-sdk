@@ -1,9 +1,6 @@
 import type { ToolItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
-import type { MergeField } from "@core/merge";
-import { validateAssetUrl } from "@core/shared/utils";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import { injectShotstackStyles } from "@styles/inject";
 import { MoreMenu, type MoreMenuItem, type MoreMenuPlacement } from "@timeline/components/action-bar/more-menu";
 
@@ -11,7 +8,6 @@ import { iconButton } from "./base-toolbar";
 import { makeToolbarDraggable, type ToolbarDragHandle, type ToolbarDragState } from "./toolbar-drag";
 
 interface CanvasToolbarOptions {
-	mergeFields?: boolean;
 	/** Maximum total pixels allowed for custom resolution input. Omit for unlimited. */
 	maxPixels?: number;
 }
@@ -77,7 +73,6 @@ export const EDIT_SETTINGS_EVENTS = [
 const ICONS = {
 	monitor: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>`,
 	check: `<svg class="checkmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
-	variables: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5H9a2 2 0 0 0-2 2v2c0 1-.6 3-3 3 1 0 3 .6 3 3v2a2 2 0 0 0 2 2h.5m5-14h.5a2 2 0 0 1 2 2v2c0 1 .6 3 3 3-1 0-3 .6-3 3v2a2 2 0 0 1-2 2h-.5"/></svg>`,
 	settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>`,
 	more: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`
 };
@@ -101,7 +96,7 @@ interface Section {
 	dropdown: HTMLElement;
 	btn: HTMLButtonElement;
 	popup: HTMLElement;
-	view?: ToolItem["view"];
+	view: ToolItem["view"];
 }
 
 export class CanvasToolbar {
@@ -118,19 +113,11 @@ export class CanvasToolbar {
 	private resolutionPopup: HTMLDivElement | null = null;
 	private backgroundPopup: HTMLDivElement | null = null;
 	private fpsPopup: HTMLDivElement | null = null;
-	private variablesPopup: HTMLDivElement | null = null;
 
 	// Button elements
 	private resolutionBtn: HTMLButtonElement | null = null;
 	private backgroundBtn: HTMLButtonElement | null = null;
 	private fpsBtn: HTMLButtonElement | null = null;
-	private variablesBtn: HTMLButtonElement | null = null;
-
-	// Variables elements
-	private variablesList: HTMLDivElement | null = null;
-	private variablesEmpty: HTMLDivElement | null = null;
-	private variablesAddForm: HTMLDivElement | null = null;
-	private variablesAddInput: HTMLInputElement | null = null;
 
 	// Label elements
 	private resolutionLabel: HTMLSpanElement | null = null;
@@ -166,15 +153,11 @@ export class CanvasToolbar {
 	private settingsHidden = false;
 	private sections: Section[] = [];
 
-	// Feature flags
-	private showMergeFields: boolean;
-
 	// Constraint configuration
 	private maxPixels?: number;
 
 	constructor(edit?: Edit, options: CanvasToolbarOptions = {}) {
 		this.edit = edit ?? null;
-		this.showMergeFields = options.mergeFields ?? false;
 		this.maxPixels = options.maxPixels;
 		injectShotstackStyles();
 	}
@@ -183,16 +166,6 @@ export class CanvasToolbar {
 	private isOverLimit(width: number, height: number): boolean {
 		if (!this.maxPixels) return false;
 		return width * height > this.maxPixels;
-	}
-
-	/** Get the edit as ShotstackEdit if it has merge field capabilities */
-	private getShotstackEdit(): ShotstackEdit | null {
-		// Use duck typing instead of instanceof to avoid module resolution issues
-		// when the SDK is consumed as an npm package
-		if (this.edit && "mergeFields" in this.edit) {
-			return this.edit as ShotstackEdit;
-		}
-		return null;
 	}
 
 	/** @internal */
@@ -400,7 +373,8 @@ export class CanvasToolbar {
 	}
 
 	mount(parent: HTMLElement, options?: { onDragReset?: () => void }): void {
-		this.sections.forEach(({ view }) => view?.dispose());
+		this.sections.forEach(({ view }) => view.dispose());
+		this.sections = [];
 		this.container?.remove();
 		this.settingsMenu?.close();
 		this.moreMenu?.close();
@@ -481,43 +455,6 @@ export class CanvasToolbar {
 					).join("")}
 				</div>
 			</div>
-
-			${
-				this.showMergeFields
-					? `
-			<div class="ss-canvas-toolbar-divider"></div>
-
-			<!-- Variables -->
-			<div class="ss-canvas-toolbar-dropdown">
-				<button class="ss-canvas-toolbar-btn" data-action="variables" data-tooltip="Merge Fields">
-					${ICONS.variables}
-				</button>
-				<div class="ss-canvas-toolbar-popup ss-canvas-toolbar-popup--variables" data-popup="variables">
-					<div class="ss-canvas-toolbar-popup-header ss-variables-header">
-						<span>Merge Fields</span>
-						<button class="ss-variables-add-btn" data-action="add-variable" type="button" aria-label="Add merge field">+</button>
-					</div>
-					<div class="ss-variables-add-form" data-variables-add-form hidden>
-						<input
-							class="ss-variable-value ss-variables-add-input"
-							type="text"
-							data-variables-add-input
-							placeholder="Variable name"
-							autocomplete="off"
-							spellcheck="false"
-						/>
-						<div class="ss-variables-add-actions">
-							<button type="button" class="ss-variables-add-confirm" data-action="confirm-add-variable">Add</button>
-							<button type="button" class="ss-variables-add-cancel" data-action="cancel-add-variable">Cancel</button>
-						</div>
-					</div>
-					<div class="ss-variables-list" data-variables-list></div>
-					<div class="ss-variables-empty" data-variables-empty>No merge fields defined</div>
-				</div>
-			</div>
-			`
-					: ""
-			}
 		`;
 
 		parent.appendChild(this.container);
@@ -526,23 +463,10 @@ export class CanvasToolbar {
 		this.resolutionBtn = this.container.querySelector('[data-action="resolution"]');
 		this.backgroundBtn = this.container.querySelector('[data-action="background"]');
 		this.fpsBtn = this.container.querySelector('[data-action="fps"]');
-		this.variablesBtn = this.container.querySelector('[data-action="variables"]');
 
 		this.resolutionPopup = this.container.querySelector('[data-popup="resolution"]');
 		this.backgroundPopup = this.container.querySelector('[data-popup="background"]');
 		this.fpsPopup = this.container.querySelector('[data-popup="fps"]');
-		this.variablesPopup = this.container.querySelector('[data-popup="variables"]');
-
-		this.variablesList = this.container.querySelector("[data-variables-list]");
-		this.variablesEmpty = this.container.querySelector("[data-variables-empty]");
-		this.variablesAddForm = this.container.querySelector("[data-variables-add-form]");
-		this.variablesAddInput = this.container.querySelector("[data-variables-add-input]");
-		const dropdown = this.variablesBtn?.parentElement;
-		const rule = dropdown?.previousElementSibling;
-		this.sections =
-			this.variablesBtn && this.variablesPopup && dropdown && rule instanceof HTMLElement
-				? [{ id: "variables", label: "Merge Fields", rule, dropdown, btn: this.variablesBtn, popup: this.variablesPopup }]
-				: [];
 
 		this.resolutionLabel = this.container.querySelector("[data-resolution-label]");
 		this.fpsLabel = this.container.querySelector("[data-fps-label]");
@@ -594,37 +518,6 @@ export class CanvasToolbar {
 			e.stopPropagation();
 			this.togglePopup("fps");
 		});
-		this.variablesBtn?.addEventListener("click", e => {
-			e.stopPropagation();
-			this.togglePopup("variables");
-			this.renderVariablesList();
-		});
-
-		// Variables - Add button
-		this.variablesPopup?.querySelector('[data-action="add-variable"]')?.addEventListener("click", e => {
-			e.stopPropagation();
-			this.showAddVariableForm();
-		});
-		this.variablesPopup?.querySelector('[data-action="confirm-add-variable"]')?.addEventListener("click", e => {
-			e.stopPropagation();
-			this.commitAddVariable();
-		});
-		this.variablesPopup?.querySelector('[data-action="cancel-add-variable"]')?.addEventListener("click", e => {
-			e.stopPropagation();
-			this.cancelAddVariable();
-		});
-		this.variablesAddInput?.addEventListener("keydown", e => {
-			e.stopPropagation();
-			if (e.isComposing) return;
-			if (e.key === "Enter") {
-				e.preventDefault();
-				this.commitAddVariable();
-			} else if (e.key === "Escape") {
-				e.preventDefault();
-				this.cancelAddVariable();
-			}
-		});
-		this.variablesAddInput?.addEventListener("click", e => e.stopPropagation());
 
 		// Resolution preset clicks
 		this.resolutionPopup?.querySelectorAll("[data-width]").forEach(item => {
@@ -697,7 +590,7 @@ export class CanvasToolbar {
 			target.btn?.classList.add("active");
 			this.fitPopup(target.popup);
 			const selected = this.edit?.getSelectedClipInfo();
-			section?.view?.show?.(selected?.trackIndex ?? -1, selected?.clipIndex ?? -1);
+			section?.view.show?.(selected?.trackIndex ?? -1, selected?.clipIndex ?? -1);
 
 			// Sync custom inputs when opening resolution popup
 			if (popup === "resolution") {
@@ -726,24 +619,23 @@ export class CanvasToolbar {
 		this.backgroundBtn?.classList.remove("active");
 		this.fpsBtn?.classList.remove("active");
 		for (const { popup, btn, view } of this.sections) {
-			if (popup.classList.contains("visible")) view?.hide?.();
+			if (popup.classList.contains("visible")) view.hide?.();
 			popup.classList.remove("visible");
 			btn.classList.remove("active");
 		}
 	}
 
-	/** @internal Plugins' sections in order after Merge Fields. Each view mounts in its menu once, and is disposed when it leaves. */
+	/** @internal Plugins' sections in order after the settings. Each view mounts in its menu once, and is disposed when it leaves. */
 	setSections(items: readonly ToolItem[]): void {
 		const { container } = this;
 		if (!container) return;
 		this.sections.forEach(({ view, popup, rule, dropdown }) => {
-			if (!view || items.some(item => item.view === view)) return;
+			if (items.some(item => item.view === view)) return;
 			if (popup.classList.contains("visible")) view.hide?.();
 			view.dispose();
 			rule.remove();
 			dropdown.remove();
 		});
-		const ours = this.sections.filter(({ view }) => !view);
 		const theirs = items.map(item => this.sections.find(({ view }) => view === item.view) ?? this.createSection(container, item));
 		let next: Element | null = this.strip?.divider ?? null;
 		[...theirs].reverse().forEach(({ rule, dropdown }) => {
@@ -751,7 +643,7 @@ export class CanvasToolbar {
 			if (rule.nextElementSibling !== dropdown) container.insertBefore(rule, dropdown);
 			next = rule;
 		});
-		this.sections = [...ours, ...theirs];
+		this.sections = theirs;
 	}
 
 	private createSection(container: HTMLElement, { id, label, icon, view }: ToolItem): Section {
@@ -892,129 +784,6 @@ export class CanvasToolbar {
 		});
 	}
 
-	private renderVariablesList(): void {
-		if (!this.variablesList || !this.variablesEmpty || !this.edit) return;
-
-		const shotstackEdit = this.getShotstackEdit();
-		if (!shotstackEdit) return;
-
-		const fields = shotstackEdit.mergeFields.getAll();
-
-		if (fields.length === 0) {
-			this.variablesList.innerHTML = "";
-			this.variablesList.style.display = "none";
-			this.variablesEmpty.style.display = "block";
-			return;
-		}
-
-		this.variablesEmpty.style.display = "none";
-		this.variablesList.style.display = "block";
-		this.variablesList.innerHTML = fields
-			.map(
-				(f: MergeField) => `
-			<div class="ss-variable-item" data-var-name="${f.name}">
-				<div class="ss-variable-item-header">
-					<span class="ss-variable-name">{{ ${f.name} }}</span>
-					<button class="ss-variable-delete" data-delete-var="${f.name}">×</button>
-				</div>
-				<input class="ss-variable-value" value="${f.defaultValue}" placeholder="Default value" data-var-input="${f.name}" />
-			</div>
-		`
-			)
-			.join("");
-
-		// Add event listeners for value changes and delete buttons
-		this.variablesList.querySelectorAll("[data-var-input]").forEach(input => {
-			input.addEventListener("change", async e => {
-				const el = e.target as HTMLInputElement;
-				const name = el.dataset["varInput"];
-				const ssEdit = this.getShotstackEdit();
-				if (name && ssEdit) {
-					// Validate URL if this is a src-type merge field
-					if (ssEdit.isSrcMergeField(name)) {
-						const validation = await validateAssetUrl(el.value);
-						if (!validation.valid) {
-							el.classList.add("error");
-							el.title = validation.error || "Invalid URL";
-							return;
-						}
-					}
-
-					// Validate type compatibility against all bound properties
-					const typeError = ssEdit.validateMergeFieldValue(name, el.value);
-					if (typeError) {
-						el.classList.add("error");
-						el.title = typeError;
-						return;
-					}
-
-					el.classList.remove("error");
-					el.title = "";
-
-					// Update the merge field value (resolve() handles canvas refresh)
-					ssEdit.updateMergeFieldValueLive(name, el.value);
-				}
-			});
-		});
-
-		this.variablesList.querySelectorAll("[data-delete-var]").forEach(btn => {
-			btn.addEventListener("click", async e => {
-				e.stopPropagation();
-				const el = e.target as HTMLElement;
-				const name = el.dataset["deleteVar"];
-				const ssEdit = this.getShotstackEdit();
-				if (name && ssEdit) {
-					await ssEdit.deleteMergeFieldGlobally(name);
-					this.renderVariablesList();
-				}
-			});
-		});
-	}
-
-	private showAddVariableForm(): void {
-		if (!this.variablesAddForm || !this.variablesAddInput) return;
-
-		this.variablesAddForm.hidden = false;
-		if (this.variablesEmpty) {
-			this.variablesEmpty.style.display = "none";
-		}
-		this.variablesAddInput.value = "";
-		this.variablesAddInput.focus();
-		this.variablesAddInput.select();
-	}
-
-	/** Dismiss the add-variable form without registering a field. */
-	private cancelAddVariable(): void {
-		if (!this.variablesAddForm || !this.variablesAddInput) return;
-
-		this.variablesAddInput.value = "";
-		this.variablesAddForm.hidden = true;
-		// Restore empty-state visibility from current field list
-		this.renderVariablesList();
-		this.variablesPopup?.querySelector<HTMLButtonElement>('[data-action="add-variable"]')?.focus();
-	}
-
-	/** Register a new merge field from the in-app form; empty/whitespace is a no-op. */
-	private commitAddVariable(): void {
-		const ssEdit = this.getShotstackEdit();
-		if (!ssEdit || !this.variablesAddInput) return;
-
-		const name = this.variablesAddInput.value;
-		if (!name || !name.trim()) {
-			this.cancelAddVariable();
-			return;
-		}
-
-		const sanitizedName = name.trim().toUpperCase().replace(/\s+/g, "_");
-		ssEdit.setMergeFieldValue(sanitizedName, "");
-		this.variablesAddInput.value = "";
-		if (this.variablesAddForm) {
-			this.variablesAddForm.hidden = true;
-		}
-		this.renderVariablesList();
-		this.variablesPopup?.querySelector<HTMLButtonElement>('[data-action="add-variable"]')?.focus();
-	}
-
 	setResolution(width: number, height: number): void {
 		this.currentWidth = Math.round(width);
 		this.currentHeight = Math.round(height);
@@ -1086,7 +855,7 @@ export class CanvasToolbar {
 		this.settingsMenu = null;
 		this.moreMenu = null;
 		this.strip = null;
-		this.sections.forEach(({ view }) => view?.dispose());
+		this.sections.forEach(({ view }) => view.dispose());
 		this.sections = [];
 
 		this.container?.remove();
@@ -1095,13 +864,9 @@ export class CanvasToolbar {
 		this.resolutionPopup = null;
 		this.backgroundPopup = null;
 		this.fpsPopup = null;
-		this.variablesPopup = null;
 		this.resolutionBtn = null;
 		this.backgroundBtn = null;
 		this.fpsBtn = null;
-		this.variablesBtn = null;
-		this.variablesList = null;
-		this.variablesEmpty = null;
 		this.resolutionLabel = null;
 		this.fpsLabel = null;
 		this.bgColorDot = null;

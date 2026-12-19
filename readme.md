@@ -438,6 +438,17 @@ When merge-field-aware UI is required, enable it via `UIController` options:
 const ui = UIController.create(edit, canvas, { mergeFields: true });
 ```
 
+The option installs the `merge-fields` plugin, which lists the edit's merge fields in the canvas toolbar. Each change made there is one undo step. To show the list without the option, install the plugin before creating the UI:
+
+```typescript
+import { mergeFields } from "@shotstack/shotstack-studio";
+
+edit.use(mergeFields());
+const ui = UIController.create(edit, canvas);
+```
+
+A UI that installed the plugin removes it when disposed.
+
 You can also subscribe to merge field events when integrations update merge data:
 
 ```typescript

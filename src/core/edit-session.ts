@@ -1769,40 +1769,45 @@ export class Edit {
 	}
 
 	/**
-	 * @internal Sets a merge field's value, adding the field when it's missing, or removes the field when the value is null.
-	 * It lands at once, outside history, even while a command awaits in the queue. Plugins can refuse it but not
-	 * extend it: an appended clip update can wait on media.
+	 * @internal Sets a merge field's value. It lands at once, outside history, even while a command awaits in the queue.
+	 * Plugins can refuse it but not extend it: an appended clip update can wait on media.
 	 */
-	protected writeMergeValue(fieldName: string, value: string | null): CommandResult {
-		this.assertWritable();
-		const command = new SetMergeValueCommand(fieldName, value);
+	public updateMergeFieldValueLive(fieldName: string, newValue: string): CommandResult {
+		if (!this.mergeFieldService.get(fieldName)) return CommandNoop(`No merge field "${fieldName}"`);
+		const command = new SetMergeValueCommand(fieldName, newValue);
 		const context = this.createCommandContext();
 		const hooks = this.plugins.transactionHooks.items();
 		const before = hooks.length > 0 ? readState(this.document) : null;
 		const events: Array<() => void> = [];
 		const outer = this.heldEvents;
-		const rollBack = () => {
-			command.undo(context);
-			events.length = 0;
+		let result: CommandResult | undefined;
+		const refuse = (reason: string): CommandResult => {
+			if (result) {
+				command.undo(context);
+				events.length = 0;
+			}
+			return CommandNoop(reason);
 		};
 		// Held apart from the events of a command the queue is part way through
 		this.heldEvents = events;
 		try {
-			const result = command.execute(context);
-			if (!before || result.status !== "success") return result;
-			let refusal: string | null;
-			try {
-				refusal = this.inHook(() => vetoOf(hooks, changeSince(before, readState(this.document), "commit")));
-			} catch (error) {
-				rollBack();
-				throw error;
-			}
-			if (!refusal) return result;
-			rollBack();
-			return CommandNoop(refusal);
+			this.assertWritable();
+			result = command.execute(context);
+			const refusal = before && this.inHook(() => vetoOf(hooks, changeSince(before, readState(this.document), "commit")));
+			return refusal ? refuse(refusal) : result;
+		} catch (error) {
+			// Inputs call this as the user types, so a plugin that fails refuses the value rather than throwing into them
+			console.warn("Kept the previous merge value after a plugin failed:", error);
+			return refuse(error instanceof Error ? error.message : String(error));
 		} finally {
 			this.heldEvents = outer;
-			events.forEach(emit => emit());
+			events.forEach(emit => {
+				try {
+					emit();
+				} catch (error) {
+					console.warn("A listener failed on a merge value set live:", error);
+				}
+			});
 		}
 	}
 
@@ -3188,21 +3193,6 @@ export class Edit {
 		const value = getNestedValue(templateClip, propertyPath);
 		if (typeof value === "string") return this.mergeFieldService.extractFieldName(value);
 		return null;
-	}
-
-	/**
-	 * Update the placeholder value of a merge field.
-	 * @internal
-	 */
-	public updateMergeFieldValueLive(fieldName: string, newValue: string): CommandResult {
-		if (!this.mergeFieldService.get(fieldName)) return CommandNoop(`No merge field "${fieldName}"`);
-		try {
-			return this.writeMergeValue(fieldName, newValue);
-		} catch (error) {
-			// Inputs call this as the user types, so a plugin that fails refuses the value rather than throwing into them
-			console.warn("Kept the previous merge value after a plugin failed:", error);
-			return CommandNoop(error instanceof Error ? error.message : String(error));
-		}
 	}
 
 	/** @internal As one history entry, sets a merge field's value, adding the field when it's missing, or removes it when the value is null. */

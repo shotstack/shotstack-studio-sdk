@@ -282,6 +282,10 @@ describe("properties sheet", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,
 			mergeFields: { getAll: () => [], resolve: (text: string) => text, isMergeFieldTemplate: () => false },
+			// The merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
+			plugins: { has: () => false },
+			use: jest.fn(),
+			removePlugin: jest.fn(),
 			canDeleteClip: () => deletable,
 			deleteClip
 		};
