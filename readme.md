@@ -614,7 +614,9 @@ edit.removePlugin("acme-stills");
 
 `use()` returns what `setup` returns. You can install a plugin before or after creating the `UIController`.
 
-The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin. Listen with `on`, not `edit.events`, for the same reason.
+The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin, so a plugin registers one with [`unstable_registerGenerator`](#generating-assets). Listen with `on`, not `edit.events`, for the same reason.
+
+That list keeps a plugin's changes to ones its removal can undo. It isn't a sandbox: a plugin runs in your page with everything your own code can reach, so install only plugins you trust.
 
 Removing a plugin, or disposing the edit, takes away its buttons and listeners. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time.
 
@@ -1151,6 +1153,30 @@ edit.use(stillKey);
 ```
 
 Removing `acme-stills` removes `acme-still-key` first.
+
+### Kits
+
+A kit is a plugin that installs others, so one call gives people the editor they're used to: its panels, tools, keys, layout and colours. `unstable_use` installs a plugin until the kit is removed, and shares one that's installed already.
+
+```typescript
+const designKit: StudioPlugin = {
+  name: "acme-design",
+  setup({ signal, unstable_use: use, unstable_areas: areas, unstable_setLayout: setLayout }) {
+    use(stills("https://example.com/still.jpg"));
+    areas.remove("properties.tools", "timing");
+    setLayout({ desktop: { toolbars: "bottom", panels: "left" } });
+    const { style } = document.documentElement;
+    style.setProperty("--ss-accent", "#7c3aed");
+    signal.addEventListener("abort", () => style.removeProperty("--ss-accent"));
+  }
+};
+
+edit.use(designKit);
+```
+
+- Removing the kit removes the plugins it installed and undoes its area and layout changes. Its `signal` aborts too, for anything else it set, such as theme variables.
+- Removing a plugin the kit installed removes the kit first.
+- A kit changes the editor `UIController.create()` builds. Leave the UIController out and only the canvas and the timeline render, so a kit shows its own parts in elements it places itself.
 
 ## API Reference
 

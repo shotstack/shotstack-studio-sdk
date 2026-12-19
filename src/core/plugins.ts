@@ -257,6 +257,8 @@ export interface PluginContext {
 	unstable_dragClip(press: PointerEvent, clip: Clip): void;
 	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
 	unstable_plugin<Api = unknown>(name: string): Api;
+	/** Installs `plugin` until this one is removed, or shares it if it is installed already. Removing it removes this plugin first. */
+	unstable_use<Api>(plugin: StudioPlugin<Api>): Api;
 	/** Resolves once every asset has loaded, those that start loading while it waits included */
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip doesn't show at the playhead. */
@@ -605,7 +607,15 @@ export class PluginHost {
 				);
 			},
 			unstable_registerGenerator: generator => whileInstalled(() => edit.registerPluginGenerator(name, generator)),
-			unstable_plugin: lookup
+			unstable_plugin: lookup,
+			unstable_use: <Api>(plugin: StudioPlugin<Api>): Api => {
+				if (signal.aborted) throw new Error(`Plugin "${name}" is removed`);
+				if (!this.installed.has(plugin.name)) {
+					this.use(plugin);
+					whileInstalled(() => () => this.remove(plugin.name));
+				}
+				return lookup<Api>(plugin.name);
+			}
 		};
 	}
 }
