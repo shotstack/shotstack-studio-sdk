@@ -23,7 +23,7 @@
 	padding: 0;
 	background: transparent;
 	border: none;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 65%, transparent);
 	cursor: pointer;
 	transition: all 0.15s ease;
@@ -61,11 +61,11 @@
 	padding: 4px;
 	background: var(--ss-timeline-bg);
 	border: 1px solid var(--ss-timeline-line);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	box-shadow: 0 4px 16px color-mix(in srgb, var(--ss-shadow) 12%, transparent);
 	z-index: 1000;
 	color: var(--ss-timeline-fg);
-	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 	font-size: 12px;
 	user-select: none;
 }
@@ -78,7 +78,7 @@
 	padding: 6px 10px;
 	background: transparent;
 	border: none;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 	color: inherit;
 	font: inherit;
 	text-align: left;
@@ -128,7 +128,7 @@
 	font-size: 10px;
 	color: var(--ss-timeline-faint);
 	padding: 2px 5px;
-	border-radius: 3px;
+	border-radius: calc(3px * var(--ss-radius-scale));
 	background: var(--ss-timeline-line-soft);
-	font-family: -apple-system, BlinkMacSystemFont, monospace;
+	font-family: var(--ss-font-mono, -apple-system, BlinkMacSystemFont, monospace);
 }

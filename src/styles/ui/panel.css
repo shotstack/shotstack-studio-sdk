@@ -9,7 +9,7 @@
 	.ss-panel-done {
 		height: 28px;
 		padding: 0 12px;
-		border-radius: 6px;
+		border-radius: calc(6px * var(--ss-radius-scale));
 		font-size: 13px;
 	}
 }

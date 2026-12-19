@@ -5,7 +5,7 @@
 	display: flex;
 	flex-direction: column;
 	background: var(--ss-timeline-bg);
-	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 	font-size: 12px;
 	color: var(--ss-timeline-fg);
 	overflow: hidden;
@@ -103,7 +103,7 @@
 	padding: 0;
 	background: transparent;
 	border: none;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: var(--ss-timeline-muted);
 	cursor: pointer;
 	transition:
@@ -151,7 +151,7 @@
 	-webkit-appearance: none;
 	appearance: none;
 	background: var(--ss-timeline-line);
-	border-radius: 2px;
+	border-radius: calc(2px * var(--ss-radius-scale));
 	cursor: pointer;
 }
 
@@ -385,7 +385,7 @@
 	padding-bottom: var(--ss-clip-rows-height, 0px);
 	background-origin: content-box;
 	border-left: 3px solid var(--clip-border, var(--ss-clip-border));
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 	cursor: grab;
 	overflow: hidden;
 	-webkit-touch-callout: none;
@@ -615,7 +615,7 @@
 	align-items: center;
 	justify-content: center;
 	background: color-mix(in srgb, var(--ss-clip-ink) 15%, transparent);
-	border-radius: 3px;
+	border-radius: calc(3px * var(--ss-radius-scale));
 	font-size: 10px;
 	color: var(--clip-fg, var(--ss-clip-fg));
 	opacity: 0.6;
@@ -641,7 +641,7 @@
 	align-items: center;
 	justify-content: center;
 	background: color-mix(in srgb, var(--ss-clip-ink) 40%, transparent);
-	border-radius: 3px;
+	border-radius: calc(3px * var(--ss-radius-scale));
 	font-size: 11px;
 	color: var(--ss-clip-highlight);
 	cursor: pointer;
@@ -665,12 +665,12 @@
 
 .ss-clip-resize-handle.left {
 	left: 0;
-	border-radius: 4px 0 0 4px;
+	border-radius: calc(4px * var(--ss-radius-scale)) 0 0 calc(4px * var(--ss-radius-scale));
 }
 
 .ss-clip-resize-handle.right {
 	right: 0;
-	border-radius: 0 4px 4px 0;
+	border-radius: 0 calc(4px * var(--ss-radius-scale)) calc(4px * var(--ss-radius-scale)) 0;
 }
 
 /* Visible resize handles when selected */
@@ -704,7 +704,7 @@
 	padding: 0;
 	background: color-mix(in srgb, var(--ss-clip-ink) 6%, transparent);
 	border: none;
-	border-radius: 3px;
+	border-radius: calc(3px * var(--ss-radius-scale));
 	color: var(--clip-fg, var(--ss-clip-fg));
 	cursor: pointer;
 	opacity: 0;
@@ -855,18 +855,18 @@
 		height: clamp(14px, 26%, 18px);
 		transform: translateY(-50%);
 		background: color-mix(in srgb, var(--ss-clip-highlight) 90%, transparent);
-		border-radius: 1px;
+		border-radius: calc(1px * var(--ss-radius-scale));
 	}
 
 	/* The left handle starts inside the clip's 3px left border, hence 5px to clear the 2px ring */
 	.ss-clip-resize-handle.left::before {
 		right: calc(100% + 5px);
-		border-radius: 5px 0 0 5px;
+		border-radius: calc(5px * var(--ss-radius-scale)) 0 0 calc(5px * var(--ss-radius-scale));
 	}
 
 	.ss-clip-resize-handle.right::before {
 		left: calc(100% + 2px);
-		border-radius: 0 5px 5px 0;
+		border-radius: 0 calc(5px * var(--ss-radius-scale)) calc(5px * var(--ss-radius-scale)) 0;
 	}
 
 	.ss-clip-resize-handle.left::after {
@@ -929,7 +929,7 @@
 	width: 12px;
 	height: 12px;
 	background: var(--ss-accent);
-	border-radius: 2px 2px 50% 50%;
+	border-radius: calc(2px * var(--ss-radius-scale)) calc(2px * var(--ss-radius-scale)) 50% 50%;
 	cursor: grab;
 	pointer-events: auto;
 	/* A browser pan would cancel the drag partway */
@@ -996,7 +996,7 @@
 		width: calc(var(--ss-span-length, 0) * var(--ss-timeline-pixels-per-second) * 1px);
 		min-width: 5px;
 		height: 5px;
-		border-radius: 3px;
+		border-radius: calc(3px * var(--ss-radius-scale));
 		background: var(--clip-border, var(--ss-accent));
 		pointer-events: none;
 	}
@@ -1063,10 +1063,10 @@
 	background: var(--ss-timeline-tooltip-bg);
 	color: var(--ss-timeline-tooltip-fg);
 	padding: 4px 8px;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 	font-size: 12px;
 	font-weight: 500;
-	font-family: monospace;
+	font-family: var(--ss-font-mono, monospace);
 	white-space: nowrap;
 	pointer-events: none;
 	z-index: 8;
@@ -1124,7 +1124,7 @@
 	translate: -50% 0;
 	background: none;
 	border: none;
-	border-radius: 3px;
+	border-radius: calc(3px * var(--ss-radius-scale));
 	color: var(--clip-fg, var(--ss-clip-fg));
 	cursor: grab;
 	pointer-events: auto;
@@ -1176,7 +1176,7 @@
 	align-items: center;
 	justify-content: center;
 	background: var(--ss-danger-strong);
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 	font-size: 12px;
 	color: var(--ss-on-danger);
 	z-index: 10;
@@ -1311,7 +1311,7 @@ a.ss-clip-error-badge {
 	/* Compact pill shape */
 	padding: 4px 10px;
 	background: color-mix(in srgb, var(--ss-mask) 90%, transparent);
-	border-radius: 12px;
+	border-radius: calc(12px * var(--ss-radius-scale));
 
 	/* Typography */
 	font-size: 14px;
@@ -1387,7 +1387,7 @@ a.ss-clip-error-badge {
 	/* Size and shape */
 	width: 20px;
 	height: 20px;
-	border-radius: 5px;
+	border-radius: calc(5px * var(--ss-radius-scale));
 
 	/* Visual styling */
 	background: var(--luma-badge-bg);
@@ -1400,10 +1400,7 @@ a.ss-clip-error-badge {
 	font-size: 11px;
 	font-weight: 600;
 	color: var(--ss-on-mask);
-	font-family:
-		system-ui,
-		-apple-system,
-		sans-serif;
+	font-family: var(--ss-font, system-ui, -apple-system, sans-serif);
 
 	/* Interaction */
 	cursor: pointer;
@@ -1450,7 +1447,7 @@ a.ss-clip-error-badge {
 	content: "";
 	position: absolute;
 	inset: -2px;
-	border-radius: 7px;
+	border-radius: calc(7px * var(--ss-radius-scale));
 	border: 1px solid var(--luma-accent-dim);
 	opacity: 0;
 	animation: badge-breathe 3s ease-in-out infinite;
@@ -1512,7 +1509,7 @@ a.ss-clip-error-badge {
 	/* Line styling */
 	height: 2px;
 	background: linear-gradient(90deg, var(--luma-accent) 0%, var(--luma-accent-glow) 50%, var(--luma-accent) 100%);
-	border-radius: 1px;
+	border-radius: calc(1px * var(--ss-radius-scale));
 
 	/* Glow effect */
 	box-shadow: 0 0 8px var(--luma-accent-glow);

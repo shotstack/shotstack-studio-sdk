@@ -11,7 +11,7 @@
 	align-items: center;
 	justify-content: center;
 	background: var(--ss-toolbar-bg);
-	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+	font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif);
 	z-index: 19;
 }
 
@@ -19,7 +19,7 @@
 	max-width: 340px;
 	padding: 32px 36px;
 	background: color-mix(in srgb, var(--ss-dialog-bg) 98%, transparent);
-	border-radius: 16px;
+	border-radius: calc(16px * var(--ss-radius-scale));
 	box-shadow:
 		0 4px 24px color-mix(in srgb, var(--ss-shadow) 15%, transparent),
 		0 0 0 1px color-mix(in srgb, var(--ss-dialog-bg) 10%, transparent);

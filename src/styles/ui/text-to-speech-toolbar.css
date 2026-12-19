@@ -36,7 +36,7 @@
 	min-height: 80px;
 	background: color-mix(in srgb, var(--ss-toolbar-fg) 6%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	padding: 10px 12px;
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 90%, transparent);
 	font-size: 13px;

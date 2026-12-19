@@ -10,11 +10,11 @@
 	padding: 6px;
 	background: color-mix(in srgb, var(--ss-sidebar-bg) 98%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-sidebar-fg) 6%, transparent);
-	border-radius: 14px;
+	border-radius: calc(14px * var(--ss-radius-scale));
 	box-shadow:
 		0 2px 8px color-mix(in srgb, var(--ss-shadow) 6%, transparent),
 		0 8px 24px color-mix(in srgb, var(--ss-shadow) 8%, transparent);
-	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+	font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif);
 	z-index: 9;
 	backdrop-filter: blur(20px);
 	-webkit-backdrop-filter: blur(20px);
@@ -28,7 +28,7 @@
 	justify-content: center;
 	background: transparent;
 	border: none;
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-sidebar-fg) 65%, transparent);
 	cursor: pointer;
 	transition: all 0.15s ease;
@@ -68,7 +68,7 @@
 	font-size: 12px;
 	font-weight: 500;
 	white-space: nowrap;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	opacity: 0;
 	visibility: hidden;
 	transition:
@@ -142,7 +142,7 @@
 	top: 50%;
 	transform: translateY(-50%);
 	background: var(--ss-menu-bg);
-	border-radius: 14px;
+	border-radius: calc(14px * var(--ss-radius-scale));
 	padding: 8px;
 	min-width: 180px;
 	z-index: 13;
@@ -170,7 +170,7 @@
 	align-items: center;
 	justify-content: space-between;
 	padding: 10px 12px;
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	cursor: pointer;
 	transition: background 0.12s ease;
 	font-size: 13px;
@@ -238,7 +238,7 @@
 	padding: 8px 10px;
 	background: color-mix(in srgb, var(--ss-menu-fg) 4%, transparent);
 	border: 1px solid color-mix(in srgb, var(--ss-menu-fg) 8%, transparent);
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	font-size: 13px;
 	font-weight: 500;
 	color: color-mix(in srgb, var(--ss-menu-fg) 89.8%, var(--ss-menu-bg));
@@ -297,7 +297,7 @@
 	width: 100%;
 	height: 120px;
 	border: 1px solid color-mix(in srgb, var(--ss-menu-fg) 10%, transparent);
-	border-radius: 10px;
+	border-radius: calc(10px * var(--ss-radius-scale));
 	cursor: pointer;
 	padding: 0;
 }
@@ -308,12 +308,12 @@
 
 .ss-canvas-toolbar-color-input::-webkit-color-swatch {
 	border: none;
-	border-radius: 9px;
+	border-radius: calc(9px * var(--ss-radius-scale));
 }
 
 .ss-canvas-toolbar-color-input::-moz-color-swatch {
 	border: none;
-	border-radius: 9px;
+	border-radius: calc(9px * var(--ss-radius-scale));
 }
 
 /* Color swatches grid */
@@ -378,7 +378,7 @@
 	justify-content: center;
 	background: color-mix(in srgb, var(--ss-menu-fg) 5%, transparent);
 	border: none;
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-menu-fg) 50%, transparent);
 	font-size: 18px;
 	font-weight: 400;
@@ -414,7 +414,7 @@
 .ss-variables-add-cancel {
 	padding: 6px 10px;
 	border: none;
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	font-size: 12px;
 	font-weight: 500;
 	cursor: pointer;
@@ -454,7 +454,7 @@
 	overflow-x: hidden;
 	overscroll-behavior: contain;
 	-webkit-overflow-scrolling: touch;
-	border-radius: 0 0 10px 10px;
+	border-radius: 0 0 calc(10px * var(--ss-radius-scale)) calc(10px * var(--ss-radius-scale));
 }
 
 /* Custom scrollbar */
@@ -469,7 +469,7 @@
 
 .ss-variables-list::-webkit-scrollbar-thumb {
 	background: color-mix(in srgb, var(--ss-menu-fg) 12%, transparent);
-	border-radius: 3px;
+	border-radius: calc(3px * var(--ss-radius-scale));
 }
 
 .ss-variables-list::-webkit-scrollbar-thumb:hover {
@@ -492,7 +492,7 @@
 	gap: 6px;
 	padding: 10px;
 	background: color-mix(in srgb, var(--ss-menu-fg) 2.5%, transparent);
-	border-radius: 10px;
+	border-radius: calc(10px * var(--ss-radius-scale));
 	border: 1px solid color-mix(in srgb, var(--ss-menu-fg) 4%, transparent);
 }
 
@@ -509,7 +509,7 @@
 	font-size: 11px;
 	font-weight: 600;
 	color: color-mix(in srgb, var(--ss-secondary) 85%, transparent);
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+	font-family: var(--ss-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, monospace);
 	letter-spacing: 0.02em;
 }
 
@@ -519,7 +519,7 @@
 	padding: 8px 10px;
 	background: var(--ss-menu-bg);
 	border: 1px solid color-mix(in srgb, var(--ss-menu-fg) 10%, transparent);
-	border-radius: 8px;
+	border-radius: calc(8px * var(--ss-radius-scale));
 	font-size: 13px;
 	color: color-mix(in srgb, var(--ss-menu-fg) 89.8%, var(--ss-menu-bg));
 	outline: none;
@@ -556,7 +556,7 @@
 	justify-content: center;
 	background: transparent;
 	border: none;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	color: color-mix(in srgb, var(--ss-menu-fg) 25%, transparent);
 	font-size: 14px;
 	cursor: pointer;

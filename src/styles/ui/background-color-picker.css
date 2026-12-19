@@ -72,7 +72,7 @@
 	height: 40px;
 	padding: 0;
 	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	cursor: pointer;
 	background: transparent;
 }
@@ -83,12 +83,12 @@
 
 .ss-color-picker-color::-webkit-color-swatch {
 	border: none;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 }
 
 .ss-color-picker-color::-moz-color-swatch {
 	border: none;
-	border-radius: 4px;
+	border-radius: calc(4px * var(--ss-radius-scale));
 }
 
 .ss-color-picker-opacity-row {

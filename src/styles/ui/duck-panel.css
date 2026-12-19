@@ -28,7 +28,7 @@
 	align-items: center;
 	gap: 8px;
 	padding: 6px 4px;
-	border-radius: 6px;
+	border-radius: calc(6px * var(--ss-radius-scale));
 	font-size: 12px;
 	color: color-mix(in srgb, var(--ss-toolbar-fg) 85%, transparent);
 	cursor: pointer;

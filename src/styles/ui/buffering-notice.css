@@ -7,12 +7,12 @@
 	align-items: center;
 	gap: 7px;
 	padding: 6px 11px;
-	border-radius: 999px;
+	border-radius: calc(999px * var(--ss-radius-scale));
 	background: color-mix(in srgb, var(--ss-notice-bg) 72%, transparent);
 	-webkit-backdrop-filter: blur(4px);
 	backdrop-filter: blur(4px);
 	color: var(--ss-notice-fg);
-	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
 	font-size: 12px;
 	font-weight: 600;
 	line-height: 1.3;

@@ -27,7 +27,7 @@
 		padding: 0;
 		background: transparent;
 		border: none;
-		border-radius: 8px;
+		border-radius: calc(8px * var(--ss-radius-scale));
 		color: color-mix(in srgb, var(--ss-sidebar-fg) 65%, transparent);
 		cursor: pointer;
 	}
