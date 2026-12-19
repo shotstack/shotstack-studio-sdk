@@ -75,14 +75,17 @@ interface ClipLocation {
  */
 const STRING_ONLY_KEYS = new Set(["text", "src", "prompt"]);
 
+/** @internal A resolved merge value as the property at `key` takes it. */
+export function typedMergeValue(value: string, key?: string): string | number {
+	// Whole-string match: parseFloat would read a resolved "03 image of a cat" as 3
+	const num = value.trim() === "" || (key && STRING_ONLY_KEYS.has(key)) ? NaN : Number(value);
+	return Number.isFinite(num) ? num : value;
+}
+
 function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldService): InternalClip {
 	function processValue(value: unknown, key?: string): unknown {
 		if (typeof value === "string" && mergeFields.isMergeFieldTemplate(value)) {
-			if (key && STRING_ONLY_KEYS.has(key)) {
-				return mergeFields.resolve(value);
-			}
-			const num = mergeFields.resolveToNumber(value);
-			return num !== null ? num : mergeFields.resolve(value);
+			return typedMergeValue(mergeFields.resolve(value), key);
 		}
 		if (Array.isArray(value)) {
 			return value.map(item => processValue(item, key));

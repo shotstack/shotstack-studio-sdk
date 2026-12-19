@@ -33,6 +33,11 @@ export function addEditActions(edit: Edit): void {
 	const add = actions.add.bind(actions);
 	const selected = () => edit.getSelectedClipInfo();
 	const needsClip = () => (selected() ? undefined : "No clip is selected");
+	const hasMergeField = (find: string) =>
+		edit
+			.getDocument()
+			?.getMergeFields()
+			?.some(field => field.find === find);
 	const atClip = <T>(clipId: string, call: (trackIndex: number, clipIndex: number) => T): T | string => {
 		const found = edit.getClipPositionById(clipId);
 		return found ? call(found.trackIndex, found.clipIndex) : `No clip with id ${clipId}`;
@@ -84,6 +89,14 @@ export function addEditActions(edit: Edit): void {
 			const clipId = selected()?.player.clipId;
 			return clipId ? actions.run("clip.delete", { clipId }) : undefined;
 		}
+	});
+	add<{ find: string; replace: string }>("merge.set", {
+		can: ({ find, replace }) => edit.validateMergeFieldValue(find, replace) ?? undefined,
+		run: ({ find, replace }) => edit.changeMergeValue(find, replace)
+	});
+	add<{ find: string }>("merge.remove", {
+		can: ({ find }) => (hasMergeField(find) ? undefined : `No merge field "${find}"`),
+		run: ({ find }) => edit.changeMergeValue(find, null)
 	});
 	add("clip.copy", {
 		// Text selected anywhere on the page is the browser's to copy

@@ -3214,6 +3214,11 @@ export class Edit {
 		return this.writeMergeValue(fieldName, value);
 	}
 
+	/** @internal As one history entry, sets a merge field's value, adding the field when it's missing, or removes it when the value is null. */
+	public changeMergeValue(fieldName: string, value: string | null): Promise<CommandResult> {
+		return this.executeCommand(new SetMergeValueCommand(fieldName, value));
+	}
+
 	/**
 	 * Check if a merge field is used for asset.src in any clip.
 	 * Used by UI to determine if URL validation should be applied.
