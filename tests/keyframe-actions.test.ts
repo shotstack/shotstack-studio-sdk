@@ -1,0 +1,278 @@
+import { Edit } from "@core/edit-session";
+import type { PluginActions, PluginKeyframes } from "@core/plugins";
+import type { Tween } from "@schemas";
+
+// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
+jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
+
+// Every image loads as a blank texture, so the edit needs no network.
+jest.mock("@loaders/asset-loader", () => ({
+	AssetLoader: jest.fn().mockImplementation(() => ({
+		load: jest.fn().mockImplementation(async () => {
+			const { Texture, ImageSource } = jest.requireActual("pixi.js");
+			return new Texture({ source: new ImageSource({ resource: { width: 100, height: 100 }, width: 100, height: 100 }) });
+		}),
+		unload: jest.fn(),
+		getProgress: jest.fn().mockReturnValue(100),
+		incrementRef: jest.fn(),
+		decrementRef: jest.fn().mockReturnValue(true),
+		rejectAsset: jest.fn(),
+		loadTracker: { on: jest.fn(), off: jest.fn() }
+	}))
+}));
+
+const linear = (from: number, to: number, start: number, length: number): Tween => ({ from, to, start, length, interpolation: "linear" });
+const hold = (value: number, start: number, length: number): Tween => ({ from: value, to: value, start, length, interpolation: "constant" });
+
+describe("keyframe actions", () => {
+	let edit: Edit;
+	let clipId: string;
+
+	async function load(clip: Record<string, unknown> = {}): Promise<void> {
+		edit = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 2, ...clip }] }] },
+			output: { size: { width: 1920, height: 1080 }, format: "mp4", fps: 30 },
+			merge: [{ find: "OPACITY", replace: "0.5" }]
+		});
+		await edit.load();
+		clipId = edit.getClipId(0, 0)!;
+	}
+
+	const clip = () => edit.getEdit().timeline.tracks[0].clips[0];
+
+	const reader = () => edit.use<PluginKeyframes>({ name: "acme-reader", setup: ({ unstable_keyframes }) => unstable_keyframes });
+
+	/** A plugin showing the times of one property's keyframes */
+	function experience(name: string, path: string) {
+		let shown: number[] | null = null;
+		let actions!: PluginActions;
+		edit.use({
+			name,
+			setup: ({ unstable_keyframes: data, unstable_actions }) => {
+				actions = unstable_actions;
+				const show = () => {
+					shown = data.get(clipId, path)?.map(({ time }) => time) ?? null;
+				};
+				data.on(show);
+				show();
+			}
+		});
+		const payload = (rest: object) => ({ clipId, path, ...rest });
+		return {
+			shown: () => shown,
+			can: (action: string, rest: object) => actions.can(action, payload(rest)),
+			run: (action: string, rest: object) => actions.run(action, payload(rest))
+		};
+	}
+
+	afterEach(() => edit.dispose());
+
+	it("adds position keyframes through its actions, holding them in the clip's own fields with one undo each", async () => {
+		await load();
+		const timeline = experience("acme-timeline", "offset.x");
+
+		await timeline.run("keyframe.add", { time: 0, value: 0.2 });
+		const first = [clip().offset, timeline.shown()];
+		await timeline.run("keyframe.add", { time: 1.01, value: 0.5 });
+		const second = [clip().offset, timeline.shown()];
+		await edit.undo();
+
+		expect([first, second, [clip().offset, timeline.shown()]]).toEqual([
+			[{ x: 0.2 }, [0]],
+			[{ x: [linear(0.2, 0.5, 0, 1), hold(0.5, 1, 1)] }, [0, 1]],
+			[{ x: 0.2 }, []]
+		]);
+	});
+
+	it("lets two experiences edit the same keyframes, each showing the other's changes", async () => {
+		await load();
+		const timeline = experience("acme-timeline", "opacity");
+		const panel = experience("acme-panel", "opacity");
+		const seen: unknown[] = [];
+		const both = () => seen.push([timeline.shown(), panel.shown()]);
+
+		await timeline.run("keyframe.add", { time: 0 });
+		both();
+		await panel.run("keyframe.add", { time: 1, value: 0.5 });
+		both();
+		await timeline.run("keyframe.move", { time: 1, to: 1.49 });
+		both();
+		await panel.run("keyframe.remove", { time: 0 });
+		both();
+		edit.removePlugin("acme-panel");
+		await timeline.run("keyframe.add", { time: 1 });
+		both();
+
+		expect([seen, clip().opacity]).toEqual([
+			[
+				[[0], [0]],
+				[
+					[0, 1],
+					[0, 1]
+				],
+				[
+					[0, 1.5],
+					[0, 1.5]
+				],
+				[[], []],
+				[[1], []]
+			],
+			0.5
+		]);
+	});
+
+	it("moves and removes a first keyframe, which the template doesn't hold", async () => {
+		await load();
+		const timeline = experience("acme-timeline", "opacity");
+		const shown: unknown[] = [];
+
+		await timeline.run("keyframe.add", { time: 0.01 });
+		shown.push(timeline.shown());
+		await timeline.run("keyframe.move", { time: 0, to: 0.49 });
+		shown.push(timeline.shown());
+		await timeline.run("keyframe.remove", { time: 0.5 });
+		shown.push(timeline.shown());
+
+		expect([shown, clip().opacity]).toEqual([[[0], [0.5], []], undefined]);
+	});
+
+	it("keeps a first keyframe while the playhead moves, and tells experiences when the selection forgets it", async () => {
+		await load();
+		const timeline = experience("acme-timeline", "opacity");
+		await timeline.run("keyframe.add", { time: 0.5 });
+		edit.seek(1);
+		const kept = timeline.shown();
+		edit.selectClip(0, 0);
+
+		expect([kept, timeline.shown()]).toEqual([[0.5], []]);
+	});
+
+	it.each([
+		["the edit loads", async () => edit.loadEdit(edit.getEdit())],
+		[
+			"the property animates by other means",
+			async () => {
+				await edit.updateClipById(clipId, { opacity: [linear(1, 0, 0, 2)] });
+				await edit.undo();
+			}
+		],
+		["a merge field takes the property", async () => edit.actions.run("merge.bind", { clipId, path: "opacity", find: "OPACITY" })],
+		["the selection changes", async () => edit.selectClip(0, 0)]
+	])("forgets a first keyframe once %s", async (_when, then) => {
+		await load();
+		const data = reader();
+		await experience("acme-timeline", "opacity").run("keyframe.add", { time: 0.5 });
+		const before = data.get(clipId, "opacity");
+		await then();
+
+		expect([before, data.get(clipId, "opacity")]).toEqual([[{ time: 0.5, value: 1 }], []]);
+	});
+
+	it.each([
+		["a merge field holds the property", { opacity: "{{ OPACITY }}" }, "keyframe.add", { time: 0 }, "Merge field: {{ OPACITY }}"],
+		[
+			"Studio didn't write its tweens",
+			{ opacity: [{ from: 0, to: 1, start: 0, length: 2, interpolation: "bezier", easing: "ease" }] },
+			"keyframe.add",
+			{ time: 0 },
+			"This animation can be previewed but not edited"
+		],
+		[
+			"a merge field sits inside its tweens",
+			{ opacity: [{ from: "{{ OPACITY }}", to: 1, start: 0, length: 2, interpolation: "linear" }] },
+			"keyframe.add",
+			{ time: 1 },
+			"This animation can be previewed but not edited"
+		],
+		["the time is past the clip", {}, "keyframe.add", { time: 3 }, "Keyframes sit within the clip"],
+		["the value isn't a number", {}, "keyframe.add", { time: 0, value: Number.NaN }, "A keyframe's value is a number"],
+		["the clip is gone", {}, "keyframe.add", { time: 0, clipId: "gone" }, "No clip with that id"],
+		[
+			"the move would leave the clip",
+			{ opacity: [linear(1, 0.5, 0, 1), hold(0.5, 1, 1)] },
+			"keyframe.move",
+			{ time: 0, to: 3 },
+			"Keyframes sit within the clip"
+		],
+		["no keyframe sits there", {}, "keyframe.remove", { time: 0 }, "No keyframe at that time"],
+		[
+			"another keyframe sits where it would go",
+			{ opacity: [linear(1, 0.5, 0, 1), hold(0.5, 1, 1)] },
+			"keyframe.move",
+			{ time: 0, to: 1 },
+			"Another keyframe sits there"
+		],
+		[
+			"the one left would sit past the trimmed end",
+			{ length: 1, opacity: [linear(1, 0.5, 0, 1.5)] },
+			"keyframe.remove",
+			{ time: 0 },
+			"Extend the clip before removing this keyframe"
+		]
+	])("refuses when %s", async (_when, props, action, rest, reason) => {
+		await load(props);
+
+		expect(experience("acme-timeline", "opacity").can(action, rest)).toBe(reason);
+	});
+
+	it("lets a keyframe move within its own frame", async () => {
+		await load({ opacity: [linear(1, 0.5, 0, 1), hold(0.5, 1, 1)] });
+
+		expect(experience("acme-timeline", "opacity").can("keyframe.move", { time: 1, to: 1.01 })).toBeUndefined();
+	});
+
+	it("refuses a property a plugin locks, with its reason", async () => {
+		await load();
+		edit.use({
+			name: "acme-lock",
+			setup: ({ unstable_actions: actions }) =>
+				actions.wrap<{ clipId: string; path: string }>("clip.set", action => ({
+					...action,
+					can: payload => (payload.path === "opacity" ? "The template fixes opacity" : action.can?.(payload))
+				}))
+		});
+
+		expect(experience("acme-timeline", "opacity").can("keyframe.add", { time: 0 })).toBe("The template fixes opacity");
+	});
+
+	it("refuses a property that isn't a number", async () => {
+		await load();
+
+		expect(experience("acme-timeline", "asset.src").can("keyframe.add", { time: 0 })).toBe("This property isn't a number on this clip");
+	});
+
+	it("refuses a number the template can't animate", async () => {
+		await load();
+		const timeline = experience("acme-timeline", "length");
+
+		expect([timeline.can("keyframe.add", { time: 0 }), experience("acme-mixer", "asset.volume").can("keyframe.add", { time: 0 })]).toEqual([
+			"This property can't be animated",
+			"This property can't be animated"
+		]);
+	});
+
+	it("reads values from tweens, static values and the template's defaults", async () => {
+		await load({ opacity: 0.4, scale: [linear(1, 2, 0, 2)] });
+		const data = reader();
+
+		expect(["opacity", "scale", "offset.y", "asset.src"].map(path => data.valueAt(clipId, path, 1))).toEqual([0.4, 1.5, 0, null]);
+	});
+
+	it("keyframes a filter in the clip's list, leaving the others", async () => {
+		await load({
+			filters: [
+				{ type: "brightness", value: 0.2 },
+				{ type: "contrast", value: 0.1 }
+			]
+		});
+		const look = experience("acme-look", "filters.1.value");
+
+		await look.run("keyframe.add", { time: 0 });
+		await look.run("keyframe.add", { time: 2, value: 0.3 });
+
+		expect(clip().filters).toEqual([
+			{ type: "brightness", value: 0.2 },
+			{ type: "contrast", value: [linear(0.1, 0.3, 0, 2)] }
+		]);
+	});
+});
