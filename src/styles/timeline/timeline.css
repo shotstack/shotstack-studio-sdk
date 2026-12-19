@@ -18,6 +18,11 @@
 	touch-action: manipulation;
 }
 
+.ss-timeline-view {
+	flex: 1;
+	min-height: 0;
+}
+
 /* A pinch zooms the timeline, never the page; this also rules out double-tap zoom */
 .ss-html-timeline {
 	touch-action: pan-x pan-y;

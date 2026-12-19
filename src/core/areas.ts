@@ -3,8 +3,8 @@ import type { LayoutTier } from "./ui/layout-tier";
 import type { ButtonClickPayload } from "./ui/ui-controller";
 
 export type ButtonArea = "canvas.assets" | "timeline.actions" | "timeline.menu";
-/** `toolbar.clip`, or named by asset type, as `toolbar.text` */
-export type ViewArea = `toolbar.${string}`;
+/** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. */
+export type ViewArea = `toolbar.${string}` | "timeline";
 export type ToolArea = "properties.tools";
 export type ModeArea = "modes";
 export type SectionArea = "sections" | "canvas.settings";
@@ -24,7 +24,7 @@ export interface AreaButton extends AreaItem {
 	onClick(payload: ButtonClickPayload): void;
 }
 
-/** Mounts itself on the canvas, as our toolbars do. */
+/** Mounts itself in the container it is given: a toolbar's on the canvas, the timeline's in its place. */
 export interface AreaView extends AreaItem {
 	mount(container: HTMLElement): void;
 	/** Shows it for the selected clip */
@@ -85,7 +85,7 @@ export interface PanelItem extends ViewItem {
 }
 
 /** @internal */
-export const isViewArea = (area: string): area is ViewArea => area.startsWith("toolbar.");
+export const isViewArea = (area: string): area is ViewArea => area.startsWith("toolbar.") || area === "timeline";
 
 /** @internal */
 export type AreaChange =

@@ -2,7 +2,6 @@
  * @jest-environment jsdom
  */
 
-import { Areas } from "@core/areas";
 import { EditorStateStore } from "@core/editor-state";
 import { Timeline, type TimelineOptions } from "@timeline/timeline";
 import { TOUCH_MIN_TRACK_HEIGHT, TOUCH_TRACK_HEIGHTS, getTrackHeight } from "@timeline/timeline.types";
@@ -36,7 +35,6 @@ function createEdit() {
 		player: {},
 		getSelectedClipInfo: () => null,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
-		areas: new Areas(),
 		editorState: new EditorStateStore(),
 		...pluginRegistries(),
 		getInternalEvents: () => events,
