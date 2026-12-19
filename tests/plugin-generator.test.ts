@@ -23,9 +23,11 @@ let edit: Edit;
 let ui: UIController | undefined;
 let clipId: string;
 
-async function load(): Promise<void> {
+const HARBOUR = "https://cdn.example.com/harbour.png";
+
+async function load(asset: object = { type: "image", prompt: "A harbour at dusk", model: "fast" }): Promise<void> {
 	edit = new Edit({
-		timeline: { tracks: [{ clips: [{ asset: { type: "image", prompt: "A harbour at dusk", model: "fast" }, start: 0, length: 2 } as Clip] }] },
+		timeline: { tracks: [{ clips: [{ asset, start: 0, length: 2 } as Clip] }] },
 		output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 	});
 	await edit.load();
@@ -70,12 +72,28 @@ describe("a plugin's generator", () => {
 		]);
 	});
 
-	it("writes what it generates to the clip", async () => {
-		await load();
-		edit.use(provider("acme-generator", { generate: async () => ({ url: "https://cdn.example.com/harbour.png" }) }));
+	it.each([
+		["a prompt", { type: "image", prompt: "A harbour at dusk", model: "fast", options: { seed: 4 } }, { type: "image", src: HARBOUR }],
+		["a generative type", { type: "text-to-speech", text: "Hello", voice: "Joanna" }, { type: "audio", src: HARBOUR }]
+	])("writes what it generates over %s as a plain asset, leaving out what generated it", async (_, asset, written) => {
+		await load(asset);
+		edit.use(provider("acme-generator", { generate: async () => ({ url: HARBOUR }) }));
 		await edit.generateClip(clipId);
 
-		expect(srcOf(clipId)).toBe("https://cdn.example.com/harbour.png");
+		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual(written);
+	});
+
+	it("leaves out a merge field the prompt was bound to", async () => {
+		edit = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "image", prompt: "{{ PLACE }}", model: "fast" }, start: 0, length: 2 } as Clip] }] },
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+			merge: [{ find: "PLACE", replace: "A harbour at dusk" }]
+		});
+		await edit.load();
+		edit.use(provider("acme-generator", { generate: async () => ({ url: HARBOUR }) }));
+		await edit.generateClip(edit.getClipId(0, 0)!);
+
+		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual({ type: "image", src: HARBOUR });
 	});
 
 	it("goes with its plugin: a generation under way fails, and nothing it returns is written", async () => {
@@ -160,6 +178,14 @@ describe("a plugin's generator", () => {
 });
 
 describe("registerAssetGenerator", () => {
+	it("keeps the prompt beside what it generates", async () => {
+		await load();
+		edit.registerAssetGenerator(async () => ({ url: HARBOUR }));
+		await edit.generateClip(clipId);
+
+		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual({ type: "image", prompt: "A harbour at dusk", model: "fast", src: HARBOUR });
+	});
+
 	// Hosts register again whenever their catalogue changes
 	it("replaces its own generator and lets a generation under way finish", async () => {
 		await load();

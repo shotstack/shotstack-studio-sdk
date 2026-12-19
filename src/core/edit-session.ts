@@ -717,15 +717,16 @@ export class Edit {
 		if (!found) return;
 		const initialConfig = structuredClone(found.clip) as ResolvedClip;
 		const migration = migrateLegacyGeneratedAsset(initialConfig.asset, url);
-		const finalConfig = {
-			...initialConfig,
-			asset: migration?.asset ?? { ...initialConfig.asset, src: url }
-		} as ResolvedClip;
+		const asset = migration?.asset ?? { ...initialConfig.asset, src: url };
+		// Rendering generates a prompt again, with Shotstack's models only, so a plugin's result drops what generated it
+		const plain = this.generatorPlugin !== undefined;
+		const { prompt, model, options, ...file } = asset as Record<string, unknown>;
+		const finalConfig = { ...initialConfig, asset: plain ? file : asset } as ResolvedClip;
 		ResolvedClipSchema.parse(finalConfig);
 		const command = new SetUpdatedClipCommand(initialConfig, finalConfig, {
 			trackIndex: found.trackIndex,
 			clipIndex: found.clipIndex,
-			bindingPathMoves: migration?.bindingPathMoves
+			bindingPathMoves: plain ? undefined : migration?.bindingPathMoves
 		});
 		const result = await this.executeCommand(command);
 		if (result.status !== "success") throw new Error(result.message ?? "Could not apply the generated asset");

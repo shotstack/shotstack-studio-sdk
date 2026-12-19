@@ -1127,6 +1127,7 @@ const acmeGenerator: StudioPlugin = {
 - A status with `tone: "error"` disables Generate. With `onActivate`, its note becomes a button, such as one to buy credits.
 - An edit holds one generator. A second plugin's `unstable_registerGenerator` throws, and so does `registerAssetGenerator` while a plugin's generator is in place.
 - Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
+- What a plugin's generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. `registerAssetGenerator` keeps the prompt beside `src`.
 
 ### Using another plugin
 
