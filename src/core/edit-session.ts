@@ -163,6 +163,9 @@ export class Edit {
 	public isPlaying: boolean;
 	private playWallAnchorMs = 0;
 	private playTimeAnchorSeconds = 0;
+	/** @internal The time the players draw while a thumbnail draws */
+	public thumbnailTime: number | null = null;
+	private captures: Promise<unknown> = Promise.resolve();
 
 	// ─── Derived State ────────────────────────────────────────────────────────
 	private get clips(): Player[] {
@@ -2906,6 +2909,15 @@ export class Edit {
 		};
 	}
 
+	/** @internal The clip on top at a client point on the canvas, or null where none shows */
+	public getClipIdAt(clientX: number, clientY: number): string | null {
+		for (let node = this.canvas?.hitTest(clientX, clientY) ?? null; node; node = node.parent) {
+			const player = this.clips.find(clip => clip.getContainer() === node);
+			if (player) return player.clipId;
+		}
+		return null;
+	}
+
 	/**
 	 * The backing `<canvas>` DOM element, or null before the canvas is
 	 * attached. Pairs with {@link getClipViewportRect} to place an overlay.
@@ -3015,7 +3027,7 @@ export class Edit {
 			quality?: number;
 		} = {}
 	): Promise<string> {
-		return this.captureStatic(options, opts => this.canvas!.captureFrame(opts));
+		return this.inTurn(() => this.captureStatic(options, opts => this.canvas!.captureFrame(opts)));
 	}
 
 	/**
@@ -3031,7 +3043,38 @@ export class Edit {
 			quality?: number;
 		} = {}
 	): Promise<string> {
-		return this.captureStatic(options, opts => this.canvas!.captureViewport(opts));
+		return this.inTurn(() => this.captureStatic(options, opts => this.canvas!.captureViewport(opts)));
+	}
+
+	/** @internal The edit at `time`, drawn with the playhead left where it is */
+	public captureThumbnail(time: number, options: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number } = {}): Promise<string> {
+		return this.inTurn(async () => {
+			const { canvas } = this;
+			if (!canvas) throw new Error("captureThumbnail: no Canvas is attached — Edit must be mounted to a viewport.");
+			// Loads wait with the canvas still drawing
+			await this.whenSettled();
+			const { ticker } = canvas.application;
+			const drawing = ticker.started;
+			// The screen keeps its last frame while the players stand at another time
+			ticker.stop();
+			this.thumbnailTime = time;
+			try {
+				return await this.drawStatic(() => canvas.captureFrame(options));
+			} finally {
+				this.thumbnailTime = null;
+				// Drawing at another time can leave its frame behind, such as a video's position, until the playhead moves
+				await this.drawStatic(async () => undefined).finally(() => {
+					if (drawing) ticker.start();
+				});
+			}
+		});
+	}
+
+	// Captures share one scene, so each waits for the last
+	private inTurn<T>(capture: () => Promise<T>): Promise<T> {
+		const turn = this.captures.then(capture);
+		this.captures = turn.catch(() => undefined);
+		return turn;
 	}
 
 	/**
@@ -3050,25 +3093,24 @@ export class Edit {
 			// Yield a frame so players reflect the new playhead before capture reads it.
 			await nextFrame();
 		}
+		return this.drawStatic(() => capture({ format: options.format, quality: options.quality }));
+	}
+
+	private async drawStatic<T>(draw: () => Promise<T>): Promise<T> {
 		// Asset loads (rich-text/caption text engines, etc.) are started fire-and-forget by the
 		// reconciler, so wait for them before capturing — otherwise a snapshot taken right after
 		// loadEdit() can read an unloaded or stale frame.
-		await this.playerReconciler.whenSettled();
+		await this.whenSettled();
 		// Project html5 frames + drive text/caption renders into the scene for the off-playback capture.
-		const activePlayers: Player[] = [];
-		for (const track of this.tracks) {
-			for (const player of track) {
-				if (player.isActive()) activePlayers.push(player);
-			}
-		}
+		const activePlayers = this.clips.filter(player => player.isActive());
 		try {
 			await Promise.all(activePlayers.map(player => player.prepareStaticRender()));
-			// Apply playhead-driven transforms + wipe mask explicitly: the per-frame tick may not run
-			// during a static capture (e.g. a hidden document), which would leave them stale.
-			for (const player of activePlayers) player.applyPlayheadState();
-			return await capture({ format: options.format, quality: options.quality });
+			// Apply playhead-driven visibility, transforms + wipe mask explicitly: the per-frame tick may not
+			// run during a static capture (e.g. a hidden document), which would leave them stale.
+			this.clips.forEach(player => player.applyPlayheadState());
+			return await draw();
 		} finally {
-			for (const player of activePlayers) player.endStaticRender();
+			activePlayers.forEach(player => player.endStaticRender());
 		}
 	}
 

@@ -236,6 +236,15 @@ export interface PluginContext {
 	unstable_dragClip(press: PointerEvent, clip: Clip): void;
 	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
 	unstable_plugin<Api = unknown>(name: string): Api;
+	/** Resolves once every asset has loaded, those that start loading while it waits included */
+	unstable_whenSettled(): Promise<void>;
+	/** In client pixels. Null while the clip doesn't show at the playhead. */
+	unstable_getClipRect(clipId: string): DOMRect | null;
+	/** The clip a press at a client point on the canvas would land on */
+	unstable_clipAt(x: number, y: number): string | null;
+	unstable_getCanvasElement(): HTMLCanvasElement | null;
+	/** Draws the edit at `time` as a data URL, with the playhead left where it is. The canvas holds its last frame meanwhile. */
+	unstable_thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -490,6 +499,16 @@ export class PluginHost {
 				);
 			},
 			unstable_dragClip: (press, clip) => dragClip(edit, press, clip, signal),
+			unstable_whenSettled: () => edit.whenSettled(),
+			unstable_getClipRect: clipId => {
+				const at = edit.getClipPositionById(clipId);
+				const box = at && edit.getClipViewportRect(at.trackIndex, at.clipIndex);
+				const canvas = edit.getCanvasElement()?.getBoundingClientRect();
+				return box && canvas ? new DOMRect(canvas.left + box.left, canvas.top + box.top, box.width, box.height) : null;
+			},
+			unstable_clipAt: (x, y) => edit.getClipIdAt(x, y),
+			unstable_getCanvasElement: () => edit.getCanvasElement(),
+			unstable_thumbnail: (time, options) => edit.captureThumbnail(time, options),
 			unstable_registerClipRow: row => {
 				// A row that throws stops showing, so it takes no room
 				let broken = false;

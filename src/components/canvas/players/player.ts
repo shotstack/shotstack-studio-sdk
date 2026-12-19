@@ -536,11 +536,15 @@ export abstract class Player extends Entity {
 
 	// ─────────────────────────────────────────────────────────────────────────────
 
+	private get drawTime(): number {
+		return this.edit.thumbnailTime ?? this.edit.playbackTime;
+	}
+
 	/**
 	 * Get the playback time relative to clip start, in seconds.
 	 */
 	public getPlaybackTime(): number {
-		const clipTime = this.edit.playbackTime - this.getStart();
+		const clipTime = this.drawTime - this.getStart();
 
 		if (clipTime < 0) return 0;
 		if (clipTime > this.getLength()) return this.getLength();
@@ -707,8 +711,7 @@ export abstract class Player extends Entity {
 	}
 
 	public isActive(): boolean {
-		// playbackTime is in seconds, matching clip start/end
-		return this.edit.playbackTime >= this.getStart() && this.edit.playbackTime < this.getEnd();
+		return this.drawTime >= this.getStart() && this.drawTime < this.getEnd();
 	}
 
 	/**

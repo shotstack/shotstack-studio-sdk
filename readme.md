@@ -927,6 +927,32 @@ const gallery: StudioPlugin = {
 - Each drop runs `clip.add`, which puts a clip that would overlap another on a new top track.
 - A browser takes a touch that moves as a scroll. Give the item `touch-action: none` to drag it on a touch screen.
 
+### Reading the canvas
+
+These calls take and give the page's client pixels, as a pointer event's `clientX` and `clientY` do.
+
+```typescript
+const scenes: StudioPlugin = {
+  name: "acme-scenes",
+  setup({ signal, unstable_thumbnail: thumbnail, unstable_clipAt: clipAt }) {
+    const strip = document.createElement("div");
+    document.body.append(strip);
+    for (const time of [0, 5, 10]) {
+      const still = strip.appendChild(new Image());
+      thumbnail(time, { width: 160, format: "jpeg" }).then(src => (still.src = src));
+    }
+    document.addEventListener("dblclick", event => console.log(clipAt(event.clientX, event.clientY)), { signal });
+  }
+};
+```
+
+- `unstable_clipAt(x, y)` gives the clip a press at that point would land on. It is null off the canvas and where no clip shows.
+- `unstable_getClipRect(clipId)` gives the clip's box, or null while the clip doesn't show at the playhead.
+- `unstable_thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails and `captureFrame()` take turns.
+- `unstable_whenSettled()` resolves once every asset has loaded. `unstable_getCanvasElement()` gives the `<canvas>` the editor draws in.
+
+A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: context => context })` returns the context.
+
 ### Using another plugin
 
 A plugin can build on another one. `unstable_plugin(name)` returns what that plugin's `setup` returned, and throws if it isn't installed, so install it first.
