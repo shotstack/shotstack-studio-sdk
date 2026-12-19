@@ -18,6 +18,7 @@ export class SetMergeFieldCommand implements EditCommand {
 	private storedNewValue: string;
 	private storedPreviousBinding: MergeFieldBinding | undefined;
 	private removedField: MergeField | undefined;
+	private addedField = false;
 
 	constructor(
 		private clipId: string,
@@ -74,6 +75,7 @@ export class SetMergeFieldCommand implements EditCommand {
 
 		// 2. Register/update merge field (silent to prevent duplicate reload)
 		if (this.fieldName) {
+			this.addedField = !mergeFields.get(this.fieldName);
 			mergeFields.register({ name: this.fieldName, defaultValue: this.storedNewValue }, { silent: true });
 		} else if (this.previousFieldName && !this.isBound(context, this.previousFieldName)) {
 			this.removedField = mergeFields.get(this.previousFieldName);
@@ -112,6 +114,7 @@ export class SetMergeFieldCommand implements EditCommand {
 		}
 
 		// 2. Re-register previous field (silent)
+		if (this.addedField && this.fieldName) mergeFields.remove(this.fieldName, { silent: true });
 		if (this.removedField) {
 			mergeFields.register(this.removedField, { silent: true });
 		} else if (this.previousFieldName && this.fieldName) {
