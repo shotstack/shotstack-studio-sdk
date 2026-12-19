@@ -1,0 +1,30 @@
+/* Zero specificity, so a host's or kit's own rule on :root, or on an element holding the editor, wins */
+:where(:root) {
+	--ss-toolbar-bg: #18181b;
+	--ss-toolbar-raised-bg: #202024;
+	--ss-toolbar-fg: #ffffff;
+	--ss-toolbar-inset: #000000;
+	--ss-toolbar-input-fg: #fafafa;
+	--ss-notice-bg: #111827;
+	--ss-notice-fg: #ffffff;
+
+	--ss-accent: #3b82f6;
+	--ss-accent-strong: #2563eb;
+	--ss-on-accent: #ffffff;
+	--ss-control-accent: #007aff;
+	--ss-secondary: #6366f1;
+	--ss-secondary-soft: #818cf8;
+	--ss-merge: #4ecdc4;
+	--ss-merge-soft: #5df5eb;
+	--ss-on-merge: #1a1a2e;
+
+	--ss-danger: #ef4444;
+	--ss-danger-soft: #f87171;
+	--ss-danger-softer: #fca5a5;
+	--ss-warning-soft: #fcd34d;
+	--ss-success: #22c55e;
+	--ss-success-soft: #34d399;
+
+	--ss-shadow: #000000;
+	--ss-knob: #ffffff;
+}

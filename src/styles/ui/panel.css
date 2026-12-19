@@ -2,7 +2,7 @@
 
 .ss-panel {
 	box-sizing: border-box;
-	color: rgba(255, 255, 255, 0.95);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 95%, transparent);
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 	outline: none;
 	/* Over the timeline below the canvas, whose own layers reach 20 */
@@ -25,8 +25,8 @@
 	padding: 6px 12px 0;
 	/* A landscape phone's notch can sit on this edge */
 	padding-right: max(12px, env(safe-area-inset-right));
-	background: rgba(24, 24, 27, 0.95);
-	border: 1px solid rgba(255, 255, 255, 0.08);
+	background: color-mix(in srgb, var(--ss-toolbar-bg) 95%, transparent);
+	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
 	border-radius: 10px;
 }
 
@@ -48,9 +48,9 @@
 	max-height: 50vh;
 	padding: 6px 16px 0;
 	padding-bottom: env(safe-area-inset-bottom);
-	background: rgba(32, 32, 36, 0.98);
+	background: color-mix(in srgb, var(--ss-toolbar-raised-bg) 98%, transparent);
 	border-radius: 12px 12px 0 0;
-	box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.35);
+	box-shadow: 0 -8px 32px color-mix(in srgb, var(--ss-shadow) 35%, transparent);
 }
 
 .ss-panel-header {
@@ -76,8 +76,8 @@
 	padding: 0 16px;
 	border: none;
 	border-radius: 8px;
-	background: #2563eb;
-	color: #ffffff;
+	background: var(--ss-accent-strong);
+	color: var(--ss-on-accent);
 	font: inherit;
 	font-size: 15px;
 	font-weight: 600;

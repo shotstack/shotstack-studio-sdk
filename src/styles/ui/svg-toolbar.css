@@ -24,14 +24,14 @@
 	width: 32px;
 	height: 32px;
 	border-radius: 4px;
-	border: 1px solid rgba(255, 255, 255, 0.1);
+	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
 	cursor: pointer;
 	background: transparent;
 	padding: 0;
 }
 
 .ss-toolbar-color-input:hover {
-	border-color: rgba(255, 255, 255, 0.2);
+	border-color: color-mix(in srgb, var(--ss-toolbar-fg) 20%, transparent);
 }
 
 /* Inline slider groups - compact horizontal layout */
@@ -43,7 +43,7 @@
 
 .ss-toolbar-slider-group--inline label {
 	font-size: 11px;
-	color: rgba(255, 255, 255, 0.6);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 	text-transform: uppercase;
 	letter-spacing: 0.5px;
 	min-width: 32px;
@@ -52,7 +52,7 @@
 .ss-toolbar-inline-icon {
 	width: 16px;
 	height: 16px;
-	color: rgba(255, 255, 255, 0.6);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 	flex-shrink: 0;
 }
 
@@ -62,7 +62,7 @@
 
 .ss-toolbar-slider-group--inline .ss-toolbar-value {
 	font-size: 11px;
-	color: rgba(255, 255, 255, 0.8);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 80%, transparent);
 	min-width: 36px;
 	text-align: right;
 }
@@ -71,24 +71,24 @@
 .ss-toolbar-number-input {
 	width: 60px;
 	height: 28px;
-	background: rgba(255, 255, 255, 0.05);
-	border: 1px solid rgba(255, 255, 255, 0.1);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 5%, transparent);
+	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
 	border-radius: 4px;
-	color: rgba(255, 255, 255, 0.9);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 90%, transparent);
 	font-size: 12px;
 	padding: 0 8px;
 	text-align: center;
 }
 
 .ss-toolbar-number-input:hover {
-	background: rgba(255, 255, 255, 0.08);
-	border-color: rgba(255, 255, 255, 0.2);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
+	border-color: color-mix(in srgb, var(--ss-toolbar-fg) 20%, transparent);
 }
 
 .ss-toolbar-number-input:focus {
 	outline: none;
-	background: rgba(255, 255, 255, 0.1);
-	border-color: rgba(255, 255, 255, 0.3);
+	background: color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
+	border-color: color-mix(in srgb, var(--ss-toolbar-fg) 30%, transparent);
 }
 
 /* Conditional controls (hidden by default, shown based on shape type) */

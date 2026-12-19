@@ -5,7 +5,7 @@
 .ss-color-picker-header {
 	font-size: 11px;
 	font-weight: 600;
-	color: rgba(255, 255, 255, 0.5);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 	text-transform: uppercase;
 	letter-spacing: 0.05em;
 	margin-bottom: 14px;
@@ -14,7 +14,7 @@
 .ss-color-picker-enable-row {
 	margin-bottom: 12px;
 	padding-bottom: 12px;
-	border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+	border-bottom: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
 }
 
 .ss-color-picker-enable-label {
@@ -24,7 +24,7 @@
 	cursor: pointer;
 	font-size: 13px;
 	font-weight: 500;
-	color: rgba(255, 255, 255, 0.9);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 90%, transparent);
 	user-select: none;
 }
 
@@ -32,7 +32,7 @@
 	width: 16px;
 	height: 16px;
 	cursor: pointer;
-	accent-color: #007aff;
+	accent-color: var(--ss-control-accent);
 }
 
 .ss-color-picker-controls {
@@ -57,7 +57,7 @@
 .ss-color-picker-label {
 	font-size: 13px;
 	font-weight: 500;
-	color: rgba(255, 255, 255, 0.9);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 90%, transparent);
 	margin-bottom: 8px;
 }
 
@@ -71,7 +71,7 @@
 	width: 100%;
 	height: 40px;
 	padding: 0;
-	border: 1px solid rgba(255, 255, 255, 0.1);
+	border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 10%, transparent);
 	border-radius: 6px;
 	cursor: pointer;
 	background: transparent;
@@ -106,6 +106,6 @@
 	text-align: right;
 	font-size: 13px;
 	font-weight: 500;
-	color: rgba(255, 255, 255, 0.9);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 90%, transparent);
 	font-variant-numeric: tabular-nums;
 }
