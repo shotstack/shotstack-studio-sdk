@@ -152,6 +152,18 @@ describe("MergeFieldLabel", () => {
 		expect(valueEls[1].textContent).toBe("1.2");
 	});
 
+	it("shows a field's name and value as text, whatever markup they hold", () => {
+		const { label, parent } = mountLabel();
+		label.setFields([createField("TITLE", "<b>Jane</b>")]);
+
+		clickIcon(parent);
+
+		expect([parent.querySelector(".ss-merge-label__field-value")?.textContent, parent.querySelector(".ss-merge-label__field b")]).toEqual([
+			"<b>Jane</b>",
+			null
+		]);
+	});
+
 	it("clicking a compatible field fires onBind with field name", () => {
 		const { label, parent } = mountLabel();
 		const bindSpy = jest.fn();
