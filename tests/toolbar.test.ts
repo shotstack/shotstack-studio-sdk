@@ -1254,6 +1254,26 @@ describe("TextToolbar", () => {
 			const textArea = container.querySelector("[data-text-edit-area]");
 			expect(textArea).not.toBeNull();
 		});
+
+		it("binds a typed placeholder on any edit, so the export keeps it while the canvas shows its value", () => {
+			jest.useFakeTimers();
+			const document = { getFonts: jest.fn(() => []), getClipBinding: jest.fn(() => null), setClipBinding: jest.fn(), removeClipBinding: jest.fn() };
+			Object.assign(mockEdit, { getDocument: jest.fn(() => document), resolveMergeFields: (text: string) => text.replace("{{ NAME }}", "Jane") });
+			delete (mockEdit as { mergeFields?: unknown }).mergeFields;
+			toolbar.mount(container);
+			toolbar.show(0, 0);
+			const textArea = container.querySelector<HTMLTextAreaElement>("[data-text-edit-area]")!;
+
+			textArea.value = "Hi {{ NAME }}";
+			textArea.dispatchEvent(new Event("input"));
+			jest.advanceTimersByTime(150);
+			jest.useRealTimers();
+
+			expect([document.setClipBinding.mock.calls, mockEdit.updateClip.mock.calls.at(-1)?.[2]]).toEqual([
+				[["mock-clip-id", "asset.text", { placeholder: "Hi {{ NAME }}", resolvedValue: "Hi Jane" }]],
+				expect.objectContaining({ asset: expect.objectContaining({ text: "Hi Jane" }) })
+			]);
+		});
 	});
 
 	describe("font selection", () => {

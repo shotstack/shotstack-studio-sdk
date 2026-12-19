@@ -1,5 +1,5 @@
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
-import { ShotstackEdit } from "@core/shotstack-edit";
+import { MERGE_FIELD_TEST_PATTERN } from "@core/merge";
 import type { TextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
@@ -61,13 +61,6 @@ export class TextToolbar extends BaseToolbar {
 
 	// Stored bound handler for proper cleanup
 	private boundHandleClick: ((e: MouseEvent) => void) | null = null;
-
-	private getShotstackEdit(): ShotstackEdit | null {
-		if (this.edit && "mergeFields" in this.edit) {
-			return this.edit as ShotstackEdit;
-		}
-		return null;
-	}
 
 	override mount(parent: HTMLElement): void {
 		injectShotstackStyles();
@@ -566,13 +559,12 @@ export class TextToolbar extends BaseToolbar {
 	private debouncedApplyTextEdit(): void {
 		this.debounceTextEdit(() => {
 			const rawText = this.textEditArea?.value ?? "";
-			const shotstackEdit = this.getShotstackEdit();
-			const resolvedText = shotstackEdit?.mergeFields.resolve(rawText) ?? rawText;
+			const resolvedText = this.edit.resolveMergeFields(rawText);
 
 			const document = this.edit.getDocument();
 			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 
-			if (shotstackEdit?.mergeFields.isMergeFieldTemplate(rawText)) {
+			if (MERGE_FIELD_TEST_PATTERN.test(rawText)) {
 				const binding = {
 					placeholder: rawText,
 					resolvedValue: resolvedText

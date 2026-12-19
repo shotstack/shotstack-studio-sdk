@@ -65,6 +65,7 @@ function createMockEditSession() {
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),
 		getDocument: jest.fn().mockReturnValue(mockDocument),
+		resolveMergeFields: (text: string) => text,
 		updateClip: jest.fn(),
 		transaction,
 		beginTransaction: jest.fn(() => transaction),

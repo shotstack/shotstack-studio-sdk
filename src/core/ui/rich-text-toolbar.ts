@@ -1,6 +1,6 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
-import type { MergeField } from "@core/merge";
+import { type MergeField, MERGE_FIELD_TEST_PATTERN } from "@core/merge";
 import { deepMerge } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import type { ResolvedClip, RichTextAsset } from "@schemas";
@@ -908,17 +908,15 @@ export class RichTextToolbar extends BaseToolbar {
 		if (!this.textEditArea) return false;
 		const templateText = this.textEditArea.value;
 
-		const shotstackEdit = this.getShotstackEdit();
-
 		// Resolve any merge field templates in the text for canvas rendering
-		const resolvedText = shotstackEdit?.mergeFields.resolve(templateText) ?? templateText;
+		const resolvedText = this.edit.resolveMergeFields(templateText);
 		if (!this.validateTextEdit(templateText, resolvedText)) return false;
 
 		// Update merge field binding for export to preserve templates
 		const document = this.edit.getDocument();
 		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 
-		if (shotstackEdit?.mergeFields.isMergeFieldTemplate(templateText)) {
+		if (MERGE_FIELD_TEST_PATTERN.test(templateText)) {
 			const binding = {
 				placeholder: templateText,
 				resolvedValue: resolvedText
@@ -1010,7 +1008,7 @@ export class RichTextToolbar extends BaseToolbar {
 		const templateText = `${before}{{ ${varName} }}${after}`;
 
 		// Resolve for clipConfiguration (canvas rendering)
-		const resolvedText = this.getShotstackEdit()?.mergeFields.resolve(templateText) ?? templateText;
+		const resolvedText = this.edit.resolveMergeFields(templateText);
 		if (!this.validateTextEdit(templateText, resolvedText)) return;
 
 		// Keep template in text area (user can see merge fields)

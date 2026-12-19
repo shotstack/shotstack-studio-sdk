@@ -1,5 +1,5 @@
+import { MERGE_FIELD_TEST_PATTERN } from "@core/merge";
 import { truncatePrompt } from "@core/shared/ai-asset-utils";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import type { TextToImageAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
@@ -70,14 +70,6 @@ export class TextToImageToolbar extends BaseToolbar {
 
 	private label(attr: string): HTMLSpanElement | null {
 		return this.container?.querySelector(`[data-${attr}]`) ?? null;
-	}
-
-	/** Get the edit as ShotstackEdit if it has merge field capabilities */
-	private getShotstackEdit(): ShotstackEdit | null {
-		if (this.edit && "mergeFields" in this.edit) {
-			return this.edit as ShotstackEdit;
-		}
-		return null;
 	}
 
 	override mount(parent: HTMLElement): void {
@@ -395,13 +387,12 @@ export class TextToImageToolbar extends BaseToolbar {
 	private debouncedApplyPromptEdit(): void {
 		this.debounceTextEdit(() => {
 			const rawText = this.promptTextarea?.value ?? "";
-			const shotstackEdit = this.getShotstackEdit();
-			const resolvedText = shotstackEdit?.mergeFields.resolve(rawText) ?? rawText;
+			const resolvedText = this.edit.resolveMergeFields(rawText);
 
 			const document = this.edit.getDocument();
 			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 
-			if (shotstackEdit?.mergeFields.isMergeFieldTemplate(rawText)) {
+			if (MERGE_FIELD_TEST_PATTERN.test(rawText)) {
 				const binding = {
 					placeholder: rawText,
 					resolvedValue: resolvedText
