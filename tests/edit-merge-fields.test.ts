@@ -1283,6 +1283,23 @@ describe("Edit Merge Fields", () => {
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("SEQUENCE_TEST");
 		});
 
+		it("undoing a bind takes out the field it added, and keeps a field the edit had", async () => {
+			await edit.addClip(0, createImageClip(0, 3, "https://original.example.com/a.jpg"));
+			await edit.addClip(0, createImageClip(3, 3, "https://original.example.com/b.jpg"));
+			const [first, second] = [getClipIdOrFail(edit, 0, 0), getClipIdOrFail(edit, 0, 1)];
+			const has = () => (edit.getEdit().merge ?? []).some(({ find }) => find === "PHOTO");
+
+			await edit.applyMergeField(first, "asset.src", "PHOTO", "https://new.example.com/image.jpg");
+			await edit.applyMergeField(second, "asset.src", "PHOTO", "https://new.example.com/image.jpg");
+			await edit.undo();
+			const kept = has();
+			await edit.undo();
+			const removed = !has();
+			await edit.redo();
+
+			expect([kept, removed, has()]).toEqual([true, true, true]);
+		});
+
 		it("multiple merge field operations can be undone in sequence", async () => {
 			const clip = createTextClip(0, 3, "Original");
 			await edit.addClip(0, clip);
