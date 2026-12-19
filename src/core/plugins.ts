@@ -303,6 +303,7 @@ interface Installed {
 export class PluginHost {
 	readonly transactionHooks = new Registry<InstalledHooks>();
 	private readonly installed = new Map<string, Installed>();
+	private readonly listeners = new Set<() => void>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
 
@@ -325,6 +326,7 @@ export class PluginHost {
 		try {
 			const api = plugin.setup(this.contextFor(name, entry.controller.signal));
 			entry.api = api;
+			this.changed();
 			return api instanceof Promise ? (api.catch(undo) as Api) : api;
 		} catch (error) {
 			return undo(error);
@@ -335,6 +337,12 @@ export class PluginHost {
 		return this.installed.has(name);
 	}
 
+	/** Called after a plugin is installed or removed */
+	on(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	}
+
 	remove(name: string): void {
 		const entry = this.installed.get(name);
 		if (!entry) return;
@@ -342,11 +350,16 @@ export class PluginHost {
 		this.installed.delete(name);
 		[...this.installed].forEach(([user, { uses }]) => uses.has(name) && this.remove(user));
 		entry.controller.abort();
+		this.changed();
 	}
 
 	dispose(): void {
 		this.disposed = true;
 		[...this.installed.keys()].reverse().forEach(name => this.remove(name));
+	}
+
+	private changed(): void {
+		this.listeners.forEach(listener => listener());
 	}
 
 	private contextFor(name: string, signal: AbortSignal): PluginContext {

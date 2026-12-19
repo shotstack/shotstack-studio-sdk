@@ -227,6 +227,7 @@ describe("properties sheet", () => {
 			asset: { type: assetType, src: "https://cdn.example/a.png", duck, ...(TEXT.includes(assetType) ? texts[id] : {}), ...clips[id]?.asset }
 		});
 		editorState = new EditorStateStore();
+		const installed = new Set<string>();
 		const edit = {
 			actions: new Actions(),
 			editorState,
@@ -291,9 +292,9 @@ describe("properties sheet", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,
 			mergeFields: { getAll: () => [], resolve: (text: string) => text, isMergeFieldTemplate: () => false },
-			// The merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
-			plugins: { has: () => false },
-			use: jest.fn(),
+			// Our UI's plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
+			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
+			use: ({ name }: { name: string }) => installed.add(name),
 			removePlugin: jest.fn(),
 			canDeleteClip: () => deletable,
 			deleteClip

@@ -9,6 +9,7 @@ export { Timeline } from "@timeline/index";
 export { UIController } from "@core/ui/ui-controller";
 export { mergeFields } from "@core/merge/merge-fields-plugin";
 export { keyframeMarkers } from "@core/ui/keyframe-markers-plugin";
+export { generation } from "@core/generation/generation-plugin";
 export { WebGLUnsupportedError } from "@core/webgl-support";
 
 export type { UIControllerOptions, ToolbarButtonConfig } from "@core/ui/ui-controller";
