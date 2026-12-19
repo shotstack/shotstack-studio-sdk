@@ -299,6 +299,81 @@ describe("plugins", () => {
 		});
 	});
 
+	describe("standing in for one of ours", () => {
+		let log: string[];
+		const logged = (name: string): StudioPlugin => ({
+			name,
+			setup: ({ signal }) => {
+				log.push(name);
+				signal.addEventListener("abort", () => log.push(`${name} gone`));
+			}
+		});
+		const kit = (name = "acme-kit"): StudioPlugin => ({
+			name,
+			setup: ({ unstable_replace }) => unstable_replace("markers", logged(`${name}-markers`))
+		});
+
+		beforeEach(() => {
+			log = [];
+		});
+
+		it.each(["acme-kit", "acme-kit-markers"])("holds ours out until %s is removed", removed => {
+			edit.use(logged("markers"));
+			edit.use(kit());
+			const standing = edit.plugins.has("markers");
+			edit.removePlugin(removed);
+
+			expect([log, standing, edit.plugins.has("acme-kit")]).toEqual([
+				["markers", "markers gone", "acme-kit-markers", "acme-kit-markers gone", "markers"],
+				false,
+				false
+			]);
+		});
+
+		it("holds back ours when it comes after the kit", () => {
+			edit.use(kit());
+			edit.use(logged("markers"));
+			const standing = edit.plugins.has("markers");
+			edit.removePlugin("acme-kit");
+
+			expect([log, standing]).toEqual([["acme-kit-markers", "acme-kit-markers gone", "markers"], false]);
+		});
+
+		it.each([
+			["ours is removed", () => edit.removePlugin("markers")],
+			["the edit goes", () => edit.dispose()]
+		])("leaves ours out once %s", (_, leave) => {
+			const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+			edit.use(logged("markers"));
+			edit.use(kit());
+			leave();
+			edit.removePlugin("acme-kit");
+
+			expect([log, edit.plugins.has("markers"), reported.mock.calls]).toEqual([
+				["markers", "markers gone", "acme-kit-markers", "acme-kit-markers gone"],
+				false,
+				[]
+			]);
+		});
+
+		it("puts ours back when its stand-in fails", () => {
+			edit.use(logged("markers"));
+			const failing: StudioPlugin = {
+				name: "acme-kit",
+				setup: ({ unstable_replace }) => unstable_replace("markers", { name: "acme-kit-markers", setup: failures.throws })
+			};
+
+			expect(() => edit.use(failing)).toThrow(bug);
+			expect([log, edit.plugins.has("markers")]).toEqual([["markers", "markers gone", "markers"], true]);
+		});
+
+		it("takes one stand-in at a time", () => {
+			edit.use(kit());
+
+			expect(() => edit.use(kit("acme-other"))).toThrow('"acme-kit" stands in for "markers"');
+		});
+	});
+
 	it("leaves a reinstalled plugin alone when its first install fails late", async () => {
 		const { labels } = openEditor(edit);
 		const first = edit.use({ name: "acme", setup: () => Promise.reject(bug) });
