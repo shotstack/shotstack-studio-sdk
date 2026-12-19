@@ -1,3 +1,4 @@
+import type { ToolItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 
@@ -103,6 +104,8 @@ export abstract class BaseToolbar {
 	protected clickOutsideHandler: ((e: MouseEvent) => void) | null = null;
 	protected dragResult: ToolbarDragHandle | null = null;
 	private deleteBtn: HTMLButtonElement | null = null;
+	/** Plugins' sections, by view */
+	private readonly sectionMenus = new Map<ToolItem["view"], { dropdown: HTMLElement; menu: HTMLElement }>();
 	private clipCountListener: (() => void) | null = null;
 	private unsubPanelEdits: (() => void) | null = null;
 	private pendingTextEdit: { clipId: string | null; apply: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -174,6 +177,40 @@ export abstract class BaseToolbar {
 		const deletable = hasSelection && this.edit.canDeleteClip(this.selectedTrackIdx, this.selectedClipIdx);
 		this.deleteBtn.disabled = !deletable;
 		this.deleteBtn.title = deletable ? "Delete (Del)" : DELETE_DISABLED_REASON;
+	}
+
+	/** @internal Plugins' sections in order before the delete button, each a button whose menu the caller fills. Returns their menus. */
+	setSections(sections: readonly ToolItem[]): HTMLElement[] {
+		this.sectionMenus.forEach(({ dropdown }, view) => {
+			if (sections.some(section => section.view === view)) return;
+			dropdown.remove();
+			this.sectionMenus.delete(view);
+		});
+		const parts = sections.map(section => this.sectionMenus.get(section.view) ?? this.createSection(section));
+		let next = this.container?.querySelector(".ss-toolbar-delete-wrap") ?? null;
+		[...parts].reverse().forEach(({ dropdown }) => {
+			if (!dropdown.isConnected || dropdown.nextElementSibling !== next) this.container?.insertBefore(dropdown, next);
+			next = dropdown;
+		});
+		return parts.map(({ menu }) => menu);
+	}
+
+	private createSection({ id, label, icon, view }: ToolItem): { dropdown: HTMLElement; menu: HTMLElement } {
+		const dropdown = document.createElement("div");
+		dropdown.className = "ss-toolbar-dropdown";
+		const button = iconButton("ss-toolbar-btn", label, icon);
+		button.dataset["section"] = id;
+		button.dataset["tooltip"] = label;
+		const menu = document.createElement("div");
+		menu.className = "ss-toolbar-popup";
+		button.addEventListener("click", event => {
+			event.stopPropagation();
+			this.togglePopup(menu);
+		});
+		dropdown.append(button, menu);
+		const parts = { dropdown, menu };
+		this.sectionMenus.set(view, parts);
+		return parts;
 	}
 
 	/**
@@ -261,6 +298,7 @@ export abstract class BaseToolbar {
 			this.clipCountListener = null;
 		}
 		this.deleteBtn = null;
+		this.sectionMenus.clear();
 		this.unsubPanelEdits?.();
 		this.unsubPanelEdits = null;
 
@@ -368,7 +406,7 @@ export abstract class BaseToolbar {
 	 */
 	protected closeAllPopups(): void {
 		if (this.inPanel) return;
-		for (const popup of this.getPopupList()) {
+		for (const popup of [...this.getPopupList(), ...Array.from(this.sectionMenus.values(), ({ menu }) => menu)]) {
 			if (popup) {
 				popup.classList.remove("visible");
 				popup.style.display = ""; // Clear inline style, let CSS control

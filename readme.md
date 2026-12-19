@@ -608,6 +608,7 @@ const tidy: StudioPlugin = {
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
 | `properties.tools` | The properties panel's tools on a touch screen | `prompt`, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
 | `modes` | The mode switch on the selected clip's toolbar | `asset`, `clip`, and `generate` while the clip can be generated |
+| `sections` | Buttons in the selected clip's toolbar, each opening its menu | None |
 
 - `add` and `move` put an item last, or before the item named by their last argument. A plugin's ids get its name in front, as `acme-tidy:tidy`.
 - `tiers` keeps an item to the layout tiers it names, so a replacement kept to one tier leaves ours on the others. `unstable_state` reports the tier, and the canvas and timeline carry it as `data-ss-tier` for plugin CSS.
@@ -617,6 +618,7 @@ const tidy: StudioPlugin = {
 - A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. On the `compact` and `touch-wide` tiers our toolbars sit in the properties panel, so a replacement can keep to `desktop` and leave ours there.
 - A tool in `properties.tools` applies to every clip, or to those whose asset type its `types` lists. On a touch screen it joins the panel's row, and picking it shows its view in place of our controls. On desktop, where that panel never shows, an added tool's view shows on the canvas while a clip it applies to is selected. Our tools are sections of our toolbars there, so removing or replacing one changes the touch panel only.
 - A mode in `modes` applies to the clips its `types` lists, or to every clip. It adds a button to the switch on our toolbars, and while picked its view shows in place of our toolbar, under the switch. On a touch screen a plugin's mode leads the panel's tools. A clip without the picked mode shows the first one, and the next clip with it shows it again.
+- A section in `sections` applies to the clips its `types` lists, or to every clip. On desktop it is a button at the end of our toolbar whose menu holds its view. On a touch screen it follows our tools in the properties panel.
 
 ### Panels
 
