@@ -1664,6 +1664,26 @@ export class Edit {
 	 * (with a `message`) when there is no clip at that position.
 	 */
 	public updateClip(trackIdx: number, clipIdx: number, updates: Partial<Clip>): Promise<CommandResult> {
+		return this.applyClipUpdate(trackIdx, clipIdx, updates);
+	}
+
+	/**
+	 * @internal Writes text typed into a clip as one undo step: the canvas shows its merge fields' values, and the export keeps their placeholders.
+	 */
+	public updateClipTemplate(trackIdx: number, clipIdx: number, path: string, template: string): Promise<CommandResult> {
+		const value = this.resolveMergeFields(template);
+		const updates = {};
+		setNestedValue(updates, path, value);
+		const binding = this.mergeFieldService.isMergeFieldTemplate(template) ? { placeholder: template, resolvedValue: value } : null;
+		return this.applyClipUpdate(trackIdx, clipIdx, updates, { [path]: binding });
+	}
+
+	private applyClipUpdate(
+		trackIdx: number,
+		clipIdx: number,
+		updates: Partial<Clip>,
+		bindings?: Record<string, MergeFieldBinding | null>
+	): Promise<CommandResult> {
 		const clip = this.getPlayerClip(trackIdx, clipIdx);
 		if (!clip) {
 			console.warn(`Clip not found at track ${trackIdx}, index ${clipIdx}`);
@@ -1681,7 +1701,8 @@ export class Edit {
 
 		const command = new SetUpdatedClipCommand(initialConfig, mergedConfig, {
 			trackIndex: trackIdx,
-			clipIndex: clipIdx
+			clipIndex: clipIdx,
+			bindings
 		});
 		return this.executeCommand(command);
 	}

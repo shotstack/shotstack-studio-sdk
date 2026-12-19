@@ -1,5 +1,4 @@
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
-import { MERGE_FIELD_TEST_PATTERN } from "@core/merge";
 import type { TextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
@@ -558,27 +557,7 @@ export class TextToolbar extends BaseToolbar {
 	// Text content
 	private debouncedApplyTextEdit(): void {
 		this.debounceTextEdit(() => {
-			const rawText = this.textEditArea?.value ?? "";
-			const resolvedText = this.edit.resolveMergeFields(rawText);
-
-			const document = this.edit.getDocument();
-			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-
-			if (MERGE_FIELD_TEST_PATTERN.test(rawText)) {
-				const binding = {
-					placeholder: rawText,
-					resolvedValue: resolvedText
-				};
-				// Document binding (source of truth)
-				if (clipId && document) {
-					document.setClipBinding(clipId, "asset.text", binding);
-				}
-			} else if (clipId && document) {
-				// Document binding (source of truth)
-				document.removeClipBinding(clipId, "asset.text");
-			}
-
-			this.updateAssetProperty({ text: resolvedText });
+			this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", this.textEditArea?.value ?? "");
 		}, 150);
 	}
 

@@ -53,12 +53,9 @@ import { TextToImageToolbar } from "@core/ui/text-to-image-toolbar";
 // ─────────────────────────────────────────────────────────────────────────────
 
 function createMockEditSession() {
-	const mockDocument = {
-		getClipBinding: jest.fn().mockReturnValue(undefined),
-		setClipBinding: jest.fn(),
-		removeClipBinding: jest.fn()
-	};
+	const mockDocument = { getClipBinding: jest.fn().mockReturnValue(undefined) };
 	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
+	const updateClip = jest.fn();
 	return {
 		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-tti-1"),
@@ -66,7 +63,10 @@ function createMockEditSession() {
 		getDocumentClip: jest.fn(),
 		getDocument: jest.fn().mockReturnValue(mockDocument),
 		resolveMergeFields: (text: string) => text,
-		updateClip: jest.fn(),
+		updateClip,
+		// A real edit writes typed text as one clip update
+		updateClipTemplate: (track: number, clip: number, path: string, text: string) =>
+			updateClip(track, clip, { asset: { [path.replace("asset.", "")]: text } }),
 		transaction,
 		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),

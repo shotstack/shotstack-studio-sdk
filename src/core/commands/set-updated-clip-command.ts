@@ -13,6 +13,8 @@ export interface SetUpdatedClipOptions {
 	clipIndex?: number;
 	/** Keep exported placeholders and live resolution attached across property renames. */
 	bindingPathMoves?: Readonly<Record<string, string>>;
+	/** Bindings the update writes, by property path; null clears one */
+	bindings?: Readonly<Record<string, MergeFieldBinding | null>>;
 }
 
 /**
@@ -29,6 +31,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 	private trackIndex: number;
 	private clipIndex: number;
 	private bindingPathMoves: Readonly<Record<string, string>>;
+	private bindings: Readonly<Record<string, MergeFieldBinding | null>>;
 
 	constructor(
 		private initialClipConfig: ClipType | null,
@@ -38,6 +41,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 		this.trackIndex = options?.trackIndex ?? -1;
 		this.clipIndex = options?.clipIndex ?? -1;
 		this.bindingPathMoves = options?.bindingPathMoves ?? {};
+		this.bindings = options?.bindings ?? {};
 	}
 
 	async execute(context?: CommandContext): Promise<CommandResult> {
@@ -101,6 +105,10 @@ export class SetUpdatedClipCommand implements EditCommand {
 		if (this.clipId) {
 			for (const from of Object.keys(this.bindingPathMoves)) context.removeClipBinding(this.clipId, from);
 			for (const [to, binding] of movedBindings) context.setClipBinding(this.clipId, to, binding);
+			for (const [path, binding] of Object.entries(this.bindings)) {
+				if (binding) context.setClipBinding(this.clipId, path, binding);
+				else context.removeClipBinding(this.clipId, path);
+			}
 		}
 
 		// Check if asset src changed (fallback to constructor params for redo case)

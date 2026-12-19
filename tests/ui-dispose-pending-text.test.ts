@@ -6,16 +6,7 @@ import { Edit } from "@core/edit-session";
 import { UIController } from "@core/ui/ui-controller";
 import * as pixi from "pixi.js";
 
-// Text editing and schema validation stay real; rendering needs no GPU or font downloads.
-jest.mock("@shotstack/shotstack-canvas", () => ({
-	...jest.requireActual("@shotstack/shotstack-canvas"),
-	createTextEngine: async () => ({
-		validate: (value: unknown) => ({ value }),
-		createRenderer: () => ({ render: async () => {} }),
-		renderFrame: async () => [],
-		destroy: () => {}
-	})
-}));
+jest.mock("@shotstack/shotstack-canvas", () => jest.requireActual("./helpers/idle-text-engine"));
 
 describe.each(["text", "rich-text"] as const)("disposing the UI while %s typed into a clip waits to apply", type => {
 	let edit: Edit;

@@ -1,4 +1,3 @@
-import { MERGE_FIELD_TEST_PATTERN } from "@core/merge";
 import { truncatePrompt } from "@core/shared/ai-asset-utils";
 import type { TextToImageAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
@@ -387,24 +386,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	private debouncedApplyPromptEdit(): void {
 		this.debounceTextEdit(() => {
 			const rawText = this.promptTextarea?.value ?? "";
-			const resolvedText = this.edit.resolveMergeFields(rawText);
-
-			const document = this.edit.getDocument();
-			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-
-			if (MERGE_FIELD_TEST_PATTERN.test(rawText)) {
-				const binding = {
-					placeholder: rawText,
-					resolvedValue: resolvedText
-				};
-				if (clipId && document) {
-					document.setClipBinding(clipId, "asset.prompt", binding);
-				}
-			} else if (clipId && document) {
-				document.removeClipBinding(clipId, "asset.prompt");
-			}
-
-			this.updateAssetProperty({ prompt: resolvedText });
+			this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.prompt", rawText);
 			this.updatePromptButtonText(rawText);
 		}, PROMPT_DEBOUNCE_MS);
 	}
