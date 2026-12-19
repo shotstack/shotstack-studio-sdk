@@ -23,7 +23,7 @@ import {
 	type ViewItem,
 	isViewArea
 } from "./areas";
-import type { Edit } from "./edit-session";
+import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
@@ -168,6 +168,8 @@ export interface PluginContext {
 	readonly unstable_actions: PluginActions;
 	readonly unstable_state: PluginEditorState;
 	readonly unstable_keyframes: PluginKeyframes;
+	/** For the plugin's own drags. Removing the plugin cancels one still open. */
+	readonly unstable_beginTransaction: () => Transaction;
 	readonly unstable_areas: PluginAreas;
 	/** Adds a button to `canvas.assets` that opens the panel, as `name:id` */
 	unstable_registerPanel(panel: PluginPanel): void;
@@ -333,6 +335,25 @@ export class PluginHost {
 			unstable_state: {
 				get: () => edit.editorState.get(),
 				on: listener => whileInstalled(() => edit.editorState.on(logged(listener)))
+			},
+			unstable_beginTransaction: () => {
+				const transaction = edit.beginTransaction();
+				const cancel = () => transaction.cancel();
+				if (signal.aborted) cancel();
+				signal.addEventListener("abort", cancel);
+				// A settled transaction holds the clips it began from, so the signal lets it go
+				const settled = () => signal.removeEventListener("abort", cancel);
+				return {
+					...transaction,
+					commit: () => {
+						settled();
+						return transaction.commit();
+					},
+					cancel: () => {
+						settled();
+						cancel();
+					}
+				};
 			},
 			unstable_keyframes: {
 				get: (clipId, path) => edit.keyframes.get(clipId, path),
