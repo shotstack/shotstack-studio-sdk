@@ -30,6 +30,7 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 	return {
 		areas: new Areas(),
 		canvasOverlays: new Registry(),
+		dropTargets: new Registry(),
 		editorState: new EditorStateStore(),
 		setCanvas: () => {},
 		size: { width: 1280, height: 720 },

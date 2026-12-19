@@ -20,6 +20,7 @@ import {
 	type ViewItem,
 	isViewArea
 } from "./areas";
+import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
@@ -224,6 +225,8 @@ export interface PluginContext {
 	unstable_registerClipDecoration(decoration: PluginClipDecoration): void;
 	/** Adds a row under each clip that shows it. The track grows to fit, and the row added first sits nearest the clip. */
 	unstable_registerClipRow(row: PluginClipRow): void;
+	/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
+	unstable_dragClip(press: PointerEvent, clip: Clip): void;
 	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
 	unstable_plugin<Api = unknown>(name: string): Api;
 }
@@ -484,6 +487,7 @@ export class PluginHost {
 					})
 				);
 			},
+			unstable_dragClip: (press, clip) => dragClip(edit, press, clip, signal),
 			unstable_registerClipRow: row => {
 				// One latch for both calls: a row that throws stops showing, so it takes no room
 				const safely = untilThrows((call: () => unknown) => call());

@@ -73,6 +73,7 @@ import { z } from "zod";
 import { Actions } from "./actions";
 import { type EditKeyframes, addKeyframeActions } from "./animations/keyframe-actions";
 import { Areas } from "./areas";
+import type { DropTarget } from "./clip-drag";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
@@ -211,6 +212,8 @@ export class Edit {
 	public readonly clipDecorations = new Registry<Required<PluginClipDecoration>>();
 	/** @internal */
 	public readonly clipRows = new Registry<Required<PluginClipRow>>();
+	/** @internal */
+	public readonly dropTargets = new Registry<DropTarget>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;

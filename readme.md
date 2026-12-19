@@ -589,6 +589,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.open` | `{ clipId }` | double tap |
 | `panel.open`, `panel.close` | `{ id }` to open | |
 | `canvasTool.use` | `{ id }`, null for the select tool | |
+| `clip.add` | `{ clip, trackIndex?, start? }`, start in seconds | |
 
 `clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
@@ -890,6 +891,38 @@ const opacityKeys: StudioPlugin = {
 - The row spans the clip's length, so `left` as a percentage places along it at any zoom.
 - A press or a tap in a row never selects or drags the clip. To drag something in a row on a touch screen, give it `touch-action: none`.
 - A row that throws takes no room.
+
+### Dragging clips in
+
+`unstable_dragClip` drags a clip in from your own UI, such as a panel's photos.
+
+```typescript
+const gallery: StudioPlugin = {
+  name: "acme-gallery",
+  setup({ unstable_registerPanel: registerPanel, unstable_dragClip: dragClip }) {
+    registerPanel({
+      id: "gallery",
+      title: "Gallery",
+      icon: "<svg>…</svg>",
+      mount(container) {
+        const photo = document.createElement("img");
+        photo.src = "https://example.com/photo.jpg";
+        photo.style.touchAction = "none";
+        photo.addEventListener("pointerdown", event => dragClip(event, { asset: { type: "image", src: photo.src }, start: 0, length: 3 }));
+        container.append(photo);
+      },
+      dispose() {}
+    });
+  }
+};
+```
+
+- The clip is one from the edit's JSON, typed as `EditConfig["timeline"]["tracks"][number]["clips"][number]`.
+- Call it from the item's own `pointerdown` listener. A copy of the item, marked `data-shotstack-drag`, follows the pointer.
+- The drag starts once the press moves 8 px, so a click on the item stays a click. Only the main button drags.
+- Dropped on a timeline track, the clip starts at the time under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead on the top track.
+- Each drop runs `clip.add`, which puts a clip that would overlap another on a new top track.
+- A browser takes a touch that moves as a scroll. Give the item `touch-action: none` to drag it on a touch screen.
 
 ### Using another plugin
 
