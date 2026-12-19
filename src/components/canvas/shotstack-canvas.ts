@@ -540,6 +540,7 @@ export class Canvas {
 		options: {
 			format?: "png" | "jpeg" | "webp";
 			quality?: number;
+			width?: number;
 		} = {}
 	): Promise<string> {
 		const container = this.getViewportContainer();
@@ -553,8 +554,12 @@ export class Canvas {
 		ticker.stop();
 		container.position.set(0, 0);
 		container.scale.set(1, 1);
+		const { width, height } = this.edit.size;
 		try {
-			return await this.extractBase64(container, new pixi.Rectangle(0, 0, this.edit.size.width, this.edit.size.height), options);
+			return await this.extractBase64(container, new pixi.Rectangle(0, 0, width, height), {
+				...options,
+				resolution: (options.width ?? width) / width
+			});
 		} finally {
 			container.position.set(posX, posY);
 			container.scale.set(scaleX, scaleY);
@@ -581,7 +586,7 @@ export class Canvas {
 	private extractBase64(
 		target: pixi.Container,
 		frame: pixi.Rectangle | undefined,
-		options: { format?: "png" | "jpeg" | "webp"; quality?: number }
+		options: { format?: "png" | "jpeg" | "webp"; quality?: number; resolution?: number }
 	): Promise<string> {
 		const requested = options.format ?? "png";
 		const pixiFormat: "png" | "jpg" | "webp" = requested === "jpeg" ? "jpg" : requested;
@@ -591,7 +596,7 @@ export class Canvas {
 			format: pixiFormat,
 			quality: options.quality ?? 0.85,
 			// Captures stay in output pixels whatever the screen's density.
-			resolution: 1
+			resolution: options.resolution ?? 1
 		});
 	}
 
@@ -665,6 +670,16 @@ export class Canvas {
 	 */
 	public clearAlignmentGuides(): void {
 		this.alignmentGuides?.clear();
+	}
+
+	/** @internal What a press at a client point would land on among the clips */
+	public hitTest(clientX: number, clientY: number): pixi.Container | null {
+		// A zoomed-in frame runs on past the element, out of sight
+		const { left, top, right, bottom } = this.application.canvas.getBoundingClientRect();
+		if (!this.viewportContainer || clientX < left || clientX >= right || clientY < top || clientY >= bottom) return null;
+		const point = new pixi.Point();
+		this.application.renderer.events.mapPositionToPoint(point, clientX, clientY);
+		return new pixi.EventBoundary(this.viewportContainer).hitTest(point.x, point.y);
 	}
 
 	// ─── Player Container Management ─────────────────────────────────────────────
