@@ -831,6 +831,36 @@ const swatches: StudioPlugin = {
 - `dispose` undoes `render`. It runs when the clip goes, and when another renderer takes the clip over. Removing the plugin hands its clips back to ours.
 - A renderer that throws stops drawing, and the error names its plugin.
 
+### Clip decorations
+
+`unstable_registerClipDecoration` draws on every clip's block, over whichever renderer drew it. Decorations from several plugins stack.
+
+```typescript
+const beats = (every: number): StudioPlugin => ({
+  name: "acme-beats",
+  setup({ unstable_registerClipDecoration: registerClipDecoration }) {
+    registerClipDecoration({
+      render(clip, layer) {
+        if (clip.asset.type !== "audio") return;
+        const ticks: HTMLElement[] = [];
+        for (let time = every; time < clip.length; time += every) {
+          const tick = document.createElement("div");
+          tick.style.cssText = `position: absolute; top: 0; bottom: 0; width: 1px; background: #fff8; left: ${(time / clip.length) * 100}%`;
+          ticks.push(tick);
+        }
+        layer.replaceChildren(...ticks);
+      }
+    });
+  }
+});
+```
+
+- The layer covers the clip's block. Place things with `left` as a percentage of the clip's length, and they keep their place at any zoom.
+- Presses pass through the layer to the clip. Anything you give `pointer-events: auto` takes its own presses, and a press on it never selects or drags the clip.
+- The plugin installed last draws on top.
+- `render` runs each time the clip changes. Removing the plugin takes its layers away.
+- A decoration that throws stops drawing, and the error names its plugin.
+
 ### Using another plugin
 
 A plugin can build on another one. `unstable_plugin(name)` returns what that plugin's `setup` returned, and throws if it isn't installed, so install it first.

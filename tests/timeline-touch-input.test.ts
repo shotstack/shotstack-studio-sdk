@@ -35,7 +35,13 @@ describe("ClipComponent selection by pointer type", () => {
 
 	const createClip = () => {
 		const onSelect = jest.fn();
-		const { element } = new ClipComponent(clip, { showBadges: false, onSelect, getRenderer: () => undefined, aiAssetNumbers: new Map() });
+		const { element } = new ClipComponent(clip, {
+			showBadges: false,
+			onSelect,
+			getRenderer: () => undefined,
+			getDecorations: () => [],
+			aiAssetNumbers: new Map()
+		});
 		return { onSelect, element };
 	};
 
@@ -91,7 +97,14 @@ describe("clip touch-action", () => {
 				isFocused: false,
 				timingIntent: { start: 5, length: 4 }
 			} as ClipState,
-			{ showBadges: true, onSelect: jest.fn(), onMenuClick: jest.fn(), getRenderer: () => undefined, aiAssetNumbers: new Map() }
+			{
+				showBadges: true,
+				onSelect: jest.fn(),
+				onMenuClick: jest.fn(),
+				getRenderer: () => undefined,
+				getDecorations: () => [],
+				aiAssetNumbers: new Map()
+			}
 		);
 		component.draw();
 		document.body.appendChild(component.element);

@@ -171,6 +171,13 @@ export interface PluginClipRenderer {
 	dispose?(element: HTMLElement): void;
 }
 
+export interface PluginClipDecoration {
+	/** Runs when the clip changes. The layer covers the clip's block and lets presses through: give what you can press `pointer-events: auto`. Place along the clip with `left` as a percentage of its length. */
+	render(clip: ResolvedClip, layer: HTMLElement): void;
+	/** Runs when the clip goes, or the plugin does */
+	dispose?(layer: HTMLElement): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change. */
@@ -209,6 +216,8 @@ export interface PluginContext {
 	unstable_registerCanvasTool(tool: PluginCanvasTool): void;
 	/** Takes the timeline blocks of clips whose asset is of `type` over from ours. The renderer installed last wins. */
 	unstable_registerClipRenderer(type: string, renderer: PluginClipRenderer): void;
+	/** Draws on every clip's timeline block. Decorations stack, the plugin installed last on top, and a press on one never drags its clip. */
+	unstable_registerClipDecoration(decoration: PluginClipDecoration): void;
 	/** What the setup of plugin `name` returned. Throws if it isn't installed, and removing it removes this plugin first. */
 	unstable_plugin<Api = unknown>(name: string): Api;
 }
@@ -453,6 +462,14 @@ export class PluginHost {
 						type,
 						render: untilThrows((clip, element) => renderer.render(clip, element)),
 						dispose: element => attempt(() => renderer.dispose?.(element))
+					})
+				);
+			},
+			unstable_registerClipDecoration: decoration => {
+				whileInstalled(() =>
+					edit.clipDecorations.add({
+						render: untilThrows((clip, layer) => decoration.render(clip, layer)),
+						dispose: layer => attempt(() => decoration.dispose?.(layer))
 					})
 				);
 			},

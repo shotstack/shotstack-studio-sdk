@@ -1072,6 +1072,14 @@
 	font-size: 13px;
 }
 
+/* A plugin's decoration: presses pass through it except where the plugin takes them.
+   It starts under the left border, so a percentage of its width is one of the clip's length. */
+.ss-clip-decoration {
+	position: absolute;
+	inset: 0 0 0 -3px;
+	pointer-events: none;
+}
+
 /* ═══════════════════════════════════════════════════════════════
    ERROR STATE - Clean Industrial
    Single badge indicator. Muted content. Subtle atmosphere.

@@ -1,3 +1,5 @@
+import type { PluginClipDecoration } from "@core/plugins";
+
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
 
 import { TrackComponent } from "./track-component";
@@ -6,6 +8,7 @@ export interface TrackListOptions {
 	showBadges: boolean;
 	onClipSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
 	getClipRenderer: (type: string) => ClipRenderer | undefined;
+	getClipDecorations: () => readonly Required<PluginClipDecoration>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
@@ -87,6 +90,7 @@ export class TrackListComponent {
 				showBadges: this.options.showBadges,
 				onClipSelect: this.options.onClipSelect,
 				getClipRenderer: this.options.getClipRenderer,
+				getClipDecorations: this.options.getClipDecorations,
 				getClipError: this.options.getClipError,
 				getClipGenerationState: this.options.getClipGenerationState,
 				getClipCaptureProgress: this.options.getClipCaptureProgress,
