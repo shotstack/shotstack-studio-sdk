@@ -234,4 +234,73 @@ describe("plugins adding to our toolbars", () => {
 			expect([trigger(".ss-text-toolbar", "acme:fields"), fields.item.dispose.mock.calls.length]).toEqual([null, 1]);
 		});
 	});
+
+	describe("canvas settings", () => {
+		const trigger = (section: string): HTMLElement | null =>
+			[...document.querySelectorAll<HTMLElement>(".ss-canvas-toolbar [data-section]")].find(button => button.dataset["section"] === section) ?? null;
+
+		it("adds a plugin's section to the canvas toolbar, as a button whose menu holds its view while open", async () => {
+			await start();
+			const fields = view("Fields");
+			install(areas => areas.add("canvas.settings", { ...fields.item, id: "fields" } as AreaSection));
+			const found = trigger("acme:fields")?.getAttribute("aria-label");
+
+			trigger("acme:fields")!.click();
+			const menu = fields.element.closest(".ss-canvas-toolbar-popup");
+			const open = [menu?.classList.contains("visible"), fields.item.show.mock.calls.length];
+			document.body.click();
+
+			expect([found, open, menu?.classList.contains("visible"), fields.item.hide.mock.calls.length]).toEqual(["Fields", [true, 1], false, 1]);
+		});
+
+		it("keeps a plugin's section in the canvas strip on a phone", async () => {
+			await start("compact");
+			const fields = view("Fields");
+			install(areas => areas.add("canvas.settings", { ...fields.item, id: "fields" } as AreaSection));
+
+			trigger("acme:fields")!.click();
+
+			expect([
+				document.querySelector(".ss-canvas-toolbar")?.getAttribute("data-layout"),
+				trigger("acme:fields")!.hidden,
+				visible(fields.element),
+				fields.element.closest(".ss-canvas-toolbar-popup")?.classList.contains("visible")
+			]).toEqual(["strip", false, true, true]);
+		});
+
+		it("keeps the canvas toolbar's sections in the order the area gives, through a move and a replace", async () => {
+			await start();
+			install(areas => {
+				areas.add("canvas.settings", { ...view("One").item, id: "one" } as AreaSection);
+				areas.add("canvas.settings", { ...view("Two").item, id: "two" } as AreaSection);
+				areas.add("canvas.settings", { ...view("Three").item, id: "three" } as AreaSection);
+			});
+			const order = (): (string | null)[] =>
+				[...document.querySelectorAll(".ss-canvas-toolbar [data-section]")].map(button => button.getAttribute("aria-label"));
+			const before = order();
+
+			edit.use({
+				name: "tidy",
+				setup: ({ unstable_areas }) => {
+					unstable_areas.move("canvas.settings", "acme:three", "acme:one");
+					unstable_areas.replace("canvas.settings", "acme:one", { ...view("Uno").item } as Omit<AreaSection, "id">);
+				}
+			});
+
+			expect([before, order()]).toEqual([
+				["One", "Two", "Three"],
+				["Three", "Uno", "Two"]
+			]);
+		});
+
+		it("takes a removed plugin's section out of the canvas toolbar, disposing its view", async () => {
+			await start();
+			const fields = view("Fields");
+			install(areas => areas.add("canvas.settings", { ...fields.item, id: "fields" } as AreaSection));
+
+			edit.removePlugin("acme");
+
+			expect([trigger("acme:fields"), fields.item.dispose.mock.calls.length]).toEqual([null, 1]);
+		});
+	});
 });
