@@ -438,7 +438,7 @@ When merge-field-aware UI is required, enable it via `UIController` options:
 const ui = UIController.create(edit, canvas, { mergeFields: true });
 ```
 
-The option installs the `merge-fields` plugin. It lists the edit's merge fields in the canvas toolbar, and gives video and image clips an Advanced menu whose Dynamic Source switch puts the clip's source in a merge field. Each change made there is one undo step. To show them without the option, install the plugin before creating the UI:
+The option installs the `merge-fields` plugin. It lists the edit's merge fields in the canvas toolbar, and gives video and image clips an Advanced menu whose Dynamic Source switch puts the clip's source in a merge field. Each of our fields that a merge field can hold, such as a clip's start, length and scale, gets a `{ }` menu that binds the property to a field, makes a field from the value it shows, or clears the binding. Each change made there is one undo step. To show them without the option, install the plugin before creating the UI:
 
 ```typescript
 import { mergeFields } from "@shotstack/shotstack-studio";

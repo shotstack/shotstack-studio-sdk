@@ -94,10 +94,6 @@ export class TransformFields {
 		parent.appendChild(this.root);
 	}
 
-	getMergeMountPoint(path: string): HTMLElement | null {
-		return this.rows.find(row => row.path === path)?.field.getMergeMountPoint() ?? null;
-	}
-
 	/** Shows `clipId`'s values. Call again after the edit changes; a drag on the same clip is left alone, a drag on another clip ends first. */
 	show(clipId: string): void {
 		if (this.session && this.session.clipId !== clipId) this.endDrags();
@@ -135,6 +131,7 @@ export class TransformFields {
 			field: new ValueField({
 				value: 0,
 				...spec,
+				path,
 				onPreview: value => this.preview(row, value),
 				onCommit: value => this.commit(row, value),
 				onCancel: () => this.rollback()

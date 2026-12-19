@@ -2,6 +2,8 @@ import { UIComponent } from "./UIComponent";
 
 export interface ValueFieldConfig {
 	label: string;
+	/** The clip property it edits, where field decorations go */
+	path?: string;
 	value: number;
 	step: number;
 	min?: number;
@@ -52,7 +54,7 @@ export class ValueField extends UIComponent {
 	}
 
 	render(): string {
-		const { label, min, max, format } = this.spec;
+		const { label, path, min, max, format } = this.spec;
 		// The iOS decimal pad has no minus key, so a field that takes negatives gets the full keyboard.
 		const inputMode = min !== undefined && min >= 0 ? "decimal" : "text";
 		const range =
@@ -62,7 +64,7 @@ export class ValueField extends UIComponent {
 		// The merge span borrows ss-timing-merge-mount for the merge-label styles it shares with the timing control.
 		return `
 			<span class="ss-value-field__label">${label}</span>
-			<span class="ss-value-field__merge ss-timing-merge-mount"></span>
+			<span class="ss-value-field__merge ss-timing-merge-mount"${path ? ` data-path="${path}"` : ""}></span>
 			<button type="button" class="ss-step-btn" data-step="-1" aria-label="Decrease ${label}">−</button>
 			<input type="text" class="ss-value-field__input" inputmode="${inputMode}" autocomplete="off" aria-label="${label}" value="${format(this.value)}" />
 			<button type="button" class="ss-step-btn" data-step="1" aria-label="Increase ${label}">+</button>
@@ -137,10 +139,6 @@ export class ValueField extends UIComponent {
 		};
 		this.events.on(this.range, "pointerup", release);
 		this.events.on(this.range, "pointercancel", release);
-	}
-
-	getMergeMountPoint(): HTMLElement | null {
-		return this.container?.querySelector(".ss-value-field__merge") ?? null;
 	}
 
 	/** Shows an externally changed value. A drag or the text being typed keeps what is on screen. */

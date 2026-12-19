@@ -130,16 +130,4 @@ export class MergeFieldService {
 	toSerializedArray(): SerializedMergeField[] {
 		return structuredClone(this.store.get() ?? []);
 	}
-
-	// ─── Utility ────────────────────────────────────────────────────────────────
-
-	/** Generate a unique field name with a given prefix (e.g., MEDIA_1, MEDIA_2) */
-	generateUniqueName(prefix: string): string {
-		const existingNames = new Set(this.fields.keys());
-		let counter = 1;
-		while (existingNames.has(`${prefix}_${counter}`)) {
-			counter += 1;
-		}
-		return `${prefix}_${counter}`;
-	}
 }

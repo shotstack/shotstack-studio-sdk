@@ -99,7 +99,6 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	private decBtn: HTMLButtonElement | null = null;
 	private incBtn: HTMLButtonElement | null = null;
 	private tooltipEl: HTMLDivElement | null = null;
-	private mergeMountEl: HTMLDivElement | null = null;
 
 	// Scrub state
 	private isDragging = false;
@@ -139,7 +138,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 				readonly
 			/>
 			<button type="button" class="ss-step-btn" data-step="1" aria-label="Increase ${label.toLowerCase()}">+</button>
-			<div class="ss-timing-merge-mount"></div>
+			<div class="ss-timing-merge-mount" data-path="${this.type}"></div>
 			<div class="ss-timing-tooltip">${mode.tooltip}</div>
 		`;
 	}
@@ -149,7 +148,6 @@ export class TimingControl extends UIComponent<TimingControlState> {
 		this.valueInput = this.container?.querySelector(".ss-timing-value") ?? null;
 		this.decBtn = this.container?.querySelector('.ss-step-btn[data-step="-1"]') ?? null;
 		this.incBtn = this.container?.querySelector('.ss-step-btn[data-step="1"]') ?? null;
-		this.mergeMountEl = this.container?.querySelector(".ss-timing-merge-mount") ?? null;
 		this.tooltipEl = this.container?.querySelector(".ss-timing-tooltip") ?? null;
 	}
 
@@ -551,13 +549,6 @@ export class TimingControl extends UIComponent<TimingControlState> {
 		this.syncSteppers();
 		this.container?.toggleAttribute("data-locked", reason !== null);
 		if (this.tooltipEl) this.tooltipEl.textContent = reason ?? (this.modes.find(m => m.id === this.state.mode) ?? this.modes[0]).tooltip;
-	}
-
-	/**
-	 * Get the mount point element for an external MergeFieldLabel component.
-	 */
-	getMergeMountPoint(): HTMLElement | null {
-		return this.mergeMountEl;
 	}
 
 	override dispose(): void {
