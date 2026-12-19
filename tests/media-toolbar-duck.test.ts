@@ -59,6 +59,7 @@ function createEdit(tracks: TestClip[][]) {
 	};
 
 	const edit = {
+		actions: { can: () => undefined },
 		getClipId: jest.fn((t: number, c: number) => clipAt(t, c)?.id ?? null),
 		getResolvedClip: jest.fn(clipAt),
 		getDocumentClip: jest.fn(clipAt),

@@ -82,6 +82,7 @@ function createCrossBundleEdit() {
 	};
 
 	return {
+		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn().mockReturnValue(createImageClip()),
 		getResolvedClipById: jest.fn().mockReturnValue(createImageClip()),
@@ -119,6 +120,7 @@ function createPlainEdit() {
 	};
 
 	return {
+		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn().mockReturnValue(createImageClip()),
 		getDocumentClip: jest.fn().mockReturnValue(createImageClip()),

@@ -36,7 +36,6 @@ describe("Controls keys", () => {
 		jest.spyOn(edit, "stop").mockImplementation(record("stop"));
 		jest.spyOn(edit, "seek").mockImplementation(record("seek"));
 		jest.spyOn(edit.actions, "run").mockImplementation(record("run", Promise.resolve(true)) as never);
-		jest.spyOn(edit, "deleteClip").mockImplementation(record("deleteClip", Promise.resolve({ status: "success" })) as never);
 		jest.spyOn(edit, "copyClip").mockImplementation(record("copyClip"));
 		jest.spyOn(edit, "undo").mockImplementation(record("undo", Promise.resolve()) as never);
 		jest.spyOn(edit, "redo").mockImplementation(record("redo", Promise.resolve()) as never);
@@ -113,8 +112,8 @@ describe("Controls keys", () => {
 		["undoes with Ctrl", "KeyZ", { ctrlKey: true }, {}, [["undo"]], true],
 		["redoes", "KeyZ", { metaKey: true, shiftKey: true }, {}, [["redo"]], true],
 		["leaves Z to the browser", "KeyZ", {}, {}, [], false],
-		["deletes the clip", "Delete", {}, { selected: true }, [["deleteClip", 0, 0]], true],
-		["deletes the clip on Backspace", "Backspace", {}, { selected: true }, [["deleteClip", 0, 0]], true],
+		["deletes the clip", "Delete", {}, { selected: true }, [["run", "clip.delete", { clipId: "clip" }]], true],
+		["deletes the clip on Backspace", "Backspace", {}, { selected: true }, [["run", "clip.delete", { clipId: "clip" }]], true],
 		["leaves Delete to the browser with no clip", "Delete", {}, {}, [], false],
 		["copies the clip", "KeyC", { metaKey: true }, { selected: true }, [["copyClip", 0, 0]], true],
 		["leaves copy to the browser with no clip", "KeyC", { metaKey: true }, {}, [], false]

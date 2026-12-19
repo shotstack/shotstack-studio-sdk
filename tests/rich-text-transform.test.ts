@@ -29,6 +29,7 @@ function createMockEdit(asset: Record<string, unknown>) {
 		cancel: jest.fn()
 	};
 	return {
+		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getClip: jest.fn().mockReturnValue(clip),
 		getPlayerClip: jest.fn().mockReturnValue(null),

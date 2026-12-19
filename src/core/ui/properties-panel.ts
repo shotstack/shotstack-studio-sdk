@@ -1,7 +1,7 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 
-import { DELETE_DISABLED_REASON, TOOLBAR_ICONS } from "./base-toolbar";
+import { TOOLBAR_ICONS } from "./base-toolbar";
 
 export type PanelPosition = "left" | "right" | "bottom";
 export type PanelSide = Exclude<PanelPosition, "bottom">;
@@ -107,7 +107,6 @@ export class PropertiesPanel {
 		reasonIds += 1;
 		this.deleteReason.id = `ss-properties-delete-reason-${reasonIds}`;
 		this.deleteReason.hidden = true;
-		this.deleteReason.textContent = DELETE_DISABLED_REASON;
 		this.actions.append(this.undoButton, this.redoButton, this.deleteButton, this.deleteReason);
 		this.header.append(this.title, this.actions, this.done);
 		this.body.className = "ss-properties-body";
@@ -232,26 +231,29 @@ export class PropertiesPanel {
 		this.root = null;
 	}
 
-	private selectedClip(): { trackIndex: number; clipIndex: number } | null {
+	private deleting(): { clipId: string } | null {
 		const info = this.edit.getSelectedClipInfo();
-		return info && info.clipIndex >= 0 ? info : null;
+		const clipId = info && this.edit.getClipId(info.trackIndex, info.clipIndex);
+		return clipId ? { clipId } : null;
 	}
 
 	private readonly syncActions = (): void => {
-		const clip = this.selectedClip();
-		const refused = clip !== null && !this.edit.canDeleteClip(clip.trackIndex, clip.clipIndex);
+		const deleting = this.deleting();
+		const reason = deleting ? this.edit.actions.can("clip.delete", deleting) : undefined;
 		this.undoButton.setAttribute("aria-disabled", String(!this.edit.canUndo));
 		this.redoButton.setAttribute("aria-disabled", String(!this.edit.canRedo));
-		this.deleteButton.setAttribute("aria-disabled", String(clip === null || refused));
+		this.deleteButton.setAttribute("aria-disabled", String(deleting === null || typeof reason === "string"));
 		// A touch screen has no tooltip to say why, so a screen reader hears the reason
-		if (refused) this.deleteButton.setAttribute("aria-describedby", this.deleteReason.id);
-		else this.deleteButton.removeAttribute("aria-describedby");
+		if (typeof reason === "string") {
+			this.deleteReason.textContent = reason;
+			this.deleteButton.setAttribute("aria-describedby", this.deleteReason.id);
+		} else this.deleteButton.removeAttribute("aria-describedby");
 	};
 
 	/** The selection clears as the clip goes, which closes a sheet. */
 	private deleteSelected(): Promise<unknown> {
-		const clip = this.selectedClip();
-		return clip ? this.edit.deleteClip(clip.trackIndex, clip.clipIndex) : Promise.resolve();
+		const deleting = this.deleting();
+		return deleting ? this.edit.actions.run("clip.delete", deleting) : Promise.resolve();
 	}
 
 	// aria-disabled, so a dimmed button keeps its place in the focus order

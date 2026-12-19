@@ -55,6 +55,7 @@ import { MediaToolbar } from "@core/ui/media-toolbar";
 function createMockEditSession() {
 	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
 	return {
+		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),
@@ -100,6 +101,7 @@ function createMergeFieldMockEditSession() {
 
 	return {
 		mockEdit: {
+			actions: { can: () => undefined },
 			getClipId: jest.fn().mockReturnValue("clip-1"),
 			getResolvedClip: jest.fn(),
 			getResolvedClipById: jest.fn(),

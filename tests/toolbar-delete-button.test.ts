@@ -18,6 +18,7 @@
  * the toolbar's reflection of the rule, not the rule itself.
  */
 
+import { Actions } from "@core/actions";
 import type { Edit } from "@core/edit-session";
 
 // Polyfill structuredClone for jsdom
@@ -31,7 +32,7 @@ jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: class MockShotst
 jest.mock("../src/core/edit-session", () => ({}));
 jest.mock("@styles/inject", () => ({ injectShotstackStyles: jest.fn() }));
 
-import { DELETE_DISABLED_REASON } from "@core/ui/base-toolbar";
+import { addEditActions, DELETE_DISABLED_REASON } from "@core/edit-actions";
 import { MediaToolbar } from "@core/ui/media-toolbar";
 import { EditEvent } from "@core/events/edit-events";
 
@@ -59,9 +60,14 @@ function createMockEvents() {
 
 function createMockEdit(canDelete: boolean) {
 	const events = createMockEvents();
-	return {
+	const edit = {
+		actions: new Actions(),
 		events,
-		getClipId: jest.fn().mockReturnValue("clip-1"),
+		getClipId: jest.fn((trackIndex: number, clipIndex: number) => (trackIndex < 0 || clipIndex < 0 ? null : `${trackIndex}:${clipIndex}`)),
+		getClipPositionById: (clipId: string) => {
+			const [trackIndex, clipIndex] = clipId.split(":").map(Number);
+			return { trackIndex, clipIndex };
+		},
 		getResolvedClip: jest.fn(),
 		updateClip: jest.fn(),
 		resolveClip: jest.fn(),
@@ -69,6 +75,8 @@ function createMockEdit(canDelete: boolean) {
 		canDeleteClip: jest.fn(() => canDelete),
 		size: { width: 1920, height: 1080 }
 	};
+	addEditActions(edit as never);
+	return edit;
 }
 
 function mountToolbar(mockEdit: ReturnType<typeof createMockEdit>): {

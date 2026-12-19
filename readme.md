@@ -559,13 +559,15 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.move` | `{ clipId, x, y }` in pixels | |
 | `clip.set` | `{ clipId, path, value }`, as `path: "opacity"` | |
 | `clip.nudge` | `{ x, y }` in pixels | the arrows on a selected clip, 10 px with Shift |
-| `clip.delete`, `clip.copy`, `clip.paste` | | Delete or Backspace, Mod+C, Mod+V |
+| `clip.delete` | `{ clipId }` | |
+| `selection.delete` | | Delete or Backspace |
+| `clip.copy`, `clip.paste` | | Mod+C, Mod+V |
 | `edit.undo`, `edit.redo` | | Mod+Z, Mod+Shift+Z |
 | `selection.set` | `{ clipIds }` | |
 | `clip.open` | `{ clipId }` | double tap |
 | `panel.open`, `panel.close` | `{ id }` to open | |
 
-`clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
+`clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
 Our fields with a property path ask `clip.set` with no `value`, so a wrapper that refuses a path locks those fields, with its reason as their title. They ask again as the selection or the edit changes.
 

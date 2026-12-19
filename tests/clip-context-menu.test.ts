@@ -19,6 +19,7 @@
  */
 
 import { EditorStateStore } from "@core/editor-state";
+import { Actions } from "@core/actions";
 import { Areas } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 
@@ -31,7 +32,7 @@ jest.mock("../src/components/canvas/players/player", () => ({ Player: class Mock
 jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: class MockShotstackEdit {} }));
 jest.mock("../src/core/edit-session", () => ({}));
 
-import { DELETE_DISABLED_REASON } from "@core/ui/base-toolbar";
+import { addEditActions, DELETE_DISABLED_REASON } from "@core/edit-actions";
 import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -39,15 +40,23 @@ import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
 // ─────────────────────────────────────────────────────────────────────────────
 
 function createMockEdit(canDelete = true, splitRefusal: string | null = null) {
-	return {
+	const edit = {
+		actions: new Actions(),
 		areas: new Areas(),
 		editorState: new EditorStateStore(),
 		canDeleteClip: jest.fn(() => canDelete),
 		deleteClip: jest.fn().mockResolvedValue(undefined),
+		getClipId: (trackIndex: number, clipIndex: number) => `${trackIndex}:${clipIndex}`,
+		getClipPositionById: (clipId: string) => {
+			const [trackIndex, clipIndex] = clipId.split(":").map(Number);
+			return { trackIndex, clipIndex };
+		},
 		getSplitRefusal: jest.fn(() => splitRefusal),
 		splitClip: jest.fn().mockResolvedValue({ status: "success" }),
 		playbackTime: 4.2
 	};
+	addEditActions(edit as never);
+	return edit;
 }
 
 function createClipEl(trackIndex: number, clipIndex: number): HTMLDivElement {

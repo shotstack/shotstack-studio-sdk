@@ -5,8 +5,6 @@ import { EditEvent } from "@core/events/edit-events";
 import { isEditable } from "./layout-tier";
 import { makeToolbarDraggable, type ToolbarDragHandle } from "./toolbar-drag";
 
-export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
-
 /** Asset, clip and generate tabs. The controller keeps every copy's active tab in step. */
 export const MODE_TOGGLE = `
 	<div class="ss-toolbar-mode-toggle" data-mode="clip">
@@ -140,9 +138,9 @@ export abstract class BaseToolbar {
 
 		btn.addEventListener("click", e => {
 			e.stopPropagation();
-			if (this.selectedTrackIdx < 0 || this.selectedClipIdx < 0) return;
-			if (!this.edit.canDeleteClip(this.selectedTrackIdx, this.selectedClipIdx)) return;
-			this.edit.deleteClip(this.selectedTrackIdx, this.selectedClipIdx).catch(err => {
+			const deleting = this.deleting();
+			if (!deleting) return;
+			this.edit.actions.run("clip.delete", deleting).catch(err => {
 				console.warn("[shotstack-studio:base-toolbar] deleteClip failed", err);
 			});
 		});
@@ -164,16 +162,21 @@ export abstract class BaseToolbar {
 		this.edit.events.on(EditEvent.ClipRestored, this.clipCountListener);
 	}
 
+	private deleting(): { clipId: string } | null {
+		const clipId = this.getSelectedClipId();
+		return clipId ? { clipId } : null;
+	}
+
 	/**
 	 * Sync the trash button's disabled state with whether the selected clip is
 	 * actually deletable.
 	 */
 	protected refreshDeleteState(): void {
 		if (!this.deleteBtn) return;
-		const hasSelection = this.selectedTrackIdx >= 0 && this.selectedClipIdx >= 0;
-		const deletable = hasSelection && this.edit.canDeleteClip(this.selectedTrackIdx, this.selectedClipIdx);
-		this.deleteBtn.disabled = !deletable;
-		this.deleteBtn.title = deletable ? "Delete (Del)" : DELETE_DISABLED_REASON;
+		const deleting = this.deleting();
+		const reason = deleting ? this.edit.actions.can("clip.delete", deleting) : "No clip is selected";
+		this.deleteBtn.disabled = typeof reason === "string";
+		this.deleteBtn.title = typeof reason === "string" ? reason : "Delete (Del)";
 	}
 
 	/** @internal Plugins' sections in order before the delete button, each a button whose menu the caller fills. Returns their menus. */

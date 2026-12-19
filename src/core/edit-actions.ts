@@ -11,6 +11,8 @@ type Place = "start" | "end" | "clipStart" | "clipEnd";
 
 const FRAME = 1 / 60;
 
+export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
+
 /** @internal An update to the whole top field, so a value inside a list changes that item and keeps the rest */
 export function changeAt(edit: Edit, clipId: string, path: string, value: unknown): Partial<Clip> {
 	const [field = "", ...rest] = path.split(".");
@@ -31,6 +33,10 @@ export function addEditActions(edit: Edit): void {
 	const add = actions.add.bind(actions);
 	const selected = () => edit.getSelectedClipInfo();
 	const needsClip = () => (selected() ? undefined : "No clip is selected");
+	const atClip = <T>(clipId: string, call: (trackIndex: number, clipIndex: number) => T): T | string => {
+		const found = edit.getClipPositionById(clipId);
+		return found ? call(found.trackIndex, found.clipIndex) : `No clip with id ${clipId}`;
+	};
 
 	add("playback.toggle", { run: () => (edit.isPlaying ? edit.pause() : edit.play()) });
 	add("playback.play", { run: () => edit.play() });
@@ -74,11 +80,15 @@ export function addEditActions(edit: Edit): void {
 			return clipId ? actions.run("clip.move", { clipId, x, y }) : undefined;
 		}
 	});
-	add("clip.delete", {
+	add<{ clipId: string }>("clip.delete", {
+		can: ({ clipId }) => atClip(clipId, (track, index) => (edit.canDeleteClip(track, index) ? undefined : DELETE_DISABLED_REASON)),
+		run: ({ clipId }) => atClip(clipId, (track, index) => edit.deleteClip(track, index))
+	});
+	add("selection.delete", {
 		can: needsClip,
 		run: () => {
-			const clip = selected();
-			return clip && edit.deleteClip(clip.trackIndex, clip.clipIndex);
+			const clipId = selected()?.player.clipId;
+			return clipId ? actions.run("clip.delete", { clipId }) : undefined;
 		}
 	});
 	add("clip.copy", {
@@ -130,8 +140,8 @@ export function addEditActions(edit: Edit): void {
 	bind("Shift+End", { action: "playhead.goTo", payload: "clipEnd" }, { action: "playhead.goTo", payload: "end" });
 	bind("Mod+KeyZ", { action: "edit.undo" });
 	bind("Mod+Shift+KeyZ", { action: "edit.redo" });
-	bind("Delete", { action: "clip.delete" });
-	bind("Backspace", { action: "clip.delete" });
+	bind("Delete", { action: "selection.delete" });
+	bind("Backspace", { action: "selection.delete" });
 	bind("Mod+KeyC", { action: "clip.copy" });
 	bind("Mod+KeyV", { action: "clip.paste" });
 	actions.bindGesture("", "doubleTap", "clip.open");
