@@ -13,6 +13,7 @@ import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
+import { mergeFields } from "@core/merge/merge-fields-plugin";
 import { canCarryPrompt, isAiAsset, isPendingAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import type * as pixi from "pixi.js";
@@ -179,7 +180,7 @@ export interface CanvasOverlayRegistration {
 export interface UIControllerOptions {
 	/** Enable selection handles for drag/resize/rotate interactions. Default: true */
 	selectionHandles?: boolean;
-	/** Enable merge fields UI (Variables panel, autocomplete). Default: false (vanilla video editor) */
+	/** Enable merge fields UI (the merge-fields plugin, autocomplete). Default: false (vanilla video editor) */
 	mergeFields?: boolean;
 	/** Maximum total pixels allowed for resolution picker input. Omit for unlimited. */
 	maxPixels?: number;
@@ -206,8 +207,10 @@ export class UIController {
 	private canvas: Canvas | null = null;
 	private isDisposed = false;
 
-	/** Whether merge fields UI is enabled (Variables panel, autocomplete) */
+	/** Whether merge fields UI is enabled (the merge-fields plugin, autocomplete) */
 	readonly mergeFieldsEnabled: boolean;
+	/** Our plugins that this controller added, which leave with it */
+	private readonly installed: string[] = [];
 	/** Whether selection handles are enabled for drag/resize/rotate */
 	private readonly selectionHandlesEnabled: boolean;
 	/** Maximum total pixels for resolution picker (undefined = unlimited) */
@@ -327,6 +330,12 @@ export class UIController {
 		this.canvas = canvas;
 		// Auto-detect Shotstack mode unless explicitly overridden
 		this.mergeFieldsEnabled = options.mergeFields ?? edit instanceof ShotstackEdit;
+		// A host that installs one of ours itself keeps it
+		[this.mergeFieldsEnabled && mergeFields()].forEach(plugin => {
+			if (!plugin || edit.plugins.has(plugin.name)) return;
+			edit.use(plugin);
+			this.installed.push(plugin.name);
+		});
 		this.selectionHandlesEnabled = options.selectionHandles ?? true;
 		this.maxPixels = options.maxPixels;
 		this.onKeyDownBound = this.onKeyDown.bind(this);
@@ -369,10 +378,7 @@ export class UIController {
 		this.registerToolbar("text-to-speech", new TextToSpeechToolbar(this.edit));
 
 		// Utilities
-		this.canvasToolbar = new CanvasToolbar(this.edit, {
-			mergeFields: this.mergeFieldsEnabled,
-			maxPixels: this.maxPixels
-		});
+		this.canvasToolbar = new CanvasToolbar(this.edit, { maxPixels: this.maxPixels });
 		this.registerUtility(this.canvasToolbar);
 		this.zoomControls = new CanvasZoomControls(canvas);
 		this.registerUtility(this.zoomControls);
@@ -910,6 +916,7 @@ export class UIController {
 		this.edit.getInternalEvents().off(EditEvent.EditChanged, this.onEditChanged);
 		this.stopListening.forEach(stop => stop());
 		this.stopListening = [];
+		this.installed.forEach(name => this.edit.removePlugin(name));
 
 		// Remove keyboard listener
 		document.removeEventListener("keydown", this.onKeyDownBound);

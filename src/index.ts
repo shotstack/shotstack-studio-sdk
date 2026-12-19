@@ -7,6 +7,7 @@ export { VideoExporter, ExportError } from "@core/export";
 export type { ExportBlobOptions, ExportIssue, ExportIssueCode, ExportPhase } from "@core/export";
 export { Timeline } from "@timeline/index";
 export { UIController } from "@core/ui/ui-controller";
+export { mergeFields } from "@core/merge/merge-fields-plugin";
 export { WebGLUnsupportedError } from "@core/webgl-support";
 
 export type { UIControllerOptions, ToolbarButtonConfig } from "@core/ui/ui-controller";

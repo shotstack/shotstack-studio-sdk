@@ -458,31 +458,18 @@ describe("transactions", () => {
 				]);
 			});
 
-			it("shows plugins a field added by name, outside history", async () => {
-				const seen = watchMerge();
-
-				merged.setMergeFieldValue("TITLE", "Hello");
-
-				expect([seen, merged.getEdit().merge, merged.canUndo]).toEqual([
-					[{ before: [opacity], after: [opacity, { find: "TITLE", replace: "Hello" }] }],
-					[opacity, { find: "TITLE", replace: "Hello" }],
-					false
-				]);
-			});
-
 			describe("events", () => {
 				const announced = () => {
 					const emit = jest.spyOn(merged.getInternalEvents(), "emit");
 					return () => emit.mock.calls.map(([name]) => name).filter(name => name === "timeline:updated" || name === "mergefield:changed");
 				};
 
-				it("tells the field list about a field added by name, and the timeline about a new value", () => {
+				it("tells the timeline about a new value", () => {
 					const sent = announced();
 
-					merged.setMergeFieldValue("TITLE", "Hello");
 					merged.updateMergeFieldValueLive("OPACITY", "0.8");
 
-					expect(sent()).toEqual(["mergefield:changed", "timeline:updated"]);
+					expect(sent()).toEqual(["timeline:updated"]);
 				});
 
 				it("sends none for a value a plugin refuses", () => {
@@ -523,19 +510,6 @@ describe("transactions", () => {
 
 				expect(merged.updateMergeFieldValueLive("OPACITY", "0.8")).toEqual({ status: "noop", message: 'Plugin "broken" failed in veto: boom' });
 				expect([merged.getEdit().merge, warn.mock.calls.length]).toEqual([[opacity], 1]);
-			});
-
-			it("shows plugins a field deleted everywhere, outside history", async () => {
-				merged.mergeFields.register({ name: "UNUSED", defaultValue: "x" });
-				const seen = watchMerge();
-
-				await merged.deleteMergeFieldGlobally("UNUSED");
-
-				expect([seen, merged.getEdit().merge, merged.canUndo]).toEqual([
-					[{ before: [opacity, { find: "UNUSED", replace: "x" }], after: [opacity] }],
-					[opacity],
-					false
-				]);
 			});
 		});
 	});

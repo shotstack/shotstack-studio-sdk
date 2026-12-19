@@ -195,6 +195,10 @@ export class PluginHost {
 		}
 	}
 
+	has(name: string): boolean {
+		return this.installed.has(name);
+	}
+
 	remove(name: string): void {
 		this.installed.get(name)?.abort();
 		this.installed.delete(name);

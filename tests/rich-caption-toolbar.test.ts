@@ -115,12 +115,10 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		getSelectedClipInfo: jest.fn(() => null),
 		mergeFields: {
 			getAll: jest.fn(() => []),
-			register: jest.fn(),
-			deleteMergeFieldGlobally: jest.fn()
+			register: jest.fn()
 		},
 		events,
 		playbackTime: 0,
-		isSrcMergeField: jest.fn(() => false),
 		updateMergeFieldValueLive: jest.fn(),
 		setOutputSize: jest.fn(),
 		setOutputFps: jest.fn(),
