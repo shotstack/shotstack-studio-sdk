@@ -1007,7 +1007,23 @@
 	font-size: 13px;
 	font-weight: 500;
 	color: rgba(255, 255, 255, 0.9);
-	/* No margin — the parent mount-point element (ss-toolbar-popup-label or ss-font-color-label) handles spacing */
+	/* No margin — the field it decorates handles spacing */
+}
+
+/* On a field's line: the field's own name, then the bound field, then the icon at the line's end */
+[data-path]:has(> .ss-field-decoration .ss-merge-label) {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.ss-field-decoration:has(.ss-merge-label) {
+	flex: 1;
+}
+.ss-field-decoration .ss-merge-label__text {
+	display: none;
+}
+.ss-field-decoration .ss-merge-label__icon {
+	margin-left: auto;
 }
 .ss-merge-label__text {
 	flex: 1;

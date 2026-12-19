@@ -53,7 +53,7 @@ export interface SliderConfig extends UIComponentConfig {
 	step?: number;
 	initialValue?: number;
 	formatValue?: (value: number) => string;
-	/** HTML attributes to apply to the label element (e.g. data-merge-path) */
+	/** HTML attributes to apply to the label element (e.g. data-path) */
 	labelAttributes?: Record<string, string>;
 }
 

@@ -344,7 +344,10 @@ describe("ValueField", () => {
 		expect(range()).toBeNull();
 	});
 
-	it("puts the merge mount point beside the label", () => {
-		expect(field.getMergeMountPoint()?.previousElementSibling?.classList.contains("ss-value-field__label")).toBe(true);
+	it("marks the mount beside its label with the property it edits", () => {
+		field.dispose();
+		make({ path: "scale" });
+
+		expect(host.querySelector('[data-path="scale"]')?.previousElementSibling?.classList.contains("ss-value-field__label")).toBe(true);
 	});
 });

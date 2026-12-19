@@ -26,14 +26,7 @@ jest.mock("../src/components/canvas/players/player", () => {
 	return { Player: MockPlayer, PlayerType: {} };
 });
 
-// Mock ShotstackEdit module (prevents loading pixi.js dependency chain)
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const mockGetMergeFieldForProperty = jest.fn((_clipId: string, _path: string): string | null => null);
-jest.mock("../src/core/shotstack-edit", () => ({
-	ShotstackEdit: class MockShotstackEdit {
-		getMergeFieldForProperty = mockGetMergeFieldForProperty;
-	}
-}));
+const mockGetMergeFieldForProperty = jest.fn<string | null, [clipId: string, path: string]>(() => null);
 
 jest.mock("../src/core/edit-session", () => ({}));
 
@@ -144,13 +137,11 @@ describe("TimingControl lock", () => {
 		control.dispose();
 	});
 
-	it("exposes merge mount point via getMergeMountPoint()", () => {
+	it("marks its merge mount with the property it edits", () => {
 		const control = new TimingControl("start");
 		control.mount(container);
 
-		const mountPoint = control.getMergeMountPoint();
-		expect(mountPoint).toBeInstanceOf(HTMLElement);
-		expect(mountPoint?.classList.contains("ss-timing-merge-mount")).toBe(true);
+		expect(container.querySelector<HTMLElement>(".ss-timing-merge-mount")?.dataset["path"]).toBe("start");
 
 		control.dispose();
 	});
@@ -564,7 +555,8 @@ describe("TimingControl scrub and steppers", () => {
 			getResolvedClipById: jest.fn(() => ({ start: 1, length: 4 })),
 			getMergeFieldForProperty: jest.fn(() => null),
 			updateClipTiming: jest.fn(),
-			canDeleteClip: jest.fn(() => true)
+			canDeleteClip: jest.fn(() => true),
+			getClipPositionById: jest.fn(() => ({ trackIndex: 0, clipIndex: 0 }))
 		};
 		addEditActions(edit as never);
 		const toolbar = new ClipToolbar(edit as never);
@@ -595,10 +587,8 @@ describe("ClipToolbar merge field integration", () => {
 		cleanupTestContainer(container);
 	});
 
-	function createMockShotstackEdit(overrides: Record<string, unknown> = {}) {
+	function createMockEdit(overrides: Record<string, unknown> = {}) {
 		const events = createMockEventEmitter();
-		// Plain object (no ShotstackEdit prototype) — simulates cross-bundle scenario where
-		// instanceof fails but duck typing via "mergeFields" in edit succeeds.
 		const edit = {
 			actions: new Actions(),
 			events,
@@ -610,25 +600,17 @@ describe("ClipToolbar merge field integration", () => {
 			updateClipTiming: jest.fn(),
 			deleteClip: jest.fn(),
 			canDeleteClip: jest.fn(() => true),
+			getClipPositionById: jest.fn(() => ({ trackIndex: 0, clipIndex: 0 })),
 			getMergeFieldForProperty: mockGetMergeFieldForProperty,
-			mergeFields: {
-				getAll: jest.fn(() => []),
-				get: jest.fn(() => null),
-				generateUniqueName: jest.fn((prefix: string) => prefix)
-			},
-			isValueCompatibleWithClipProperty: jest.fn(() => true),
-			applyMergeField: jest.fn(() => Promise.resolve()),
-			removeMergeField: jest.fn(() => Promise.resolve()),
 			...overrides
 		};
 		addEditActions(edit as never);
 		return edit;
 	}
 
-	it("locks a start that clip.set refuses, on an edit without the merge-field calls", () => {
+	it("locks a start that clip.set refuses", () => {
 		mockGetMergeFieldForProperty.mockImplementation((_clipId: string, path: string) => (path === "start" ? "START_TIME" : null));
-		const edit = createMockShotstackEdit();
-		delete (edit as { mergeFields?: unknown }).mergeFields;
+		const edit = createMockEdit();
 		const toolbar = new ClipToolbar(edit as never);
 		toolbar.mount(container);
 
@@ -653,7 +635,7 @@ describe("ClipToolbar merge field integration", () => {
 			return null;
 		});
 
-		const edit = createMockShotstackEdit();
+		const edit = createMockEdit();
 		const toolbar = new ClipToolbar(edit as never);
 		toolbar.mount(container);
 		toolbar.show(0, 0);
@@ -675,7 +657,7 @@ describe("ClipToolbar merge field integration", () => {
 			return null;
 		});
 
-		const edit = createMockShotstackEdit();
+		const edit = createMockEdit();
 		const toolbar = new ClipToolbar(edit as never);
 		toolbar.mount(container);
 		toolbar.show(0, 0);
@@ -698,7 +680,7 @@ describe("ClipToolbar merge field integration", () => {
 			return null;
 		});
 
-		const edit = createMockShotstackEdit();
+		const edit = createMockEdit();
 		const toolbar = new ClipToolbar(edit as never);
 		toolbar.mount(container);
 		toolbar.show(0, 0);
@@ -719,7 +701,7 @@ describe("ClipToolbar merge field integration", () => {
 			return null;
 		});
 
-		const edit = createMockShotstackEdit({
+		const edit = createMockEdit({
 			// Document clip has placeholder strings (not valid timing values)
 			getDocumentClip: jest.fn(() => ({ start: "{{START_TIME}}", length: "{{CLIP_LENGTH}}" })),
 			// Resolved clip has the merge field default values applied (10s, 20s)
@@ -740,43 +722,14 @@ describe("ClipToolbar merge field integration", () => {
 		toolbar.dispose();
 	});
 
-	it("mounts MergeFieldLabel into each timing control merge mount point", () => {
-		const edit = createMockShotstackEdit();
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-
-		// Both merge mount points should contain a MergeFieldLabel component
-		const startMergeMount = container.querySelector("[data-start-mount] .ss-timing-merge-mount");
-		const lengthMergeMount = container.querySelector("[data-length-mount] .ss-timing-merge-mount");
-
-		expect(startMergeMount?.querySelector(".ss-merge-label")).toBeTruthy();
-		expect(lengthMergeMount?.querySelector(".ss-merge-label")).toBeTruthy();
-
-		toolbar.dispose();
-	});
-
-	it("MergeFieldLabel icon button is present in each timing control", () => {
-		const edit = createMockShotstackEdit();
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-
-		const startIcon = container.querySelector("[data-start-mount] .ss-merge-label__icon");
-		const lengthIcon = container.querySelector("[data-length-mount] .ss-merge-label__icon");
-
-		expect(startIcon).toBeTruthy();
-		expect(lengthIcon).toBeTruthy();
-
-		toolbar.dispose();
-	});
-
-	it("clears merge-bound state when no merge fields exist", () => {
+	it("unlocks a start when its binding goes", () => {
 		// Initially bound
 		mockGetMergeFieldForProperty.mockImplementation((_clipId: string, path: string) => {
 			if (path === "start") return "START_TIME";
 			return null;
 		});
 
-		const edit = createMockShotstackEdit();
+		const edit = createMockEdit();
 		const toolbar = new ClipToolbar(edit as never);
 		toolbar.mount(container);
 		toolbar.show(0, 0);
@@ -784,153 +737,10 @@ describe("ClipToolbar merge field integration", () => {
 		const startControl = container.querySelector("[data-start-mount] .ss-timing-control");
 		expect(startControl?.hasAttribute("data-locked")).toBe(true);
 
-		// Clear binding
 		mockGetMergeFieldForProperty.mockReturnValue(null);
-
-		// Trigger syncState via MergeFieldChanged event
-		edit.events.emit(EditEvent.MergeFieldChanged, {});
+		edit.events.emit(EditEvent.EditChanged, { source: "merge.unbind" });
 
 		expect(startControl?.hasAttribute("data-locked")).toBe(false);
-
-		toolbar.dispose();
-	});
-
-	it("subscribes to MergeFieldChanged event", () => {
-		const edit = createMockShotstackEdit();
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-
-		expect(edit.events.on).toHaveBeenCalledWith(EditEvent.MergeFieldChanged, expect.any(Function));
-
-		toolbar.dispose();
-	});
-
-	it("unsubscribes from MergeFieldChanged on dispose", () => {
-		const edit = createMockShotstackEdit();
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-
-		toolbar.dispose();
-
-		expect(edit.events.off).toHaveBeenCalledWith(EditEvent.MergeFieldChanged, expect.any(Function));
-	});
-
-	// ────────────────────────────────────────────────────────────────────────
-	// wireBindCallback / wireClearCallback regression tests
-	// ────────────────────────────────────────────────────────────────────────
-
-	it("bind via Create & Select generates unique name and calls applyMergeField with resolved value", async () => {
-		const edit = createMockShotstackEdit({
-			getResolvedClipById: jest.fn(() => ({ start: 7.5, length: 3 }))
-		});
-		(edit.mergeFields.get as jest.Mock).mockReturnValue(null); // no existing field
-		(edit.mergeFields.generateUniqueName as jest.Mock).mockReturnValue("START_1");
-
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-		toolbar.show(0, 0);
-
-		// Open the start merge field dropdown
-		const startIcon = container.querySelector("[data-start-mount] .ss-merge-label__icon") as HTMLElement;
-		startIcon.click();
-
-		// Click "Create & Select"
-		const createBtn = container.querySelector("[data-start-mount] .ss-merge-label__create") as HTMLElement;
-		createBtn.click();
-
-		// Wait for the async applyMergeField promise
-		await Promise.resolve();
-
-		expect(edit.mergeFields.generateUniqueName).toHaveBeenCalledWith("START");
-		expect(edit.applyMergeField).toHaveBeenCalledWith("test-clip-id", "start", "START_1", "7.5");
-
-		toolbar.dispose();
-	});
-
-	it("bind via existing field calls applyMergeField with existing field name and value", async () => {
-		const existingField = { name: "MY_START", defaultValue: "5" };
-		const edit = createMockShotstackEdit();
-		(edit.mergeFields.get as jest.Mock).mockImplementation((...args: unknown[]) => (args[0] === "MY_START" ? existingField : null));
-		(edit.mergeFields.getAll as jest.Mock).mockReturnValue([existingField]);
-
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-		toolbar.show(0, 0);
-
-		// Open the start merge field dropdown
-		const startIcon = container.querySelector("[data-start-mount] .ss-merge-label__icon") as HTMLElement;
-		startIcon.click();
-
-		// The field list should contain the existing field — click it
-		const fieldBtn = container.querySelector("[data-start-mount] .ss-merge-label__field") as HTMLElement;
-		expect(fieldBtn).toBeTruthy();
-		fieldBtn.click();
-
-		await Promise.resolve();
-
-		expect(edit.applyMergeField).toHaveBeenCalledWith("test-clip-id", "start", "MY_START", "5");
-
-		toolbar.dispose();
-	});
-
-	it("bind rejects incompatible existing field without calling applyMergeField", async () => {
-		const incompatibleField = { name: "BAD_FIELD", defaultValue: "not-a-number" };
-		const edit = createMockShotstackEdit();
-		(edit.mergeFields.get as jest.Mock).mockImplementation((...args: unknown[]) => (args[0] === "BAD_FIELD" ? incompatibleField : null));
-		(edit.mergeFields.getAll as jest.Mock).mockReturnValue([incompatibleField]);
-		// Mark as incompatible
-		(edit.isValueCompatibleWithClipProperty as jest.Mock).mockReturnValue(false);
-
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-		toolbar.show(0, 0);
-
-		// Open the start merge field dropdown
-		const startIcon = container.querySelector("[data-start-mount] .ss-merge-label__icon") as HTMLElement;
-		startIcon.click();
-
-		// The field should be rendered but disabled (no click handler attached)
-		const fieldBtn = container.querySelector("[data-start-mount] .ss-merge-label__field") as HTMLElement;
-		expect(fieldBtn?.classList.contains("ss-merge-label__field--disabled")).toBe(true);
-		fieldBtn.click();
-
-		await Promise.resolve();
-
-		expect(edit.applyMergeField).not.toHaveBeenCalled();
-
-		toolbar.dispose();
-	});
-
-	it("clear callback calls removeMergeField with field default value as restore value", async () => {
-		mockGetMergeFieldForProperty.mockImplementation((_clipId: string, path: string) => {
-			if (path === "length") return "CLIP_LENGTH";
-			return null;
-		});
-
-		const boundField = { name: "CLIP_LENGTH", defaultValue: "12" };
-		const edit = createMockShotstackEdit({
-			getDocumentClip: jest.fn(() => ({ start: 0, length: "{{CLIP_LENGTH}}" })),
-			getResolvedClipById: jest.fn(() => ({ start: 0, length: 12 }))
-		});
-		(edit.mergeFields.get as jest.Mock).mockImplementation((...args: unknown[]) => (args[0] === "CLIP_LENGTH" ? boundField : null));
-		(edit.mergeFields.getAll as jest.Mock).mockReturnValue([boundField]);
-
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-		toolbar.show(0, 0);
-
-		// Open the length merge field dropdown
-		const lengthIcon = container.querySelector("[data-length-mount] .ss-merge-label__icon") as HTMLElement;
-		lengthIcon.click();
-
-		// The "Clear" button should be present because the label is in bound state
-		const clearBtn = container.querySelector("[data-length-mount] .ss-merge-label__clear") as HTMLElement;
-		expect(clearBtn).toBeTruthy();
-		clearBtn.click();
-
-		await Promise.resolve();
-
-		expect(edit.removeMergeField).toHaveBeenCalledWith("test-clip-id", "length", "12");
 
 		toolbar.dispose();
 	});
@@ -942,7 +752,7 @@ describe("ClipToolbar merge field integration", () => {
 			return null;
 		});
 
-		const edit = createMockShotstackEdit({
+		const edit = createMockEdit({
 			// Document has placeholder for start, normal value for length
 			getDocumentClip: jest.fn(() => ({ start: "{{MY_START}}", length: 8 })),
 			// Resolved has merge field default applied for start
@@ -972,117 +782,25 @@ describe("ClipToolbar merge field integration", () => {
 		[...container.querySelectorAll<HTMLElement>(".ss-transform-fields .ss-value-field")].find(
 			el => el.querySelector(".ss-value-field__label")?.textContent === "Scale"
 		) as HTMLElement;
-	const scaleIcon = (): HTMLButtonElement => scaleField().querySelector(".ss-merge-label__icon") as HTMLButtonElement;
 	const scaleInput = (): HTMLInputElement => scaleField().querySelector(".ss-value-field__input") as HTMLInputElement;
 
 	function mountScale(overrides: Record<string, unknown> = {}) {
-		const edit = createMockShotstackEdit(overrides);
+		const edit = createMockEdit(overrides);
 		const toolbar = new ClipToolbar(edit as never);
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 		return { edit, toolbar };
 	}
 
-	function chooseCreate(): void {
-		scaleIcon().click();
-		(scaleField().querySelector(".ss-merge-label__create") as HTMLElement).click();
-	}
-
-	it("mounts a merge field label on Scale and on no other transform field", () => {
-		const { toolbar } = mountScale();
-
-		const labelled = [...container.querySelectorAll(".ss-transform-fields .ss-value-field")].filter(el => el.querySelector(".ss-merge-label"));
-		expect(labelled).toEqual([scaleField()]);
-		toolbar.dispose();
-	});
-
-	it.each(["image", "video", "text", "rich-text", "svg", "shape", "html", "text-to-image"])("offers the Scale binding on %s clips", type => {
-		const { toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, asset: { type } })) });
-
-		expect(scaleIcon().disabled).toBe(false);
-		toolbar.dispose();
-	});
-
-	it("binds Scale under the SCALE prefix, starting from the clip's current scale", async () => {
-		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 0.5 })) });
-		(edit.mergeFields.generateUniqueName as jest.Mock).mockReturnValue("SCALE_1");
-
-		chooseCreate();
-		await Promise.resolve();
-
-		expect(edit.mergeFields.generateUniqueName).toHaveBeenCalledWith("SCALE");
-		expect(edit.applyMergeField).toHaveBeenCalledWith("test-clip-id", "scale", "SCALE_1", "0.5");
-		toolbar.dispose();
-	});
-
-	it("binds a clip with no scale at 1, never at 0", async () => {
-		const { edit, toolbar } = mountScale();
-
-		chooseCreate();
-		await Promise.resolve();
-
-		expect(edit.applyMergeField).toHaveBeenCalledWith("test-clip-id", "scale", "SCALE", "1");
-		toolbar.dispose();
-	});
-
-	it("clears the Scale binding, restoring the field's value", async () => {
-		const bound = { name: "SIZE", defaultValue: "1.5" };
-		mockGetMergeFieldForProperty.mockImplementation((_clipId, path) => (path === "scale" ? "SIZE" : null));
-		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 1.5 })) });
-		(edit.mergeFields.get as jest.Mock).mockImplementation((...args: unknown[]) => (args[0] === "SIZE" ? bound : null));
-		(edit.mergeFields.getAll as jest.Mock).mockReturnValue([bound]);
-		edit.events.emit(EditEvent.MergeFieldChanged, {});
-
-		scaleIcon().click();
-		(scaleField().querySelector(".ss-merge-label__clear") as HTMLElement).click();
-		await Promise.resolve();
-
-		expect(edit.removeMergeField).toHaveBeenCalledWith("test-clip-id", "scale", "1.5");
-		toolbar.dispose();
-	});
-
-	it("locks a bound Scale on the public edit, without a label", () => {
-		mockGetMergeFieldForProperty.mockImplementation((_clipId, path) => (path === "scale" ? "SIZE" : null));
-		const edit: Partial<ReturnType<typeof createMockShotstackEdit>> = createMockShotstackEdit({
-			getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 0.8 }))
-		});
-		delete edit.mergeFields;
-		const toolbar = new ClipToolbar(edit as never);
-		toolbar.mount(container);
-		toolbar.show(0, 0);
-
-		expect([scaleInput().disabled, scaleField().querySelector(".ss-merge-label")]).toEqual([true, null]);
-		toolbar.dispose();
-	});
-
-	it("shows a bound Scale as locked under its field name, whatever prefix named the field", () => {
+	it("locks a bound Scale under its field's name, and unlocks it when the binding goes", () => {
 		mockGetMergeFieldForProperty.mockImplementation((_clipId, path) => (path === "scale" ? "MEDIA_SCALE_2" : null));
 		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: 0.8 })) });
-
-		expect(scaleField().querySelector(".ss-merge-label__bound-name")?.textContent).toContain("{{ MEDIA_SCALE_2 }}");
-		expect(scaleInput().value).toBe("80%");
-		expect(scaleInput().disabled).toBe(true);
-		expect(scaleField().querySelector(".ss-value-field__reason")?.textContent).toBe("Merge field: {{ MEDIA_SCALE_2 }}");
+		const locked = [scaleInput().value, scaleInput().disabled, scaleField().querySelector(".ss-value-field__reason")?.textContent];
 
 		mockGetMergeFieldForProperty.mockReturnValue(null);
-		edit.events.emit(EditEvent.MergeFieldChanged, {});
+		edit.events.emit(EditEvent.EditChanged, { source: "merge.unbind" });
 
-		expect(scaleField().querySelector(".ss-merge-label__bound-name")).toBeNull();
-		expect(scaleInput().disabled).toBe(false);
-		toolbar.dispose();
-	});
-
-	it("disables the Scale binding while Scale is keyframed", () => {
-		const keyframes = [{ start: 0, length: 1, from: 1, to: 2 }];
-		const { edit, toolbar } = mountScale({ getResolvedClipById: jest.fn(() => ({ start: 0, length: 5, scale: keyframes })) });
-
-		expect(scaleIcon().disabled).toBe(true);
-		expect(scaleIcon().title).toBe("Remove keyframes before using a merge field");
-
-		(edit.getResolvedClipById as jest.Mock).mockReturnValue({ start: 0, length: 5, scale: 1 });
-		edit.events.emit(EditEvent.MergeFieldChanged, {});
-
-		expect(scaleIcon().disabled).toBe(false);
+		expect([locked, scaleInput().disabled]).toEqual([["80%", true, "Merge field: {{ MEDIA_SCALE_2 }}"], false]);
 		toolbar.dispose();
 	});
 });
@@ -1100,7 +818,8 @@ describe("ClipToolbar timing updates", () => {
 			getResolvedClipById: jest.fn(() => ({ start: 1, length: 4 })),
 			getMergeFieldForProperty: jest.fn(() => null),
 			updateClipTiming: jest.fn(),
-			canDeleteClip: jest.fn(() => true)
+			canDeleteClip: jest.fn(() => true),
+			getClipPositionById: jest.fn(() => ({ trackIndex: 0, clipIndex: 0 }))
 		};
 		addEditActions(edit as never);
 		const toolbar = new ClipToolbar(edit as never);
@@ -1143,7 +862,9 @@ describe("ClipToolbar transform fields", () => {
 			getClipId: jest.fn(() => "test-clip-id"),
 			getDocumentClip: jest.fn(() => ({ start: 0, length: 5 })),
 			getResolvedClipById: jest.fn(() => ({ id: "test-clip-id", start: 0, length: 5, ...state })),
-			canDeleteClip: jest.fn(() => true)
+			getMergeFieldForProperty: mockGetMergeFieldForProperty,
+			canDeleteClip: jest.fn(() => true),
+			getClipPositionById: jest.fn(() => ({ trackIndex: 0, clipIndex: 0 }))
 		};
 		addEditActions(edit as never);
 		return edit;
@@ -1171,15 +892,6 @@ describe("ClipToolbar transform fields", () => {
 
 		expect(valueOf("X")).toBe("960");
 		expect(valueOf("Scale")).toBe("50%");
-		toolbar.dispose();
-	});
-
-	it("shows no merge field label on an edit without merge fields", () => {
-		const toolbar = new ClipToolbar(createEdit({ scale: 1 }) as never);
-		toolbar.mount(container);
-		toolbar.show(0, 0);
-
-		expect(container.querySelector(".ss-transform-fields .ss-merge-label")).toBeNull();
 		toolbar.dispose();
 	});
 });

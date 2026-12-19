@@ -10,7 +10,6 @@ import {
 	upsertOpacityPoint
 } from "@core/animations/opacity-keyframes";
 import { lockReason } from "@core/edit-actions";
-import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { AudioAsset, Duck, ResolvedClip } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
@@ -20,7 +19,6 @@ import { DuckPanel } from "./composites/DuckPanel";
 import { EffectPanel } from "./composites/EffectPanel";
 import { TransitionPanel } from "./composites/TransitionPanel";
 import { DragStateManager } from "./drag-state-manager";
-import { MergeFieldLabelManager, type MergeFieldLabelHost } from "./merge-field-label-manager";
 import { SliderControl } from "./primitives/SliderControl";
 import { trackRangeDrag } from "./range-drag";
 
@@ -84,24 +82,8 @@ const KEYFRAME_BUTTON_STATES = {
 /** Slider midpoint: log-scaled so 1× sits centred and 0.5–2× gets half the travel */
 const SPEED_SLIDER_HALF = 300;
 
-export interface MediaToolbarOptions {
-	mergeFields?: boolean;
-}
-
 export class MediaToolbar extends BaseToolbar {
-	/** Default values for merge-field-bindable media properties. */
-	private static readonly MEDIA_PROPERTY_DEFAULTS: Record<string, string> = {
-		opacity: "1",
-		"asset.volume": "1"
-	};
-
-	private showMergeFields: boolean;
 	private assetType: MediaAssetType = "image";
-
-	constructor(edit: Edit, options: MediaToolbarOptions = {}) {
-		super(edit);
-		this.showMergeFields = options.mergeFields ?? false;
-	}
 
 	// Current values
 	private currentFit: FitValue = "crop";
@@ -112,8 +94,6 @@ export class MediaToolbar extends BaseToolbar {
 	private effectPanel: EffectPanel | null = null;
 	private duckPanel: DuckPanel | null = null;
 	private opacitySlider: SliderControl | null = null;
-	private mergeFieldManager: MergeFieldLabelManager | null = null;
-	private unsubMergeFieldChanged: (() => void) | null = null;
 
 	// ─── Button Elements ─────────────────────────────────────────────────────────
 	private fitBtn: HTMLButtonElement | null = null;
@@ -268,7 +248,7 @@ export class MediaToolbar extends BaseToolbar {
 						<span data-volume-value>100%</span>
 					</button>
 					<div class="ss-media-toolbar-popup ss-media-toolbar-popup--slider" data-popup="volume">
-						<div class="ss-media-toolbar-popup-header" data-path="asset.volume"${this.showMergeFields ? ' data-merge-path="asset.volume" data-merge-prefix="MEDIA_VOLUME"' : ""}>Volume</div>
+						<div class="ss-media-toolbar-popup-header" data-path="asset.volume">Volume</div>
 						<div class="ss-media-toolbar-slider-row">
 							<input type="range" class="ss-media-toolbar-slider" data-volume-slider min="0" max="100" value="100" />
 							<input type="text" class="ss-media-toolbar-slider-value" data-volume-display value="100%" />
@@ -382,19 +362,6 @@ export class MediaToolbar extends BaseToolbar {
 		// ─── Mount Composite Components ──────────────────────────────────────────────
 		this.mountCompositeComponents();
 
-		// ─── Merge Field Labels ──────────────────────────────────────────────────────
-		if (this.showMergeFields) {
-			this.mergeFieldManager = new MergeFieldLabelManager(this as unknown as MergeFieldLabelHost, MediaToolbar.MEDIA_PROPERTY_DEFAULTS);
-			this.mergeFieldManager.init();
-
-			// Re-sync merge field labels when fields are added/removed globally
-			this.unsubMergeFieldChanged = this.edit.getInternalEvents().on(EditEvent.MergeFieldChanged, () => {
-				if (this.container?.style.display !== "none" && this.mergeFieldManager?.hasLabels) {
-					this.syncState();
-				}
-			});
-		}
-
 		this.setupEventListeners();
 		this.setupOutsideClickHandler();
 		this.enableDrag();
@@ -415,10 +382,7 @@ export class MediaToolbar extends BaseToolbar {
 				max: 100,
 				initialValue: 100,
 				formatValue: v => `${Math.round(v)}%`,
-				labelAttributes: {
-					"data-path": "opacity",
-					...(this.showMergeFields && { "data-merge-path": "opacity", "data-merge-prefix": "MEDIA_OPACITY" })
-				}
+				labelAttributes: { "data-path": "opacity" }
 			});
 			this.opacitySlider.onDragStart(() => this.startSliderDrag("opacity"));
 			this.opacitySlider.onChange(value => this.handleOpacityChange(value));
@@ -802,11 +766,6 @@ export class MediaToolbar extends BaseToolbar {
 		// Show/hide speed section (only for types whose preview honours speed)
 		if (this.speedSection) {
 			this.speedSection.classList.toggle("hidden", !SPEED_ASSET_TYPES.has(this.assetType) || this.speedAnimated);
-		}
-
-		// Sync merge field label bound states
-		if (this.showMergeFields && this.mergeFieldManager?.hasLabels) {
-			this.mergeFieldManager.sync();
 		}
 
 		if (clip) {
@@ -1345,12 +1304,6 @@ export class MediaToolbar extends BaseToolbar {
 		this.effectPanel?.dispose();
 		this.duckPanel?.dispose();
 		this.opacitySlider?.dispose();
-
-		// Dispose merge field labels
-		this.unsubMergeFieldChanged?.();
-		this.unsubMergeFieldChanged = null;
-		this.mergeFieldManager?.dispose();
-		this.mergeFieldManager = null;
 
 		super.dispose();
 

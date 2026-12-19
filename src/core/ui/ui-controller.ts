@@ -370,8 +370,8 @@ export class UIController {
 		this.registerToolbar("rich-text", new RichTextToolbar(this.edit, { mergeFields: this.mergeFieldsEnabled }));
 		this.registerToolbar("rich-caption", new RichCaptionToolbar(this.edit));
 		this.registerToolbar("svg", new SvgToolbar(this.edit));
-		this.registerToolbar(["video", "image"], new MediaToolbar(this.edit, { mergeFields: this.mergeFieldsEnabled }));
-		this.registerToolbar("audio", new MediaToolbar(this.edit, { mergeFields: this.mergeFieldsEnabled }));
+		this.registerToolbar(["video", "image"], new MediaToolbar(this.edit));
+		this.registerToolbar("audio", new MediaToolbar(this.edit));
 
 		// AI asset toolbars
 		this.registerToolbar("text-to-image", new TextToImageToolbar(this.edit));

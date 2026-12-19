@@ -1,5 +1,5 @@
 import type { Edit } from "@core/edit-session";
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { InternalEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge";
 import { deepMerge } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
@@ -17,7 +17,6 @@ import { TransitionPanel } from "./composites/TransitionPanel";
 import { DragStateManager } from "./drag-state-manager";
 import { FontColorPicker } from "./font-color-picker";
 import { FontPicker, type FontInfo } from "./font-picker";
-import { MergeFieldLabelManager, type MergeFieldLabelHost } from "./merge-field-label-manager";
 import { trackRangeDrag } from "./range-drag";
 
 export interface RichTextToolbarOptions {
@@ -82,13 +81,9 @@ export class RichTextToolbar extends BaseToolbar {
 	protected stylePopup: HTMLDivElement | null = null;
 	protected stylePanel: StylePanel | null = null;
 
-	// Merge field label manager (bound to data-merge-path annotated labels)
-	private mergeFieldManager: MergeFieldLabelManager | null = null;
-
 	// Bound handlers for proper cleanup
 	private boundHandleClick: ((e: MouseEvent) => void) | null = null;
 	private unsubFontCapabilities: (() => void) | null = null;
-	private unsubMergeFieldChanged: (() => void) | null = null;
 
 	constructor(edit: Edit, options: RichTextToolbarOptions = {}) {
 		super(edit);
@@ -625,12 +620,6 @@ export class RichTextToolbar extends BaseToolbar {
 			}
 		}
 
-		// Replace annotated labels with MergeFieldLabel components when merge fields are enabled
-		if (this.showMergeFields) {
-			this.mergeFieldManager = new MergeFieldLabelManager(this as unknown as MergeFieldLabelHost, RichTextToolbar.PROPERTY_DEFAULTS);
-			this.mergeFieldManager.init();
-		}
-
 		// Text edit area handlers
 		this.textEditArea?.addEventListener("input", () => {
 			this.checkAutocomplete();
@@ -690,13 +679,6 @@ export class RichTextToolbar extends BaseToolbar {
 			}
 		});
 
-		// Re-sync merge field labels when fields are added/removed globally
-		this.unsubMergeFieldChanged = this.edit.getInternalEvents().on(EditEvent.MergeFieldChanged, () => {
-			if (this.container?.style.display !== "none" && this.showMergeFields && this.mergeFieldManager?.hasLabels) {
-				this.mergeFieldManager.sync();
-			}
-		});
-
 		// Double-clicking the canvas text opens the edit popup for the current
 		// selection — same path as the "Edit text" toolbar button.
 		this.unsubCanvasDoubleClick = this.edit.getInternalEvents().on(InternalEvent.CanvasClipDoubleClicked, () => {
@@ -707,27 +689,6 @@ export class RichTextToolbar extends BaseToolbar {
 
 		this.followEditsInPanel(historyStep => this.refreshPanel(historyStep));
 	}
-
-	// ─── Merge Field Label Defaults ────────────────────────────────────────
-
-	/** Default values for merge-field-bindable properties when the property is undefined on the clip. */
-	private static readonly PROPERTY_DEFAULTS: Record<string, string> = {
-		"asset.font.color": "#ffffff",
-		"asset.font.opacity": "1",
-		"asset.font.background": "#FFFF00",
-		"asset.border.width": "0",
-		"asset.border.color": "#000000",
-		"asset.border.radius": "0",
-		"asset.padding.top": "0",
-		"asset.padding.right": "0",
-		"asset.padding.bottom": "0",
-		"asset.padding.left": "0",
-		"asset.shadow.offsetX": "0",
-		"asset.shadow.offsetY": "0",
-		"asset.shadow.color": "#000000",
-		"asset.style.letterSpacing": "0",
-		"asset.style.lineHeight": "1.2"
-	};
 
 	protected handleClick(e: MouseEvent): void {
 		const target = e.target as HTMLElement;
@@ -1699,10 +1660,6 @@ export class RichTextToolbar extends BaseToolbar {
 		this.transitionPanel?.setFromClip(clip?.transition as { in?: string; out?: string } | undefined);
 		this.effectPanel?.setFromClip((clip?.effect as string) ?? "");
 
-		// Sync merge field label bound states
-		if (this.showMergeFields && this.mergeFieldManager?.hasLabels) {
-			this.mergeFieldManager.sync();
-		}
 		this.syncSectionLabels();
 	}
 
@@ -1714,8 +1671,6 @@ export class RichTextToolbar extends BaseToolbar {
 		// Clean up event listeners before super.dispose() removes container
 		this.unsubFontCapabilities?.();
 		this.unsubFontCapabilities = null;
-		this.unsubMergeFieldChanged?.();
-		this.unsubMergeFieldChanged = null;
 		this.unsubCanvasDoubleClick?.();
 		this.unsubCanvasDoubleClick = null;
 		if (this.boundHandleClick) {
@@ -1769,9 +1724,5 @@ export class RichTextToolbar extends BaseToolbar {
 		this.effectPanel?.dispose();
 		this.effectPanel = null;
 		this.effectPopup = null;
-
-		// Dispose merge field labels
-		this.mergeFieldManager?.dispose();
-		this.mergeFieldManager = null;
 	}
 }

@@ -952,16 +952,6 @@ describe("Edit Merge Fields", () => {
 	});
 
 	describe("MergeFieldService integration", () => {
-		it("generateUniqueName creates unique field names", async () => {
-			// Register some fields
-			edit.mergeFields.register({ name: "MEDIA_1", defaultValue: "value1" });
-			edit.mergeFields.register({ name: "MEDIA_2", defaultValue: "value2" });
-
-			// Should skip existing and return MEDIA_3
-			const uniqueName = edit.mergeFields.generateUniqueName("MEDIA");
-			expect(uniqueName).toBe("MEDIA_3");
-		});
-
 		it("createTemplate formats {{ FIELD }} correctly", async () => {
 			const template = edit.mergeFields.createTemplate("MY_FIELD");
 			expect(template).toBe("{{ MY_FIELD }}");

@@ -260,6 +260,18 @@ describe("the merge fields plugin", () => {
 			]);
 		});
 
+		it("names a new field past the ones the edit already has", async () => {
+			await start();
+			await edit.actions.run("merge.set", { find: "MEDIA_1", replace: "https://example.com/a.jpg" });
+			edit.selectClip(2, 0);
+			advanced()!.click();
+
+			await flip(true);
+			await enter("https://example.com/b.jpg");
+
+			expect(asset(2)).toEqual(expect.objectContaining({ src: "{{ MEDIA_2 }}" }));
+		});
+
 		it("applies a URL to the clip it was typed for when the selection moves first", async () => {
 			await start();
 			edit.selectClip(2, 0);
@@ -315,6 +327,136 @@ describe("the merge fields plugin", () => {
 				expect.objectContaining({ src: "https://example.com/c.jpg" }),
 				undefined
 			]);
+		});
+	});
+
+	describe("field labels", () => {
+		const labelled = (bar: string) =>
+			[...document.querySelectorAll<HTMLElement>(`.${bar} [data-path]`)]
+				.filter(field => field.querySelector(".ss-merge-label"))
+				.map(field => field.dataset["path"])
+				.sort();
+		const label = (path: string) => document.querySelector<HTMLElement>(`[data-path="${path}"] .ss-merge-label`)!;
+		const open = (path: string) => {
+			label(path).querySelector<HTMLButtonElement>(".ss-merge-label__icon")!.click();
+			return [...label(path).querySelectorAll<HTMLButtonElement>(".ss-merge-label__field")];
+		};
+		const choose = async (path: string, selector: string) => {
+			open(path);
+			label(path).querySelector<HTMLButtonElement>(selector)!.click();
+			await settle();
+		};
+		const isBound = (path: string) => label(path).classList.contains("ss-merge-label--bound");
+		const clipMode = (bar: string) => document.querySelector<HTMLElement>(`.${bar} .ss-toolbar-mode-btn[data-mode="clip"]`)!.click();
+		const clip = (track: number) => edit.getEdit().timeline.tracks[track].clips[0];
+
+		it("labels each of our fields a merge field can hold, and no other", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			const media = labelled("ss-media-toolbar");
+			clipMode("ss-media-toolbar");
+
+			expect([media, labelled("ss-clip-toolbar")]).toEqual([
+				["asset.volume", "opacity"],
+				["length", "scale", "start"]
+			]);
+		});
+
+		it("binds a property to the field picked, as one undo step", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			clipMode("ss-media-toolbar");
+
+			await choose("length", '[data-field-name="LENGTH"]');
+			const bound = [clip(2).length, isBound("length")];
+			await edit.undo();
+
+			expect([bound, clip(2).length, isBound("length")]).toEqual([["{{ LENGTH }}", true], 2, false]);
+		});
+
+		it("makes a field named for the property, at the value it shows", async () => {
+			await start();
+			await edit.updateClip(2, 0, { scale: 0.8 });
+			edit.selectClip(2, 0);
+			clipMode("ss-media-toolbar");
+
+			await choose("scale", ".ss-merge-label__create");
+
+			expect([clip(2).scale, value("SCALE_1")]).toEqual(["{{ SCALE_1 }}", "0.8"]);
+		});
+
+		it("makes a field for an unset scale at 1, the scale a clip renders at", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			clipMode("ss-media-toolbar");
+
+			await choose("scale", ".ss-merge-label__create");
+
+			expect(value("SCALE_1")).toBe("1");
+		});
+
+		it("greys out a field whose value the property can't take", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			clipMode("ss-media-toolbar");
+
+			const listed = open("scale").map(field => [field.dataset["fieldName"], field.classList.contains("ss-merge-label__field--disabled")]);
+
+			expect(listed).toEqual([
+				["NAME", true],
+				["LENGTH", false],
+				["PHOTO", true]
+			]);
+		});
+
+		it("lists a field added while its label shows", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			clipMode("ss-media-toolbar");
+
+			await edit.actions.run("merge.set", { find: "SIZE", replace: "1.5" });
+
+			expect(open("scale").map(field => field.dataset["fieldName"])).toEqual(["NAME", "LENGTH", "PHOTO", "SIZE"]);
+		});
+
+		it("shows a bound property under its field's name, locked, and clears it to the value it shows", async () => {
+			await start();
+			edit.selectClip(0, 0);
+			clipMode("ss-text-toolbar");
+			const length = () => document.querySelector(".ss-clip-toolbar [data-length-mount] .ss-timing-control")!;
+			const shown = [
+				label("length").querySelector(".ss-merge-label__bound-name")?.textContent,
+				length().hasAttribute("data-locked"),
+				length().querySelector<HTMLInputElement>(".ss-timing-value")!.value
+			];
+
+			await choose("length", ".ss-merge-label__clear");
+
+			expect([shown, clip(0).length, isBound("length"), length().hasAttribute("data-locked")]).toEqual([
+				[" \u00b7 {{ LENGTH }}", true, "2.0s"],
+				2,
+				false,
+				false
+			]);
+		});
+
+		it("turns its label off while the property is keyframed", async () => {
+			await start();
+			await edit.updateClip(2, 0, { scale: [{ from: 1, to: 2, start: 0, length: 1 }] });
+			edit.selectClip(2, 0);
+			clipMode("ss-media-toolbar");
+
+			const icon = label("scale").querySelector<HTMLButtonElement>(".ss-merge-label__icon")!;
+
+			expect([icon.disabled, icon.title]).toEqual([true, "Remove keyframes before using a merge field"]);
+		});
+
+		it("puts no label on a field without the plugin", async () => {
+			await start({ mergeFields: false });
+			edit.selectClip(2, 0);
+			clipMode("ss-media-toolbar");
+
+			expect(document.querySelector(".ss-merge-label")).toBeNull();
 		});
 	});
 });

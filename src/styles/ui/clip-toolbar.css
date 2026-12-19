@@ -289,12 +289,12 @@
 	flex-shrink: 0;
 }
 
-/* Hide empty mount point (before MergeFieldLabel is mounted) */
+/* Hide the mount while nothing decorates it */
 .ss-timing-merge-mount:empty {
 	display: none;
 }
 
-/* Compact the MergeFieldLabel inside the timing control */
+/* Compact a merge field label inside the timing control */
 .ss-timing-merge-mount .ss-merge-label {
 	font-size: 0;
 	gap: 0;
