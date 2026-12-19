@@ -28,12 +28,12 @@
 		background: transparent;
 		border: none;
 		border-radius: 8px;
-		color: rgba(0, 0, 0, 0.65);
+		color: color-mix(in srgb, var(--ss-sidebar-fg) 65%, transparent);
 		cursor: pointer;
 	}
 
 	.ss-canvas-zoom-btn:active {
-		background: rgba(0, 0, 0, 0.1);
+		background: color-mix(in srgb, var(--ss-sidebar-fg) 10%, transparent);
 	}
 
 	.ss-canvas-zoom-btn svg {

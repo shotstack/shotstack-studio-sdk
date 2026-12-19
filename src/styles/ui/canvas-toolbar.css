@@ -8,12 +8,12 @@
 	align-items: stretch;
 	gap: 2px;
 	padding: 6px;
-	background: rgba(255, 255, 255, 0.98);
-	border: 1px solid rgba(0, 0, 0, 0.06);
+	background: color-mix(in srgb, var(--ss-sidebar-bg) 98%, transparent);
+	border: 1px solid color-mix(in srgb, var(--ss-sidebar-fg) 6%, transparent);
 	border-radius: 14px;
 	box-shadow:
-		0 2px 8px rgba(0, 0, 0, 0.06),
-		0 8px 24px rgba(0, 0, 0, 0.08);
+		0 2px 8px color-mix(in srgb, var(--ss-shadow) 6%, transparent),
+		0 8px 24px color-mix(in srgb, var(--ss-shadow) 8%, transparent);
 	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
 	z-index: 9;
 	backdrop-filter: blur(20px);
@@ -29,24 +29,24 @@
 	background: transparent;
 	border: none;
 	border-radius: 8px;
-	color: rgba(0, 0, 0, 0.65);
+	color: color-mix(in srgb, var(--ss-sidebar-fg) 65%, transparent);
 	cursor: pointer;
 	transition: all 0.15s ease;
 	position: relative;
 }
 
 .ss-canvas-toolbar-btn:hover {
-	background: rgba(0, 0, 0, 0.06);
-	color: rgba(0, 0, 0, 0.9);
+	background: color-mix(in srgb, var(--ss-sidebar-fg) 6%, transparent);
+	color: color-mix(in srgb, var(--ss-sidebar-fg) 90%, transparent);
 }
 
 .ss-canvas-toolbar-btn:active {
-	background: rgba(0, 0, 0, 0.1);
+	background: color-mix(in srgb, var(--ss-sidebar-fg) 10%, transparent);
 	transform: scale(0.95);
 }
 
 .ss-canvas-toolbar-btn.active {
-	background: rgba(0, 0, 0, 0.06);
+	background: color-mix(in srgb, var(--ss-sidebar-fg) 6%, transparent);
 }
 
 .ss-canvas-toolbar-btn svg {
@@ -63,8 +63,8 @@
 	top: 50%;
 	transform: translateY(-50%);
 	padding: 6px 10px;
-	background: rgba(24, 24, 27, 0.95);
-	color: #fff;
+	background: color-mix(in srgb, var(--ss-toolbar-bg) 95%, transparent);
+	color: var(--ss-toolbar-fg);
 	font-size: 12px;
 	font-weight: 500;
 	white-space: nowrap;
@@ -75,7 +75,7 @@
 		opacity 0.15s ease,
 		visibility 0.15s ease;
 	pointer-events: none;
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+	box-shadow: 0 4px 12px color-mix(in srgb, var(--ss-shadow) 15%, transparent);
 }
 
 .ss-canvas-toolbar-btn::before {
@@ -85,7 +85,7 @@
 	top: 50%;
 	transform: translateY(-50%);
 	border: 5px solid transparent;
-	border-left-color: rgba(24, 24, 27, 0.95);
+	border-left-color: color-mix(in srgb, var(--ss-toolbar-bg) 95%, transparent);
 	opacity: 0;
 	visibility: hidden;
 	transition:
@@ -117,14 +117,14 @@
 	width: 18px;
 	height: 18px;
 	border-radius: 50%;
-	border: 1.5px solid rgba(0, 0, 0, 0.15);
+	border: 1.5px solid color-mix(in srgb, var(--ss-sidebar-fg) 15%, transparent);
 	flex-shrink: 0;
 }
 
 .ss-canvas-toolbar-divider {
 	width: 24px;
 	height: 1px;
-	background: rgba(0, 0, 0, 0.08);
+	background: color-mix(in srgb, var(--ss-sidebar-fg) 8%, transparent);
 	margin: 4px auto;
 	flex-shrink: 0;
 }
@@ -141,12 +141,12 @@
 	right: calc(100% + 10px);
 	top: 50%;
 	transform: translateY(-50%);
-	background: #fff;
+	background: var(--ss-menu-bg);
 	border-radius: 14px;
 	padding: 8px;
 	min-width: 180px;
 	z-index: 13;
-	filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.15));
+	filter: drop-shadow(0 4px 12px color-mix(in srgb, var(--ss-shadow) 15%, transparent));
 }
 
 .ss-canvas-toolbar-popup.visible {
@@ -161,7 +161,7 @@
 	transform: translateY(-50%) rotate(45deg);
 	width: 12px;
 	height: 12px;
-	background: #fff;
+	background: var(--ss-menu-bg);
 }
 
 /* Popup items */
@@ -175,15 +175,15 @@
 	transition: background 0.12s ease;
 	font-size: 13px;
 	font-weight: 500;
-	color: #1a1a1a;
+	color: color-mix(in srgb, var(--ss-menu-fg) 89.8%, var(--ss-menu-bg));
 }
 
 .ss-canvas-toolbar-popup-item:hover {
-	background: rgba(0, 0, 0, 0.04);
+	background: color-mix(in srgb, var(--ss-menu-fg) 4%, transparent);
 }
 
 .ss-canvas-toolbar-popup-item.active {
-	background: rgba(0, 0, 0, 0.06);
+	background: color-mix(in srgb, var(--ss-menu-fg) 6%, transparent);
 }
 
 .ss-canvas-toolbar-popup-item-label {
@@ -195,7 +195,7 @@
 .ss-canvas-toolbar-popup-item-sublabel {
 	font-size: 11px;
 	font-weight: 400;
-	color: rgba(0, 0, 0, 0.45);
+	color: color-mix(in srgb, var(--ss-menu-fg) 45%, transparent);
 }
 
 .ss-canvas-toolbar-popup-item .checkmark {
@@ -212,7 +212,7 @@
 .ss-canvas-toolbar-popup-header {
 	font-size: 11px;
 	font-weight: 600;
-	color: rgba(0, 0, 0, 0.4);
+	color: color-mix(in srgb, var(--ss-menu-fg) 40%, transparent);
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
 	padding: 8px 12px 6px;
@@ -221,7 +221,7 @@
 /* Popup divider */
 .ss-canvas-toolbar-popup-divider {
 	height: 1px;
-	background: rgba(0, 0, 0, 0.06);
+	background: color-mix(in srgb, var(--ss-menu-fg) 6%, transparent);
 	margin: 6px 0;
 }
 
@@ -236,12 +236,12 @@
 .ss-canvas-toolbar-custom-input {
 	width: 70px;
 	padding: 8px 10px;
-	background: rgba(0, 0, 0, 0.04);
-	border: 1px solid rgba(0, 0, 0, 0.08);
+	background: color-mix(in srgb, var(--ss-menu-fg) 4%, transparent);
+	border: 1px solid color-mix(in srgb, var(--ss-menu-fg) 8%, transparent);
 	border-radius: 8px;
 	font-size: 13px;
 	font-weight: 500;
-	color: #1a1a1a;
+	color: color-mix(in srgb, var(--ss-menu-fg) 89.8%, var(--ss-menu-bg));
 	text-align: center;
 	outline: none;
 	-moz-appearance: textfield;
@@ -254,36 +254,36 @@
 }
 
 .ss-canvas-toolbar-custom-input:focus {
-	border-color: rgba(0, 0, 0, 0.2);
-	background: rgba(0, 0, 0, 0.02);
+	border-color: color-mix(in srgb, var(--ss-menu-fg) 20%, transparent);
+	background: color-mix(in srgb, var(--ss-menu-fg) 2%, transparent);
 }
 
 /* Warning state - template loaded over limit, user can edit to fix */
 .ss-canvas-toolbar-custom-input.warning {
-	border-color: rgba(217, 119, 6, 0.5);
-	background: rgba(217, 119, 6, 0.06);
-	color: rgba(180, 83, 9, 1);
+	border-color: color-mix(in srgb, var(--ss-warning) 50%, transparent);
+	background: color-mix(in srgb, var(--ss-warning) 6%, transparent);
+	color: var(--ss-warning-strong);
 }
 
 .ss-canvas-toolbar-custom-input.warning:focus {
-	border-color: rgba(217, 119, 6, 0.7);
-	box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.1);
+	border-color: color-mix(in srgb, var(--ss-warning) 70%, transparent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--ss-warning) 10%, transparent);
 }
 
 /* Error state - user entered invalid value exceeding limit */
 .ss-canvas-toolbar-custom-input.error {
-	border-color: rgba(239, 68, 68, 0.5);
-	background: rgba(239, 68, 68, 0.06);
-	color: rgba(220, 38, 38, 1);
+	border-color: color-mix(in srgb, var(--ss-danger) 50%, transparent);
+	background: color-mix(in srgb, var(--ss-danger) 6%, transparent);
+	color: var(--ss-danger-strong);
 }
 
 .ss-canvas-toolbar-custom-input.error:focus {
-	border-color: rgba(239, 68, 68, 0.7);
-	box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
+	border-color: color-mix(in srgb, var(--ss-danger) 70%, transparent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--ss-danger) 10%, transparent);
 }
 
 .ss-canvas-toolbar-custom-separator {
-	color: rgba(0, 0, 0, 0.3);
+	color: color-mix(in srgb, var(--ss-menu-fg) 30%, transparent);
 	font-size: 13px;
 	font-weight: 500;
 }
@@ -296,7 +296,7 @@
 .ss-canvas-toolbar-color-input {
 	width: 100%;
 	height: 120px;
-	border: 1px solid rgba(0, 0, 0, 0.1);
+	border: 1px solid color-mix(in srgb, var(--ss-menu-fg) 10%, transparent);
 	border-radius: 10px;
 	cursor: pointer;
 	padding: 0;
@@ -340,7 +340,7 @@
 }
 
 .ss-canvas-toolbar-color-swatch.active {
-	border-color: rgba(0, 0, 0, 0.3);
+	border-color: color-mix(in srgb, var(--ss-menu-fg) 30%, transparent);
 }
 
 /* ===========================================
@@ -376,10 +376,10 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: rgba(0, 0, 0, 0.05);
+	background: color-mix(in srgb, var(--ss-menu-fg) 5%, transparent);
 	border: none;
 	border-radius: 8px;
-	color: rgba(0, 0, 0, 0.5);
+	color: color-mix(in srgb, var(--ss-menu-fg) 50%, transparent);
 	font-size: 18px;
 	font-weight: 400;
 	cursor: pointer;
@@ -387,8 +387,8 @@
 }
 
 .ss-variables-add-btn:hover {
-	background: rgba(0, 0, 0, 0.1);
-	color: rgba(0, 0, 0, 0.8);
+	background: color-mix(in srgb, var(--ss-menu-fg) 10%, transparent);
+	color: color-mix(in srgb, var(--ss-menu-fg) 80%, transparent);
 }
 
 /* Add-variable form */
@@ -422,22 +422,22 @@
 }
 
 .ss-variables-add-confirm {
-	background: rgba(99, 102, 241, 0.12);
-	color: rgba(79, 70, 229, 0.95);
+	background: color-mix(in srgb, var(--ss-secondary) 12%, transparent);
+	color: color-mix(in srgb, var(--ss-secondary-strong) 95%, transparent);
 }
 
 .ss-variables-add-confirm:hover {
-	background: rgba(99, 102, 241, 0.2);
+	background: color-mix(in srgb, var(--ss-secondary) 20%, transparent);
 }
 
 .ss-variables-add-cancel {
-	background: rgba(0, 0, 0, 0.05);
-	color: rgba(0, 0, 0, 0.55);
+	background: color-mix(in srgb, var(--ss-menu-fg) 5%, transparent);
+	color: color-mix(in srgb, var(--ss-menu-fg) 55%, transparent);
 }
 
 .ss-variables-add-cancel:hover {
-	background: rgba(0, 0, 0, 0.1);
-	color: rgba(0, 0, 0, 0.8);
+	background: color-mix(in srgb, var(--ss-menu-fg) 10%, transparent);
+	color: color-mix(in srgb, var(--ss-menu-fg) 80%, transparent);
 }
 
 /* THE scroll container - single source of scroll */
@@ -466,12 +466,12 @@
 }
 
 .ss-variables-list::-webkit-scrollbar-thumb {
-	background: rgba(0, 0, 0, 0.12);
+	background: color-mix(in srgb, var(--ss-menu-fg) 12%, transparent);
 	border-radius: 3px;
 }
 
 .ss-variables-list::-webkit-scrollbar-thumb:hover {
-	background: rgba(0, 0, 0, 0.2);
+	background: color-mix(in srgb, var(--ss-menu-fg) 20%, transparent);
 }
 
 /* Empty state */
@@ -479,7 +479,7 @@
 	padding: 20px 12px;
 	text-align: center;
 	font-size: 13px;
-	color: rgba(0, 0, 0, 0.35);
+	color: color-mix(in srgb, var(--ss-menu-fg) 35%, transparent);
 }
 
 /* Field item container */
@@ -489,9 +489,9 @@
 	flex-direction: column;
 	gap: 6px;
 	padding: 10px;
-	background: rgba(0, 0, 0, 0.025);
+	background: color-mix(in srgb, var(--ss-menu-fg) 2.5%, transparent);
 	border-radius: 10px;
-	border: 1px solid rgba(0, 0, 0, 0.04);
+	border: 1px solid color-mix(in srgb, var(--ss-menu-fg) 4%, transparent);
 }
 
 /* Field header row */
@@ -506,7 +506,7 @@
 .ss-variable-name {
 	font-size: 11px;
 	font-weight: 600;
-	color: rgba(99, 102, 241, 0.85);
+	color: color-mix(in srgb, var(--ss-secondary) 85%, transparent);
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
 	letter-spacing: 0.02em;
 }
@@ -515,11 +515,11 @@
 .ss-variable-value {
 	width: 100%;
 	padding: 8px 10px;
-	background: #fff;
-	border: 1px solid rgba(0, 0, 0, 0.1);
+	background: var(--ss-menu-bg);
+	border: 1px solid color-mix(in srgb, var(--ss-menu-fg) 10%, transparent);
 	border-radius: 8px;
 	font-size: 13px;
-	color: #1a1a1a;
+	color: color-mix(in srgb, var(--ss-menu-fg) 89.8%, var(--ss-menu-bg));
 	outline: none;
 	transition:
 		border-color 0.15s ease,
@@ -527,22 +527,22 @@
 }
 
 .ss-variable-value:focus {
-	border-color: rgba(99, 102, 241, 0.5);
-	box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.08);
+	border-color: color-mix(in srgb, var(--ss-secondary) 50%, transparent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--ss-secondary) 8%, transparent);
 }
 
 .ss-variable-value::placeholder {
-	color: rgba(0, 0, 0, 0.3);
+	color: color-mix(in srgb, var(--ss-menu-fg) 30%, transparent);
 }
 
 .ss-variable-value.error {
-	border-color: rgba(239, 68, 68, 0.5);
-	background: rgba(239, 68, 68, 0.03);
+	border-color: color-mix(in srgb, var(--ss-danger) 50%, transparent);
+	background: color-mix(in srgb, var(--ss-danger) 3%, transparent);
 }
 
 .ss-variable-value.error:focus {
-	border-color: rgba(239, 68, 68, 0.7);
-	box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.08);
+	border-color: color-mix(in srgb, var(--ss-danger) 70%, transparent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--ss-danger) 8%, transparent);
 }
 
 /* Delete button */
@@ -555,7 +555,7 @@
 	background: transparent;
 	border: none;
 	border-radius: 6px;
-	color: rgba(0, 0, 0, 0.25);
+	color: color-mix(in srgb, var(--ss-menu-fg) 25%, transparent);
 	font-size: 14px;
 	cursor: pointer;
 	transition: all 0.15s ease;
@@ -563,8 +563,8 @@
 }
 
 .ss-variable-delete:hover {
-	background: rgba(239, 68, 68, 0.1);
-	color: #ef4444;
+	background: color-mix(in srgb, var(--ss-danger) 10%, transparent);
+	color: var(--ss-danger);
 }
 
 /* Touch layouts: the strip's own parts, hidden until a layout asks for them */

@@ -10,7 +10,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: #18181b;
+	background: var(--ss-toolbar-bg);
 	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
 	z-index: 19;
 }
@@ -18,11 +18,11 @@
 .ss-webgl-error-content {
 	max-width: 340px;
 	padding: 32px 36px;
-	background: rgba(255, 255, 255, 0.98);
+	background: color-mix(in srgb, var(--ss-dialog-bg) 98%, transparent);
 	border-radius: 16px;
 	box-shadow:
-		0 4px 24px rgba(0, 0, 0, 0.15),
-		0 0 0 1px rgba(255, 255, 255, 0.1);
+		0 4px 24px color-mix(in srgb, var(--ss-shadow) 15%, transparent),
+		0 0 0 1px color-mix(in srgb, var(--ss-dialog-bg) 10%, transparent);
 	backdrop-filter: blur(20px);
 	-webkit-backdrop-filter: blur(20px);
 	text-align: center;
@@ -32,7 +32,7 @@
 	width: 48px;
 	height: 48px;
 	margin: 0 auto 20px;
-	color: #a1a1aa;
+	color: var(--ss-dialog-icon);
 }
 
 .ss-webgl-error-icon svg {
@@ -44,7 +44,7 @@
 	margin: 0 0 8px;
 	font-size: 17px;
 	font-weight: 600;
-	color: #18181b;
+	color: var(--ss-dialog-fg);
 	letter-spacing: -0.01em;
 }
 
@@ -52,5 +52,5 @@
 	margin: 0;
 	font-size: 14px;
 	line-height: 1.5;
-	color: #71717a;
+	color: var(--ss-dialog-muted);
 }

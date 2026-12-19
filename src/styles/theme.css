@@ -7,6 +7,14 @@
 	--ss-toolbar-input-fg: #fafafa;
 	--ss-notice-bg: #111827;
 	--ss-notice-fg: #ffffff;
+	--ss-sidebar-bg: #ffffff;
+	--ss-sidebar-fg: #000000;
+	--ss-menu-bg: #ffffff;
+	--ss-menu-fg: #000000;
+	--ss-dialog-bg: #ffffff;
+	--ss-dialog-fg: #18181b;
+	--ss-dialog-muted: #71717a;
+	--ss-dialog-icon: #a1a1aa;
 
 	--ss-accent: #3b82f6;
 	--ss-accent-strong: #2563eb;
@@ -14,13 +22,20 @@
 	--ss-control-accent: #007aff;
 	--ss-secondary: #6366f1;
 	--ss-secondary-soft: #818cf8;
+	--ss-secondary-strong: #4f46e5;
 	--ss-merge: #4ecdc4;
 	--ss-merge-soft: #5df5eb;
 	--ss-on-merge: #1a1a2e;
+	--ss-custom-font: #d4a574;
+	--ss-custom-font-strong: #a67c4a;
+	--ss-custom-font-bg: #fefdfb;
 
 	--ss-danger: #ef4444;
 	--ss-danger-soft: #f87171;
 	--ss-danger-softer: #fca5a5;
+	--ss-danger-strong: #dc2626;
+	--ss-warning: #d97706;
+	--ss-warning-strong: #b45309;
 	--ss-warning-soft: #fcd34d;
 	--ss-success: #22c55e;
 	--ss-success-soft: #34d399;

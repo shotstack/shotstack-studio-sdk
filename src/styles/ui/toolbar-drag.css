@@ -8,7 +8,7 @@
 	touch-action: none;
 	padding: 4px 2px;
 	border-radius: 4px;
-	color: rgba(0, 0, 0, 0.15);
+	color: color-mix(in srgb, var(--ss-sidebar-fg) 15%, transparent);
 	transition: color 0.15s ease;
 	flex-shrink: 0;
 	user-select: none;
@@ -17,24 +17,24 @@
 
 /* Light theme (sidebar toolbars) */
 .ss-toolbar-drag-handle:hover {
-	color: rgba(0, 0, 0, 0.4);
+	color: color-mix(in srgb, var(--ss-sidebar-fg) 40%, transparent);
 }
 
 /* Dark theme (top center toolbars) */
 .ss-toolbar-drag-handle--dark {
-	color: rgba(255, 255, 255, 0.2);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 20%, transparent);
 }
 
 .ss-toolbar-drag-handle--dark:hover {
-	color: rgba(255, 255, 255, 0.5);
+	color: color-mix(in srgb, var(--ss-toolbar-fg) 50%, transparent);
 }
 
 /* ─── Drag Active State ──────────────────────────────────────────────────── */
 
 .ss-toolbar--dragging {
 	box-shadow:
-		0 8px 32px rgba(0, 0, 0, 0.15),
-		0 0 0 1px rgba(0, 0, 0, 0.08);
+		0 8px 32px color-mix(in srgb, var(--ss-shadow) 15%, transparent),
+		0 0 0 1px color-mix(in srgb, var(--ss-shadow) 8%, transparent);
 	z-index: 9999 !important;
 	user-select: none;
 	-webkit-user-select: none;

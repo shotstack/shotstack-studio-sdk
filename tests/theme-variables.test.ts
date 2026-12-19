@@ -5,11 +5,15 @@ const styles = (file: string) => readFileSync(join(__dirname, "../src/styles", f
 
 /** Stylesheets whose colours all come from the theme */
 const THEMED = [
+	"ui/asset-toolbar.css",
 	"ui/background-color-picker.css",
 	"ui/buffering-notice.css",
+	"ui/canvas-toolbar.css",
+	"ui/canvas-zoom.css",
 	"ui/clip-toolbar.css",
 	"ui/duck-panel.css",
 	"ui/font-color-picker.css",
+	"ui/font-picker.css",
 	"ui/generate-toolbar.css",
 	"ui/media-toolbar.css",
 	"ui/panel.css",
@@ -18,7 +22,9 @@ const THEMED = [
 	"ui/scrollable-list.css",
 	"ui/svg-toolbar.css",
 	"ui/text-to-image-toolbar.css",
-	"ui/text-to-speech-toolbar.css"
+	"ui/text-to-speech-toolbar.css",
+	"ui/toolbar-drag.css",
+	"ui/webgl-error.css"
 ];
 
 const theme = [...styles("theme.css").matchAll(/(--ss-[a-z0-9-]+):/g)].map(([, name]) => name);
