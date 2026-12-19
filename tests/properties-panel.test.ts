@@ -230,6 +230,7 @@ describe("properties sheet", () => {
 			},
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
+			keyframes: { get: () => [], on: () => () => {} },
 			getSelectedClipInfo: () => (selected === null ? null : { trackIndex: 0, clipIndex: selected, player: {} }),
 			get canUndo() {
 				return history.canUndo;

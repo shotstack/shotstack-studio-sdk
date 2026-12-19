@@ -1,14 +1,5 @@
 import { TIME_EPSILON } from "@core/animations/keyframe-builder";
-import {
-	type Keyframe,
-	decodeKeyframes,
-	encodeKeyframes,
-	evaluateKeyframes,
-	findKeyframe,
-	removeKeyframe,
-	snapKeyframeTime,
-	upsertKeyframe
-} from "@core/animations/keyframes";
+import { type Keyframe, encodeKeyframes, evaluateKeyframes, findKeyframe, snapKeyframeTime, upsertKeyframe } from "@core/animations/keyframes";
 import { lockReason } from "@core/edit-actions";
 import { EditEvent } from "@core/events/edit-events";
 import type { AudioAsset, Duck, ResolvedClip } from "@schemas";
@@ -136,7 +127,7 @@ export class MediaToolbar extends BaseToolbar {
 
 	// ─── State ───────────────────────────────────────────────────────────────────
 	private dragManager = new DragStateManager(this.edit, () => this.syncIfVisible());
-	private pendingOpacityTimes = new Map<string, number>();
+	private stopKeyframes: (() => void) | null = null;
 	private opacityDragTime: number | null = null;
 	private playbackPauseListener: (() => void) | null = null;
 	private editChangedListener: ((event: { source: string }) => void) | null = null;
@@ -636,13 +627,14 @@ export class MediaToolbar extends BaseToolbar {
 			this.edit.events.on(EditEvent.PlaybackPause, this.playbackPauseListener);
 		}
 		if (!this.editChangedListener) {
-			this.editChangedListener = event => {
-				if (event.source.startsWith("load")) this.pendingOpacityTimes.clear();
+			this.editChangedListener = () => {
 				this.syncIfVisible();
 				this.syncPanelDuckList();
 			};
 			this.edit.events.on(EditEvent.EditChanged, this.editChangedListener);
 		}
+		// A first keyframe never reaches the edit, and a plugin can add one
+		this.stopKeyframes ??= this.edit.keyframes.on(() => this.syncIfVisible());
 	}
 
 	private syncIfVisible(): void {
@@ -791,16 +783,10 @@ export class MediaToolbar extends BaseToolbar {
 		return snapKeyframeTime(Math.max(0, Math.min(localTime, clip.length)), clip.length, this.edit.getOutputFps());
 	}
 
-	private getOpacityPoints(clip: ResolvedClip, clipId: string): Keyframe[] | null {
-		const documentOpacity = this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx)?.opacity;
-		const opacity = Array.isArray(documentOpacity) ? documentOpacity : clip.opacity;
-		if (Array.isArray(opacity)) {
-			const points = decodeKeyframes(opacity, clip.length);
-			return points?.every(({ value }) => value >= 0 && value <= 1) ? points : null;
-		}
-		const pendingTime = this.pendingOpacityTimes.get(clipId);
-		if (pendingTime === undefined) return [];
-		return [{ time: pendingTime, value: typeof clip.opacity === "number" ? clip.opacity : 1 }];
+	/** Null for an animation the slider can't write back as opacity, such as one with a value past 1 */
+	private opacityPoints(clipId: string): Keyframe[] | null {
+		const points = this.edit.keyframes.get(clipId, "opacity");
+		return points?.every(({ value }) => value >= 0 && value <= 1) ? points : null;
 	}
 
 	/** Keys past a trimmed clip end stay in the document but are not addressable from the toolbar. */
@@ -821,8 +807,7 @@ export class MediaToolbar extends BaseToolbar {
 		if (!clipId) return;
 
 		const locked = lockReason(this.edit, clipId, "opacity");
-		if (Array.isArray(clip.opacity) || locked) this.pendingOpacityTimes.delete(clipId);
-		const points = this.getOpacityPoints(clip, clipId);
+		const points = this.opacityPoints(clipId);
 		const editable = points !== null;
 		const visiblePoints = this.visibleOpacityPoints(points ?? [], clip);
 		const fps = this.edit.getOutputFps();
@@ -833,8 +818,9 @@ export class MediaToolbar extends BaseToolbar {
 		if (!editable) disabledReason = "This opacity animation can be previewed but not edited";
 		else if (locked) disabledReason = locked;
 		else if (localTime === null) disabledReason = "Move the playhead over the clip to edit opacity keyframes";
-		else if (currentPoint && points?.length === 2 && points.some(point => point !== currentPoint && point.time > clip.length + TIME_EPSILON)) {
-			disabledReason = "Extend the clip before removing this keyframe";
+		else {
+			const action = currentPoint ? "keyframe.remove" : "keyframe.add";
+			disabledReason = this.edit.actions.can(action, { clipId, path: "opacity", time: localTime }) ?? "";
 		}
 
 		this.opacitySlider?.setEnabled(!locked && editable && (!animated || localTime !== null));
@@ -911,7 +897,7 @@ export class MediaToolbar extends BaseToolbar {
 		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 		if (!clip || !clipId) return;
 
-		const points = this.getOpacityPoints(clip, clipId);
+		const points = this.opacityPoints(clipId);
 		if (points === null || lockReason(this.edit, clipId, "opacity")) {
 			this.syncOpacityState(clip);
 			return;
@@ -928,10 +914,7 @@ export class MediaToolbar extends BaseToolbar {
 
 			const updatedPoints = upsertKeyframe(points, localTime, nextValue, clip.length, this.edit.getOutputFps());
 			const encoded = encodeKeyframes(updatedPoints, clip.length);
-			if (encoded) {
-				opacity = encoded;
-				this.pendingOpacityTimes.delete(clipId);
-			}
+			if (encoded) opacity = encoded;
 		}
 
 		const updates = { opacity };
@@ -947,59 +930,18 @@ export class MediaToolbar extends BaseToolbar {
 		if (this.edit.isPlaying) this.edit.pause();
 		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
 		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clip || !clipId) return;
-
-		const points = this.getOpacityPoints(clip, clipId);
-		const localTime = this.getOpacityTime(clip);
-		if (points === null || localTime === null || lockReason(this.edit, clipId, "opacity")) {
-			this.syncOpacityState(clip);
-			return;
-		}
-
-		const fps = this.edit.getOutputFps();
-		const currentPoint = findKeyframe(points, localTime, fps);
-		if (currentPoint) {
-			const remaining = removeKeyframe(points, localTime, fps);
-			if (remaining.length === 0) {
-				this.pendingOpacityTimes.delete(clipId);
-				this.syncOpacityState(clip);
-				return;
-			}
-			if (remaining.length === 1) {
-				if (remaining[0].time > clip.length + TIME_EPSILON) {
-					this.syncOpacityState(clip);
-					return;
-				}
-				this.pendingOpacityTimes.delete(clipId);
-				this.applyClipUpdate({ opacity: remaining[0].value });
-				return;
-			}
-
-			const encoded = encodeKeyframes(remaining, clip.length);
-			if (encoded) this.applyClipUpdate({ opacity: encoded });
-			return;
-		}
-
-		const value = evaluateKeyframes(clip.opacity ?? 1, localTime, clip.length);
-		if (value === null) return;
-		if (points.length === 0) {
-			this.pendingOpacityTimes.set(clipId, localTime);
-			this.syncOpacityState(clip);
-			return;
-		}
-
-		const encoded = encodeKeyframes(upsertKeyframe(points, localTime, value, clip.length, fps), clip.length);
-		if (encoded) {
-			this.pendingOpacityTimes.delete(clipId);
-			this.applyClipUpdate({ opacity: encoded });
-		}
+		const time = clip ? this.getOpacityTime(clip) : null;
+		if (!clipId || time === null) return;
+		const points = this.opacityPoints(clipId) ?? [];
+		const action = findKeyframe(points, time, this.edit.getOutputFps()) ? "keyframe.remove" : "keyframe.add";
+		this.edit.actions.run(action, { clipId, path: "opacity", time });
 	}
 
 	private navigateOpacityKeyframe(direction: -1 | 1): void {
 		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
 		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 		if (!clip || !clipId) return;
-		const points = this.getOpacityPoints(clip, clipId);
+		const points = this.opacityPoints(clipId);
 		if (!points) return;
 		const visiblePoints = this.visibleOpacityPoints(points, clip);
 		const point = findKeyframe(visiblePoints, this.edit.playbackTime - clip.start, this.edit.getOutputFps(), direction);
@@ -1276,8 +1218,6 @@ export class MediaToolbar extends BaseToolbar {
 	override show(trackIndex: number, clipIndex: number): void {
 		const clip = this.edit.getResolvedClip(trackIndex, clipIndex);
 		this.assetType = (clip?.asset?.type ?? "image") as MediaAssetType;
-		// An armed keyframe is scoped to the current selection; it never reaches the document.
-		this.pendingOpacityTimes.clear();
 		super.show(trackIndex, clipIndex);
 		this.syncPanelDuckList();
 	}
@@ -1297,7 +1237,8 @@ export class MediaToolbar extends BaseToolbar {
 			this.edit.events.off(EditEvent.EditChanged, this.editChangedListener);
 			this.editChangedListener = null;
 		}
-		this.pendingOpacityTimes.clear();
+		this.stopKeyframes?.();
+		this.stopKeyframes = null;
 		this.opacityDragTime = null;
 
 		// Dispose composite components

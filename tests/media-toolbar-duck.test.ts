@@ -82,6 +82,7 @@ function createEdit(tracks: TestClip[][]) {
 		isPlaying: false,
 		pause: jest.fn(),
 		getOutputFps: jest.fn(() => 30),
+		keyframes: { get: () => [], on: () => () => {} },
 		seek: jest.fn(),
 		events: {
 			on: jest.fn((event: string, listener: (payload: unknown) => void) => listeners.set(event, [...(listeners.get(event) ?? []), listener])),

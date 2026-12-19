@@ -183,6 +183,7 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		setOutputSize: jest.fn(),
 		setOutputFps: jest.fn(),
 		getOutputFps: jest.fn(() => 25),
+		keyframes: { get: () => [], on: () => () => {} },
 		setTimelineBackground: jest.fn(),
 		getTimelineBackground: jest.fn(() => "#000000"),
 		size: { width: 1920, height: 1080 },
