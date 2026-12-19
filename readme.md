@@ -676,6 +676,7 @@ const tidy: StudioPlugin = {
 | `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
 | `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
+| `timeline` | The timeline's container | `timeline` |
 | `properties.tools` | The properties panel's tools on a touch screen | `prompt`, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
 | `modes` | The mode switch on the selected clip's toolbar | `asset`, `clip`, and `generate` while the clip can be generated |
 | `sections` | Buttons in the selected clip's toolbar, each opening its menu | None |
@@ -689,6 +690,7 @@ const tidy: StudioPlugin = {
 - Replacing one of ours is silent. When two plugins replace the same item, the later wins and the console names both.
 - `registerButton` adds to `canvas.assets`.
 - A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. On the `compact` and `touch-wide` tiers our toolbars sit in the properties panel, so a replacement can keep to `desktop` and leave ours there.
+- A view that replaces ours in `timeline` mounts in the timeline's container, and is disposed when it leaves the area. Ours does no work while replaced. A replacement reads the edit as in [Reading the timeline](#reading-the-timeline) and changes it through the [actions](#actions-keys-and-gestures), so its edits undo like ours.
 - A tool in `properties.tools` applies to every clip, or to those whose asset type its `types` lists. On a touch screen it joins the panel's row, and picking it shows its view in place of our controls. On desktop, where that panel never shows, an added tool's view shows on the canvas while a clip it applies to is selected. Our tools are sections of our toolbars there, so removing or replacing one changes the touch panel only.
 - A mode in `modes` applies to the clips its `types` lists, or to every clip. It adds a button to the switch on our toolbars, and while picked its view shows in place of our toolbar, under the switch. On a touch screen a plugin's mode leads the panel's tools. A clip without the picked mode shows the first one, and the next clip with it shows it again.
 - A section in `sections` applies to the clips its `types` lists, or to every clip. On desktop it is a button at the end of our toolbar whose menu holds its view. On a touch screen it follows our tools in the properties panel.

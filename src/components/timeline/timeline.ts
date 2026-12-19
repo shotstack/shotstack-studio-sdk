@@ -1,3 +1,4 @@
+import type { ViewItem } from "@core/areas";
 import { CreateTrackMoveAndDetachLumaCommand } from "@core/commands/create-track-move-and-detach-luma-command";
 import type { Edit } from "@core/edit-session";
 import { type ClipLocation, EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -30,6 +31,8 @@ const SCRUB_SLOP_PX = 10;
 /** A compact timeline shorter than this has no room for its toolbar, ruler, bar and a 52px row */
 const FOLD_HEIGHT = 212;
 const TRACKS_HEIGHT = 250;
+/** Ours, as the `timeline` area's own item. Its view mounts nothing, which is also what a plugin that removes ours leaves. */
+const OURS: ViewItem = { id: "timeline", view: { mount: () => undefined, dispose: () => undefined } };
 
 function actionBarPlacement(tier: LayoutTier | undefined, option: TimelineOptions["actionBar"], toolbarWidth: number): ActionBarPlacement {
 	if (tier === "compact") return "bottom";
@@ -86,6 +89,10 @@ export class Timeline {
 	private clipContextMenu: ClipContextMenu | null = null;
 	private resizeHandle: TimelineResizeHandle | null = null;
 	private layoutTier: LayoutTierObserver | null = null;
+	/** Ours as null, or the view a plugin put in the `timeline` area. Undefined until loaded. */
+	private shown: ViewItem["view"] | null | undefined;
+	private viewHost: HTMLElement | null = null;
+	private stopFilling: (() => void) | null = null;
 	private actionBar: ActionBar | null = null;
 	private unsubscribeTier: (() => void) | null = null;
 	private toolbarObserver: ResizeObserver | null = null;
@@ -208,16 +215,40 @@ export class Timeline {
 		const height = rect.height || 300;
 		this.stateManager.setViewport({ width, height });
 
-		// Build component structure
-		this.buildComponents();
-
-		// Set up event listeners for hybrid render loop
-		this.setupEventListeners();
-
-		// Initial render (data is derived from Edit on-demand)
-		this.draw();
+		const stopAreas = this.edit.areas.on(area => area === "timeline" && this.fill());
+		const stopTier = this.layoutTier.subscribe(() => this.fill());
+		this.stopFilling = () => {
+			stopAreas();
+			stopTier();
+		};
+		this.fill();
 
 		this.isLoaded = true;
+	}
+
+	/** Ours, or what a plugin put in the `timeline` area for this tier */
+	private fill(): void {
+		const [item] = this.edit.areas.items<ViewItem>("timeline", [OURS], this.layoutTier?.tier);
+		const next = item === OURS ? null : (item?.view ?? OURS.view);
+		if (next === this.shown) return;
+		if (this.shown === null) {
+			this.stopRenderLoop();
+			this.removeEventListeners();
+			this.disposeComponents();
+		} else if (this.shown) {
+			this.shown.dispose();
+			this.viewHost?.remove();
+		}
+		this.shown = next;
+		if (next) {
+			this.viewHost = this.element.appendChild(document.createElement("div"));
+			this.viewHost.className = "ss-timeline-view";
+			next.mount(this.viewHost);
+		} else {
+			this.buildComponents();
+			this.setupEventListeners();
+			this.draw();
+		}
 	}
 
 	/** Render/draw component to DOM (called each frame after update). @internal */
@@ -254,6 +285,13 @@ export class Timeline {
 
 	/** Clean up and unmount the timeline */
 	public dispose(): void {
+		this.stopFilling?.();
+		this.stopFilling = null;
+		this.shown?.dispose();
+		this.shown = undefined;
+		this.viewHost?.remove();
+		this.viewHost = null;
+
 		// Stop animation loop
 		this.stopRenderLoop();
 
