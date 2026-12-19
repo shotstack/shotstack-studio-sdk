@@ -236,7 +236,7 @@ export class PluginHost {
 		});
 		type Entry = Omit<AreaButton, "id"> | Omit<AreaView, "id"> | Omit<AreaTool, "id">;
 		const areaItem = (area: ButtonArea | ViewArea | ToolArea, entry: Entry, id: string): AreaButton | ViewItem | ToolItem => {
-			if (area === "properties.tools") {
+			if (area === "properties.tools" || area === "modes") {
 				const { label, icon, types, tiers } = entry as AreaTool;
 				return { id, tiers, label, icon, types, view: guarded(entry as AreaView) };
 			}

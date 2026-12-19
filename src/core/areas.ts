@@ -5,7 +5,8 @@ import type { ButtonClickPayload } from "./ui/ui-controller";
 export type ButtonArea = "canvas.assets" | "timeline.actions" | "timeline.menu";
 /** `toolbar.clip`, or named by asset type, as `toolbar.text` */
 export type ViewArea = `toolbar.${string}`;
-export type ToolArea = "properties.tools";
+/** `modes` holds the switch on the selected clip's toolbar. While a mode is picked, its view shows in place of our toolbar. On a touch screen it leads the properties panel's tools. */
+export type ToolArea = "properties.tools" | "modes";
 
 export interface AreaItem {
 	id: string;
@@ -30,7 +31,7 @@ export interface AreaView extends AreaItem {
 	dispose(): void;
 }
 
-/** A tool in the properties panel. On desktop, where that panel never shows, an added tool's view shows on the canvas beside our toolbar. */
+/** An item of a `ToolArea`: a labelled button with a view. On desktop, where the properties panel never shows, the view of a tool added to `properties.tools` shows on the canvas beside our toolbar. */
 export interface AreaTool extends AreaView {
 	label: string;
 	/** SVG markup */

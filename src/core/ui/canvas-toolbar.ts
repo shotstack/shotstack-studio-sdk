@@ -6,6 +6,7 @@ import { ShotstackEdit } from "@core/shotstack-edit";
 import { injectShotstackStyles } from "@styles/inject";
 import { MoreMenu, type MoreMenuItem, type MoreMenuPlacement } from "@timeline/components/action-bar/more-menu";
 
+import { iconButton } from "./base-toolbar";
 import { makeToolbarDraggable, type ToolbarDragHandle, type ToolbarDragState } from "./toolbar-drag";
 
 interface CanvasToolbarOptions {
@@ -82,15 +83,6 @@ const ICONS = {
 	settings: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>`,
 	more: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`
 };
-
-function stripButton(label: string, svg: string): HTMLButtonElement {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "ss-canvas-toolbar-btn";
-	button.setAttribute("aria-label", label);
-	button.innerHTML = svg;
-	return button;
-}
 
 /** Parts that exist only once a touch layout has been applied, so a mouse never sees them */
 interface StripParts {
@@ -336,8 +328,8 @@ export class CanvasToolbar {
 		divider.className = "ss-canvas-toolbar-divider";
 		const zoom = document.createElement("div");
 		zoom.className = "ss-canvas-toolbar-zoom-slot";
-		const settings = stripButton("Canvas settings", ICONS.settings);
-		const more = stripButton("More", ICONS.more);
+		const settings = iconButton("ss-canvas-toolbar-btn", "Canvas settings", ICONS.settings);
+		const more = iconButton("ss-canvas-toolbar-btn", "More", ICONS.more);
 		const rules = [...container.querySelectorAll<HTMLElement>(":scope > .ss-canvas-toolbar-divider")];
 
 		this.resolutionBtn?.closest(".ss-canvas-toolbar-dropdown")?.before(settings);

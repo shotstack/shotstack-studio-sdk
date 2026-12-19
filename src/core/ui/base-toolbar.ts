@@ -82,6 +82,15 @@ export const TOOLBAR_ICONS = {
 	close: `<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`
 };
 
+export function iconButton(className: string, label: string, svg: string): HTMLButtonElement {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = className;
+	button.setAttribute("aria-label", label);
+	button.innerHTML = svg;
+	return button;
+}
+
 /**
  * Abstract base class for toolbars providing shared lifecycle, popup management,
  * and UI helper methods.
