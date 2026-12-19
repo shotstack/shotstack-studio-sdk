@@ -623,12 +623,6 @@
 	padding: 0 8px;
 }
 
-/* Advanced popup */
-.ss-media-toolbar-popup--advanced {
-	min-width: 200px;
-	padding: 12px;
-}
-
 /* Advanced option row */
 .ss-advanced-option {
 	display: flex;

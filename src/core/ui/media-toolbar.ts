@@ -11,7 +11,6 @@ import {
 } from "@core/animations/opacity-keyframes";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
-import { validateAssetUrl } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import type { AudioAsset, Duck, ResolvedClip } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
@@ -48,7 +47,6 @@ const ICONS = {
 	transition: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M5 12H2l3-3 3 3H5"/><path d="M19 12h3l-3 3-3-3h3"/></svg>`,
 	chevron: `<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
 	check: `<svg class="checkmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
-	moreVertical: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>`,
 	speed: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="4 5 13 12 4 19 4 5"/><polygon points="13 5 22 12 13 19 13 5"/></svg>`,
 	effect: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M1 12h4M19 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>`,
 	fadeIn: `<svg viewBox="0 0 32 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14 L14 4 L30 4"/></svg>`,
@@ -134,7 +132,6 @@ export class MediaToolbar extends BaseToolbar {
 	private volumeBtn: HTMLButtonElement | null = null;
 	private transitionBtn: HTMLButtonElement | null = null;
 	private effectBtn: HTMLButtonElement | null = null;
-	private advancedBtn: HTMLButtonElement | null = null;
 	private audioFadeBtn: HTMLButtonElement | null = null;
 	private speedBtn: HTMLButtonElement | null = null;
 	private duckBtn: HTMLButtonElement | null = null;
@@ -145,7 +142,6 @@ export class MediaToolbar extends BaseToolbar {
 	private volumePopup: HTMLDivElement | null = null;
 	private transitionPopup: HTMLDivElement | null = null;
 	private effectPopup: HTMLDivElement | null = null;
-	private advancedPopup: HTMLDivElement | null = null;
 	private audioFadePopup: HTMLDivElement | null = null;
 	private speedPopup: HTMLDivElement | null = null;
 	private duckPopup: HTMLDivElement | null = null;
@@ -166,11 +162,6 @@ export class MediaToolbar extends BaseToolbar {
 	private currentSpeed: number = 1;
 	private speedAnimated = false;
 
-	// ─── Advanced Menu ───────────────────────────────────────────────────────────
-	private dynamicToggle: HTMLInputElement | null = null;
-	private dynamicPanel: HTMLDivElement | null = null;
-	private dynamicInput: HTMLInputElement | null = null;
-
 	// ─── State ───────────────────────────────────────────────────────────────────
 	private dragManager = new DragStateManager(this.edit);
 	private pendingOpacityTimes = new Map<string, number>();
@@ -178,9 +169,6 @@ export class MediaToolbar extends BaseToolbar {
 	private playbackPauseListener: (() => void) | null = null;
 	private editChangedListener: ((event: { source: string }) => void) | null = null;
 	private audioFadeEffect: "" | "fadeIn" | "fadeOut" | "fadeInFadeOut" = "";
-	private isDynamicSource: boolean = false;
-	private dynamicFieldName: string = "";
-	private originalSrc: string = "";
 
 	// AbortController for cleanup of event listeners
 	private abortController: AbortController | null = null;
@@ -363,36 +351,6 @@ export class MediaToolbar extends BaseToolbar {
 					</div>
 				</div>
 			</div>
-
-			${
-				this.showMergeFields
-					? `
-			<div class="ss-media-toolbar-divider" data-divider-before-advanced></div>
-
-			<!-- Advanced Menu (Dynamic Source for merge fields) -->
-			<div class="ss-media-toolbar-dropdown">
-				<button class="ss-media-toolbar-btn ss-media-toolbar-btn--icon" data-action="advanced" data-tooltip="Advanced">
-					${ICONS.moreVertical}
-				</button>
-				<div class="ss-media-toolbar-popup ss-media-toolbar-popup--advanced" data-popup="advanced">
-					<div class="ss-advanced-option">
-						<span class="ss-advanced-label">Dynamic Source</span>
-						<label class="ss-toggle">
-							<input type="checkbox" data-dynamic-toggle />
-							<span class="ss-toggle-slider"></span>
-						</label>
-					</div>
-					<div class="ss-dynamic-panel" data-dynamic-panel>
-						<input type="text"
-							class="ss-dynamic-input"
-							data-dynamic-input
-							placeholder="Enter default URL..." />
-					</div>
-				</div>
-			</div>
-			`
-					: ""
-			}
 		`;
 
 		parent.insertBefore(this.container, parent.firstChild);
@@ -403,7 +361,6 @@ export class MediaToolbar extends BaseToolbar {
 		this.volumeBtn = this.container.querySelector('[data-action="volume"]');
 		this.transitionBtn = this.container.querySelector('[data-action="transition"]');
 		this.effectBtn = this.container.querySelector('[data-action="effect"]');
-		this.advancedBtn = this.container.querySelector('[data-action="advanced"]');
 		this.audioFadeBtn = this.container.querySelector('[data-action="audio-fade"]');
 		this.speedBtn = this.container.querySelector('[data-action="speed"]');
 		this.duckBtn = this.container.querySelector('[data-action="duck"]');
@@ -413,7 +370,6 @@ export class MediaToolbar extends BaseToolbar {
 		this.volumePopup = this.container.querySelector('[data-popup="volume"]');
 		this.transitionPopup = this.container.querySelector('[data-popup="transition"]');
 		this.effectPopup = this.container.querySelector('[data-popup="effect"]');
-		this.advancedPopup = this.container.querySelector('[data-popup="advanced"]');
 		this.audioFadePopup = this.container.querySelector('[data-popup="audio-fade"]');
 		this.speedPopup = this.container.querySelector('[data-popup="speed"]');
 		this.duckPopup = this.container.querySelector('[data-popup="duck"]');
@@ -430,10 +386,6 @@ export class MediaToolbar extends BaseToolbar {
 		this.speedSlider = this.container.querySelector("[data-speed-slider]");
 		this.speedValue = this.container.querySelector("[data-speed-value]");
 		this.speedDisplayInput = this.container.querySelector("[data-speed-display]");
-
-		this.dynamicToggle = this.container.querySelector("[data-dynamic-toggle]");
-		this.dynamicPanel = this.container.querySelector("[data-dynamic-panel]");
-		this.dynamicInput = this.container.querySelector("[data-dynamic-input]");
 
 		// ─── Mount Composite Components ──────────────────────────────────────────────
 		this.mountCompositeComponents();
@@ -574,14 +526,6 @@ export class MediaToolbar extends BaseToolbar {
 			},
 			{ signal }
 		);
-		this.advancedBtn?.addEventListener(
-			"click",
-			e => {
-				e.stopPropagation();
-				this.togglePopupByName("advanced");
-			},
-			{ signal }
-		);
 		this.audioFadeBtn?.addEventListener(
 			"click",
 			e => {
@@ -661,9 +605,6 @@ export class MediaToolbar extends BaseToolbar {
 				{ signal }
 			);
 		});
-
-		// Dynamic source handlers
-		this.setupDynamicSourceHandlers(signal);
 
 		// Fit options
 		this.fitPopup?.querySelectorAll("[data-fit]").forEach(item => {
@@ -759,14 +700,13 @@ export class MediaToolbar extends BaseToolbar {
 		if (this.inPanel && this.assetType === "audio" && this.selectedTrackIdx >= 0) this.duckPanel?.sync();
 	}
 
-	private togglePopupByName(popup: "fit" | "opacity" | "volume" | "transition" | "effect" | "advanced" | "audio-fade" | "speed" | "duck"): void {
+	private togglePopupByName(popup: "fit" | "opacity" | "volume" | "transition" | "effect" | "audio-fade" | "speed" | "duck"): void {
 		const popupMap = {
 			fit: { popup: this.fitPopup, btn: this.fitBtn },
 			opacity: { popup: this.opacityPopup, btn: this.opacityBtn },
 			volume: { popup: this.volumePopup, btn: this.volumeBtn },
 			transition: { popup: this.transitionPopup, btn: this.transitionBtn },
 			effect: { popup: this.effectPopup, btn: this.effectBtn },
-			advanced: { popup: this.advancedPopup, btn: this.advancedBtn },
 			"audio-fade": { popup: this.audioFadePopup, btn: this.audioFadeBtn },
 			speed: { popup: this.speedPopup, btn: this.speedBtn },
 			duck: { popup: this.duckPopup, btn: this.duckBtn }
@@ -790,7 +730,6 @@ export class MediaToolbar extends BaseToolbar {
 		this.volumeBtn?.classList.remove("active");
 		this.transitionBtn?.classList.remove("active");
 		this.effectBtn?.classList.remove("active");
-		this.advancedBtn?.classList.remove("active");
 		this.audioFadeBtn?.classList.remove("active");
 		this.speedBtn?.classList.remove("active");
 		this.duckBtn?.classList.remove("active");
@@ -803,7 +742,6 @@ export class MediaToolbar extends BaseToolbar {
 			this.volumePopup,
 			this.transitionPopup,
 			this.effectPopup,
-			this.advancedPopup,
 			this.audioFadePopup,
 			this.speedPopup,
 			this.duckPopup
@@ -851,7 +789,6 @@ export class MediaToolbar extends BaseToolbar {
 		// Update active states
 		this.updateFitActiveState();
 		this.updateAudioFadeUI();
-		this.updateDynamicSourceUI();
 
 		// Show/hide visual section (only for visual asset types)
 		if (this.visualSection) {
@@ -873,15 +810,6 @@ export class MediaToolbar extends BaseToolbar {
 		// Show/hide speed section (only for types whose preview honours speed)
 		if (this.speedSection) {
 			this.speedSection.classList.toggle("hidden", !SPEED_ASSET_TYPES.has(this.assetType) || this.speedAnimated);
-		}
-
-		// Hide the advanced/dynamic source divider and button for AI types
-		const advancedDivider = this.container?.querySelector("[data-divider-before-advanced]") as HTMLElement | null;
-		if (advancedDivider) {
-			advancedDivider.classList.toggle("hidden", !VISUAL_ASSET_TYPES.has(this.assetType) || !this.showMergeFields);
-		}
-		if (this.advancedBtn?.parentElement) {
-			this.advancedBtn.parentElement.classList.toggle("hidden", !VISUAL_ASSET_TYPES.has(this.assetType) || !this.showMergeFields);
 		}
 
 		// Sync merge field label bound states
@@ -1355,145 +1283,6 @@ export class MediaToolbar extends BaseToolbar {
 		}
 	}
 
-	// ─── Dynamic Source Handlers ─────────────────────────────────────────────────
-
-	private setupDynamicSourceHandlers(signal: AbortSignal): void {
-		this.dynamicToggle?.addEventListener(
-			"change",
-			() => {
-				const checked = this.dynamicToggle?.checked || false;
-				this.isDynamicSource = checked;
-
-				if (this.dynamicPanel) {
-					this.dynamicPanel.style.display = checked ? "block" : "none";
-				}
-
-				if (checked) {
-					this.dynamicInput?.focus();
-				} else {
-					this.clearDynamicSource();
-				}
-			},
-			{ signal }
-		);
-
-		this.dynamicInput?.addEventListener(
-			"keydown",
-			e => {
-				if (e.key === "Enter") {
-					e.preventDefault();
-					this.applyDynamicUrl();
-				} else if (e.key === "Escape") {
-					this.dynamicInput?.blur();
-				}
-			},
-			{ signal }
-		);
-
-		this.dynamicInput?.addEventListener(
-			"blur",
-			() => {
-				this.applyDynamicUrl();
-			},
-			{ signal }
-		);
-	}
-
-	private async applyDynamicUrl(): Promise<void> {
-		const url = (this.dynamicInput?.value || "").trim();
-		if (!url) return;
-
-		const validation = await validateAssetUrl(url);
-		if (!validation.valid) {
-			this.showUrlError(validation.error || "Invalid URL");
-			return;
-		}
-
-		this.clearUrlError();
-
-		const shotstackEdit = this.getShotstackEdit();
-		if (!shotstackEdit) return;
-
-		if (this.dynamicFieldName) {
-			// Document-first: resolve() triggers reconciler which handles reloadAsset()
-			shotstackEdit.updateMergeFieldValueLive(this.dynamicFieldName, url);
-			return;
-		}
-
-		const fieldName = shotstackEdit.mergeFields.generateUniqueName("MEDIA");
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clipId) return;
-		shotstackEdit.applyMergeField(clipId, "asset.src", fieldName, url, this.originalSrc);
-		this.dynamicFieldName = fieldName;
-	}
-
-	private showUrlError(message: string): void {
-		if (this.dynamicInput) {
-			this.dynamicInput.classList.add("error");
-			this.dynamicInput.title = message;
-		}
-	}
-
-	private clearUrlError(): void {
-		if (this.dynamicInput) {
-			this.dynamicInput.classList.remove("error");
-			this.dynamicInput.title = "";
-		}
-	}
-
-	private clearDynamicSource(): void {
-		if (!this.dynamicFieldName) return;
-
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		if (clipId) {
-			let restoreValue = this.originalSrc;
-			if (!restoreValue) {
-				const field = this.getShotstackEdit()?.mergeFields.get(this.dynamicFieldName);
-				restoreValue = field?.defaultValue || "";
-			}
-			if (!restoreValue) {
-				const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-				restoreValue = (clip?.asset as { src?: string })?.src || "";
-			}
-			this.getShotstackEdit()?.removeMergeField(clipId, "asset.src", restoreValue);
-		}
-		this.dynamicFieldName = "";
-		if (this.dynamicInput) {
-			this.dynamicInput.value = "";
-		}
-	}
-
-	private updateDynamicSourceUI(): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		if (!clip) return;
-
-		const shotstackEdit = this.getShotstackEdit();
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		const fieldName = (clipId && shotstackEdit?.getMergeFieldForProperty(clipId, "asset.src")) ?? null;
-
-		if (fieldName) {
-			this.isDynamicSource = true;
-			this.dynamicFieldName = fieldName;
-			const mergeField = shotstackEdit?.mergeFields.get(fieldName);
-			this.originalSrc = mergeField?.defaultValue || "";
-			if (this.dynamicToggle) this.dynamicToggle.checked = true;
-			if (this.dynamicPanel) this.dynamicPanel.style.display = "block";
-			if (this.dynamicInput) {
-				this.dynamicInput.value = mergeField?.defaultValue || "";
-			}
-		} else {
-			this.isDynamicSource = false;
-			this.dynamicFieldName = "";
-
-			const asset = clip.asset as { src?: string };
-			this.originalSrc = asset?.src || "";
-
-			if (this.dynamicToggle) this.dynamicToggle.checked = false;
-			if (this.dynamicPanel) this.dynamicPanel.style.display = "none";
-			if (this.dynamicInput) this.dynamicInput.value = "";
-		}
-	}
-
 	// ─── Display Updates ─────────────────────────────────────────────────────────
 
 	private updateFitDisplay(): void {
@@ -1589,7 +1378,6 @@ export class MediaToolbar extends BaseToolbar {
 		this.volumeBtn = null;
 		this.transitionBtn = null;
 		this.effectBtn = null;
-		this.advancedBtn = null;
 		this.audioFadeBtn = null;
 		this.speedBtn = null;
 		this.duckBtn = null;
@@ -1599,7 +1387,6 @@ export class MediaToolbar extends BaseToolbar {
 		this.volumePopup = null;
 		this.transitionPopup = null;
 		this.effectPopup = null;
-		this.advancedPopup = null;
 		this.audioFadePopup = null;
 		this.speedPopup = null;
 		this.duckPopup = null;
@@ -1616,9 +1403,5 @@ export class MediaToolbar extends BaseToolbar {
 		this.speedSlider = null;
 		this.speedValue = null;
 		this.speedDisplayInput = null;
-
-		this.dynamicToggle = null;
-		this.dynamicPanel = null;
-		this.dynamicInput = null;
 	}
 }

@@ -533,6 +533,29 @@ describe("actions", () => {
 			bound.dispose();
 		});
 
+		it("lets a plugin bind a property to a new field with the value it gives, as one undo step", async () => {
+			const bound = await loadBound();
+			const id = bound.getClipId(0, 0)!;
+			const state = () => [bound.getEdit().timeline.tracks[0].clips[0].asset, bound.getEdit().merge];
+
+			await bound.actions.run("merge.bind", { clipId: id, path: "asset.src", find: "PHOTO", replace: "https://example.com/b.jpg" });
+			const after = state();
+			await bound.undo();
+
+			expect([after, state(), bound.actions.can("merge.bind", { clipId: id, path: "start", find: "LENGTH", replace: "2" })]).toEqual([
+				[
+					expect.objectContaining({ src: "{{ PHOTO }}" }),
+					[
+						{ find: "LENGTH", replace: "1" },
+						{ find: "PHOTO", replace: "https://example.com/b.jpg" }
+					]
+				],
+				[expect.objectContaining({ src: "https://example.com/a.jpg" }), [{ find: "LENGTH", replace: "1" }]],
+				'Merge field "LENGTH" exists'
+			]);
+			bound.dispose();
+		});
+
 		it("refuses to bind a field a property can't take, or unbind a property no field holds", async () => {
 			const bound = await loadBound();
 			const id = bound.getClipId(0, 0)!;

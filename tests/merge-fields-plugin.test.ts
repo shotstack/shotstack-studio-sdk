@@ -63,7 +63,8 @@ describe("the merge fields plugin", () => {
 			timeline: {
 				tracks: [
 					{ clips: [{ asset: { type: "text", text: "Hi {{ NAME }}" }, start: 0, length: "{{ LENGTH }}" }] },
-					{ clips: [{ asset: { type: "image", src: "{{ PHOTO }}" }, start: 0, length: 2 }] }
+					{ clips: [{ asset: { type: "image", src: "{{ PHOTO }}" }, start: 0, length: 2 }] },
+					{ clips: [{ asset: { type: "image", src: "https://example.com/plain.jpg" }, start: 0, length: 2 }] }
 				]
 			},
 			merge: [
@@ -219,5 +220,101 @@ describe("the merge fields plugin", () => {
 		ui.dispose();
 
 		expect(() => edit.use(mergeFields())).toThrow('Plugin "merge-fields" is already installed');
+	});
+
+	describe("dynamic source", () => {
+		const advanced = () => document.querySelector<HTMLButtonElement>('.ss-media-toolbar [data-section="merge-fields:advanced"]');
+		const toggle = () => document.querySelector<HTMLInputElement>('.ss-media-toolbar input[aria-label="Dynamic Source"]')!;
+		const url = () => document.querySelector<HTMLInputElement>(".ss-media-toolbar .ss-dynamic-input")!;
+		const asset = (track: number) => edit.getEdit().timeline.tracks[track].clips[0].asset;
+		const flip = async (on: boolean) => {
+			toggle().checked = on;
+			toggle().dispatchEvent(new Event("change"));
+			await settle();
+		};
+		const enter = async (text: string) => {
+			url().focus();
+			url().value = text;
+			url().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+			await settle();
+		};
+
+		beforeEach(() => {
+			globalThis.fetch = jest.fn(async (address: string) => ({ ok: !address.includes("gone"), status: 404, statusText: "Not Found" })) as never;
+		});
+
+		it("binds a clip's source to a new field from a URL that answers, as one undo step", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			advanced()!.click();
+
+			await flip(true);
+			await enter("https://example.com/b.jpg");
+			const bound = [asset(2), value("MEDIA_1")];
+			await edit.undo();
+
+			expect([bound, asset(2), value("MEDIA_1")]).toEqual([
+				[expect.objectContaining({ src: "{{ MEDIA_1 }}" }), "https://example.com/b.jpg"],
+				expect.objectContaining({ src: "https://example.com/plain.jpg" }),
+				undefined
+			]);
+		});
+
+		it("applies a URL to the clip it was typed for when the selection moves first", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			advanced()!.click();
+			await flip(true);
+			url().value = "https://example.com/b.jpg";
+
+			edit.selectClip(1, 0);
+			url().blur();
+			await settle();
+
+			expect([asset(2), value("PHOTO")]).toEqual([expect.objectContaining({ src: "{{ MEDIA_1 }}" }), "https://example.com/a.jpg"]);
+		});
+
+		it("shows the URL of a clip selected while another clip's URL is being edited", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			advanced()!.click();
+			url().focus();
+			url().value = "https://example.com/typed.jpg";
+			globalThis.fetch = jest.fn(async () => ({ ok: false, status: 404, statusText: "Not Found" })) as never;
+
+			edit.selectClip(1, 0);
+			await settle();
+
+			expect([toggle().checked, url().value, url().title]).toEqual([true, "https://example.com/a.jpg", ""]);
+		});
+
+		it("refuses a URL that doesn't answer", async () => {
+			await start();
+			edit.selectClip(2, 0);
+			advanced()!.click();
+
+			await flip(true);
+			await enter("https://example.com/gone.jpg");
+
+			expect([asset(2), url().title]).toEqual([expect.objectContaining({ src: "https://example.com/plain.jpg" }), "URL returned 404 Not Found"]);
+		});
+
+		it("shows a bound source's URL, sets a new one as its field's value, and keeps the URL it shows when turned off", async () => {
+			await start();
+			edit.selectClip(1, 0);
+			advanced()!.click();
+			const shown = [toggle().checked, url().value];
+
+			await enter("https://example.com/c.jpg");
+			const set = value("PHOTO");
+			await flip(false);
+
+			expect([shown, set, asset(1), value("PHOTO")]).toEqual([
+				[true, "https://example.com/a.jpg"],
+				"https://example.com/c.jpg",
+				expect.objectContaining({ src: "https://example.com/c.jpg" }),
+				undefined
+			]);
+		});
 	});
 });
