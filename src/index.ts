@@ -15,7 +15,7 @@ export type { TimelineOptions } from "@timeline/index";
 export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptions } from "@core/generation/asset-generator";
 export type { EditConfig } from "@core/schemas";
 export type { PendingCaptures } from "@core/pending-captures";
-export type { EditOptions } from "@core/edit-session";
+export type { EditOptions, Transaction } from "@core/edit-session";
 export type {
 	PluginActions,
 	PluginAreas,

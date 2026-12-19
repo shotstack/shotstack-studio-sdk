@@ -536,6 +536,8 @@ const fadeIn: StudioPlugin = {
 - Hooks don't see undo and redo.
 - While any plugin watches, events wait for the commit. A refused change sends none. A drag refused as it ends sends one `edit:changed`, as its previews were on screen.
 
+`unstable_beginTransaction()` writes a plugin's own drag as one undo step. `update` shows each step as it arrives, and returns false when a plugin or the clip schema refuses it, which leaves the clip as it was. `commit` settles the steps as one change, and `cancel` puts the clips back. Removing the plugin cancels a transaction it left open.
+
 ### Actions, keys and gestures
 
 An action is something a user can do, with a name. Keys, gestures and plugins run actions by name, so a plugin can change what any of them does. These calls may change before they are stable.

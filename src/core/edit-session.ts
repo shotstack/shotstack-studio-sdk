@@ -105,10 +105,9 @@ import { InvalidAssetUrlError, extractClipUrls, extractTrackUrls } from "./url-v
 /** Internal type for clips with hydrated IDs during edit updates */
 type ClipWithId = Clip & { id?: string };
 
-/** @internal */
 export interface Transaction {
 	/** Applies the updates as a preview. False when a plugin refuses them, leaving the clip as it was. */
-	update(clipId: string, updates: Partial<ResolvedClip>): boolean;
+	update(clipId: string, updates: Partial<Clip>): boolean;
 	/** Settles every update as one history entry, or snaps back when a plugin or the schema refuses it. */
 	commit(): Promise<CommandResult>;
 	cancel(): void;
