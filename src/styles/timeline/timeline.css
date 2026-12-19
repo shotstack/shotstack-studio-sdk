@@ -4,10 +4,10 @@
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	background: #ffffff;
+	background: var(--ss-timeline-bg);
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 	font-size: 12px;
-	color: #1f2937;
+	color: var(--ss-timeline-fg);
 	overflow: hidden;
 	user-select: none;
 	-webkit-user-select: none;
@@ -35,8 +35,8 @@
 	justify-content: center;
 	height: 64px;
 	padding: 12px;
-	background: #ffffff;
-	border-bottom: 1px solid #e5e7eb;
+	background: var(--ss-timeline-bg);
+	border-bottom: 1px solid var(--ss-timeline-line);
 	flex-shrink: 0;
 	position: relative;
 	container: ss-toolbar / inline-size;
@@ -76,16 +76,16 @@
 .ss-toolbar-btn.ss-play-btn {
 	width: 40px;
 	height: 40px;
-	background: #374151;
+	background: var(--ss-timeline-strong);
 	border-radius: 50%;
-	color: #ffffff;
+	color: var(--ss-timeline-bg);
 }
 
 /* A touch screen keeps a tapped button in its hover state until the next tap, so hover waits for a pointer that can hover */
 @media (hover: hover) {
 	.ss-toolbar-btn.ss-play-btn:hover {
-		background: #4b5563;
-		color: #ffffff;
+		background: var(--ss-timeline-strong-hover);
+		color: var(--ss-timeline-bg);
 	}
 }
 
@@ -104,7 +104,7 @@
 	background: transparent;
 	border: none;
 	border-radius: 6px;
-	color: #6b7280;
+	color: var(--ss-timeline-muted);
 	cursor: pointer;
 	transition:
 		background 0.1s ease,
@@ -113,14 +113,14 @@
 
 @media (hover: hover) {
 	.ss-toolbar-btn:hover {
-		background: #e5e7eb;
-		color: #1f2937;
+		background: var(--ss-timeline-line);
+		color: var(--ss-timeline-fg);
 	}
 }
 
 .ss-toolbar-btn:active,
 .ss-toolbar-btn.active {
-	background: #d1d5db;
+	background: var(--ss-timeline-line-strong);
 }
 
 .ss-toolbar-btn svg {
@@ -130,7 +130,7 @@
 
 .ss-toolbar-status {
 	font-size: 11px;
-	color: #6b7280;
+	color: var(--ss-timeline-muted);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -140,7 +140,7 @@
 .ss-time-display {
 	font-variant-numeric: tabular-nums;
 	font-size: 11px;
-	color: #6b7280;
+	color: var(--ss-timeline-muted);
 	min-width: 120px;
 	text-align: center;
 }
@@ -150,7 +150,7 @@
 	height: 4px;
 	-webkit-appearance: none;
 	appearance: none;
-	background: #e5e7eb;
+	background: var(--ss-timeline-line);
 	border-radius: 2px;
 	cursor: pointer;
 }
@@ -159,7 +159,7 @@
 	-webkit-appearance: none;
 	width: 12px;
 	height: 12px;
-	background: #3b82f6;
+	background: var(--ss-accent);
 	border-radius: 50%;
 	cursor: grab;
 }
@@ -226,8 +226,8 @@
 	touch-action: pan-y pinch-zoom;
 	position: relative;
 	height: 32px;
-	background: #ffffff;
-	border-bottom: 1px solid #e5e7eb;
+	background: var(--ss-timeline-bg);
+	border-bottom: 1px solid var(--ss-timeline-line);
 	overflow: hidden;
 	flex-shrink: 0;
 }
@@ -253,12 +253,12 @@
 .ss-ruler-marker-line {
 	width: 1px;
 	height: 8px;
-	background: #d1d5db;
+	background: var(--ss-timeline-line-strong);
 }
 
 .ss-ruler-marker-label {
 	font-size: 10px;
-	color: #6b7280;
+	color: var(--ss-timeline-muted);
 	white-space: nowrap;
 	margin-bottom: 2px;
 }
@@ -277,7 +277,7 @@
 	flex: 1;
 	overflow: auto;
 	outline: none;
-	background: #ffffff;
+	background: var(--ss-timeline-bg);
 }
 
 /* On phones and tablets a pan stops at the timeline's edge: no pull-to-refresh, no page scroll */
@@ -297,11 +297,11 @@
 /* Track - height set dynamically via inline style */
 .ss-track {
 	position: relative;
-	border-bottom: 1px solid #f3f4f6;
+	border-bottom: 1px solid var(--ss-timeline-line-soft);
 	transition:
 		background 0.15s ease,
 		height 0.2s ease;
-	background: #ffffff;
+	background: var(--ss-timeline-bg);
 }
 
 .ss-track.ss-track--resizing {
@@ -320,55 +320,55 @@
 
 .ss-track-resize-handle:hover,
 .ss-track-resize-handle:active {
-	background: rgba(59, 130, 246, 0.4);
+	background: color-mix(in srgb, var(--ss-accent) 40%, transparent);
 }
 
 /* Track backgrounds by asset type - subtle tints on white */
 .ss-track[data-asset-type="video"] {
-	background: rgba(232, 222, 248, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-video-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="image"] {
-	background: rgba(209, 232, 255, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-image-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="audio"] {
-	background: rgba(184, 230, 212, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-audio-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="text"],
 .ss-track[data-asset-type="rich-text"] {
-	background: rgba(255, 228, 201, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-text-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="shape"] {
-	background: rgba(255, 243, 184, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-shape-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="caption"],
 .ss-track[data-asset-type="rich-caption"] {
-	background: rgba(252, 228, 236, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-caption-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="svg"] {
-	background: rgba(251, 233, 231, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-svg-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="html"],
 .ss-track[data-asset-type="html5"] {
-	background: rgba(179, 229, 252, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-html-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="luma"] {
-	background: rgba(207, 216, 220, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-luma-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="text-to-image"] {
-	background: rgba(232, 234, 246, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-text-to-image-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="image-to-video"] {
-	background: rgba(237, 231, 246, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-image-to-video-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="text-to-speech"] {
-	background: rgba(243, 229, 245, 0.3);
+	background: color-mix(in srgb, var(--ss-clip-text-to-speech-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="empty"] {
-	background: #f9fafb;
+	background: var(--ss-timeline-empty-track);
 }
 
 .ss-track.drop-target {
-	background: rgba(59, 130, 246, 0.15);
+	background: color-mix(in srgb, var(--ss-accent) 15%, transparent);
 }
 
 /* Clip - height adjusts to track via top/bottom */
@@ -380,11 +380,11 @@
 	left: calc(var(--clip-start, 0) * var(--ss-timeline-pixels-per-second) * 1px);
 	width: calc(var(--clip-length, 1) * var(--ss-timeline-pixels-per-second) * 1px);
 	min-width: 20px;
-	background: var(--clip-bg, #71717a);
+	background: var(--clip-bg, var(--ss-clip-bg));
 	/* Plugins' rows sit in the padding, under the band that the content and backgrounds fill */
 	padding-bottom: var(--ss-clip-rows-height, 0px);
 	background-origin: content-box;
-	border-left: 3px solid var(--clip-border, #555);
+	border-left: 3px solid var(--clip-border, var(--ss-clip-border));
 	border-radius: 4px;
 	cursor: grab;
 	overflow: hidden;
@@ -397,7 +397,7 @@
 }
 
 .ss-clip:hover {
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+	box-shadow: 0 2px 8px color-mix(in srgb, var(--ss-shadow) 25%, transparent);
 }
 
 /* Only the selected clip takes a touch drag. Each child declares it: WebKit doesn't pass it to children rendered before selection. */
@@ -414,20 +414,20 @@
 
 .ss-clip.selected {
 	/* Solid selection ring - professional, non-distracting */
-	outline: 2px solid var(--clip-border, #3b82f6);
+	outline: 2px solid var(--clip-border, var(--ss-accent));
 	outline-offset: 0px;
 
 	/* Subtle lift with soft glow */
 	box-shadow:
-		0 0 0 1px rgba(255, 255, 255, 0.3) inset,
-		0 2px 8px rgba(0, 0, 0, 0.2),
-		0 0 0 3px color-mix(in srgb, var(--clip-border, #3b82f6) 25%, transparent);
+		0 0 0 1px color-mix(in srgb, var(--ss-clip-highlight) 30%, transparent) inset,
+		0 2px 8px color-mix(in srgb, var(--ss-shadow) 20%, transparent),
+		0 0 0 3px color-mix(in srgb, var(--clip-border, var(--ss-accent)) 25%, transparent);
 }
 
 .ss-clip.focused {
-	outline: 2px solid rgba(255, 171, 0, 0.8);
+	outline: 2px solid color-mix(in srgb, var(--ss-clip-focus) 80%, transparent);
 	outline-offset: 1px;
-	box-shadow: 0 0 8px 3px rgba(255, 171, 0, 0.5);
+	box-shadow: 0 0 8px 3px color-mix(in srgb, var(--ss-clip-focus) 50%, transparent);
 	z-index: 1;
 }
 
@@ -443,73 +443,73 @@
 
 /* Clip colors - light pastel backgrounds with dark text */
 .ss-clip[data-asset-type="video"] {
-	--clip-bg: #e8def8;
-	--clip-fg: #4a148c;
-	--clip-border: #7c4dff;
+	--clip-bg: var(--ss-clip-video-bg);
+	--clip-fg: var(--ss-clip-video-fg);
+	--clip-border: var(--ss-clip-video-border);
 }
 .ss-clip[data-asset-type="image"] {
-	--clip-bg: #d1e8ff;
-	--clip-fg: #0d47a1;
-	--clip-border: #2196f3;
+	--clip-bg: var(--ss-clip-image-bg);
+	--clip-fg: var(--ss-clip-image-fg);
+	--clip-border: var(--ss-clip-image-border);
 }
 .ss-clip[data-asset-type="audio"] {
-	--clip-bg: #b8e6d4;
-	--clip-fg: #004d40;
-	--clip-border: #00897b;
+	--clip-bg: var(--ss-clip-audio-bg);
+	--clip-fg: var(--ss-clip-audio-fg);
+	--clip-border: var(--ss-clip-audio-border);
 }
 .ss-clip[data-asset-type="text"],
 .ss-clip[data-asset-type="rich-text"] {
-	--clip-bg: #ffe4c9;
-	--clip-fg: #bf360c;
-	--clip-border: #e65100;
+	--clip-bg: var(--ss-clip-text-bg);
+	--clip-fg: var(--ss-clip-text-fg);
+	--clip-border: var(--ss-clip-text-border);
 }
 .ss-clip[data-asset-type="shape"] {
-	--clip-bg: #fff3b8;
-	--clip-fg: #f57f17;
-	--clip-border: #f9a825;
+	--clip-bg: var(--ss-clip-shape-bg);
+	--clip-fg: var(--ss-clip-shape-fg);
+	--clip-border: var(--ss-clip-shape-border);
 }
 .ss-clip[data-asset-type="caption"],
 .ss-clip[data-asset-type="rich-caption"] {
-	--clip-bg: #fce4ec;
-	--clip-fg: #880e4f;
-	--clip-border: #c2185b;
+	--clip-bg: var(--ss-clip-caption-bg);
+	--clip-fg: var(--ss-clip-caption-fg);
+	--clip-border: var(--ss-clip-caption-border);
 }
 .ss-clip[data-asset-type="svg"] {
-	--clip-bg: #fbe9e7;
-	--clip-fg: #bf360c;
-	--clip-border: #e64a19;
+	--clip-bg: var(--ss-clip-svg-bg);
+	--clip-fg: var(--ss-clip-svg-fg);
+	--clip-border: var(--ss-clip-svg-border);
 }
 .ss-clip[data-asset-type="html"],
 .ss-clip[data-asset-type="html5"] {
-	--clip-bg: #b3e5fc;
-	--clip-fg: #006064;
-	--clip-border: #0097a7;
+	--clip-bg: var(--ss-clip-html-bg);
+	--clip-fg: var(--ss-clip-html-fg);
+	--clip-border: var(--ss-clip-html-border);
 }
 .ss-clip[data-asset-type="luma"] {
-	--clip-bg: #cfd8dc;
-	--clip-fg: #37474f;
-	--clip-border: #546e7a;
+	--clip-bg: var(--ss-clip-luma-bg);
+	--clip-fg: var(--ss-clip-luma-fg);
+	--clip-border: var(--ss-clip-luma-border);
 }
 /* AI asset types - violet spectrum */
 .ss-clip[data-asset-type="text-to-image"] {
-	--clip-bg: #e8eaf6;
-	--clip-fg: #1a237e;
-	--clip-border: #5c6bc0;
+	--clip-bg: var(--ss-clip-text-to-image-bg);
+	--clip-fg: var(--ss-clip-text-to-image-fg);
+	--clip-border: var(--ss-clip-text-to-image-border);
 }
 .ss-clip[data-asset-type="image-to-video"] {
-	--clip-bg: #ede7f6;
-	--clip-fg: #311b92;
-	--clip-border: #7e57c2;
+	--clip-bg: var(--ss-clip-image-to-video-bg);
+	--clip-fg: var(--ss-clip-image-to-video-fg);
+	--clip-border: var(--ss-clip-image-to-video-border);
 }
 .ss-clip[data-asset-type="text-to-speech"] {
-	--clip-bg: #f3e5f5;
-	--clip-fg: #4a148c;
-	--clip-border: #ab47bc;
+	--clip-bg: var(--ss-clip-text-to-speech-bg);
+	--clip-fg: var(--ss-clip-text-to-speech-fg);
+	--clip-border: var(--ss-clip-text-to-speech-border);
 }
 
 /* Video thumbnail strips */
 .ss-clip.ss-clip--thumbnails {
-	background-color: #0d0d0d;
+	background-color: var(--ss-clip-thumbnail-bg);
 }
 
 /* Cinematic vignette overlay for polished film-strip aesthetic */
@@ -517,31 +517,43 @@
 	content: "";
 	position: absolute;
 	inset: 0 0 var(--ss-clip-rows-height, 0px);
-	background: linear-gradient(90deg, rgba(0, 0, 0, 0.4) 0%, transparent 8%, transparent 92%, rgba(0, 0, 0, 0.4) 100%);
+	background: linear-gradient(
+		90deg,
+		color-mix(in srgb, var(--ss-shadow) 40%, transparent) 0%,
+		transparent 8%,
+		transparent 92%,
+		color-mix(in srgb, var(--ss-shadow) 40%, transparent) 100%
+	);
 	pointer-events: none;
 	z-index: 1;
 	border-radius: inherit;
 }
 
 .ss-clip.ss-clip--thumbnails .ss-clip-content {
-	background: linear-gradient(to right, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.15) 20%, rgba(0, 0, 0, 0.15) 80%, rgba(0, 0, 0, 0.6) 100%);
+	background: linear-gradient(
+		to right,
+		color-mix(in srgb, var(--ss-shadow) 60%, transparent) 0%,
+		color-mix(in srgb, var(--ss-shadow) 15%, transparent) 20%,
+		color-mix(in srgb, var(--ss-shadow) 15%, transparent) 80%,
+		color-mix(in srgb, var(--ss-shadow) 60%, transparent) 100%
+	);
 	z-index: 1;
 }
 
 .ss-clip.ss-clip--thumbnails .ss-clip-icon,
 .ss-clip.ss-clip--thumbnails .ss-clip-label {
-	color: #ffffff;
-	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+	color: var(--ss-clip-highlight);
+	text-shadow: 0 1px 2px color-mix(in srgb, var(--ss-shadow) 80%, transparent);
 }
 
 .ss-clip.ss-clip--thumbnails .ss-clip-badge {
-	background: rgba(0, 0, 0, 0.5);
-	color: #ffffff;
+	background: color-mix(in srgb, var(--ss-shadow) 50%, transparent);
+	color: var(--ss-clip-highlight);
 }
 
 /* Loading state for thumbnails */
 .ss-clip.ss-clip--loading-thumbnails {
-	background: linear-gradient(90deg, var(--clip-bg) 0%, color-mix(in srgb, var(--clip-bg) 70%, white) 50%, var(--clip-bg) 100%);
+	background: linear-gradient(90deg, var(--clip-bg) 0%, color-mix(in srgb, var(--clip-bg) 70%, var(--ss-timeline-bg)) 50%, var(--clip-bg) 100%);
 	background-size: 200% 100%;
 	animation: ss-thumbnail-loading 1.5s ease-in-out infinite;
 }
@@ -567,7 +579,7 @@
 /* Clip icon */
 .ss-clip-icon {
 	font-size: 12px;
-	color: var(--clip-fg, #333);
+	color: var(--clip-fg, var(--ss-clip-fg));
 	opacity: 0.7;
 	flex-shrink: 0;
 	font-weight: 600;
@@ -586,7 +598,7 @@
 .ss-clip-label {
 	font-size: 11px;
 	font-weight: 500;
-	color: var(--clip-fg, #333);
+	color: var(--clip-fg, var(--ss-clip-fg));
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -602,10 +614,10 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: rgba(0, 0, 0, 0.15);
+	background: color-mix(in srgb, var(--ss-clip-ink) 15%, transparent);
 	border-radius: 3px;
 	font-size: 10px;
-	color: var(--clip-fg, #333);
+	color: var(--clip-fg, var(--ss-clip-fg));
 	opacity: 0.6;
 	transition: opacity 0.1s ease;
 }
@@ -628,17 +640,17 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: rgba(0, 0, 0, 0.4);
+	background: color-mix(in srgb, var(--ss-clip-ink) 40%, transparent);
 	border-radius: 3px;
 	font-size: 11px;
-	color: #fff;
+	color: var(--ss-clip-highlight);
 	cursor: pointer;
 	z-index: 2;
 	transition: background 0.1s ease;
 }
 
 .ss-clip-mask-badge:hover {
-	background: rgba(0, 0, 0, 0.6);
+	background: color-mix(in srgb, var(--ss-clip-ink) 60%, transparent);
 }
 
 /* Resize handle */
@@ -663,17 +675,17 @@
 
 /* Visible resize handles when selected */
 .ss-clip.selected .ss-clip-resize-handle {
-	background: rgba(0, 0, 0, 0.06);
+	background: color-mix(in srgb, var(--ss-clip-ink) 6%, transparent);
 }
 
 /* Chrome pulls a nearby touch onto an element with hover styles, so only a hovering pointer gets them */
 @media (hover: hover) {
 	.ss-clip-resize-handle:hover {
-		background-color: rgba(0, 0, 0, 0.08);
+		background-color: color-mix(in srgb, var(--ss-clip-ink) 8%, transparent);
 	}
 
 	.ss-clip.selected .ss-clip-resize-handle:hover {
-		background-color: rgba(0, 0, 0, 0.12);
+		background-color: color-mix(in srgb, var(--ss-clip-ink) 12%, transparent);
 	}
 }
 
@@ -690,10 +702,10 @@
 	width: 16px;
 	height: 16px;
 	padding: 0;
-	background: rgba(0, 0, 0, 0.06);
+	background: color-mix(in srgb, var(--ss-clip-ink) 6%, transparent);
 	border: none;
 	border-radius: 3px;
-	color: var(--clip-fg, #333);
+	color: var(--clip-fg, var(--ss-clip-fg));
 	cursor: pointer;
 	opacity: 0;
 	transition:
@@ -723,17 +735,17 @@
 }
 
 .ss-clip-menu-trigger:hover {
-	background: rgba(0, 0, 0, 0.15);
+	background: color-mix(in srgb, var(--ss-clip-ink) 15%, transparent);
 }
 
 /* Thumbnail clips: invert overlay so the dots read against dark thumbnails */
 .ss-clip.ss-clip--thumbnails .ss-clip-menu-trigger {
-	background: rgba(0, 0, 0, 0.4);
-	color: rgba(255, 255, 255, 0.95);
+	background: color-mix(in srgb, var(--ss-shadow) 40%, transparent);
+	color: color-mix(in srgb, var(--ss-clip-highlight) 95%, transparent);
 }
 
 .ss-clip.ss-clip--thumbnails .ss-clip-menu-trigger:hover {
-	background: rgba(0, 0, 0, 0.6);
+	background: color-mix(in srgb, var(--ss-shadow) 60%, transparent);
 }
 
 /* Narrow clips: hide so the trigger never overlaps timing badge or label */
@@ -806,12 +818,12 @@
 
 	/* The ring the tabs sit flush against */
 	.ss-clip.resizing {
-		outline: 2px solid var(--clip-border, #3b82f6);
+		outline: 2px solid var(--clip-border, var(--ss-accent));
 		outline-offset: 0px;
 		box-shadow:
-			0 0 0 1px rgba(255, 255, 255, 0.3) inset,
-			0 2px 8px rgba(0, 0, 0, 0.2),
-			0 0 0 3px color-mix(in srgb, var(--clip-border, #3b82f6) 25%, transparent);
+			0 0 0 1px color-mix(in srgb, var(--ss-clip-highlight) 30%, transparent) inset,
+			0 2px 8px color-mix(in srgb, var(--ss-shadow) 20%, transparent),
+			0 0 0 3px color-mix(in srgb, var(--clip-border, var(--ss-accent)) 25%, transparent);
 	}
 
 	.ss-clip.selected .ss-clip-content,
@@ -834,7 +846,7 @@
 		top: -2px;
 		bottom: -2px;
 		width: 12px;
-		background: var(--clip-border, #3b82f6);
+		background: var(--clip-border, var(--ss-accent));
 	}
 
 	.ss-clip-resize-handle::after {
@@ -842,7 +854,7 @@
 		width: 2px;
 		height: clamp(14px, 26%, 18px);
 		transform: translateY(-50%);
-		background: rgba(255, 255, 255, 0.9);
+		background: color-mix(in srgb, var(--ss-clip-highlight) 90%, transparent);
 		border-radius: 1px;
 	}
 
@@ -869,16 +881,16 @@
 	.ss-clip[data-asset-type="image"] .ss-clip-resize-handle::after,
 	.ss-clip[data-asset-type="shape"] .ss-clip-resize-handle::after,
 	.ss-clip.ss-clip--error .ss-clip-resize-handle::after {
-		background: rgba(0, 0, 0, 0.55);
+		background: color-mix(in srgb, var(--ss-clip-ink) 55%, transparent);
 	}
 
 	/* Same specificity as .selected and .dragging, so it must stay after them to win */
 	.ss-clip.ss-clip--lifted {
 		transform: scale(1.04);
-		outline: 2px solid var(--clip-border, #3b82f6);
+		outline: 2px solid var(--clip-border, var(--ss-accent));
 		box-shadow:
-			0 10px 24px rgba(0, 0, 0, 0.28),
-			0 2px 6px rgba(0, 0, 0, 0.2);
+			0 10px 24px color-mix(in srgb, var(--ss-shadow) 28%, transparent),
+			0 2px 6px color-mix(in srgb, var(--ss-shadow) 20%, transparent);
 		transition: transform 0.15s ease-out;
 	}
 }
@@ -906,7 +918,7 @@
 	bottom: 0;
 	left: 0;
 	width: 2px;
-	background: #3b82f6;
+	background: var(--ss-accent);
 }
 
 .ss-playhead-handle {
@@ -916,7 +928,7 @@
 	transform: translateX(-50%);
 	width: 12px;
 	height: 12px;
-	background: #3b82f6;
+	background: var(--ss-accent);
 	border-radius: 2px 2px 50% 50%;
 	cursor: grab;
 	pointer-events: auto;
@@ -938,7 +950,7 @@
 	top: 0;
 	bottom: 0;
 	width: 1px;
-	background: rgba(59, 130, 246, 0.4);
+	background: color-mix(in srgb, var(--ss-accent) 40%, transparent);
 	pointer-events: none;
 	z-index: 3;
 	opacity: 0;
@@ -985,7 +997,7 @@
 		min-width: 5px;
 		height: 5px;
 		border-radius: 3px;
-		background: var(--clip-border, #3b82f6);
+		background: var(--clip-border, var(--ss-accent));
 		pointer-events: none;
 	}
 }
@@ -1007,8 +1019,8 @@
 	top: 0;
 	bottom: 0;
 	width: 2px;
-	background: #22c55e;
-	box-shadow: 0 0 4px #22c55e;
+	background: var(--ss-success);
+	box-shadow: 0 0 4px var(--ss-success);
 }
 
 /* Drop zone indicator */
@@ -1017,8 +1029,8 @@
 	left: 0;
 	right: 0;
 	height: 4px;
-	background: #3b82f6;
-	box-shadow: 0 0 8px #3b82f6;
+	background: var(--ss-accent);
+	box-shadow: 0 0 8px var(--ss-accent);
 	animation: ss-pulse 0.8s ease-in-out infinite;
 	z-index: 2;
 }
@@ -1039,7 +1051,7 @@
 	pointer-events: none;
 	opacity: 0.4;
 	background: transparent !important;
-	border: 2px dashed var(--clip-border, #6b7280);
+	border: 2px dashed var(--clip-border, var(--ss-timeline-muted));
 	border-left-width: 2px;
 	box-shadow: none;
 	z-index: 7;
@@ -1048,8 +1060,8 @@
 /* Drag time tooltip */
 .ss-drag-time-tooltip {
 	position: absolute;
-	background: #1a1a2e;
-	color: #fff;
+	background: var(--ss-timeline-tooltip-bg);
+	color: var(--ss-timeline-tooltip-fg);
 	padding: 4px 8px;
 	border-radius: 4px;
 	font-size: 12px;
@@ -1059,14 +1071,14 @@
 	pointer-events: none;
 	z-index: 8;
 	transform: translateX(-50%);
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+	box-shadow: 0 2px 8px color-mix(in srgb, var(--ss-shadow) 30%, transparent);
 }
 
 /* Selection box */
 .ss-selection-box {
 	position: absolute;
-	border: 1px solid #3b82f6;
-	background: rgba(59, 130, 246, 0.15);
+	border: 1px solid var(--ss-accent);
+	background: color-mix(in srgb, var(--ss-accent) 15%, transparent);
 	pointer-events: none;
 	z-index: 6;
 }
@@ -1077,7 +1089,7 @@
 	align-items: center;
 	justify-content: center;
 	flex: 1;
-	color: #9ca3af;
+	color: var(--ss-timeline-faint);
 	font-size: 13px;
 }
 
@@ -1113,7 +1125,7 @@
 	background: none;
 	border: none;
 	border-radius: 3px;
-	color: var(--clip-fg, #333);
+	color: var(--clip-fg, var(--ss-clip-fg));
 	cursor: grab;
 	pointer-events: auto;
 	z-index: 3;
@@ -1132,18 +1144,18 @@
 }
 
 .ss-clip-keyframe:focus-visible {
-	outline: 2px solid #3b82f6;
+	outline: 2px solid var(--ss-accent);
 	outline-offset: 1px;
 }
 
 .ss-clip.ss-clip--thumbnails .ss-clip-keyframe {
-	color: #ffffff;
-	filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+	color: var(--ss-clip-highlight);
+	filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--ss-shadow) 80%, transparent));
 }
 
 @media (hover: hover) {
 	.ss-clip-keyframe:hover {
-		background: rgba(0, 0, 0, 0.12);
+		background: color-mix(in srgb, var(--ss-clip-ink) 12%, transparent);
 	}
 }
 
@@ -1163,14 +1175,14 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: #dc2626;
+	background: var(--ss-danger-strong);
 	border-radius: 4px;
 	font-size: 12px;
-	color: #fff;
+	color: var(--ss-on-danger);
 	z-index: 10;
 	cursor: help;
 	text-decoration: none;
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+	box-shadow: 0 1px 3px color-mix(in srgb, var(--ss-shadow) 30%, transparent);
 }
 
 a.ss-clip-error-badge {
@@ -1178,18 +1190,18 @@ a.ss-clip-error-badge {
 }
 
 .ss-clip-error-badge:focus-visible {
-	outline: 2px solid #374151;
+	outline: 2px solid var(--ss-timeline-strong);
 	outline-offset: 3px;
 }
 
 /* Error state base */
 .ss-clip.ss-clip--error {
-	--clip-bg: #fef2f2;
-	--clip-fg: #991b1b;
-	--clip-border: #fca5a5;
+	--clip-bg: var(--ss-clip-error-bg);
+	--clip-fg: var(--ss-clip-error-fg);
+	--clip-border: var(--ss-clip-error-border);
 	border-color: var(--clip-border) !important;
 	border-left-width: 3px;
-	border-left-color: #dc2626 !important;
+	border-left-color: var(--ss-danger-strong) !important;
 }
 
 /* Diagonal hazard stripes */
@@ -1197,7 +1209,13 @@ a.ss-clip-error-badge {
 	content: "";
 	position: absolute;
 	inset: 0;
-	background: repeating-linear-gradient(-45deg, transparent, transparent 8px, rgba(220, 38, 38, 0.06) 8px, rgba(220, 38, 38, 0.06) 16px);
+	background: repeating-linear-gradient(
+		-45deg,
+		transparent,
+		transparent 8px,
+		color-mix(in srgb, var(--ss-danger-strong) 6%, transparent) 8px,
+		color-mix(in srgb, var(--ss-danger-strong) 6%, transparent) 16px
+	);
 	border-radius: inherit;
 	pointer-events: none;
 	z-index: 1;
@@ -1232,15 +1250,20 @@ a.ss-clip-error-badge {
 /* ─────────────────────────────────────────────────────────────────────────────
    CSS Variables - Luma Attachment Theme
    ─────────────────────────────────────────────────────────────────────────── */
-:root {
+/* Declared on the timeline so they derive from a theme set on any element holding the editor */
+.ss-html-timeline {
 	/* Core attachment colors */
-	--luma-accent: #00d4aa;
-	--luma-accent-dim: rgba(0, 212, 170, 0.15);
-	--luma-accent-glow: rgba(0, 212, 170, 0.4);
+	--luma-accent: var(--ss-mask);
+	--luma-accent-dim: color-mix(in srgb, var(--ss-mask) 15%, transparent);
+	--luma-accent-glow: color-mix(in srgb, var(--ss-mask) 40%, transparent);
 
 	/* Badge colors */
-	--luma-badge-bg: linear-gradient(135deg, rgba(0, 212, 170, 0.9) 0%, rgba(0, 180, 150, 0.95) 100%);
-	--luma-badge-shadow: 0 2px 8px rgba(0, 212, 170, 0.3), 0 0 1px rgba(0, 0, 0, 0.5);
+	--luma-badge-bg: linear-gradient(
+		135deg,
+		color-mix(in srgb, var(--ss-mask) 90%, transparent) 0%,
+		color-mix(in srgb, var(--ss-mask-strong) 95%, transparent) 100%
+	);
+	--luma-badge-shadow: 0 2px 8px color-mix(in srgb, var(--ss-mask) 30%, transparent), 0 0 1px color-mix(in srgb, var(--ss-shadow) 50%, transparent);
 
 	/* Animation timing */
 	--luma-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -1287,16 +1310,16 @@ a.ss-clip-error-badge {
 
 	/* Compact pill shape */
 	padding: 4px 10px;
-	background: rgba(0, 212, 170, 0.9);
+	background: color-mix(in srgb, var(--ss-mask) 90%, transparent);
 	border-radius: 12px;
 
 	/* Typography */
 	font-size: 14px;
-	color: #0a1a15;
+	color: var(--ss-on-mask);
 	font-weight: 600;
 
 	/* Subtle shadow for depth */
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+	box-shadow: 0 2px 8px color-mix(in srgb, var(--ss-shadow) 30%, transparent);
 
 	pointer-events: none;
 	z-index: 10;
@@ -1376,7 +1399,7 @@ a.ss-clip-error-badge {
 	justify-content: center;
 	font-size: 11px;
 	font-weight: 600;
-	color: #0a1a15;
+	color: var(--ss-on-mask);
 	font-family:
 		system-ui,
 		-apple-system,
@@ -1390,7 +1413,7 @@ a.ss-clip-error-badge {
 		background 0.15s ease;
 
 	/* Subtle inner highlight */
-	border: 1px solid rgba(255, 255, 255, 0.15);
+	border: 1px solid color-mix(in srgb, var(--ss-clip-highlight) 15%, transparent);
 	z-index: 2;
 }
 
@@ -1403,7 +1426,7 @@ a.ss-clip-error-badge {
 
 .ss-clip-mask-badge:active {
 	transform: scale(0.95);
-	background: linear-gradient(135deg, rgba(0, 180, 150, 1) 0%, rgba(0, 160, 130, 1) 100%);
+	background: linear-gradient(135deg, var(--ss-mask-strong) 0%, var(--ss-mask-stronger) 100%);
 }
 
 /* Badge entrance animation */
@@ -1452,7 +1475,7 @@ a.ss-clip-error-badge {
 	opacity: 0.85;
 	box-shadow:
 		0 0 0 1px var(--luma-accent),
-		0 8px 32px rgba(0, 0, 0, 0.4),
+		0 8px 32px color-mix(in srgb, var(--ss-shadow) 40%, transparent),
 		0 0 24px var(--luma-accent-dim);
 
 	/* Subtle magnetic wobble during drag */
@@ -1522,7 +1545,11 @@ a.ss-clip-error-badge {
    When hovering badge with intent to remove
    ─────────────────────────────────────────────────────────────────────────── */
 .ss-clip-mask-badge.ss-badge-removing {
-	background: linear-gradient(135deg, rgba(255, 90, 90, 0.9) 0%, rgba(200, 60, 60, 0.95) 100%);
+	background: linear-gradient(
+		135deg,
+		color-mix(in srgb, var(--ss-mask-removing) 90%, transparent) 0%,
+		color-mix(in srgb, var(--ss-mask-removing-strong) 95%, transparent) 100%
+	);
 	animation: badge-shake 0.4s ease;
 }
 
@@ -1545,8 +1572,8 @@ a.ss-clip-error-badge {
 	box-sizing: border-box;
 	width: 12px;
 	height: 12px;
-	border: 2px solid rgba(109, 40, 217, 0.25);
-	border-top-color: #6d28d9;
+	border: 2px solid color-mix(in srgb, var(--ss-clip-generating) 25%, transparent);
+	border-top-color: var(--ss-clip-generating);
 	border-radius: 50%;
 	font-size: 0;
 	opacity: 1;
@@ -1592,11 +1619,11 @@ a.ss-clip-error-badge {
 }
 
 .ss-play-progress-track {
-	stroke: #e5e7eb;
+	stroke: var(--ss-timeline-line);
 }
 
 .ss-play-progress-fill {
-	stroke: #3b82f6;
+	stroke: var(--ss-accent);
 	stroke-linecap: round;
 	stroke-dasharray: 100;
 	stroke-dashoffset: calc(100 - var(--ss-play-progress, 0));

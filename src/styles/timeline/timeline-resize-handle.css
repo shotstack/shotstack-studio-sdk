@@ -13,7 +13,7 @@
 
 .ss-timeline-divider:hover,
 .ss-timeline-divider--active {
-	background-color: rgba(59, 130, 246, 0.5);
+	background-color: color-mix(in srgb, var(--ss-accent) 50%, transparent);
 }
 
 /* Global overrides during resize drag */
