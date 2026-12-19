@@ -430,4 +430,81 @@ describe("actions", () => {
 			});
 		});
 	});
+
+	describe("merge values", () => {
+		const merge = () => edit.getEdit().merge ?? [];
+		const loadBound = async () => {
+			const bound = new Edit({
+				timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: "{{ LENGTH }}" }] }] },
+				merge: [{ find: "LENGTH", replace: "1" }],
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			await bound.load();
+			return bound;
+		};
+
+		it("lets a plugin set and remove a merge value, each as one undo step", async () => {
+			let actions: PluginActions | undefined;
+			edit.use(
+				plugin("acme", given => {
+					actions = given;
+				})
+			);
+
+			await actions!.run("merge.set", { find: "NAME", replace: "Jane" });
+			const set = merge();
+			await actions!.run("merge.remove", { find: "NAME" });
+			const removed = merge();
+			await edit.undo();
+			const restored = merge();
+			await edit.undo();
+
+			expect([set, removed, restored, merge()]).toEqual([[{ find: "NAME", replace: "Jane" }], [], [{ find: "NAME", replace: "Jane" }], []]);
+		});
+
+		it("leaves a clip showing the value of a field it used, and undo binds it again", async () => {
+			const bound = await loadBound();
+			const length = () => bound.getEdit().timeline.tracks[0].clips[0].length;
+
+			await bound.actions.run("merge.remove", { find: "LENGTH" });
+			const removed = [length(), bound.getEdit().merge ?? []];
+			await bound.undo();
+
+			expect([removed, [length(), bound.getEdit().merge]]).toEqual([
+				[1, []],
+				["{{ LENGTH }}", [{ find: "LENGTH", replace: "1" }]]
+			]);
+			bound.dispose();
+		});
+
+		it("keeps another field in the same value as its placeholder", async () => {
+			const bound = new Edit({
+				timeline: {
+					tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/{{ FOLDER }}/{{ NAME }}.jpg" }, start: 0, length: 1 }] }]
+				},
+				merge: [
+					{ find: "FOLDER", replace: "a" },
+					{ find: "NAME", replace: "b" }
+				],
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			await bound.load();
+
+			await bound.actions.run("merge.remove", { find: "FOLDER" });
+
+			expect(bound.getEdit().timeline.tracks[0].clips[0].asset).toMatchObject({ src: "https://example.com/a/{{ NAME }}.jpg" });
+			bound.dispose();
+		});
+
+		it("refuses a value a property bound to the field can't take, and removing a field the edit doesn't have", async () => {
+			const bound = await loadBound();
+
+			expect([
+				typeof bound.actions.can("merge.set", { find: "LENGTH", replace: "soon" }),
+				bound.actions.can("merge.set", { find: "LENGTH", replace: "2" }),
+				bound.actions.can("merge.remove", { find: "NAME" })
+			]).toEqual(["string", undefined, 'No merge field "NAME"']);
+			bound.dispose();
+		});
+	});
 });

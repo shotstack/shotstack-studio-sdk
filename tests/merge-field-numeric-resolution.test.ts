@@ -1,37 +1,22 @@
-import { MergeFieldService } from "../src/core/merge/merge-field-service";
+import { typedMergeValue } from "../src/core/resolver";
 
-import type { SerializedMergeField } from "../src/core/merge/types";
-
-function serviceWith(fields: Record<string, string>): MergeFieldService {
-	let stored: SerializedMergeField[] = [];
-	const service = new MergeFieldService({
-		get: () => stored,
-		set: next => {
-			stored = next;
-		}
-	});
-	Object.entries(fields).forEach(([name, defaultValue]) => service.register({ name, defaultValue }));
-	return service;
-}
-
-describe("MergeFieldService.resolveToNumber", () => {
-	it("converts a template that resolves to a bare number", () => {
-		expect(serviceWith({ WIDTH: "1920" }).resolveToNumber("{{ WIDTH }}")).toBe(1920);
-		expect(serviceWith({ SCALE: " 2.5 " }).resolveToNumber("{{ SCALE }}")).toBe(2.5);
+describe("typedMergeValue", () => {
+	it("reads a bare number as a number", () => {
+		expect([typedMergeValue("1920", "width"), typedMergeValue(" 2.5 ", "scale")]).toEqual([1920, 2.5]);
 	});
 
-	it("returns null when the resolved text merely starts with digits", () => {
-		const service = serviceWith({ SUBJECT: "a red apple" });
-
-		expect(service.resolveToNumber("03 image pending, merge field {{ SUBJECT }}")).toBeNull();
-		expect(service.resolveToNumber("{{ SUBJECT }} 42")).toBeNull();
+	it("keeps text that merely starts or ends with digits", () => {
+		expect([typedMergeValue("03 image pending, merge field a red apple", "opacity"), typedMergeValue("a red apple 42", "opacity")]).toEqual([
+			"03 image pending, merge field a red apple",
+			"a red apple 42"
+		]);
 	});
 
-	it("returns null for text that resolves to an empty string", () => {
-		expect(serviceWith({ EMPTY: "" }).resolveToNumber("{{ EMPTY }}")).toBeNull();
+	it("keeps an empty value empty", () => {
+		expect(typedMergeValue("", "opacity")).toBe("");
 	});
 
-	it("returns null for a non-template input", () => {
-		expect(serviceWith({ WIDTH: "1920" }).resolveToNumber("1920")).toBeNull();
+	it("keeps a number as text where the property holds text", () => {
+		expect([typedMergeValue("42", "text"), typedMergeValue("42", "src"), typedMergeValue("42", "prompt")]).toEqual(["42", "42", "42"]);
 	});
 });

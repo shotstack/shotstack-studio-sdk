@@ -82,23 +82,6 @@ export class MergeFieldService {
 	}
 
 	/**
-	 * Resolve a merge field template to a numeric value.
-	 * Returns the number if successful, or null if:
-	 * - Input is not a merge field template
-	 * - Resolved value is not a valid number
-	 */
-	resolveToNumber(input: string): number | null {
-		if (!this.isMergeFieldTemplate(input)) return null;
-
-		// Whole-string match only: parseFloat takes a numeric prefix, so a
-		// resolved "03 image of a cat" would collapse to the number 3.
-		const resolved = this.resolve(input).trim();
-		if (resolved === "") return null;
-		const num = Number(resolved);
-		return Number.isFinite(num) ? num : null;
-	}
-
-	/**
 	 * Check if a string contains unresolved merge fields.
 	 * Returns true if any {{ FIELD_NAME }} patterns remain after resolution.
 	 */

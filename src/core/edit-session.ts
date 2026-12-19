@@ -3184,6 +3184,11 @@ export class Edit {
 		}
 	}
 
+	/** @internal As one history entry, sets a merge field's value, adding the field when it's missing, or removes it when the value is null. */
+	public changeMergeValue(fieldName: string, value: string | null): Promise<CommandResult> {
+		return this.executeCommand(new SetMergeValueCommand(fieldName, value));
+	}
+
 	/**
 	 * Check if a value is type-compatible with all properties a merge field is bound to.
 	 * Resolves each bound clip with the candidate value, which is never stored, and validates
