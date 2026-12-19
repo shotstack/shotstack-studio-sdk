@@ -589,12 +589,17 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `panel.open`, `panel.close` | `{ id }` to open | |
 | `canvasTool.use` | `{ id }`, null for the select tool | |
 | `clip.add` | `{ clip, trackIndex?, start? }`, start in seconds | |
+| `clip.place` | `{ clipId, start, trackIndex? }`, start in seconds | |
+| `clip.split` | `{ clipId, time? }`, the playhead by default | |
+| `clip.trim` | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default | |
 
 `clip.paste` exists while `Controls` is loaded. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
 `merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. `merge.bind` puts a field's placeholder on a clip's property, and refuses a field whose value the property can't take. Given `replace`, it adds the field with that value in the same step, and refuses a field the edit has. `merge.unbind` puts back the value the property shows, and drops the field once no clip uses it. Each is one undo step.
 
 Our fields with a property path ask `clip.set` with no `value`, so a wrapper that refuses a path locks those fields, with its reason as their title. They ask again as the selection or the edit changes. `clip.set` refuses a property a merge field holds, so a bound field stays locked until `merge.unbind` takes its field off.
+
+`clip.place`, `clip.split` and `clip.trim` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip.
 
 ### Editor state
 
