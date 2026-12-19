@@ -499,18 +499,33 @@ The editor's colours are CSS variables. Set them on `:root`, or on an element ho
 | `--ss-toolbar-input-fg` | `#fafafa` | Text typed into a prompt |
 | `--ss-notice-bg` | `#111827` | The buffering notice on the canvas |
 | `--ss-notice-fg` | `#ffffff` | Its text and spinner |
+| `--ss-sidebar-bg` | `#ffffff` | The rails beside the canvas |
+| `--ss-sidebar-fg` | `#000000` | Their icons, lines and drag handles, and the zoom controls |
+| `--ss-menu-bg` | `#ffffff` | The font menu and the rails' popups |
+| `--ss-menu-fg` | `#000000` | Their text, lines and greys |
+| `--ss-dialog-bg` | `#ffffff` | The message shown when the browser can't run WebGL |
+| `--ss-dialog-fg` | `#18181b` | Its title |
+| `--ss-dialog-muted` | `#71717a` | Its text |
+| `--ss-dialog-icon` | `#a1a1aa` | Its icon |
 | `--ss-accent` | `#3b82f6` | The keyframe button |
 | `--ss-accent-strong` | `#2563eb` | Done buttons, focus rings and the canvas settings' controls |
 | `--ss-on-accent` | `#ffffff` | Text on Done buttons |
 | `--ss-control-accent` | `#007aff` | Checkboxes and the selected colour tab |
-| `--ss-secondary` | `#6366f1` | A timing field being edited, a clip's length and toggles that are on |
+| `--ss-secondary` | `#6366f1` | A timing field being edited, a clip's length, toggles that are on and the merge fields popup |
 | `--ss-secondary-soft` | `#818cf8` | The length label |
+| `--ss-secondary-strong` | `#4f46e5` | The button that adds a merge field |
 | `--ss-merge` | `#4ecdc4` | Values linked to merge fields |
 | `--ss-merge-soft` | `#5df5eb` | Those on hover |
 | `--ss-on-merge` | `#1a1a2e` | Text on a picked merge field |
+| `--ss-custom-font` | `#d4a574` | The edit's own fonts in the font menu |
+| `--ss-custom-font-strong` | `#a67c4a` | Their badge text |
+| `--ss-custom-font-bg` | `#fefdfb` | The top of their section |
 | `--ss-danger` | `#ef4444` | Fields with an error |
 | `--ss-danger-soft` | `#f87171` | Error notes and a model picker that failed |
 | `--ss-danger-softer` | `#fca5a5` | Generation errors |
+| `--ss-danger-strong` | `#dc2626` | Text in a canvas size field with an error |
+| `--ss-warning` | `#d97706` | A canvas size loaded over the limit |
+| `--ss-warning-strong` | `#b45309` | Its text |
 | `--ss-warning-soft` | `#fcd34d` | Generation warnings |
 | `--ss-success` | `#22c55e` | A clip's start |
 | `--ss-success-soft` | `#34d399` | The option that creates a merge field |
@@ -518,6 +533,7 @@ The editor's colours are CSS variables. Set them on `:root`, or on an element ho
 | `--ss-knob` | `#ffffff` | Slider thumbs, toggle knobs and checks |
 
 - Each variable is one colour. Our styles mix it with transparency where they use it, so `--ss-toolbar-fg` also sets the toolbars' muted text, lines and hover tints.
+- The menus' greys mix `--ss-menu-fg` into `--ss-menu-bg`, so those two restyle a whole menu.
 
 ## Plugins
 
