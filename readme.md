@@ -1129,6 +1129,8 @@ const acmeGenerator: StudioPlugin = {
 - Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
 - What a plugin's generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. `registerAssetGenerator` keeps the prompt beside `src`.
 
+Our generate bar, its segment in each toolbar's mode switch, and the Prompt tool show while the `generation()` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`.
+
 ### Using another plugin
 
 A plugin can build on another one. `unstable_plugin(name)` returns what that plugin's `setup` returned, and throws if it isn't installed, so install it first.

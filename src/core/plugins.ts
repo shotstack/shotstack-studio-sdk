@@ -30,6 +30,7 @@ import type { AssetGeneratorHandler } from "./generation/asset-generator";
 import type { GenerationStatusProvider } from "./generation/generation-status";
 import type { GenerationModelCatalogueResponse } from "./generation/model-catalogue";
 import type { PluginLayouts } from "./layouts";
+import { Listeners } from "./listeners";
 import { Registry } from "./registry";
 import { type Clip, ClipSchema, type ResolvedClip } from "./schemas";
 import { stripInternalProperties } from "./shared/clip-utils";
@@ -292,14 +293,15 @@ interface Installed {
 	readonly uses: Set<string>;
 }
 
-/** @internal */
-export class PluginHost {
+/** @internal Its listeners hear a plugin installed or removed */
+export class PluginHost extends Listeners {
 	readonly transactionHooks = new Registry<InstalledHooks>();
 	private readonly installed = new Map<string, Installed>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
 
 	constructor(private readonly edit: Edit) {
+		super();
 		this.calls = publicCalls(edit);
 	}
 
@@ -318,6 +320,7 @@ export class PluginHost {
 		try {
 			const api = plugin.setup(this.contextFor(name, entry.controller.signal));
 			entry.api = api;
+			this.emit();
 			return api instanceof Promise ? (api.catch(undo) as Api) : api;
 		} catch (error) {
 			return undo(error);
@@ -335,6 +338,7 @@ export class PluginHost {
 		this.installed.delete(name);
 		[...this.installed].forEach(([user, { uses }]) => uses.has(name) && this.remove(user));
 		entry.controller.abort();
+		this.emit();
 	}
 
 	dispose(): void {

@@ -32,7 +32,7 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 		canvasOverlays: new Registry(),
 		dropTargets: new Registry(),
 		editorState: new EditorStateStore(),
-		plugins: { has: () => true },
+		plugins: { has: () => true, on: () => () => {} },
 		setCanvas: () => {},
 		size: { width: 1280, height: 720 },
 		events,

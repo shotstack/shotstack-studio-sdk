@@ -14,6 +14,7 @@ import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
+import { generation } from "@core/generation/generation-plugin";
 import { mergeFields } from "@core/merge/merge-fields-plugin";
 import { canCarryPrompt, isAiAsset, isPendingAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
@@ -333,7 +334,7 @@ export class UIController {
 		// Auto-detect Shotstack mode unless explicitly overridden
 		this.mergeFieldsEnabled = options.mergeFields ?? edit instanceof ShotstackEdit;
 		// A host that installs one of ours itself keeps it
-		[this.mergeFieldsEnabled && mergeFields(), keyframeMarkers()].forEach(plugin => {
+		[this.mergeFieldsEnabled && mergeFields(), keyframeMarkers(), generation()].forEach(plugin => {
 			if (!plugin || edit.plugins.has(plugin.name)) return;
 			edit.use(plugin);
 			this.installed.push(plugin.name);
@@ -521,6 +522,15 @@ export class UIController {
 		};
 		internalEvents.on(InternalEvent.AssetGeneratorChanged, onGeneratorChanged);
 		this.generationListeners.push(() => internalEvents.off(InternalEvent.AssetGeneratorChanged, onGeneratorChanged));
+		let generating = this.edit.plugins.has("generation");
+		// Stops before dispose removes our plugins, which would hide a bar whose typed text is still to apply
+		this.stopListening.push(
+			this.edit.plugins.on(() => {
+				if (this.edit.plugins.has("generation") === generating) return;
+				generating = !generating;
+				onGeneratorChanged();
+			})
+		);
 
 		// A clip selected before mount sent its event before these bars could show it
 		const selected = this.edit.getSelectedClipInfo();
@@ -1235,6 +1245,7 @@ export class UIController {
 	}
 
 	private isGenerateModeAvailable(): boolean {
+		if (!this.edit.plugins.has("generation")) return false;
 		const clip = this.edit.getResolvedClip(this.currentTrackIndex, this.currentClipIndex);
 		return isAiAsset(clip?.asset) || (this.edit.hasAssetGenerator() && canCarryPrompt(clip?.asset));
 	}
