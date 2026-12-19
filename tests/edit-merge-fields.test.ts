@@ -553,6 +553,25 @@ describe("Edit Merge Fields", () => {
 			expect(edit.mergeFields.get("REMOVE_ME")).toBeUndefined();
 		});
 
+		it("keeps a field another clip still uses, and undo leaves its value alone", async () => {
+			await edit.addClip(0, createImageClip(0, 3));
+			await edit.addClip(0, createImageClip(3, 3));
+			const first = getClipIdOrFail(edit, 0, 0);
+			const second = getClipIdOrFail(edit, 0, 1);
+			await edit.applyMergeField(first, "asset.src", "SHARED", "https://example.com/shared.jpg");
+			await edit.applyMergeField(second, "asset.src", "SHARED", "https://example.com/shared.jpg");
+
+			await edit.removeMergeField(first, "asset.src", "https://example.com/restored.jpg");
+			const kept = [edit.mergeFields.get("SHARED")?.defaultValue, edit.getResolvedClipById(second)?.asset];
+			await edit.undo();
+
+			expect([kept, edit.mergeFields.get("SHARED")?.defaultValue, edit.getMergeFieldForProperty(first, "asset.src")]).toEqual([
+				["https://example.com/shared.jpg", expect.objectContaining({ src: "https://example.com/shared.jpg" })],
+				"https://example.com/shared.jpg",
+				"SHARED"
+			]);
+		});
+
 		it("is undoable - re-applies field", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);

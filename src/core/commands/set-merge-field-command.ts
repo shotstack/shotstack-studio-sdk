@@ -1,5 +1,6 @@
 import type { MergeFieldBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
+import type { MergeField } from "@core/merge/types";
 import { setNestedValue } from "@core/shared/utils";
 
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "./types";
@@ -16,6 +17,7 @@ export class SetMergeFieldCommand implements EditCommand {
 	private storedPreviousValue: string;
 	private storedNewValue: string;
 	private storedPreviousBinding: MergeFieldBinding | undefined;
+	private removedField: MergeField | undefined;
 
 	constructor(
 		private clipId: string,
@@ -73,7 +75,8 @@ export class SetMergeFieldCommand implements EditCommand {
 		// 2. Register/update merge field
 		if (this.fieldName) {
 			mergeFields.register({ name: this.fieldName, defaultValue: this.storedNewValue });
-		} else if (this.previousFieldName) {
+		} else if (this.previousFieldName && !this.isBound(context, this.previousFieldName)) {
+			this.removedField = mergeFields.get(this.previousFieldName);
 			mergeFields.remove(this.previousFieldName);
 		}
 
@@ -109,7 +112,9 @@ export class SetMergeFieldCommand implements EditCommand {
 		}
 
 		// 2. Re-register previous field
-		if (this.previousFieldName) {
+		if (this.removedField) {
+			mergeFields.register(this.removedField);
+		} else if (this.previousFieldName && this.fieldName) {
 			mergeFields.register({ name: this.previousFieldName, defaultValue: this.storedPreviousValue });
 		}
 
@@ -128,6 +133,11 @@ export class SetMergeFieldCommand implements EditCommand {
 		context.emitEvent(EditEvent.MergeFieldChanged, { fields: mergeFields.getAll() });
 
 		return CommandSuccess();
+	}
+
+	private isBound(context: CommandContext, fieldName: string): boolean {
+		const document = context.getDocument();
+		return document ? context.getMergeFields().bindingsOf(document, fieldName).length > 0 : false;
 	}
 
 	dispose(): void {
