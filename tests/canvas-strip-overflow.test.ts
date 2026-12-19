@@ -127,6 +127,7 @@ describe("canvas strip overflow", () => {
 			size: { width: 1920, height: 1080 },
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
+			keyframes: { get: () => [], on: () => () => {} },
 			getSelectedClipInfo: () => null,
 			playbackTime: 0,
 			setOutputSize: jest.fn(),

@@ -73,6 +73,7 @@ function createMockEdit(canDelete: boolean) {
 		resolveClip: jest.fn(),
 		deleteClip: jest.fn().mockResolvedValue(undefined),
 		canDeleteClip: jest.fn(() => canDelete),
+		keyframes: { get: () => [], on: () => () => {} },
 		size: { width: 1920, height: 1080 }
 	};
 	addEditActions(edit as never);

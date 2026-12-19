@@ -69,6 +69,7 @@ function createMockEditSession() {
 		isPlaying: false,
 		pause: jest.fn(),
 		getOutputFps: jest.fn(() => 30),
+		keyframes: { get: () => [], on: () => () => {} },
 		seek: jest.fn(),
 		events: { on: jest.fn(), off: jest.fn() },
 		size: { width: 1920, height: 1080 }

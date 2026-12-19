@@ -630,6 +630,7 @@ const diamonds: StudioPlugin = {
 - `keyframe.add` without a `value` keeps what the property shows at that time. A keyframe already at that time takes the value.
 - An action that changes the edit is one undo step.
 - A property `clip.set` also refuses keyframes, with the same reason. So does a number the template can't animate, such as `length`.
+- Our opacity keyframe button sends `keyframe.add` and `keyframe.remove`, and shows their reason when they refuse.
 - `get()` returns null for an animation Studio can show but not edit, such as one with easing or a merge field inside its tweens.
 - One keyframe is a static value, so the first keyframe on a property waits outside the edit until a second one joins it. Changing the selection or loading an edit forgets it.
 

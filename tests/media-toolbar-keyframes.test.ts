@@ -4,6 +4,7 @@
 import "./helpers/text-encoding";
 import type { Canvas } from "@canvas/shotstack-canvas";
 import { Edit } from "@core/edit-session";
+import type { PluginActions } from "@core/plugins";
 import { UIController } from "@core/ui/ui-controller";
 import type { Clip, Tween } from "@schemas";
 
@@ -43,7 +44,7 @@ let edit: Edit;
 let ui: UIController;
 
 /** Selects a five-second image clip with the playhead at `time` */
-async function selectClip(clip: Record<string, unknown> = {}, time = 0, mergeFields = false): Promise<void> {
+async function selectClip(clip: Record<string, unknown> = {}, time = 0, mergeFields = false, before?: (made: Edit) => void): Promise<void> {
 	edit = new Edit({
 		timeline: {
 			tracks: [
@@ -69,6 +70,7 @@ async function selectClip(clip: Record<string, unknown> = {}, time = 0, mergeFie
 		]
 	});
 	await edit.load();
+	before?.(edit);
 	ui = UIController.create(edit, canvas, { selectionHandles: false, mergeFields });
 	ui.mount(document.body);
 	edit.playbackTime = time;
@@ -167,6 +169,15 @@ describe("opacity keyframes", () => {
 		await selectClip({ opacity: [{ from: "{{ ALPHA }}", to: 0.8, start: 0, length: 5, interpolation: "linear" }] });
 
 		expect([keyframe().disabled, range().disabled]).toEqual([true, true]);
+	});
+
+	it("keeps an opacity animation outside 0 to 1 read-only", async () => {
+		const tweens: Tween[] = [{ from: 0.5, to: 1.5, start: 0, length: 5, interpolation: "linear" }];
+		await selectClip({ opacity: tweens }, 2.5);
+		drag("25");
+		await settle();
+
+		expect([range().disabled, keyframe().disabled, opacity()]).toEqual([true, true, tweens]);
 	});
 
 	it("does not write when the opacity input is blurred unchanged or cancelled", async () => {
@@ -287,5 +298,45 @@ describe("opacity keyframes", () => {
 		await edit.applyMergeField(edit.getClipId(0, 0)!, "opacity", "OPACITY", "0.5");
 
 		expect([armed, keyframe().dataset["state"], keyframe().disabled]).toEqual(["keyframe", "static", true]);
+	});
+});
+
+describe("the opacity keyframe controls", () => {
+	it("show a first keyframe another plugin adds", async () => {
+		await selectClip({}, 1);
+		const actions = edit.use<PluginActions>({ name: "acme-timeline", setup: ({ unstable_actions }) => unstable_actions });
+		await actions.run("keyframe.add", { clipId: edit.getClipId(0, 0), path: "opacity", time: 1 });
+
+		expect(keyframe().dataset["state"]).toBe("keyframe");
+	});
+
+	it("ask the keyframe action, so a plugin that wraps it can refuse", async () => {
+		await selectClip({}, 1, false, made =>
+			made.use({
+				name: "acme-lock",
+				setup: ({ unstable_actions }) => unstable_actions.wrap("keyframe.add", action => ({ ...action, can: () => "Locked" }))
+			})
+		);
+
+		expect([keyframe().disabled, keyframe().title]).toEqual([true, "Locked"]);
+	});
+
+	it("stop hearing keyframes when the UI goes", async () => {
+		const listening = new Set<() => void>();
+		await selectClip({}, 0, false, made => {
+			const { on } = made.keyframes;
+			jest.spyOn(made.keyframes, "on").mockImplementation(listener => {
+				listening.add(listener);
+				const off = on(listener);
+				return () => {
+					listening.delete(listener);
+					off();
+				};
+			});
+		});
+		const heard = listening.size;
+		ui.dispose();
+
+		expect([heard > 0, listening.size]).toEqual([true, 0]);
 	});
 });

@@ -1,5 +1,5 @@
-import { findKeyframe, removeKeyframe, snapKeyframeTime, upsertKeyframe } from "../src/core/animations/keyframes";
-import { decodeOpacityPoints, encodeOpacityPoints, evaluateOpacity } from "../src/core/animations/opacity-keyframes";
+import { decodeKeyframes, findKeyframe, removeKeyframe, snapKeyframeTime, upsertKeyframe } from "../src/core/animations/keyframes";
+import { encodeOpacityPoints, evaluateOpacity } from "../src/core/animations/opacity-keyframes";
 import type { Tween } from "../src/core/schemas";
 
 const UNSUPPORTED_TWEENS: Tween[][] = [
@@ -33,7 +33,7 @@ describe("opacity keyframe editing", () => {
 			{ from: 0.25, to: 0.75, start: 1, length: 1.5, interpolation: "linear" },
 			{ from: 0.75, to: 0.75, start: 2.5, length: 1.5, interpolation: "constant" }
 		]);
-		expect(decodeOpacityPoints(tweens!, 4)).toEqual(points);
+		expect(decodeKeyframes(tweens!, 4)).toEqual(points);
 	});
 
 	it("keeps equal-valued linear points while hiding constant padding", () => {
@@ -42,14 +42,14 @@ describe("opacity keyframe editing", () => {
 			{ time: 2, value: 0.5 }
 		];
 
-		expect(decodeOpacityPoints(encodeOpacityPoints(points, 3)!, 3)).toEqual(points);
+		expect(decodeKeyframes(encodeOpacityPoints(points, 3)!, 3)).toEqual(points);
 	});
 
 	it.each(UNSUPPORTED_TWEENS.map(tweens => [tweens]))("leaves unsupported Tween arrays read-only", tweens => {
 		const original = structuredClone(tweens);
 
 		const clipLength = Math.max(...tweens.map(tween => Number(tween.start) + Number(tween.length)));
-		expect(decodeOpacityPoints(tweens, clipLength)).toBeNull();
+		expect(decodeKeyframes(tweens, clipLength)).toBeNull();
 		expect(tweens).toEqual(original);
 	});
 
@@ -59,7 +59,7 @@ describe("opacity keyframe editing", () => {
 			{ time: 8, value: 0.75 }
 		];
 
-		expect(decodeOpacityPoints(encodeOpacityPoints(points, 5)!, 5)).toEqual(points);
+		expect(decodeKeyframes(encodeOpacityPoints(points, 5)!, 5)).toEqual(points);
 	});
 
 	it("keeps a Studio Tween chain editable after extending the clip", () => {
@@ -69,7 +69,7 @@ describe("opacity keyframe editing", () => {
 		];
 		const tweens = encodeOpacityPoints(points, 5)!;
 
-		expect(decodeOpacityPoints(tweens, 8)).toEqual(points);
+		expect(decodeKeyframes(tweens, 8)).toEqual(points);
 	});
 
 	it("snaps, replaces, removes and navigates with frame tolerance", () => {
