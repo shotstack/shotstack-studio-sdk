@@ -232,7 +232,10 @@ function addFieldLabels({ edit, on, unstable_actions: actions, unstable_areas: a
 	on(EditEvent.EditChanged, () => shown.forEach(sync => sync()));
 }
 
-/** Lists the edit's merge fields in the canvas toolbar, to add, change and remove, labels each of our fields a field can hold, and puts a video or image clip's source in a field */
+/**
+ * Lists the edit's merge fields in the canvas toolbar, to add, change and remove. Labels each of our fields a field can hold,
+ * suggests fields while typing `{{` in a text, and puts a video or image clip's source in a field.
+ */
 export function mergeFields(): StudioPlugin {
 	return {
 		name: "merge-fields",
@@ -355,6 +358,14 @@ export function mergeFields(): StudioPlugin {
 			});
 			addDynamicSource(context);
 			addFieldLabels(context);
+			areas.add("completions", {
+				id: "fields",
+				trigger: /\{\{\s*([A-Z_0-9]*)$/i,
+				suggest: query =>
+					fields()
+						.filter(({ name }) => name.toUpperCase().includes(query.toUpperCase()))
+						.map(({ name, defaultValue }) => ({ text: `{{ ${name} }}`, detail: defaultValue }))
+			});
 		}
 	};
 }

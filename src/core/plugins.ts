@@ -2,12 +2,14 @@ import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import {
 	type AreaButton,
 	type AreaChange,
+	type AreaCompletion,
 	type AreaDecoration,
 	type AreaMode,
 	type AreaSection,
 	type AreaTool,
 	type AreaView,
 	type ButtonArea,
+	type CompletionArea,
 	type DecorationItem,
 	type FieldArea,
 	type ModeArea,
@@ -113,9 +115,10 @@ export interface PluginAreas {
 	add(area: ModeArea, item: AreaMode, before?: string): void;
 	add(area: SectionArea, item: AreaSection, before?: string): void;
 	add(area: FieldArea, item: AreaDecoration, before?: string): void;
-	remove(area: ButtonArea | ViewArea | ToolArea | ModeArea | SectionArea | FieldArea, id: string): void;
+	add(area: CompletionArea, item: AreaCompletion, before?: string): void;
+	remove(area: ButtonArea | ViewArea | ToolArea | ModeArea | SectionArea | FieldArea | CompletionArea, id: string): void;
 	/** Last, or before the item `before`. */
-	move(area: ButtonArea | ViewArea | ToolArea | ModeArea | SectionArea | FieldArea, id: string, before?: string): void;
+	move(area: ButtonArea | ViewArea | ToolArea | ModeArea | SectionArea | FieldArea | CompletionArea, id: string, before?: string): void;
 	/** The new item takes the old one's id and place. */
 	replace(area: ButtonArea, id: string, item: Omit<AreaButton, "id">): void;
 	replace(area: ViewArea, id: string, item: Omit<AreaView, "id">): void;
@@ -123,6 +126,7 @@ export interface PluginAreas {
 	replace(area: ModeArea, id: string, item: Omit<AreaMode, "id">): void;
 	replace(area: SectionArea, id: string, item: Omit<AreaSection, "id">): void;
 	replace(area: FieldArea, id: string, item: Omit<AreaDecoration, "id">): void;
+	replace(area: CompletionArea, id: string, item: Omit<AreaCompletion, "id">): void;
 }
 
 export interface PluginPanel {
@@ -254,9 +258,13 @@ export class PluginHost {
 			id,
 			onClick: logged(payload => item.onClick(payload))
 		});
-		type Entry = Omit<AreaButton, "id"> | Omit<AreaView, "id"> | Omit<AreaTool, "id"> | Omit<AreaDecoration, "id">;
-		type Area = ButtonArea | ViewArea | ToolArea | ModeArea | SectionArea | FieldArea;
-		const areaItem = (area: Area, entry: Entry, id: string): AreaButton | ViewItem | ToolItem | DecorationItem => {
+		type Entry = Omit<AreaButton, "id"> | Omit<AreaView, "id"> | Omit<AreaTool, "id"> | Omit<AreaDecoration, "id"> | Omit<AreaCompletion, "id">;
+		type Area = ButtonArea | ViewArea | ToolArea | ModeArea | SectionArea | FieldArea | CompletionArea;
+		const areaItem = (area: Area, entry: Entry, id: string): AreaButton | ViewItem | ToolItem | DecorationItem | AreaCompletion => {
+			if (area === "completions") {
+				const { trigger, tiers, suggest } = entry as AreaCompletion;
+				return { id, tiers, trigger, suggest: (query: string) => attempt(() => suggest(query)) ?? [] };
+			}
 			if (area === "fields") {
 				const { paths, tiers, decorate } = entry as AreaDecoration;
 				return { id, tiers, paths, decorate: (path: string) => attempt(() => guarded(decorate(path))) ?? null };
@@ -294,7 +302,7 @@ export class PluginHost {
 				on: listener => whileInstalled(() => edit.editorState.on(logged(listener)))
 			},
 			unstable_areas: {
-				add: (area: Area, entry: AreaButton | AreaView | AreaTool | AreaDecoration, before?: string) =>
+				add: (area: Area, entry: AreaButton | AreaView | AreaTool | AreaDecoration | AreaCompletion, before?: string) =>
 					change(area, { kind: "add", item: areaItem(area, entry, `${name}:${entry.id}`), before }),
 				remove: (area, id) => change(area, { kind: "remove", id }),
 				move: (area, id, before) => change(area, { kind: "move", id, before }),

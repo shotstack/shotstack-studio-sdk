@@ -9,6 +9,7 @@ export type ToolArea = "properties.tools";
 export type ModeArea = "modes";
 export type SectionArea = "sections" | "canvas.settings";
 export type FieldArea = "fields";
+export type CompletionArea = "completions";
 
 export interface AreaItem {
 	id: string;
@@ -54,6 +55,14 @@ export interface AreaDecoration extends AreaItem {
 	paths?: readonly string[];
 	/** A view for one field, mounted after its label */
 	decorate(path: string): Omit<AreaView, "id">;
+}
+
+/** Suggestions while typing a rich-text clip's text */
+export interface AreaCompletion extends AreaItem {
+	/** Tried on the text before the caret, so it ends in `$`. Its first group is the query. */
+	trigger: RegExp;
+	/** Each suggestion's `text` takes the place of what `trigger` matched */
+	suggest(query: string): ReadonlyArray<{ text: string; detail?: string }>;
 }
 
 /** @internal */

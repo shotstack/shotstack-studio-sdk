@@ -171,6 +171,11 @@ describe("Rich-text length validation", () => {
 		return (edit.getEdit().timeline.tracks[0].clips[0].asset as RichTextAsset).text;
 	}
 
+	const suggestion = (text: string) =>
+		[...document.querySelectorAll<HTMLElement>(".ss-toolbar.visible .ss-autocomplete-item")].find(
+			item => item.firstElementChild?.textContent === text
+		)!;
+
 	async function typeText(value: string) {
 		area.value = value;
 		area.setSelectionRange(value.length, value.length);
@@ -202,7 +207,7 @@ describe("Rich-text length validation", () => {
 		area.value = draft;
 		area.setSelectionRange(draft.length, draft.length);
 		area.dispatchEvent(new Event("input", { bubbles: true }));
-		document.querySelector<HTMLElement>('.ss-toolbar.visible [data-var-name="NAME"]')!.click();
+		suggestion("{{ NAME }}").click();
 		await jest.advanceTimersByTimeAsync(150);
 		expect(savedText()).toBe("Original");
 		expect(area.value).toBe(draft);
@@ -213,7 +218,7 @@ describe("Rich-text length validation", () => {
 		area.value = "{{ OTHER }} {{ N";
 		area.setSelectionRange(area.value.length, area.value.length);
 		area.dispatchEvent(new Event("input", { bubbles: true }));
-		document.querySelector<HTMLElement>('.ss-toolbar.visible [data-var-name="NAME"]')!.click();
+		suggestion("{{ NAME }}").click();
 		await jest.advanceTimersByTimeAsync(150);
 		expect(savedText()).toBe("{{ OTHER }} {{ NAME }}");
 		expect((edit.getResolvedEdit().timeline.tracks[0].clips[0].asset as RichTextAsset).text).toBe("Hello Z");

@@ -367,7 +367,7 @@ export class UIController {
 
 		// Asset-specific toolbars
 		this.registerToolbar("text", new TextToolbar(this.edit));
-		this.registerToolbar("rich-text", new RichTextToolbar(this.edit, { mergeFields: this.mergeFieldsEnabled }));
+		this.registerToolbar("rich-text", new RichTextToolbar(this.edit));
 		this.registerToolbar("rich-caption", new RichCaptionToolbar(this.edit));
 		this.registerToolbar("svg", new SvgToolbar(this.edit));
 		this.registerToolbar(["video", "image"], new MediaToolbar(this.edit));

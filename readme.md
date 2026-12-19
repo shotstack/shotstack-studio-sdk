@@ -438,7 +438,7 @@ When merge-field-aware UI is required, enable it via `UIController` options:
 const ui = UIController.create(edit, canvas, { mergeFields: true });
 ```
 
-The option installs the `merge-fields` plugin. It lists the edit's merge fields in the canvas toolbar, and gives video and image clips an Advanced menu whose Dynamic Source switch puts the clip's source in a merge field. Each of our fields that a merge field can hold, such as a clip's start, length and scale, gets a `{ }` menu that binds the property to a field, makes a field from the value it shows, or clears the binding. Each change made there is one undo step. To show them without the option, install the plugin before creating the UI:
+The option installs the `merge-fields` plugin. It lists the edit's merge fields in the canvas toolbar, and gives video and image clips an Advanced menu whose Dynamic Source switch puts the clip's source in a merge field. Each of our fields that a merge field can hold, such as a clip's start, length and scale, gets a `{ }` menu that binds the property to a field, makes a field from the value it shows, or clears the binding. Each change made there is one undo step. Typing `{{` in a rich-text clip's text suggests the edit's fields. To show them without the option, install the plugin before creating the UI:
 
 ```typescript
 import { mergeFields } from "@shotstack/shotstack-studio";
@@ -632,6 +632,7 @@ const tidy: StudioPlugin = {
 | `sections` | Buttons in the selected clip's toolbar, each opening its menu | None |
 | `canvas.settings` | Buttons in the canvas toolbar after its settings, each opening its menu | None |
 | `fields` | Our fields, found by property path | None |
+| `completions` | Suggestions while typing a rich-text clip's text | None |
 
 - `add` and `move` put an item last, or before the item named by their last argument. A plugin's ids get its name in front, as `acme-tidy:tidy`.
 - `tiers` keeps an item to the layout tiers it names, so a replacement kept to one tier leaves ours on the others. `unstable_state` reports the tier, and the canvas and timeline carry it as `data-ss-tier` for plugin CSS.
@@ -644,6 +645,7 @@ const tidy: StudioPlugin = {
 - A section in `sections` applies to the clips its `types` lists, or to every clip. On desktop it is a button at the end of our toolbar whose menu holds its view. On a touch screen it follows our tools in the properties panel.
 - A section in `canvas.settings` stays in the canvas toolbar on every tier, folding into More when the strip runs out of room. Its view's `show` runs as its menu opens, with the selected clip or `-1`s, and `hide` as it closes.
 - A decoration in `fields` applies to the fields whose property paths its `paths` lists, as `opacity` or `asset.font.color`, or to every field. `decorate` makes a view for each field, mounted after its label and shown for the selected clip. It is disposed when the decoration or the field goes.
+- A source in `completions` is tried on the text before the caret as it changes. The first whose `trigger` matches and whose `suggest` returns suggestions shows them, given the trigger's first group. Picking one, by click or with the arrows and Enter or Tab, puts its `text` in place of what the trigger matched.
 
 ### Panels
 
