@@ -133,13 +133,11 @@ const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
 });
 
 /**
- * A one-step clip move: one frame earlier or later along its track, or one track up (towards the top) or down.
+ * A clip move: one frame earlier or later along its track, one track up (towards the top) or down, or to a start on a track.
  * @internal
  */
-export interface ClipMove {
-	kind: "nudge" | "track";
-	direction: -1 | 1;
-}
+export type ClipMove =
+	{ kind: "nudge"; direction: -1 | 1 } | { kind: "track"; direction: -1 | 1 } | { kind: "place"; start: number; trackIndex: number };
 
 // ─── Edit Session Class ───────────────────────────────────────────────────────
 
@@ -1408,8 +1406,8 @@ export class Edit {
 	}
 
 	/**
-	 * @internal Move the clip at `(trackIdx, clipIdx)` one frame along its track or one track up or down, with its attached luma
-	 * matte, as one undo step. A matte moves with the clip it masks. What was selected stays selected.
+	 * @internal Move the clip at `(trackIdx, clipIdx)` a frame along its track, a track up or down, or to a start on a track, with
+	 * its attached luma matte, as one undo step. A matte moves with the clip it masks. What was selected stays selected.
 	 *
 	 * Resolves with the command outcome: `success` when the clip moved, or `noop` (with a `message` saying why) when it can't.
 	 */
@@ -1421,7 +1419,7 @@ export class Edit {
 		return this.commandQueue.enqueue(() => this.runPlan(this.planClipMove(clipId, move)));
 	}
 
-	private planClipMove(clipId: string, { kind, direction }: ClipMove): { command: EditCommand } | { refused: string } {
+	private planClipMove(clipId: string, move: ClipMove): { command: EditCommand } | { refused: string } {
 		const found = this.document.getClipById(clipId);
 		const selected = this.getPlayerByClipId(clipId);
 		if (!found || !selected) return { refused: `No clip with id ${clipId}` };
@@ -1436,7 +1434,7 @@ export class Edit {
 		const isLuma = player.playerType === PlayerType.Luma;
 		const sameKind = track.filter(other => (other.playerType === PlayerType.Luma) === isLuma);
 		const followers: Player[] = [];
-		if (kind === "nudge") {
+		if (move.kind === "nudge") {
 			for (const next of sameKind.slice(sameKind.indexOf(player) + 1)) {
 				if (!next.clipId || this.document.getClipById(next.clipId)?.clip.start !== "auto") break;
 				followers.push(next);
@@ -1457,17 +1455,24 @@ export class Edit {
 		const earliest = Math.min(start, luma?.getStart() ?? start);
 		let toTrack = found.trackIndex;
 		let newStart: number = start;
-		if (kind === "nudge") {
+		if (move.kind === "nudge") {
+			const { direction } = move;
 			if (direction < 0 && earliest <= TIME_EPSILON) return { refused: "This clip is already at the start" };
 			const fps = this.getOutputFps();
 			const frames = Math.round(start * fps);
 			// Stepping a frame length from a frame boundary would add its rounding error to every nudge
 			const stepped = Math.abs(start - frames / fps) <= TIME_EPSILON ? (frames + direction) / fps : start + direction / fps;
 			newStart = Math.round((direction < 0 ? Math.max(stepped, start - earliest) : stepped) * 1e6) / 1e6;
-		} else {
-			toTrack += direction;
+		} else if (move.kind === "track") {
+			toTrack += move.direction;
 			if (toTrack < 0) return { refused: "This clip is already on the top track" };
 			if (toTrack >= this.tracks.length) return { refused: "This clip is already on the bottom track" };
+		} else {
+			if (!this.tracks[move.trackIndex]) return { refused: `No track at index ${move.trackIndex}` };
+			if (!Number.isFinite(move.start)) return { refused: "Not a start" };
+			if (move.start - start + earliest < -TIME_EPSILON) return { refused: "This clip can't start before 0" };
+			toTrack = move.trackIndex;
+			newStart = move.start;
 		}
 
 		// A matte overlaps its own clip by design, so only clips of the same kind get in the way. The followers move too, so the

@@ -1,4 +1,4 @@
-import type { Edit } from "@core/edit-session";
+import type { ClipMove, Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
@@ -161,6 +161,20 @@ export function addEditActions(edit: Edit): void {
 	add<{ clip: Clip; trackIndex?: number; start?: number }>("clip.add", {
 		can: ({ clip }) => (ClipSchema.safeParse(clip).success ? undefined : "Not a clip"),
 		run: ({ clip, trackIndex, start }) => edit.addClipFromJson(clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
+	});
+	type Placing = { clipId: string; start: number; trackIndex?: number };
+	const place = ({ start, trackIndex }: Placing, from: number): ClipMove => ({ kind: "place", start, trackIndex: trackIndex ?? from });
+	add<Placing>("clip.place", {
+		can: placing => atClip(placing.clipId, (track, index) => edit.getMoveRefusal(track, index, place(placing, track))) ?? undefined,
+		run: placing => atClip(placing.clipId, (track, index) => edit.moveClipWithMatte(track, index, place(placing, track)))
+	});
+	add<{ clipId: string; time?: number }>("clip.split", {
+		can: ({ clipId, time }) => atClip(clipId, (track, index) => edit.getSplitRefusal(track, index, time)) ?? undefined,
+		run: ({ clipId, time }) => atClip(clipId, (track, index) => edit.splitClip(track, index, time))
+	});
+	add<{ clipId: string; edge: "start" | "end"; time?: number }>("clip.trim", {
+		can: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.getTrimRefusal(track, index, edge, time)) ?? undefined,
+		run: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.trimClipToPlayhead(track, index, edge, time))
 	});
 	add<{ clipId: string }>("clip.open", {
 		run: ({ clipId }) => {
