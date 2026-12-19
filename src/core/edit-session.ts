@@ -3230,6 +3230,8 @@ export class Edit {
 
 		const testClip = structuredClone(clip) as Record<string, unknown>;
 		setNestedValue(testClip, propertyPath, value);
+		// Nothing is written at a path that leads out of the clip
+		if (getNestedValue(testClip, propertyPath) !== value) return false;
 		delete testClip["id"];
 		return ClipSchema.safeParse(testClip).success;
 	}

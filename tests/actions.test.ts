@@ -496,6 +496,74 @@ describe("actions", () => {
 			bound.dispose();
 		});
 
+		it("lets a plugin bind a property to a field, and unbind one that keeps the value it shows", async () => {
+			const bound = await loadBound();
+			const id = bound.getClipId(0, 0)!;
+			const timing = () => {
+				const { start, length } = bound.getEdit().timeline.tracks[0].clips[0];
+				return { start, length };
+			};
+
+			await bound.actions.run("merge.bind", { clipId: id, path: "start", find: "LENGTH" });
+			const both = timing();
+			await bound.actions.run("merge.unbind", { clipId: id, path: "length" });
+			const one = timing();
+			await bound.undo();
+
+			expect([both, one, timing()]).toEqual([
+				{ start: "{{ LENGTH }}", length: "{{ LENGTH }}" },
+				{ start: "{{ LENGTH }}", length: 1 },
+				{ start: "{{ LENGTH }}", length: "{{ LENGTH }}" }
+			]);
+			bound.dispose();
+		});
+
+		it("lets a plugin bind a text property, as a clip's source, to a field, but not a keyframed property", async () => {
+			const bound = await loadBound();
+			const id = bound.getClipId(0, 0)!;
+			await bound.actions.run("merge.set", { find: "PHOTO", replace: "https://example.com/b.jpg" });
+			await bound.actions.run("clip.set", { clipId: id, path: "opacity", value: [{ from: 0, to: 1, start: 0, length: 1 }] });
+
+			await bound.actions.run("merge.bind", { clipId: id, path: "asset.src", find: "PHOTO" });
+
+			expect([
+				bound.getEdit().timeline.tracks[0].clips[0].asset,
+				bound.actions.can("merge.bind", { clipId: id, path: "opacity", find: "LENGTH" })
+			]).toEqual([expect.objectContaining({ src: "{{ PHOTO }}" }), "opacity is keyframed"]);
+			bound.dispose();
+		});
+
+		it("refuses to bind a field a property can't take, or unbind a property no field holds", async () => {
+			const bound = await loadBound();
+			const id = bound.getClipId(0, 0)!;
+			await bound.actions.run("merge.set", { find: "WORD", replace: "soon" });
+
+			expect([
+				bound.actions.can("merge.bind", { clipId: id, path: "start", find: "NAME" }),
+				typeof bound.actions.can("merge.bind", { clipId: id, path: "start", find: "WORD" }),
+				bound.actions.can("merge.bind", { clipId: "gone", path: "start", find: "LENGTH" }),
+				bound.actions.can("merge.unbind", { clipId: id, path: "start" })
+			]).toEqual(['No merge field "NAME"', "string", "No clip with id gone", "start holds no merge field"]);
+			bound.dispose();
+		});
+
+		it("refuses to bind or unbind a path the clip has no place for", async () => {
+			const bound = await loadBound();
+			const at = { clipId: bound.getClipId(0, 0)!, path: "asset.__proto__.extra" };
+			const before = bound.getEdit();
+			const bind = bound.actions.can("merge.bind", { ...at, find: "LENGTH" });
+			await bound.actions.run("merge.bind", { ...at, find: "LENGTH" });
+
+			expect([bind, bound.actions.can("merge.unbind", at), "extra" in structuredClone({}), bound.canUndo, bound.getEdit()]).toEqual([
+				"asset.__proto__.extra can't take LENGTH's value",
+				"asset.__proto__.extra holds no merge field",
+				false,
+				false,
+				before
+			]);
+			bound.dispose();
+		});
+
 		it("refuses a value a property bound to the field can't take, and removing a field the edit doesn't have", async () => {
 			const bound = await loadBound();
 

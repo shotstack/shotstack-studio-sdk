@@ -1,5 +1,6 @@
 import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
+import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
@@ -33,11 +34,13 @@ export function addEditActions(edit: Edit): void {
 	const add = actions.add.bind(actions);
 	const selected = () => edit.getSelectedClipInfo();
 	const needsClip = () => (selected() ? undefined : "No clip is selected");
-	const hasMergeField = (find: string) =>
-		edit
+	const mergeValue = (find: string) => {
+		const field = edit
 			.getDocument()
 			?.getMergeFields()
-			?.some(field => field.find === find);
+			?.find(entry => entry.find === find);
+		return field && fromSerialized(field).defaultValue;
+	};
 	const atClip = <T>(clipId: string, call: (trackIndex: number, clipIndex: number) => T): T | string => {
 		const found = edit.getClipPositionById(clipId);
 		return found ? call(found.trackIndex, found.clipIndex) : `No clip with id ${clipId}`;
@@ -101,8 +104,27 @@ export function addEditActions(edit: Edit): void {
 		run: ({ find, replace }) => edit.changeMergeValue(find, replace)
 	});
 	add<{ find: string }>("merge.remove", {
-		can: ({ find }) => (hasMergeField(find) ? undefined : `No merge field "${find}"`),
+		can: ({ find }) => (mergeValue(find) === undefined ? `No merge field "${find}"` : undefined),
 		run: ({ find }) => edit.changeMergeValue(find, null)
+	});
+	add<{ clipId: string; path: string; find: string }>("merge.bind", {
+		can: ({ clipId, path, find }) => {
+			const value = mergeValue(find);
+			const clip = edit.getResolvedClipById(clipId);
+			if (value === undefined) return `No merge field "${find}"`;
+			if (!clip) return `No clip with id ${clipId}`;
+			if (Array.isArray(getNestedValue(clip, path))) return `${path} is keyframed`;
+			return edit.isValueCompatibleWithClipProperty(clipId, path, value) ? undefined : `${path} can't take ${find}'s value`;
+		},
+		run: ({ clipId, path, find }) => {
+			const value = mergeValue(find);
+			return value === undefined ? undefined : edit.applyMergeField(clipId, path, find, value);
+		}
+	});
+	add<{ clipId: string; path: string }>("merge.unbind", {
+		can: ({ clipId, path }) => (edit.getMergeFieldForProperty(clipId, path) ? undefined : `${path} holds no merge field`),
+		// The property keeps the value it shows
+		run: ({ clipId, path }) => edit.removeMergeField(clipId, path, String(getNestedValue(edit.getResolvedClipById(clipId), path)))
 	});
 	add("clip.copy", {
 		// Text selected anywhere on the page is the browser's to copy
