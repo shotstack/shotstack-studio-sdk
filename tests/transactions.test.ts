@@ -1,6 +1,5 @@
 import { Edit } from "@core/edit-session";
 import type { StudioPlugin } from "@core/plugins";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import type { TransactionChange, TransactionHooks } from "@core/transactions";
 import type { ResolvedClip } from "@schemas";
 
@@ -328,7 +327,7 @@ describe("transactions", () => {
 
 		describe("to merge values", () => {
 			const opacity = { find: "OPACITY", replace: 0.5 };
-			let merged: ShotstackEdit;
+			let merged: Edit;
 			let clipId: string;
 			const watchMerge = () => {
 				const seen: TransactionChange["merge"][] = [];
@@ -344,7 +343,7 @@ describe("transactions", () => {
 			const fixMerge = () => merged.use(watching("fixed", { veto: change => (change.merge ? "merge values are fixed" : undefined) }));
 
 			beforeEach(async () => {
-				merged = new ShotstackEdit({
+				merged = new Edit({
 					timeline: {
 						tracks: [{ clips: [{ asset: image("https://example.com/a.jpg"), start: 0, length: 1, opacity: "{{ OPACITY }}" as unknown as number }] }]
 					},
@@ -409,7 +408,7 @@ describe("transactions", () => {
 			});
 
 			it("keeps a clip bound to its field through later edits, whichever values plugins refuse", async () => {
-				const bound = new ShotstackEdit({
+				const bound = new Edit({
 					timeline: { tracks: [{ clips: [{ asset: image("{{ URL }}"), start: 0, length: 1 }] }] },
 					output: { size: { width: 1920, height: 1080 }, format: "mp4" },
 					merge: [{ find: "URL", replace: "https://example.com/a.jpg" }]
@@ -432,7 +431,7 @@ describe("transactions", () => {
 			});
 
 			it("shows a later value in a prompt typed with a field, keeping the field for the render, unless a plugin refuses", async () => {
-				const typed = new ShotstackEdit({
+				const typed = new Edit({
 					timeline: { tracks: [{ clips: [{ asset: { type: "text-to-image", prompt: "a cat" }, start: 0, length: 1 }] }] },
 					output: { size: { width: 1920, height: 1080 }, format: "mp4" },
 					merge: [{ find: "ANIMAL", replace: "dog" }]

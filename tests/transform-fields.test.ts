@@ -66,7 +66,6 @@ function createEdit(initial: { doc?: Doc; resolved?: Doc; bound?: Record<string,
 			transactions.push(transaction);
 			return transaction;
 		}),
-		mergeFields: {},
 		getMergeFieldForProperty: jest.fn((_id: string, path: string) => initial.bound?.[path] ?? null)
 	};
 	addEditActions(edit as never);

@@ -17,7 +17,6 @@ import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { readSvgFromClipboardItems } from "@core/clipboard/svg-clipboard";
 import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
 import { Edit } from "@core/edit-session";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { PlayerType } from "@canvas/players/player";
 import type { EventEmitter } from "@core/events/event-emitter";
@@ -1981,7 +1980,7 @@ describe("Edit Clip Operations", () => {
 		type Provider = jest.Mock<ReturnType<GenerationStatusProvider>, [GenerationStatusRequest]>;
 
 		const promptEdit = async (clip: Record<string, unknown>, merge: { find: string; replace: string }[] = []) => {
-			const e = new ShotstackEdit({
+			const e = new Edit({
 				timeline: { tracks: [{ clips: [{ start: 0, length: 4, ...clip }] }] },
 				...(merge.length ? { merge } : {}),
 				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
@@ -2056,7 +2055,7 @@ describe("Edit Clip Operations", () => {
 		});
 
 		it("reports resolved seconds for end", async () => {
-			const e = new ShotstackEdit({
+			const e = new Edit({
 				timeline: {
 					tracks: [
 						{ clips: [{ asset: { type: "video", prompt: "pan" }, start: 2, length: "end" }] },
@@ -2110,7 +2109,7 @@ describe("Edit Clip Operations", () => {
 		});
 
 		it("describes the selection immediately when the internal hook is registered", async () => {
-			const e = new ShotstackEdit({
+			const e = new Edit({
 				timeline: { tracks: [{ clips: [{ asset: { type: "image", prompt: "a cat" }, start: 0, length: 4 }] }] },
 				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 			} as never);
@@ -2465,41 +2464,14 @@ describe("rich text stroke", () => {
 	const stroke = { width: 3, color: "#112233", opacity: 1 };
 	type RichAsset = { stroke?: unknown; font?: { stroke?: unknown } };
 
-	const load = async (asset: Record<string, unknown>): Promise<ShotstackEdit> => {
-		const e = new ShotstackEdit({
-			timeline: { tracks: [{ clips: [{ start: 0, length: 4, asset }] }] },
+	it("swaps a font stroke for the asset stroke in one update that undo reverses", async () => {
+		const e = new Edit({
+			timeline: {
+				tracks: [{ clips: [{ start: 0, length: 4, asset: { type: "rich-text", text: "Hi", font: { family: "Open Sans", size: 32, stroke } } }] }]
+			},
 			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 		} as never);
 		await e.load();
-		return e;
-	};
-
-	const convert = async (asset: Record<string, unknown>): Promise<RichAsset> => {
-		const e = await load(asset);
-		const log = jest.spyOn(console, "log").mockImplementation();
-		await e.convertAllTextAssets();
-		const converted = JSON.parse(log.mock.calls[1][0] as string).timeline.tracks[0].clips[0].asset as RichAsset;
-		log.mockRestore();
-		e.dispose();
-		return converted;
-	};
-
-	it("converts a text clip's stroke to the asset stroke, where the toolbar edits it", async () => {
-		const converted = await convert({ type: "text", text: "Hi", stroke: { width: 3, color: "#112233" } });
-
-		expect(converted.stroke).toEqual(stroke);
-		expect(converted.font).not.toHaveProperty("stroke");
-	});
-
-	it("converts a text clip with no stroke to a rich text clip with none", async () => {
-		const converted = await convert({ type: "text", text: "Hi", stroke: { width: 0 } });
-
-		expect(converted).not.toHaveProperty("stroke");
-		expect(converted.font).not.toHaveProperty("stroke");
-	});
-
-	it("swaps a font stroke for the asset stroke in one update that undo reverses", async () => {
-		const e = await load({ type: "rich-text", text: "Hi", font: { family: "Open Sans", size: 32, stroke } });
 
 		await e.updateClip(0, 0, { asset: { stroke: { ...stroke, width: 8 }, font: { stroke: undefined } } } as never);
 

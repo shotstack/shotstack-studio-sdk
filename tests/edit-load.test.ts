@@ -28,7 +28,6 @@
 import { DuckLevelService } from "@core/audio/duck-levels";
 import { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import { PlayerType } from "@canvas/players/player";
 import type { EventEmitter } from "@core/events/event-emitter";
 import type { ResolvedClip, EditConfig } from "@schemas";
@@ -286,6 +285,8 @@ import { ShapePlayer } from "@canvas/players/shape-player";
 import { HtmlPlayer } from "@canvas/players/html-player";
 import { RichTextPlayer } from "@canvas/players/rich-text-player";
 import { CaptionPlayer } from "@canvas/players/caption-player";
+
+import mergeFieldsOf from "./helpers/merge-fields";
 /* eslint-enable import/first */
 
 /**
@@ -738,13 +739,6 @@ describe("Edit loadEdit()", () => {
 		});
 
 		it("loads merge fields into service from edit.merge array", async () => {
-			// Use ShotstackEdit to access mergeFields API
-			const shotstackEdit = new ShotstackEdit({
-				timeline: { tracks: [{ clips: [MINIMAL_CLIP] }] },
-				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
-			});
-			await shotstackEdit.load();
-
 			const editConfig: EditConfig = {
 				timeline: { tracks: [{ clips: [MINIMAL_CLIP] }] },
 				output: { size: { width: 1920, height: 1080 }, format: "mp4" },
@@ -754,10 +748,10 @@ describe("Edit loadEdit()", () => {
 				]
 			};
 
-			await shotstackEdit.loadEdit(editConfig);
+			await edit.loadEdit(editConfig);
 
-			expect(shotstackEdit.mergeFields.get("FIELD_A")).toBeDefined();
-			expect(shotstackEdit.mergeFields.get("FIELD_B")).toBeDefined();
+			expect(mergeFieldsOf(edit).get("FIELD_A")).toBeDefined();
+			expect(mergeFieldsOf(edit).get("FIELD_B")).toBeDefined();
 		});
 
 		it("substitutes merge field values in resolved edit", async () => {
@@ -793,25 +787,25 @@ describe("Edit loadEdit()", () => {
 		});
 
 		it("refreshMergeFields resolves placeholders registered after load", async () => {
-			const shotstackEdit = new ShotstackEdit({
+			const e = new Edit({
 				timeline: {
 					tracks: [{ clips: [{ asset: { type: "image", src: "{{ MEDIA_URL }}" }, start: 0, length: 3, fit: "crop" }] }]
 				},
 				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 			});
-			await shotstackEdit.load();
+			await e.load();
 
 			// No merge array at load → the placeholder stays literal in the resolved edit.
-			const before = shotstackEdit.getEdit({ includeIds: true });
+			const before = e.getEdit({ includeIds: true });
 			const clipId = (before.timeline?.tracks?.[0]?.clips?.[0] as { id?: string })?.id as string;
-			expect(shotstackEdit.getResolvedClipById(clipId)?.asset).toHaveProperty("src", "{{ MEDIA_URL }}");
+			expect(e.getResolvedClipById(clipId)?.asset).toHaveProperty("src", "{{ MEDIA_URL }}");
 
-			shotstackEdit.mergeFields.register({ name: "MEDIA_URL", defaultValue: "https://resolved.example.com/img.jpg" });
-			shotstackEdit.refreshMergeFields();
+			mergeFieldsOf(e).register({ name: "MEDIA_URL", defaultValue: "https://resolved.example.com/img.jpg" });
+			e.refreshMergeFields();
 
 			// Resolved side picks up the default; the document keeps the placeholder and the field.
-			expect(shotstackEdit.getResolvedClipById(clipId)?.asset).toHaveProperty("src", "https://resolved.example.com/img.jpg");
-			const after = shotstackEdit.getEdit();
+			expect(e.getResolvedClipById(clipId)?.asset).toHaveProperty("src", "https://resolved.example.com/img.jpg");
+			const after = e.getEdit();
 			const documentAsset = after.timeline?.tracks?.[0]?.clips?.[0]?.asset as { src?: string } | undefined;
 			expect(documentAsset?.src).toBe("{{ MEDIA_URL }}");
 			expect(after.merge).toEqual([{ find: "MEDIA_URL", replace: "https://resolved.example.com/img.jpg" }]);

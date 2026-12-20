@@ -39,10 +39,6 @@ jest.mock("../src/components/canvas/players/player", () => {
 	};
 });
 
-jest.mock("../src/core/shotstack-edit", () => ({
-	ShotstackEdit: class MockShotstackEdit {}
-}));
-
 jest.mock("../src/core/edit-session", () => ({}));
 
 global.IntersectionObserver = jest.fn().mockImplementation(() => ({
@@ -113,10 +109,6 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		canDeleteClip: jest.fn(() => true),
 		getToolbarButtons: jest.fn(() => []),
 		getSelectedClipInfo: jest.fn(() => null),
-		mergeFields: {
-			getAll: jest.fn(() => []),
-			register: jest.fn()
-		},
 		events,
 		playbackTime: 0,
 		updateMergeFieldValueLive: jest.fn(),

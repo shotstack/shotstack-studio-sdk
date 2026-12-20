@@ -1,11 +1,13 @@
 /** @jest-environment jsdom */
 
-import { ShotstackEdit } from "@core/shotstack-edit";
+import { Edit } from "@core/edit-session";
 import { ms } from "@core/timing/types";
 import { UIController } from "@core/ui/ui-controller";
 import type { Canvas } from "@canvas/shotstack-canvas";
 import type { EditConfig, RichTextAsset } from "@schemas";
 import * as pixi from "pixi.js";
+
+import mergeFieldsOf from "./helpers/merge-fields";
 
 jest.mock("pixi-filters", () => ({
 	AdjustmentFilter: jest.fn().mockImplementation(() => ({})),
@@ -131,7 +133,7 @@ jest.mock("@shotstack/shotstack-canvas", () => ({
 }));
 
 describe("Rich-text length validation", () => {
-	let edit: ShotstackEdit;
+	let edit: Edit;
 	let ui: UIController;
 	let area: HTMLTextAreaElement;
 
@@ -140,7 +142,7 @@ describe("Rich-text length validation", () => {
 		globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 		jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 		Object.assign(pixi.Texture, { from: () => ({ source: { update() {} }, destroy() {} }) });
-		edit = new ShotstackEdit({
+		edit = new Edit({
 			timeline: { tracks: [{ clips: [{ asset: { type: "rich-text", text: "Original" }, start: 0, length: 3 }] }] },
 			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 		});
@@ -202,7 +204,7 @@ describe("Rich-text length validation", () => {
 		{ kind: "template", prefix: "a".repeat(4992), value: "Z" },
 		{ kind: "resolved text", prefix: "", value: "x".repeat(5001) }
 	])("rejects an oversized $kind insertion without a delayed partial-token save", async ({ prefix, value }) => {
-		edit.mergeFields.register({ name: "NAME", defaultValue: value });
+		mergeFieldsOf(edit).register({ name: "NAME", defaultValue: value });
 		const draft = `${prefix}{{ N`;
 		area.value = draft;
 		area.setSelectionRange(draft.length, draft.length);
@@ -213,8 +215,8 @@ describe("Rich-text length validation", () => {
 		expect(area.value).toBe(draft);
 		expect(area.validationMessage).toContain("5,000");
 
-		edit.mergeFields.register({ name: "NAME", defaultValue: "Z" });
-		edit.mergeFields.register({ name: "OTHER", defaultValue: "Hello" });
+		mergeFieldsOf(edit).register({ name: "NAME", defaultValue: "Z" });
+		mergeFieldsOf(edit).register({ name: "OTHER", defaultValue: "Hello" });
 		area.value = "{{ OTHER }} {{ N";
 		area.setSelectionRange(area.value.length, area.value.length);
 		area.dispatchEvent(new Event("input", { bubbles: true }));
@@ -226,10 +228,10 @@ describe("Rich-text length validation", () => {
 	});
 
 	it("preserves the previous binding when variable expansion exceeds the limit", async () => {
-		edit.mergeFields.register({ name: "NAME", defaultValue: "Z" });
+		mergeFieldsOf(edit).register({ name: "NAME", defaultValue: "Z" });
 		await typeText("{{ NAME }}");
 		expect(savedText()).toBe("{{ NAME }}");
-		edit.mergeFields.register({ name: "LONG", defaultValue: "x".repeat(5001) });
+		mergeFieldsOf(edit).register({ name: "LONG", defaultValue: "x".repeat(5001) });
 		await typeText("{{ LONG }}");
 		expect(savedText()).toBe("{{ NAME }}");
 		expect((edit.getResolvedEdit().timeline.tracks[0].clips[0].asset as RichTextAsset).text).toBe("Z");
@@ -239,13 +241,13 @@ describe("Rich-text length validation", () => {
 });
 
 describe("Rich-text clip size", () => {
-	let edit: ShotstackEdit;
+	let edit: Edit;
 
 	async function loadRichText(output: EditConfig["output"], clip: { width?: number; height?: number } = {}) {
 		globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 		jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 		Object.assign(pixi.Texture, { from: () => ({ source: { update() {} }, destroy() {} }) });
-		edit = new ShotstackEdit({
+		edit = new Edit({
 			timeline: { tracks: [{ clips: [{ asset: { type: "rich-text", text: "Hello" }, start: 0, length: 3, ...clip }] }] },
 			output
 		});

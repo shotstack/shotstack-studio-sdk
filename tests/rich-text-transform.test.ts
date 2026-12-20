@@ -10,9 +10,6 @@ jest.mock("../src/components/canvas/players/player", () => ({
 	PlayerType: {}
 }));
 jest.mock("../src/core/edit-session", () => ({}));
-jest.mock("../src/core/shotstack-edit", () => ({
-	ShotstackEdit: class MockShotstackEdit {}
-}));
 jest.mock("@styles/inject", () => ({
 	injectShotstackStyles: jest.fn()
 }));
@@ -47,8 +44,7 @@ function createMockEdit(asset: Record<string, unknown>) {
 		getInternalEvents: jest.fn(() => ({ on: jest.fn(), off: jest.fn() })),
 		events: { on: jest.fn(), off: jest.fn() },
 		getEdit: jest.fn(() => ({ timeline: { fonts: [], tracks: [] } })),
-		getFontMetadata: jest.fn(() => new Map()),
-		mergeFields: { getAll: jest.fn(() => []) }
+		getFontMetadata: jest.fn(() => new Map())
 	};
 }
 

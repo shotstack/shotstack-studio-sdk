@@ -29,7 +29,6 @@ if (typeof structuredClone === "undefined") {
 
 jest.mock("pixi.js", () => ({}));
 jest.mock("../src/components/canvas/players/player", () => ({ Player: class MockPlayer {}, PlayerType: {} }));
-jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: class MockShotstackEdit {} }));
 jest.mock("../src/core/edit-session", () => ({}));
 
 import { addEditActions, DELETE_DISABLED_REASON } from "@core/edit-actions";

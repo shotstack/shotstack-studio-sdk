@@ -44,11 +44,6 @@ jest.mock("../src/components/canvas/shotstack-canvas", () => ({
 	Canvas: class MockCanvas {}
 }));
 
-// Mock ShotstackEdit to prevent circular dependency issues
-jest.mock("../src/core/shotstack-edit", () => ({
-	ShotstackEdit: class MockShotstackEdit {}
-}));
-
 // Mock edit-session (no longer exports MAX_PIXELS - constraint is now in toolbar options)
 jest.mock("../src/core/edit-session", () => ({}));
 
@@ -181,10 +176,6 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		getToolbarButtons: jest.fn((): ToolbarButtonConfig[] => []),
 		getSelectedClipInfo: jest.fn((): { trackIndex: number; clipIndex: number } | null => null),
 		hasAssetGenerator: jest.fn(() => false),
-		mergeFields: {
-			getAll: jest.fn(() => []),
-			register: jest.fn()
-		},
 		events,
 		playbackTime: 0,
 		updateMergeFieldValueLive: jest.fn(),
@@ -1251,7 +1242,6 @@ describe("TextToolbar", () => {
 		it("hands a typed placeholder to any edit, which binds it so the export keeps it while the canvas shows its value", () => {
 			jest.useFakeTimers();
 			Object.assign(mockEdit, { updateClipTemplate: jest.fn() });
-			delete (mockEdit as { mergeFields?: unknown }).mergeFields;
 			toolbar.mount(container);
 			toolbar.show(0, 0);
 			const textArea = container.querySelector<HTMLTextAreaElement>("[data-text-edit-area]")!;

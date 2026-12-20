@@ -10,7 +10,6 @@ jest.mock("pixi.js", () => ({
 }));
 jest.mock("../src/components/canvas/players/player", () => ({ Player: jest.fn(), PlayerType: {} }));
 jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.assign(jest.fn(), { CanvasSelector: "[data-shotstack-studio]" }) }));
-jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: jest.fn() }));
 jest.mock("../src/core/edit-session", () => ({}));
 
 import { Areas } from "../src/core/areas";
@@ -86,8 +85,7 @@ describe("canvas strip", () => {
 			getDocument: () => ({ getFonts: () => [], getClipBinding: () => null }),
 			getFontMetadata: () => new Map(),
 			getMergeFieldForProperty: () => null,
-			hasAssetGenerator: () => false,
-			mergeFields: { getAll: () => [] }
+			hasAssetGenerator: () => false
 		};
 		// After the tier observer, which reads it when built
 		if (options.withoutMatchMedia) delete (window as Partial<Window>).matchMedia;
