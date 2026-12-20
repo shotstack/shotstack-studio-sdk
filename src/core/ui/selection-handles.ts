@@ -239,6 +239,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	draw(): void {
 		if (!this.selectedPlayer || !this.selectedPlayer.isActive() || this.edit.isInExportMode()) {
 			this.container.visible = false;
+			this.focusContainer.visible = false;
 			return;
 		}
 
@@ -285,12 +286,23 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 	// ─── Selection Event Handlers ────────────────────────────────────────────────
 
-	private onClipSelected({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
+	private getVisualPlayer(trackIndex: number, clipIndex: number): Player | null {
 		const player = this.edit.getPlayerClip(trackIndex, clipIndex);
+		const type = player?.clipConfiguration.asset.type;
+		return type === "audio" || type === "text-to-speech" ? null : player;
+	}
+
+	private onClipSelected({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
+		const player = this.getVisualPlayer(trackIndex, clipIndex);
+		if (!player) {
+			this.onSelectionCleared();
+			return;
+		}
+
 		// A pinch belongs to the clip it started on, so that clip goes back before the selection moves.
 		if (player?.clipId !== this.selectedClipId) this.dropPinch();
 		this.selectedPlayer = player;
-		this.selectedClipId = this.selectedPlayer?.clipId ?? null;
+		this.selectedClipId = player.clipId ?? null;
 	}
 
 	private onSelectionCleared(): void {
@@ -303,7 +315,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	// ─── Focus Event Handlers ───────────────────────────────────────────────────
 
 	private onClipFocused({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
-		this.focusedPlayer = this.edit.getPlayerClip(trackIndex, clipIndex);
+		this.focusedPlayer = this.getVisualPlayer(trackIndex, clipIndex);
 	}
 
 	private onClipBlurred(): void {
