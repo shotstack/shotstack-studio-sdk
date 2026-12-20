@@ -19,7 +19,9 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-      id-token: write
+
+    outputs:
+      packed: ${{ steps.pack.outputs.packed }}
 
     env:
       HAS_EXTENDED_TESTS: ${{ secrets.EXTENDED_REGRESSION_SSH_KEY != '' }}
@@ -32,11 +34,11 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install dependencies
         working-directory: shotstack-studio-sdk
-        run: npm install
+        run: npm ci
 
       - name: Run verification suite
         working-directory: shotstack-studio-sdk
@@ -63,7 +65,7 @@ jobs:
       - name: "[Extended] Install test dependencies"
         if: env.HAS_EXTENDED_TESTS == 'true'
         working-directory: shotstack-studio-extended-regression-suite
-        run: npm install
+        run: npm ci
 
       - name: "[Extended] Run behavioural regression tests"
         if: env.HAS_EXTENDED_TESTS == 'true'
@@ -89,3 +91,48 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx semantic-release
+
+      # Once its tag is pushed, semantic-release never offers a version again. Publish it even if a later release step failed.
+      - name: Check for a packed and tagged release
+        id: pack
+        if: ${{ !cancelled() }}
+        working-directory: shotstack-studio-sdk
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if compgen -G "release/*.tgz" > /dev/null && git ls-remote --exit-code --tags origin "refs/tags/$tag"; then
+            echo "packed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the package
+        if: ${{ !cancelled() && steps.pack.outputs.packed == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: shotstack-studio-sdk/release/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Any code in a job with `id-token: write` can publish to npm, so this job checks out and installs nothing.
+  # If it fails, re-run it on its own: the tag and GitHub release already exist.
+  publish:
+    name: Publish to npm
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.packed == 'true' }}
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+
+    steps:
+      # Trusted publishing needs npm 11.5.1 or later, which Node 24 bundles.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Download the package
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+
+      - name: Publish
+        run: npm publish ./*.tgz
