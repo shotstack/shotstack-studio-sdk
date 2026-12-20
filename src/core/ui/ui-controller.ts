@@ -17,7 +17,6 @@ import { EventEmitter } from "@core/events/event-emitter";
 import { generation } from "@core/generation/generation-plugin";
 import { mergeFields } from "@core/merge/merge-fields-plugin";
 import { canCarryPrompt, isAiAsset, isPendingAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import type * as pixi from "pixi.js";
 
 import { AssetToolbar } from "./asset-toolbar";
@@ -331,8 +330,7 @@ export class UIController {
 	private constructor(edit: Edit, canvas: Canvas | null, options: UIControllerOptions) {
 		this.edit = edit;
 		this.canvas = canvas;
-		// Auto-detect Shotstack mode unless explicitly overridden
-		this.mergeFieldsEnabled = options.mergeFields ?? edit instanceof ShotstackEdit;
+		this.mergeFieldsEnabled = options.mergeFields ?? false;
 		// A host that installs one of ours itself keeps it
 		[this.mergeFieldsEnabled && mergeFields(), keyframeMarkers(), generation()].forEach(plugin => {
 			if (!plugin || edit.plugins.has(plugin.name)) return;

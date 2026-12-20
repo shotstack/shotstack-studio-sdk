@@ -10,7 +10,6 @@ jest.mock("pixi.js", () => ({
 }));
 jest.mock("../src/components/canvas/players/player", () => ({ Player: jest.fn(), PlayerType: {} }));
 jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.assign(jest.fn(), { CanvasSelector: "[data-shotstack-studio]" }) }));
-jest.mock("../src/core/shotstack-edit", () => ({ ShotstackEdit: jest.fn() }));
 jest.mock("../src/core/edit-session", () => ({}));
 
 import { Areas } from "../src/core/areas";
@@ -283,7 +282,6 @@ describe("properties sheet", () => {
 			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,
-			mergeFields: { getAll: () => [], resolve: (text: string) => text, isMergeFieldTemplate: () => false },
 			// Our UI's plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
 			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
 			use: ({ name }: { name: string }) => installed.add(name),

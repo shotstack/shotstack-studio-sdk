@@ -34,11 +34,6 @@ jest.mock("../src/components/canvas/players/player", () => ({
 	PlayerType: {}
 }));
 
-// Mock ShotstackEdit to prevent circular dependency / pixi import chain
-jest.mock("../src/core/shotstack-edit", () => ({
-	ShotstackEdit: class MockShotstackEdit {}
-}));
-
 // Mock edit-session (heavy module)
 jest.mock("../src/core/edit-session", () => ({}));
 

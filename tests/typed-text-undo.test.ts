@@ -2,7 +2,6 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import { UIController } from "@core/ui/ui-controller";
 import type { Asset } from "@schemas";
 import * as pixi from "pixi.js";
@@ -20,15 +19,15 @@ const bars: Record<string, Bar> = {
 	generate: { asset: prompted, field: ".ss-generate-toolbar.visible [data-prompt-input]", property: "prompt" }
 };
 
-const cases = [Edit, ShotstackEdit].flatMap(EditClass => Object.keys(bars).map(bar => [EditClass.name, bar, EditClass] as const));
+const cases = [false, true].flatMap(mergeFields => Object.keys(bars).map(bar => [mergeFields, bar] as const));
 
-describe.each(cases)("on %s, a placeholder typed into the %s bar", (_, name, EditClass) => {
+describe.each(cases)("with mergeFields %s, a placeholder typed into the %s bar", (mergeFields, name) => {
 	const { asset, field, property, mode } = bars[name];
 	let edit: Edit;
 	let ui: UIController;
 
 	beforeEach(async () => {
-		edit = new EditClass({
+		edit = new Edit({
 			timeline: { tracks: [{ clips: [{ asset, start: 0, length: 1 }] }] },
 			output: { size: { width: 1920, height: 1080 }, format: "mp4" },
 			merge: [{ find: "NAME", replace: "Jane" }]
@@ -36,7 +35,7 @@ describe.each(cases)("on %s, a placeholder typed into the %s bar", (_, name, Edi
 		await edit.load();
 		// Measuring text needs a DOM canvas; its size doesn't matter here.
 		jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
-		ui = UIController.create(edit, standInCanvas(), { selectionHandles: false });
+		ui = UIController.create(edit, standInCanvas(), { selectionHandles: false, mergeFields });
 		ui.mount(document.body);
 		edit.selectClip(0, 0);
 		if (mode) document.querySelector<HTMLButtonElement>(`.visible .ss-toolbar-mode-btn[data-mode="${mode}"]`)!.click();

@@ -7,9 +7,7 @@
  */
 // Re-export Edit to ensure type identity with main export
 export { Edit } from "@core/edit-session";
-export { ShotstackEdit } from "@core/shotstack-edit";
 
-// Re-export MergeField types for ShotstackEdit users
 export type { MergeField, MergeFieldService } from "@core/merge";
 
 // URL preflight

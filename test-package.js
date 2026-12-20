@@ -27,7 +27,7 @@ const CONTRACT = {
 		}
 	},
 	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "UIController", "VideoExporter", "ExportError", "VERSION"],
-	internalRuntimeExports: ["Edit", "ShotstackEdit", "registerGenerationSettings", "registerGenerationStatus"],
+	internalRuntimeExports: ["Edit", "registerGenerationSettings", "registerGenerationStatus"],
 	dtsHiddenMembersByClass: {
 		UIController: [
 			"updateOverlays(",
@@ -284,7 +284,6 @@ const checkInternalDeclarationSurface = () => {
 	const errors = [];
 	const requiredTokens = [
 		"export declare class Edit",
-		"export declare class ShotstackEdit extends Edit",
 		"export declare class MergeFieldService",
 		"export declare function registerGenerationSettings",
 		"export declare function registerGenerationStatus"

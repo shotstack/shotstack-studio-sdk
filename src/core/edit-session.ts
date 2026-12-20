@@ -3233,10 +3233,9 @@ export class Edit {
 	}
 
 	/**
-	 * Re-detect merge field placeholders across the document and re-resolve the canvas.
-	 * Use after registering or updating fields directly on the merge field service (rather
-	 * than through a clip-level command): clips that already contain `{{ FIELD }}`
-	 * placeholders pick up their resolved values immediately, without a reload.
+	 * Re-detect merge field placeholders across the document and re-resolve the canvas:
+	 * clips that already contain `{{ FIELD }}` placeholders pick up their resolved values
+	 * immediately, without a reload.
 	 */
 	public refreshMergeFields(): void {
 		const bindingsPerClip = this.detectMergeFieldBindings(this.mergeFieldService.toSerializedArray());

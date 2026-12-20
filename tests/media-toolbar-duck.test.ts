@@ -7,7 +7,6 @@ import { MediaToolbar } from "@core/ui/media-toolbar";
 
 jest.mock("pixi.js", () => ({}));
 jest.mock("../src/components/canvas/players/player", () => ({ Player: class MockPlayer {}, PlayerType: {} }));
-jest.mock("../src/core/shotstack-edit", () => ({}));
 jest.mock("../src/core/edit-session", () => ({}));
 jest.mock("@styles/inject", () => ({ injectShotstackStyles: jest.fn() }));
 
