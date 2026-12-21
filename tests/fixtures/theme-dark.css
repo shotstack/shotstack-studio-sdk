@@ -110,6 +110,14 @@
 	--ss-shadow: #000000;
 	--ss-knob: #f4f4f5;
 
+	--ss-selection: #a78bfa;
+	--ss-selection-active: #c4b5fd;
+	--ss-selection-width: 2px;
+	--ss-selection-handle: #ffffff;
+	--ss-selection-handle-border: #3f3f46;
+	--ss-selection-handle-size: 10px;
+	--ss-selection-handle-radius: 5px;
+
 	--ss-radius-scale: 0.5;
 	--ss-font: "Inter", system-ui, sans-serif;
 	--ss-font-mono: "JetBrains Mono", ui-monospace, monospace;

@@ -587,6 +587,15 @@ Clips are coloured by asset type. A track holding one type takes that type's bac
 | `--ss-radius-scale` | `1` | A multiplier on every corner's radius. `0` squares them |
 | `--ss-font` | None | The typeface of the editor's text, in place of each part's system font stack |
 | `--ss-font-mono` | None | The typeface of times, merge field names and shortcuts |
+| `--ss-selection` | `#0d99ff` | The outline and handles of the selected clip on the canvas |
+| `--ss-selection-active` | `#40e0ff` | The outline and handles while the pointer is over the clip or dragging it |
+| `--ss-selection-width` | `1px` | The outline's width |
+| `--ss-selection-handle` | None | The handles' fill, in place of the outline's colour |
+| `--ss-selection-handle-border` | None | A 1px border around the handles |
+| `--ss-selection-handle-size` | `8px` | The corner handles' size. The side handles keep their proportions |
+| `--ss-selection-handle-radius` | `1px` | The corner handles' rounding. Half their size makes them round |
+
+The canvas draws the selection itself, so the `--ss-selection` variables take colours as hex, `rgb()`, `hsl()` or a name, and lengths in px. A value it can't read keeps its default.
 
 ## Plugins
 

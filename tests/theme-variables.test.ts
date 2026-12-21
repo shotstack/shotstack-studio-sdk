@@ -52,8 +52,10 @@ describe("a second theme", () => {
 	const ours = declared(styles("theme.css"));
 	const uses = (file: string) => [...styles(file).matchAll(/var\((--ss-[a-z0-9-]+)[,)]/g)].map(([, name]) => name).filter(name => second.has(name));
 
-	it("sets every variable, and the two fonts we leave unset", () => {
-		expect([...second.keys()].sort()).toEqual([...ours.keys(), "--ss-font", "--ss-font-mono"].sort());
+	it("sets every variable, and the ones we leave unset", () => {
+		const unset = ["--ss-font", "--ss-font-mono", "--ss-selection-handle", "--ss-selection-handle-border"];
+
+		expect([...second.keys()].sort()).toEqual([...ours.keys(), ...unset].sort());
 	});
 
 	const colours = (file: string) => uses(file).filter(name => ours.get(name)?.startsWith("#"));
