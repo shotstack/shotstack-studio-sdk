@@ -29,15 +29,7 @@ const CONTRACT = {
 	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "UIController", "VideoExporter", "ExportError", "VERSION"],
 	internalRuntimeExports: ["Edit", "registerGenerationSettings", "registerGenerationStatus"],
 	dtsHiddenMembersByClass: {
-		UIController: [
-			"updateOverlays(",
-			"updateToolbarPositions(",
-			"registerToolbar(",
-			"registerUtility(",
-			"registerCanvasOverlay(",
-			"getButtons()",
-			"off<"
-		],
+		UIController: ["updateToolbarPositions(", "registerToolbar(", "registerUtility(", "getButtons()", "off<"],
 		Canvas: [
 			"overlayContainer:",
 			"getContentBounds(",

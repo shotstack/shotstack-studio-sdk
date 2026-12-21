@@ -902,8 +902,6 @@ export class Canvas {
 		const shown = visibleBounds(this.getContentBounds(), this.viewportSize.width, this.viewportSize.height, this.stageLeft);
 		this.bufferingNotice.update(this.edit.isPlaybackBuffering(), idle, shown);
 
-		// Update canvas overlays (selection handles, guides, etc.)
-		this.uiController?.updateOverlays(ticker.deltaTime, ticker.deltaMS);
 		this.overlayLayers.forEach((_layer, overlay) => overlay.draw?.());
 
 		if (this.timeline) {

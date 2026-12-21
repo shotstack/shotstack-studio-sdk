@@ -366,6 +366,14 @@ describe("plugins", () => {
 
 			expect(() => edit.use(kit("acme-other"))).toThrow('"acme-kit" stands in for "markers"');
 		});
+
+		it("refuses a stand-in named after ours, and keeps ours installed", () => {
+			edit.use(logged("markers"));
+			const named: StudioPlugin = { name: "acme-kit", setup: ({ unstable_replace }) => unstable_replace("markers", logged("markers")) };
+
+			expect(() => edit.use(named)).toThrow(`Plugin "acme-kit" can't name its stand-in "markers": give it a name of its own`);
+			expect([log, edit.plugins.has("markers")]).toEqual([["markers"], true]);
+		});
 	});
 
 	describe("a change", () => {

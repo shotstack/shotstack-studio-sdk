@@ -713,6 +713,8 @@ export class PluginHost extends Listeners {
 			},
 			unstable_replace: <Api>(other: string, plugin: StudioPlugin<Api>): Api => {
 				if (signal.aborted) throw new Error(`Plugin "${name}" is removed`);
+				// The held name stays ours, for `use` to park ours behind the stand-in and `remove` to drop it
+				if (plugin.name === other) throw new Error(`Plugin "${name}" can't name its stand-in "${other}": give it a name of its own`);
 				const held = this.standIns.get(other);
 				if (held) throw new Error(`Plugin "${held.kit}" stands in for "${other}"`);
 				const standIn: { kit: string; ours?: StudioPlugin<unknown> } = { kit: name, ours: this.installed.get(other)?.plugin };

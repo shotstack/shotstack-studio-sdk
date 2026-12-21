@@ -40,8 +40,6 @@ import { absoluteToRelative } from "@layouts/position-builder";
 import type { ResolvedClip, SvgAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
-import type { CanvasOverlayRegistration } from "./ui-controller";
-
 type ScaleDirection = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
 type EdgeDirection = "left" | "right" | "top" | "bottom";
 type ClipChange = { offset?: Vector; width?: number; height?: number; transform?: ResolvedClip["transform"] };
@@ -139,7 +137,7 @@ function follow(target: pixi.Container, source: pixi.Container): void {
 	target.pivot.copyFrom(source.pivot);
 }
 
-export class SelectionHandles implements CanvasOverlayRegistration {
+export class SelectionHandles {
 	private container: pixi.Container;
 	private outline: pixi.Graphics;
 	private others: pixi.Container;

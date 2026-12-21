@@ -18,7 +18,6 @@ import { generation } from "@core/generation/generation-plugin";
 import { mergeFields } from "@core/merge/merge-fields-plugin";
 import { canCarryPrompt, isAiAsset, isPendingAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
 import { same } from "@core/transactions";
-import type * as pixi from "pixi.js";
 
 import { AssetToolbar } from "./asset-toolbar";
 import { BaseToolbar, iconButton } from "./base-toolbar";
@@ -35,7 +34,7 @@ import { PanelDock } from "./panel-dock";
 import { type PanelPosition, type PanelSide, PropertiesPanel, type PropertiesLayout } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
-import { SelectionHandles } from "./selection-handles";
+import { selectionHandles } from "./selection-handles-plugin";
 import { SvgToolbar } from "./svg-toolbar";
 import { TextToImageToolbar } from "./text-to-image-toolbar";
 import { TextToSpeechToolbar } from "./text-to-speech-toolbar";
@@ -106,22 +105,6 @@ export interface UIRegistration {
 }
 
 /**
- * Interface for PixiJS-based overlays that render on the canvas.
- * Used for interactive elements like selection handles, alignment guides, etc.
- */
-/** @internal */
-export interface CanvasOverlayRegistration {
-	/** Mount to PixiJS container */
-	mount(container: pixi.Container, app: pixi.Application): void;
-	/** Called each frame to update state */
-	update(deltaTime: number, elapsed: number): void;
-	/** Called each frame to render */
-	draw(): void;
-	/** Clean up resources */
-	dispose(): void;
-}
-
-/**
  * Options for UIController configuration.
  */
 export interface UIControllerOptions {
@@ -150,7 +133,6 @@ export class UIController {
 	private toolbars = new Map<string, UIRegistration>();
 	/** Ours in `canvas` */
 	private utilities: ViewItem[] = [];
-	private canvasOverlays: CanvasOverlayRegistration[] = [];
 	private container: HTMLElement | null = null;
 	private canvas: Canvas | null = null;
 	private isDisposed = false;
@@ -234,6 +216,13 @@ export class UIController {
 	 */
 	static create(edit: Edit, canvas: Canvas, options: UIControllerOptions = {}): UIController {
 		const ui = new UIController(edit, canvas, options);
+		// A host that installs one of ours itself keeps it
+		const ours = [ui.mergeFieldsEnabled && mergeFields(), keyframeMarkers(), generation(), ui.selectionHandlesEnabled && selectionHandles(edit)];
+		ours.forEach(plugin => {
+			if (!plugin || edit.plugins.has(plugin.name)) return;
+			edit.use(plugin);
+			ui.installed.push(plugin.name);
+		});
 		ui.subscribeToEvents();
 		canvas.setUIController(ui);
 		ui.registerStandardToolbars(canvas);
@@ -279,12 +268,6 @@ export class UIController {
 		this.canvas = canvas;
 		this.ownTools = toolItems(edit);
 		this.mergeFieldsEnabled = options.mergeFields ?? false;
-		// A host that installs one of ours itself keeps it
-		[this.mergeFieldsEnabled && mergeFields(), keyframeMarkers(), generation()].forEach(plugin => {
-			if (!plugin || edit.plugins.has(plugin.name)) return;
-			edit.use(plugin);
-			this.installed.push(plugin.name);
-		});
 		this.selectionHandlesEnabled = options.selectionHandles ?? true;
 		this.maxPixels = options.maxPixels;
 		this.onKeyDownBound = this.onKeyDown.bind(this);
@@ -324,11 +307,6 @@ export class UIController {
 	 * Register all standard toolbars. Called by create() factory.
 	 */
 	private registerStandardToolbars(canvas: Canvas): void {
-		// Selection handles
-		if (this.selectionHandlesEnabled) {
-			this.registerCanvasOverlay(new SelectionHandles(this.edit));
-		}
-
 		// Asset-specific toolbars
 		this.registerToolbar("text", new TextToolbar(this.edit));
 		this.registerToolbar("rich-text", new RichTextToolbar(this.edit));
@@ -399,19 +377,6 @@ export class UIController {
 	}
 
 	/**
-	 * Register a PixiJS-based canvas overlay (SelectionHandles, AlignmentGuides, etc.).
-	 * Overlays render on the canvas and receive update/draw calls each frame.
-	 *
-	 * @param overlay - The overlay component implementing CanvasOverlayRegistration
-	 * @returns this (for chaining)
-	 * @internal
-	 */
-	registerCanvasOverlay(overlay: CanvasOverlayRegistration): this {
-		this.canvasOverlays.push(overlay);
-		return this;
-	}
-
-	/**
 	 * Mount all registered UI components to a container.
 	 * Should be called after all registrations are complete.
 	 *
@@ -439,13 +404,6 @@ export class UIController {
 		this.modeToolbar?.mount(canvasContainer);
 
 		this.syncCanvasViews();
-
-		// Mount canvas overlays to the PixiJS overlay container
-		if (this.canvas) {
-			for (const overlay of this.canvasOverlays) {
-				overlay.mount(this.canvas.overlayContainer, this.canvas.application);
-			}
-		}
 
 		this.panel?.mount(canvasContainer);
 		this.dock?.mount(canvasContainer);
@@ -494,17 +452,6 @@ export class UIController {
 				this.updateToolbarPositions();
 			});
 		});
-	}
-
-	/**
-	 * Update all canvas overlays. Called by Canvas each tick.
-	 * @internal
-	 */
-	updateOverlays(deltaTime: number, elapsed: number): void {
-		for (const overlay of this.canvasOverlays) {
-			overlay.update(deltaTime, elapsed);
-			overlay.draw();
-		}
 	}
 
 	/**
@@ -943,11 +890,6 @@ export class UIController {
 		});
 		this.canvasViews.clear();
 
-		// Dispose canvas overlays
-		for (const overlay of this.canvasOverlays) {
-			overlay.dispose();
-		}
-
 		this.pluginViews.forEach((_, view) => view.dispose());
 		this.pluginViews.clear();
 		this.toolViews.forEach((wrapper, view) => {
@@ -960,7 +902,6 @@ export class UIController {
 		this.toolbarRoot = null;
 		this.toolbars.clear();
 		this.utilities = [];
-		this.canvasOverlays = [];
 		this.container = null;
 		this.canvas = null;
 	}
