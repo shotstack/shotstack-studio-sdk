@@ -177,7 +177,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 			<div class="ss-toolbar-mode-divider"></div>
 
 			<!-- Voice Selector -->
-			<div class="ss-media-toolbar-dropdown">
+			<div class="ss-media-toolbar-dropdown" data-tool="prompt">
 				<button class="ss-media-toolbar-btn" data-action="voice" data-tooltip="Voice">
 					${ICONS.voice}
 					<span data-voice-label>Matthew</span>
@@ -208,7 +208,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 			<div class="ss-media-toolbar-divider"></div>
 
 			<!-- Volume -->
-			<div class="ss-media-toolbar-dropdown">
+			<div class="ss-media-toolbar-dropdown" data-tool="volume">
 				<button class="ss-media-toolbar-btn" data-action="volume" data-tooltip="Volume">
 					<span data-volume-icon>${ICONS.volume}</span>
 					<span data-volume-value>100%</span>
@@ -225,7 +225,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 			<div class="ss-media-toolbar-divider"></div>
 
 			<!-- Audio Fade -->
-			<div class="ss-media-toolbar-dropdown">
+			<div class="ss-media-toolbar-dropdown" data-tool="fade">
 				<button class="ss-media-toolbar-btn" data-action="audio-fade" data-tooltip="Fade">
 					${ICONS.fadeNone}
 					<span>Fade</span>

@@ -86,7 +86,7 @@ export class TextToolbar extends BaseToolbar {
 			</div>
 			<div class="ss-toolbar-mode-divider"></div>
 
-			<div class="ss-toolbar-group ss-toolbar-group--bordered">
+			<div class="ss-toolbar-group ss-toolbar-group--bordered" data-tool="style">
 				<button data-action="size-down" class="ss-toolbar-btn" title="Decrease font size">
 					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						${TOOLBAR_ICONS.sizeDown}
@@ -103,9 +103,9 @@ export class TextToolbar extends BaseToolbar {
 				</button>
 			</div>
 
-			<button data-action="bold" class="ss-toolbar-btn ss-toolbar-btn--text" title="Bold">B</button>
+			<button data-action="bold" data-tool="style" class="ss-toolbar-btn ss-toolbar-btn--text" title="Bold">B</button>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="style">
 				<button data-action="font-toggle" class="ss-toolbar-btn ss-toolbar-btn--font" title="Font">
 					<span data-font-preview class="ss-toolbar-font-preview">Aa</span>
 					<svg width="8" height="8" viewBox="0 0 12 12" fill="currentColor" class="ss-toolbar-chevron">
@@ -115,7 +115,7 @@ export class TextToolbar extends BaseToolbar {
 				<div data-font-popup class="ss-toolbar-popup ss-toolbar-popup--font"></div>
 			</div>
 
-			<div class="ss-toolbar-color-wrap">
+			<div class="ss-toolbar-color-wrap" data-tool="style">
 				<button data-action="font-color-toggle" class="ss-toolbar-color-btn" title="Font color" data-color-display></button>
 				<div data-font-color-popup class="ss-toolbar-popup ss-toolbar-popup--wide">
 					<div class="ss-toolbar-popup-header">Font Color</div>
@@ -128,7 +128,7 @@ export class TextToolbar extends BaseToolbar {
 				</div>
 			</div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="style">
 				<button data-action="spacing-toggle" class="ss-toolbar-btn" title="Spacing">
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
 						${TOOLBAR_ICONS.spacing}
@@ -162,7 +162,7 @@ export class TextToolbar extends BaseToolbar {
 
 			<div class="ss-toolbar-divider"></div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="edit">
 				<button data-action="text-edit-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit ss-toolbar-btn--primary" title="Edit text">
 					<span>Edit text</span>
 				</button>
@@ -176,13 +176,13 @@ export class TextToolbar extends BaseToolbar {
 
 			<div class="ss-toolbar-divider"></div>
 
-			<button data-action="align-cycle" class="ss-toolbar-btn" title="Text alignment">
+			<button data-action="align-cycle" data-tool="style" class="ss-toolbar-btn" title="Text alignment">
 				<svg data-align-icon width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
 					${TOOLBAR_ICONS.alignCenter}
 				</svg>
 			</button>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="style">
 				<button data-action="background-toggle" class="ss-toolbar-btn" title="Background Fill">
 					<svg width="16" height="16" viewBox="0 0 491.879 491.879" fill="currentColor">
 						${TOOLBAR_ICONS.background}
@@ -206,7 +206,7 @@ export class TextToolbar extends BaseToolbar {
 				</div>
 			</div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="style">
 				<button data-action="stroke-toggle" class="ss-toolbar-btn" title="Stroke">
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 						${TOOLBAR_ICONS.stroke}
@@ -232,7 +232,7 @@ export class TextToolbar extends BaseToolbar {
 
 			<div class="ss-toolbar-divider"></div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="animate">
 				<button data-action="transition-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit" title="Transition">
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 						${TOOLBAR_ICONS.transition}
@@ -242,7 +242,7 @@ export class TextToolbar extends BaseToolbar {
 				<div data-transition-popup class="ss-toolbar-popup ss-toolbar-popup--transition"></div>
 			</div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="animate">
 				<button data-action="effect-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit" title="Effect">
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 						${TOOLBAR_ICONS.effect}

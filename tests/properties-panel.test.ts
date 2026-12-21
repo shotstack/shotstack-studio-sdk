@@ -73,6 +73,8 @@ const TEXT_ASSET: Record<string, object> = {
 const SOURCE = { alias: "interview", asset: { type: "video", src: "https://cdn.example/interview.mp4" } };
 // The stylesheet hides a locked section with this selector, which jsdom matches but doesn't apply
 const LOCKED = ".ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup";
+// A generated clip's own bar on the canvas, once the pointer is a mouse
+const CANVAS_ASSET_BAR = ":scope > .ss-svg-toolbar.visible, :scope > .ss-tti-toolbar.visible, :scope > .ss-tts-toolbar.visible";
 
 describe("properties sheet", () => {
 	let coarse: boolean;
@@ -121,10 +123,15 @@ describe("properties sheet", () => {
 	const currentTool = () => tools().find(button => button.getAttribute("aria-current") === "true")?.textContent;
 	const rowOf = () => [...toolRow().children].map(child => child.textContent || "|");
 	const done = () => sheet()!.querySelector<HTMLButtonElement>(".ss-properties-done")!;
-	const clipBar = () => root.querySelector<HTMLElement>(".ss-clip-toolbar")!;
-	const generateBar = () => root.querySelector<HTMLElement>(".ss-generate-toolbar")!;
+	// The current tool's view in the panel
+	const VIEW = ".ss-properties-body > .ss-plugin-tool:not([hidden])";
+	/** A bar in the current tool's view, or on the canvas without the panel */
+	const shownBar = (bar: string) => sheet()?.querySelector<HTMLElement>(`${VIEW} > ${bar}`) ?? root.querySelector<HTMLElement>(`:scope > ${bar}`);
+	const inView = <T extends Element = HTMLElement>(selector: string) => sheet()?.querySelector<T>(`${VIEW} > .visible ${selector}`) ?? null;
+	const clipBar = () => shownBar(".ss-clip-toolbar")!;
+	const generateBar = () => shownBar(".ss-generate-toolbar")!;
 	const inGenerateBar = <T extends HTMLElement = HTMLElement>(selector: string) => generateBar().querySelector<T>(selector)!;
-	const xField = () => sheet()!.querySelector<HTMLInputElement>(".ss-value-field__input")!;
+	const xField = () => inView<HTMLInputElement>(".ss-value-field__input")!;
 	const changed = (media: string) => mediaListeners.get(media)?.forEach(listener => listener());
 	const select = (clipIndex: number) => {
 		selected = clipIndex;
@@ -147,13 +154,25 @@ describe("properties sheet", () => {
 		changed(ORIENTATION);
 	};
 	const modeTab = (scope: Element, mode: string) => scope.querySelector<HTMLButtonElement>(`.ss-toolbar-mode-btn[data-mode="${mode}"]`)!;
-	const mediaBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .ss-media-toolbar.visible") ?? null;
-	const textBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .ss-toolbar.visible") ?? null;
-	const assetBar = () => sheet()?.querySelector<HTMLElement>(".ss-properties-body > .visible:not(.ss-clip-toolbar, .ss-generate-toolbar)") ?? null;
+	const mediaBar = () => shownBar(".ss-media-toolbar.visible");
+	const textBar = () => shownBar(".ss-toolbar.visible");
+	const assetBar = () => sheet()?.querySelector<HTMLElement>(`${VIEW} > .visible:not(.ss-clip-toolbar, .ss-generate-toolbar)`) ?? null;
 	// What the stylesheet hides, which jsdom matches but doesn't apply
 	const HIDDEN = "[hidden], .hidden, [style*='display: none'], .ss-toolbar-mode-toggle, .ss-toolbar-drag-handle, .ss-toolbar-delete-wrap";
-	const showing = (el: Element) => !!el.closest(".ss-properties-body > .visible") && !el.closest(`[data-ss-off], ${HIDDEN}`);
-	const textField = () => textBar()!.querySelector<HTMLTextAreaElement>("[data-text-edit-area]")!;
+	const showing = (el: Element) => !!el.closest(`${VIEW} > .visible`) && !el.closest(HIDDEN);
+	/** Whether any of the sheet's controls matching the selector shows */
+	const showsAny = (selector: string) => [...(sheet()?.querySelectorAll(selector) ?? [])].some(showing);
+	/** The control in the current tool's view, or else in the first of the row's tools whose view holds it, switching to that tool */
+	const reach = <T extends Element = HTMLElement>(selector: string): T => {
+		tools().some(({ textContent: label }) => {
+			if (inView(selector)) return true;
+			if (currentTool() !== label) tool(label!).click();
+			return false;
+		});
+		return inView<T>(selector)!;
+	};
+	// Text typed in the edit tool stays in its field through a switch to another tool
+	const textField = () => sheet()!.querySelector<HTMLTextAreaElement>(".ss-properties-body .ss-toolbar.visible [data-text-edit-area]")!;
 	/** Each trigger that only labels its section in the panel, with the popup after it. */
 	const textSections = () =>
 		[...textBar()!.querySelectorAll<HTMLButtonElement>('[data-action$="-toggle"]')].map(label => [label, label.nextElementSibling!] as const);
@@ -392,7 +411,7 @@ describe("properties sheet", () => {
 			tool("Position").click();
 
 			expect(sheet()?.hidden).toBe(false);
-			expect([showing(xField()), showing(mediaBar()!.querySelector('[data-action="fit"]')!)]).toEqual([true, false]);
+			expect([showing(xField()), showsAny('[data-action="fit"]')]).toEqual([true, false]);
 			expect([sheet()?.getAttribute("role"), sheet()?.getAttribute("aria-label"), title().textContent, currentTool()]).toEqual([
 				"region",
 				"Position",
@@ -428,7 +447,7 @@ describe("properties sheet", () => {
 
 			const clipSections = [...clipBar().querySelectorAll(".ss-clip-toolbar-section")]
 				.filter(showing)
-				.map(section => Object.keys((section as HTMLElement).dataset));
+				.map(section => Object.keys((section as HTMLElement).dataset).filter(key => key !== "tool"));
 			expect(clipSections).toEqual([["startMount"], ["lengthMount"]]);
 			expect([...mediaBar()!.querySelectorAll<HTMLElement>("[data-action]")].filter(showing).map(button => button.dataset["action"])).toEqual([
 				"speed"
@@ -445,10 +464,7 @@ describe("properties sheet", () => {
 			tool("Fit").click();
 
 			expect([sheet()?.hidden, title().textContent, currentTool(), document.activeElement]).toEqual([false, "Fit", "Fit", tool("Fit")]);
-			expect([showing(mediaBar()!.querySelector('[data-action="fit"]')!), showing(mediaBar()!.querySelector('[data-action="volume"]')!)]).toEqual([
-				true,
-				false
-			]);
+			expect([showsAny('[data-action="fit"]'), showsAny('[data-action="volume"]')]).toEqual([true, false]);
 		});
 
 		it.each([
@@ -754,39 +770,49 @@ describe("properties sheet", () => {
 		});
 
 		it.each([...MEDIA, ...TEXT, ...GENERATED, "html"].flatMap(type => [false, true].map(mergeFields => [type, mergeFields] as const)))(
-			"claims each of the %s's controls for exactly one tool with merge fields %s, so none shows under every tool",
+			"shows each control the %s's bars hold on the canvas under exactly one of its tools with merge fields %s",
 			(type, mergeFields) => {
 				generator = true;
 				start({ coarse: true, mergeFields });
 				selectAsset(type);
 				tools()[0].click();
-				const controls = () =>
-					[...sheet()!.querySelectorAll<HTMLElement>(".ss-properties-body button, .ss-properties-body input, .ss-properties-body textarea")].filter(
-						control => control.closest(".ss-properties-body > .visible") && !control.closest(HIDDEN)
-					);
-				// A bar rebuilds a list as it shows, so a control is known by its place
-				const place = (el: Element): string =>
-					el.matches(".ss-properties-body") ? "" : `${place(el.parentElement!)}/${[...el.parentElement!.children].indexOf(el)}`;
-				const shownUnder = new Map(
-					controls().map(control => [
-						place(control),
-						{
-							control: control.outerHTML.slice(0, 80),
-							unreachable: !!UNREACHABLE[type] && !!control.closest(UNREACHABLE[type]),
-							tools: [] as string[]
-						}
-					])
-				);
-				expect(shownUnder.size).toBeGreaterThan(0);
-
+				const BAR = ":is(.ss-clip-toolbar, .ss-generate-toolbar, .ss-media-toolbar, .ss-toolbar, .ss-tti-toolbar, .ss-tts-toolbar)";
+				const CONTROL = ":is(button, input, textarea)";
+				const data = (el: Element) => [...el.attributes].filter(({ name }) => name.startsWith("data-")).map(({ name, value }) => `${name}=${value}`);
+				// Each view builds its own bars, so a control is known by its bar and the data on it and on the sections round it
+				const within = (el: Element): string =>
+					el.matches(`.ss-plugin-tool > ${BAR}, [data-shotstack-studio] > ${BAR}`)
+						? [...el.classList].filter(name => name !== "visible").join(".")
+						: [within(el.parentElement!), ...data(el)].join(" ");
+				const key = (control: Element) => `${within(control)} ${control.tagName}`;
+				const shownUnder = new Map<string, Set<string>>();
 				tools().forEach(({ textContent: label }) => {
 					if (currentTool() !== label) tool(label!).click();
-					controls()
+					[...sheet()!.querySelectorAll(`${VIEW} ${CONTROL}`)]
 						.filter(showing)
-						.forEach(control => shownUnder.get(place(control))?.tools.push(label!));
+						.forEach(control => shownUnder.set(key(control), (shownUnder.get(key(control)) ?? new Set()).add(label!)));
 				});
 
-				expect([...shownUnder.values()].filter(({ unreachable, tools: shown }) => shown.length !== (unreachable ? 0 : 1))).toEqual([]);
+				// The canvas's bars hold every section, so each control a mode shows there is one the tools must cover
+				coarse = false;
+				changed(POINTER);
+				// The duck popup fills its options as it opens
+				if (type === "audio") root.querySelector<HTMLButtonElement>(':scope > .ss-media-toolbar.visible [data-action="duck"]')!.click();
+				const onCanvas = new Map<string, boolean>();
+				// The clip bar's tabs pick each mode, as an HTML clip has no bar of its own and a text-to-image bar has no tabs
+				["asset", "clip", "generate"].forEach(mode => {
+					modeTab(root.querySelector(":scope > .ss-clip-toolbar")!, mode).click();
+					[...root.querySelectorAll(`:scope > ${BAR}.visible ${CONTROL}`)]
+						.filter(control => !control.closest(HIDDEN))
+						.forEach(control => onCanvas.set(key(control), !!UNREACHABLE[type] && !!control.closest(UNREACHABLE[type])));
+				});
+
+				expect(onCanvas.size).toBeGreaterThan(0);
+				expect(
+					[...new Set([...onCanvas.keys(), ...shownUnder.keys()])]
+						.map(control => ({ control, unreachable: onCanvas.get(control), tools: [...(shownUnder.get(control) ?? [])] }))
+						.filter(({ unreachable, tools: shown }) => shown.length !== (unreachable ? 0 : 1))
+				).toEqual([]);
 			}
 		);
 
@@ -856,7 +882,10 @@ describe("properties sheet", () => {
 			type => {
 				start({ coarse: true });
 				selectAsset(type);
-				const labelled = textSections();
+				const labelled = tools().flatMap(({ textContent: label }) => {
+					if (currentTool() !== label) tool(label!).click();
+					return textBar() ? textSections() : [];
+				});
 				expect(labelled.length).toBeGreaterThan(0);
 				expect(
 					labelled.filter(
@@ -872,7 +901,9 @@ describe("properties sheet", () => {
 				changed(POINTER);
 
 				const named = ["tabindex", "aria-hidden", "role", "aria-label"];
-				expect(labelled.flat().filter(el => named.some(name => el.hasAttribute(name)))).toEqual([]);
+				const unlabelled = textSections();
+				expect(unlabelled.length).toBeGreaterThan(0);
+				expect(unlabelled.flat().filter(el => named.some(name => el.hasAttribute(name)))).toEqual([]);
 			}
 		);
 
@@ -892,20 +923,26 @@ describe("properties sheet", () => {
 
 		it("makes each section a group named for what it controls in the sheet, never for its value, and drops both with a mouse", () => {
 			start({ coarse: true });
-			selectAsset("video");
-			const bar = mediaBar()!;
 			const sections = () =>
-				[...bar.querySelectorAll<HTMLElement>(".ss-media-toolbar-popup")].map(popup => [
+				[...(mediaBar()?.querySelectorAll<HTMLElement>(".ss-media-toolbar-popup") ?? [])].map(popup => [
 					popup.dataset["popup"],
 					popup.getAttribute("role"),
 					popup.getAttribute("aria-label")
 				]);
-			expect(sections()).toEqual([
+			const named = new Map<unknown, unknown[]>();
+			["video", "audio"].forEach(type => {
+				selectAsset(type);
+				tools().forEach(({ textContent: label }) => {
+					if (currentTool() !== label) tool(label!).click();
+					sections().forEach(section => named.set(section[0], section));
+				});
+			});
+			expect([...named.values()]).toEqual([
+				["volume", "group", "Volume"],
 				["fit", "group", "Fit"],
 				["opacity", "group", "Opacity"],
 				["transition", "group", "Transition"],
 				["effect", "group", "Effect"],
-				["volume", "group", "Volume"],
 				["speed", "group", "Speed"],
 				["audio-fade", "group", "Fade"],
 				["duck", "group", "Duck"]
@@ -914,12 +951,14 @@ describe("properties sheet", () => {
 			coarse = false;
 			changed(POINTER);
 
+			expect(sections()).toHaveLength(8);
 			expect(sections().filter(([, role, name]) => role !== null || name !== null)).toEqual([]);
 		});
 
 		it("marks the current fit for a screen reader in the sheet, whose label showing it is hidden, and drops the mark with a mouse", () => {
 			start({ coarse: true });
 			selectAsset("video");
+			tool("Fit").click();
 			const marked = () =>
 				[...root.querySelectorAll<HTMLElement>(".ss-media-toolbar [aria-current]")].map(item => [
 					item.dataset["fit"],
@@ -936,6 +975,8 @@ describe("properties sheet", () => {
 		it("rebuilds an audio clip's duck list on an edit but not on a seek, which a scrub sends every frame, even with the sheet closed", () => {
 			start({ coarse: true });
 			selectAsset("audio");
+			tool("Duck").click();
+			done().click();
 			const list = () => root.querySelector(".ss-properties-body .ss-media-toolbar.visible .ss-duck-empty");
 			const shown = list();
 			expect([sheet()?.hidden, shown?.textContent]).toEqual([true, "No other audio or video clips"]);
@@ -948,38 +989,40 @@ describe("properties sheet", () => {
 			expect(list()?.textContent).toBe("No other audio or video clips");
 		});
 
-		it("returns the bars to the canvas when the pointer becomes a mouse, showing the one the mode picks whatever the tool, with no section left off", () => {
+		it("shows the mode's bar on the canvas with all its sections when the pointer becomes a mouse, whatever tool the sheet had open", () => {
 			generator = true;
 			start({ coarse: true });
 			selectInClipMode();
 			tool("Position").click();
-			expect(root.querySelectorAll("[data-ss-off]").length).toBeGreaterThan(0);
+			expect(showsAny('[data-action="fit"]')).toBe(false);
 
 			coarse = false;
 			changed(POINTER);
 
-			expect([sheet(), launcher()]).toEqual([null, null]);
-			expect([clipBar().parentElement, clipBar().classList.contains("visible")]).toEqual([root, false]);
-			expect(root.querySelector(":scope > .ss-media-toolbar.visible")).not.toBeNull();
-			expect(generateBar().parentElement).toBe(root);
+			expect([sheet(), launcher(), clipBar().classList.contains("visible")]).toEqual([null, null, false]);
+			const bar = root.querySelector(":scope > .ss-media-toolbar.visible");
+			expect(
+				["fit", "transition", "effect"].map(action => {
+					const control = bar?.querySelector(`[data-action="${action}"]`);
+					return !!control && !control.closest(HIDDEN);
+				})
+			).toEqual([true, true, true]);
 			const bars = [...root.querySelectorAll(":scope > .ss-clip-toolbar, :scope > .ss-media-toolbar, :scope > .ss-generate-toolbar")];
-			expect([root.querySelectorAll("[data-ss-off]").length, bars.filter(bar => bar.classList.contains("visible")).length]).toEqual([0, 1]);
-			// Video and image share a bar; audio and image-to-video have one each
-			expect(root.querySelectorAll(":scope > .ss-media-toolbar")).toHaveLength(3);
+			expect(bars.filter(each => each.classList.contains("visible")).length).toBe(1);
 		});
 
 		it("stays open with the bar in place when the phone turns", () => {
 			start({ coarse: true });
 			selectInClipMode();
 			tool("Position").click();
-			const body = clipBar().parentElement;
+			const bar = clipBar();
 
 			landscape = true;
 			changed(ORIENTATION);
 
 			expect(sheet()?.hidden).toBe(false);
-			expect(clipBar().parentElement).toBe(body);
-			expect(body?.classList.contains("ss-properties-body")).toBe(true);
+			expect(clipBar()).toBe(bar);
+			expect(bar.closest(".ss-properties-body")).not.toBeNull();
 		});
 
 		it("docks the same sheet to the side when the phone turns and back to the bottom, while a field keeps its focus", () => {
@@ -1083,7 +1126,7 @@ describe("properties sheet", () => {
 
 			xField().blur();
 
-			expect(clipBar().parentElement?.classList.contains("ss-properties-body")).toBe(true);
+			expect(clipBar().closest(".ss-properties-body")).not.toBeNull();
 			expect(sheet()?.hidden).toBe(false);
 		});
 
@@ -1244,10 +1287,11 @@ describe("properties sheet", () => {
 					false,
 					currentTool()
 				]);
-				expect(assetBar()).not.toBeNull();
+				const properties = () => sheet()!.querySelector(`${VIEW} > .visible`);
+				expect(properties()).not.toBeNull();
 
 				events.emit(EditEvent.SelectionCleared);
-				expect([canvasSettings().hidden, assetBar()]).toEqual([false, null]);
+				expect([canvasSettings().hidden, properties()]).toEqual([false, null]);
 				expect(setStageInset).not.toHaveBeenCalled();
 			}
 		);
@@ -1277,30 +1321,39 @@ describe("properties sheet", () => {
 			async type => {
 				start({ coarse: true, width: 1180, height: 820 });
 				selectAsset(type);
-				const bar = assetBar()!;
-				const popups = () => [...bar.querySelectorAll<HTMLElement>("[data-popup]")];
+				const popups = () => [...(assetBar()?.querySelectorAll<HTMLElement>("[data-popup]") ?? [])];
 				const names = {
 					svg: ["Opacity", "Transition", "Effect"],
-					"text-to-image": ["Prompt", "Generation width", "Generation height", "Fit", "Opacity", "Transition", "Effect"],
-					"text-to-speech": ["Voice", "Speech text", "Volume", "Fade"]
+					"text-to-image": ["Generation width", "Generation height", "Fit", "Opacity", "Transition", "Effect"],
+					"text-to-speech": ["Voice", "Volume", "Fade"]
 				}[type]!;
-				expect(
-					popups().map(popup => [
+				const named = tools().flatMap(({ textContent: label }) => {
+					if (currentTool() !== label) tool(label!).click();
+					const sections = popups().map(popup => [
 						popup.getAttribute("role"),
 						popup.getAttribute("aria-label"),
 						popup.previousElementSibling!.getAttribute("tabindex"),
 						popup.previousElementSibling!.getAttribute("aria-hidden")
-					])
-				).toEqual(names.map(name => ["group", name, "-1", "true"]));
+					]);
+					// Switching tools focuses the tool's button
+					(document.activeElement as HTMLElement).blur();
+					popups().forEach(popup => (popup.previousElementSibling as HTMLElement).click());
+					return sections;
+				});
+				expect(named).toEqual(names.map(name => ["group", name, "-1", "true"]));
 
-				popups().forEach(popup => (popup.previousElementSibling as HTMLElement).click());
 				await new Promise(requestAnimationFrame);
-				expect([bar.querySelectorAll("[data-popup].visible, [data-action].active").length, document.activeElement]).toEqual([0, document.body]);
+				const opened = [...sheet()!.querySelectorAll("[data-popup].visible, [data-action].active")].filter(el =>
+					el.closest(".ss-plugin-tool > :not(.ss-clip-toolbar, .ss-generate-toolbar)")
+				);
+				expect([opened.length, document.activeElement]).toEqual([0, document.body]);
 
 				coarse = false;
 				changed(POINTER);
 				// A mouse opens a clip still to generate on generate, and the asset tab brings this bar back
 				modeTab(root, "asset").click();
+				const bar = root.querySelector(CANVAS_ASSET_BAR)!;
+				expect(bar.querySelectorAll("[data-popup]").length).toBeGreaterThan(0);
 				expect(bar.querySelectorAll("[role], [aria-label], [tabindex], [aria-hidden]")).toHaveLength(0);
 			}
 		);
@@ -1310,11 +1363,17 @@ describe("properties sheet", () => {
 			type => {
 				start({ coarse: true, width: 1180, height: 820 });
 				selectAsset(type, 1);
-				const bar = assetBar()!;
-				const value = (selector: string) => bar.querySelector<HTMLInputElement>(selector)!.value;
+				// Each tool's view shows once, and keeps following the clip from then on
+				tools().forEach(({ textContent: label }) => {
+					if (currentTool() !== label) tool(label!).click();
+				});
+				const inBars = <T extends Element = HTMLElement>(selector: string) =>
+					[...sheet()!.querySelectorAll<T>(selector)].filter(el =>
+						el.closest(".ss-plugin-tool > .visible:not(.ss-clip-toolbar, .ss-generate-toolbar)")
+					);
+				const value = (selector: string) => inBars<HTMLInputElement>(selector)[0]!.value;
 				const OPTION_KEYS = ["tab", "effect", "effectType", "dimWidth", "dimHeight", "fit", "value", "audioFade"];
-				const marked = (selector: string) =>
-					[...bar.querySelectorAll<HTMLElement>(selector)].map(el => OPTION_KEYS.map(key => el.dataset[key]).find(option => option !== undefined));
+				const marked = (selector: string) => inBars(selector).map(el => OPTION_KEYS.map(key => el.dataset[key]).find(option => option !== undefined));
 				const opacity = '[data-popup="opacity"] input[type="range"]';
 				// What the sections show, a list's item, the clip's two states, what the picks leave, and a range
 				const [view, item, shown, undone, picks, picked, range] = (
@@ -1334,26 +1393,26 @@ describe("properties sheet", () => {
 							opacity
 						],
 						"text-to-image": [
-							() => [value("[data-prompt-textarea]"), value(opacity), marked('[aria-current="true"]')],
+							() => [value(opacity), marked('[aria-current="true"]')],
 							"[data-fit]",
-							["A blue whale", "100", ["512", "512", "contain"]],
-							["A red fox", "50", ["1024", "768", "cover"]],
+							["100", ["512", "512", "contain"]],
+							["50", ["1024", "768", "cover"]],
 							['[data-fit="none"]', '[data-dim-width="256"]'],
-							["A blue whale", "100", ["256", "512", "none"]],
+							["100", ["256", "512", "none"]],
 							opacity
 						],
 						"text-to-speech": [
-							() => [value("[data-tts-textarea]"), value("[data-volume-slider]"), marked('[aria-current="true"]')],
+							() => [value("[data-volume-slider]"), marked('[aria-current="true"]')],
 							".ss-scrollable-list-item",
-							["World", "50", ["Lucia", ""]],
-							["Hello", "100", ["Hala", "fadeIn"]],
+							["50", ["Lucia", ""]],
+							["100", ["Hala", "fadeIn"]],
 							['[data-value="Hala"]', '[data-audio-fade="fadeOut"]'],
-							["World", "50", ["Hala", "fadeOut"]],
+							["50", ["Hala", "fadeOut"]],
 							"[data-volume-slider]"
 						]
 					} as Record<string, [() => unknown[], string, unknown[], unknown[], string[], unknown[], string]>
 				)[type]!;
-				const listed = bar.querySelector(item);
+				const listed = inBars(item)[0];
 				expect(view()).toEqual(shown);
 
 				clips["clip-1"] = GENERATED_CLIP[type]["clip-0"];
@@ -1363,61 +1422,19 @@ describe("properties sheet", () => {
 				events.emit(EditEvent.EditChanged, { source: "redo:setUpdatedClip" });
 				expect(view()).toEqual(shown);
 
-				picks.forEach(pick => bar.querySelector<HTMLElement>(pick)!.click());
+				picks.forEach(pick => reach(pick).click());
 				expect(view()).toEqual(picked);
-				const slider = bar.querySelector<HTMLInputElement>(range)!;
+				const slider = reach<HTMLInputElement>(range);
 				const edits = updateClip.mock.calls.length;
 				slider.value = "30";
 				slider.dispatchEvent(new Event("input"));
 				expect(updateClip).toHaveBeenCalledTimes(edits + 1);
-				expect(bar.querySelector(item)).toBe(listed);
+				expect(inBars(item)[0]).toBe(listed);
 
 				coarse = false;
 				changed(POINTER);
 				modeTab(root, "asset").click();
-				expect(bar.querySelectorAll("[aria-current]")).toHaveLength(0);
-			}
-		);
-
-		it.each([
-			["text-to-image", "[data-prompt-textarea]", "prompt", '[data-dim-width="256"]'],
-			["text-to-speech", "[data-tts-textarea]", "text", '[data-value="Matthew"]']
-		])(
-			"refills the %s field from edits while unfocused, marks a pick made while focused, and drops typing still waiting on an undo",
-			(type, selector, key, pick) => {
-				jest.useFakeTimers();
-				start({ coarse: true, width: 1180, height: 820 });
-				selectAsset(type, 1);
-				const field = assetBar()!.querySelector<HTMLTextAreaElement>(selector)!;
-				const typeIn = (text: string) => {
-					field.value = text;
-					field.dispatchEvent(new Event("input"));
-				};
-
-				const [own, other] = [GENERATED_CLIP[type]["clip-1"], GENERATED_CLIP[type]["clip-0"]].map(
-					clip => (clip.asset as Record<string, string>)[key]
-				);
-				clips["clip-1"] = GENERATED_CLIP[type]["clip-0"];
-				events.emit(EditEvent.EditChanged, { source: "setUpdatedClip" });
-				expect(field.value).toBe(other);
-
-				field.focus();
-				clips["clip-1"] = GENERATED_CLIP[type]["clip-1"];
-				events.emit(EditEvent.EditChanged, { source: "commit:setUpdatedClip" });
-				expect(field.value).toBe(other);
-				// iOS keeps focus in the field through a tap on a row that can't take it
-				assetBar()!.querySelector<HTMLElement>(pick)!.click();
-				expect(assetBar()!.querySelector(pick)!.getAttribute("aria-current")).toBe("true");
-				expect(assetBar()!.querySelectorAll('[aria-current="true"]')).toHaveLength(type === "text-to-speech" ? 2 : 3);
-
-				// iOS keeps focus in the field through a tap on Undo, which drops the typing still waiting, or it would land after and clear the redo
-				typeIn("Hi!");
-				updateClip.mockClear();
-				clips["clip-1"] = GENERATED_CLIP[type]["clip-1"];
-				events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
-				jest.runOnlyPendingTimers();
-				expect([field.value, updateClip.mock.calls]).toEqual([own, []]);
-				expect(document.activeElement).toBe(field);
+				expect(root.querySelector(CANVAS_ASSET_BAR)!.querySelectorAll("[aria-current]")).toHaveLength(0);
 			}
 		);
 
@@ -1442,11 +1459,12 @@ describe("properties sheet", () => {
 
 			// A tap that takes focus, as on Android, makes an edit whose echo lands while the typing waits to apply
 			typeIn("Hi!");
-			textBar()!.querySelector<HTMLButtonElement>('[data-action="size-up"]')!.click();
+			reach<HTMLButtonElement>('[data-action="size-up"]').click();
 			expect(textField().value).toBe("Hi!");
 			jest.runOnlyPendingTimers();
 			expect(updateClip).toHaveBeenLastCalledWith(0, 1, expect.objectContaining({ asset: expect.objectContaining({ text: "Hi!" }) }));
 
+			tool("Edit text").click();
 			textField().focus();
 			change("Hi", "setUpdatedClip");
 			expect(textField().value).toBe("Hi!");
@@ -1465,6 +1483,7 @@ describe("properties sheet", () => {
 			texts = { "clip-0": { ...TEXT_ASSET["clip-0"], ...gradient }, "clip-1": { ...TEXT_ASSET["clip-1"], ...gradient } };
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("rich-text");
+			tool("Style").click();
 			const bar = textBar()!;
 			const marked = () => [...bar.querySelectorAll<HTMLElement>(".ss-toolbar-weight-item.active")].map(item => item.dataset["weight"]);
 			const colour = () => bar.querySelector<HTMLInputElement>("[data-font-color-popup] [data-color-input]")!.value;
@@ -1494,9 +1513,11 @@ describe("properties sheet", () => {
 		it("rebuilds a caption's source list in the pane only as its sources change, never on a slider's step", () => {
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("rich-caption");
-			const item = () => textBar()!.querySelector(".ss-source-item");
+			tool("Source").click();
+			const sourceBar = textBar()!;
+			const item = () => sourceBar.querySelector(".ss-source-item");
 			const listed = item();
-			const slider = textBar()!.querySelector<HTMLInputElement>("[data-active-font-opacity]")!;
+			const slider = reach<HTMLInputElement>("[data-active-font-opacity]");
 
 			slider.value = "50";
 			slider.dispatchEvent(new Event("input"));
@@ -1518,9 +1539,13 @@ describe("properties sheet", () => {
 			texts["clip-0"] = { ...TEXT_ASSET["clip-0"], font: { family: first.filename, weight: 700 } };
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("rich-caption");
+			tool("Source").click();
+			tool("Style").click();
 			await new Promise(requestAnimationFrame);
 			const bar = textBar()!;
-			const current = (selector: string) => [...bar.querySelectorAll<HTMLElement>(`${selector}[aria-current="true"]`)];
+			const current = (selector: string) => [
+				...sheet()!.querySelectorAll<HTMLElement>(`.ss-properties-body .ss-toolbar.visible ${selector}[aria-current="true"]`)
+			];
 			const font = () => current(".ss-font-item").map(row => row.dataset["fontFamily"]);
 			expect(current(".ss-toolbar-weight-item").map(item => item.dataset["weight"])).toEqual(["700"]);
 			expect(current(".ss-source-item").map(item => item.textContent)).toEqual(["interview · Video · Track 2 · Clip 1"]);
@@ -1539,33 +1564,40 @@ describe("properties sheet", () => {
 
 			coarse = false;
 			changed(POINTER);
+			const canvasBar = textBar()!;
 			["weight-toggle", "caption-source-toggle", "font-toggle"].forEach(action =>
-				bar.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click()
+				canvasBar.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click()
 			);
 			await new Promise(requestAnimationFrame);
 
-			expect(bar.querySelectorAll(".ss-font-item")).not.toHaveLength(0);
-			expect(bar.querySelectorAll("[aria-current]")).toHaveLength(0);
+			expect(canvasBar.querySelectorAll(".ss-font-item")).not.toHaveLength(0);
+			expect(canvasBar.querySelectorAll("[aria-current]")).toHaveLength(0);
 		});
 
 		it("fills each selected caption's weight, size, sources, font list and colour in the pane without opening them, focusing none", async () => {
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("rich-caption");
 			const bar = textBar()!;
-			const shown = () => [
-				[...bar.querySelectorAll<HTMLElement>(".ss-toolbar-weight-item.active")].map(item => item.dataset["weight"]),
-				bar.querySelector<HTMLInputElement>("[data-size-input]")!.value,
-				[...bar.querySelectorAll(".ss-source-item.active")].map(item => item.textContent),
-				bar.querySelector<HTMLInputElement>("[data-font-color-popup] [data-color-input]")!.value
-			];
+			// The sources are a tool of their own, which a user opens to see them
+			const linked = () => [...reach(".ss-source-item").parentElement!.querySelectorAll(".ss-source-item.active")].map(item => item.textContent);
+			const shown = () => {
+				const [weights, size, colour] = [
+					[...bar.querySelectorAll<HTMLElement>(".ss-toolbar-weight-item.active")].map(item => item.dataset["weight"]),
+					bar.querySelector<HTMLInputElement>("[data-size-input]")!.value,
+					bar.querySelector<HTMLInputElement>("[data-font-color-popup] [data-color-input]")!.value
+				];
+				return [weights, size, linked(), colour];
+			};
 			expect(bar.querySelector("[data-font-popup] .ss-font-picker")).not.toBeNull();
 			expect(shown()).toEqual([["700"], "48", ["interview · Video · Track 2 · Clip 1"], "#ff0000"]);
+			tool("Style").click();
+			(document.activeElement as HTMLElement).blur();
 
 			select(1);
 			await new Promise(requestAnimationFrame);
 
-			expect(shown()).toEqual([["300"], "72", ["None (placeholder)"], "#00ff00"]);
 			expect(document.activeElement).toBe(document.body);
+			expect(shown()).toEqual([["300"], "72", ["None (placeholder)"], "#00ff00"]);
 		});
 
 		it("holds the pane docked and the text field's focus while a keyboard shortens the viewport", () => {
@@ -1588,7 +1620,7 @@ describe("properties sheet", () => {
 			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset(type);
-			const range = assetBar()!.querySelector<HTMLInputElement>(`[data-popup="${popup}"] input[type="range"]`)!;
+			const range = reach<HTMLInputElement>(`[data-popup="${popup}"] input[type="range"]`);
 
 			range.dispatchEvent(new Event("pointerdown"));
 			["40", "60"].forEach(value => {
@@ -1640,14 +1672,14 @@ describe("properties sheet", () => {
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("audio");
 
-			expect(mediaBar()!.querySelector(".ss-duck-empty")?.textContent).toBe("No other audio or video clips");
+			expect(reach(".ss-duck-empty").textContent).toBe("No other audio or video clips");
 		});
 
 		it("hides speed while the audio ducks, giving a screen reader the reason on its label, and shows it again once ducking stops", () => {
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("audio");
 			const locked = () => [...root.querySelectorAll<HTMLElement>(LOCKED)].map(section => section.dataset["popup"]);
-			const speed = () => mediaBar()!.querySelector<HTMLButtonElement>('[data-action="speed"]')!;
+			const speed = () => reach<HTMLButtonElement>('[data-action="speed"]');
 			expect([locked(), speed().getAttribute("aria-hidden")]).toEqual([[], "true"]);
 
 			duck = { under: ["alias://voice"] };
@@ -1740,11 +1772,7 @@ describe("properties sheet", () => {
 			tool("Prompt").click();
 
 			expect([sheet()?.hidden, launcher()?.hidden]).toEqual([false, false]);
-			expect([generateBar().parentElement, showing(generateBar()), showing(mediaBar()!.querySelector('[data-action="fit"]')!)]).toEqual([
-				body(),
-				true,
-				false
-			]);
+			expect([generateBar().closest(".ss-properties-body"), showing(generateBar()), showsAny('[data-action="fit"]')]).toEqual([body(), true, false]);
 			expect([title().textContent, sheet()?.getAttribute("aria-label")]).toEqual(["Prompt", "Prompt"]);
 			expect(inGenerateBar<HTMLInputElement>("[data-prompt-input]").value).toBe("A red fox");
 			expect(document.activeElement).toBe(tool("Prompt"));
@@ -1878,7 +1906,7 @@ describe("properties sheet", () => {
 			tool("Prompt").click();
 
 			expect([sheet()?.hidden, docked(), launcher()]).toEqual([false, true, null]);
-			expect([generateBar().parentElement, showing(generateBar()), currentTool()]).toEqual([body(), true, "Prompt"]);
+			expect([generateBar().closest(".ss-properties-body"), showing(generateBar()), currentTool()]).toEqual([body(), true, "Prompt"]);
 		});
 
 		it("with a mouse, floats the generate bar in the canvas, its model list toggling with no disclosure state, and keeps a prompt typed through an undo", () => {

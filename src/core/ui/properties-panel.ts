@@ -22,44 +22,11 @@ export const placePanel = (element: HTMLElement, position: PanelPosition): void 
 export const dockedSide = (element: HTMLElement): PanelSide | null =>
 	element.hidden ? null : ((element.dataset["side"] as PanelSide | undefined) ?? null);
 
-export type PropertiesTool = "prompt" | "edit" | "style" | "volume" | "fade" | "duck" | "fit" | "animate" | "source" | "position" | "timing";
-
-/** Ours by id alone. A plugin's tool, or one replacing ours, brings its label and icon. */
 export interface PanelTool {
 	id: string;
-	label?: string;
-	icon?: string;
+	label: string;
+	icon: string;
 }
-
-const toolIcon = (body: string, box = 24, stroke = box === 24 ? 2 : 1.5): string =>
-	`<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-
-const TOOLS: Record<PropertiesTool, [label: string, icon: string]> = {
-	prompt: ["Prompt", toolIcon(`<path d="M8 2.5l1.3 3.2 3.2 1.3-3.2 1.3L8 11.5 6.7 8.3 3.5 7l3.2-1.3z"/>`, 16)],
-	edit: ["Edit text", toolIcon(TOOLBAR_ICONS.edit)],
-	style: [
-		"Style",
-		toolIcon(
-			`<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-.9-.7-1.2-.7-2.1 0-1 .8-1.4 1.7-1.4H17a4 4 0 0 0 4-4c0-5-4-9-9-9z"/><circle cx="7.5" cy="11" r=".6"/><circle cx="10" cy="7" r=".6"/><circle cx="15" cy="7.5" r=".6"/>`
-		)
-	],
-	volume: [
-		"Volume",
-		toolIcon(
-			`<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>`
-		)
-	],
-	fade: ["Fade", toolIcon(`<path d="M1.5 16.5 7.5 9h9l6 7.5"/>`, 24, 1.5)],
-	duck: ["Duck", toolIcon(`<path d="M1.5 9h6.75l2.25 6h3l2.25-6h6.75"/>`, 24, 1.5)],
-	fit: ["Fit", toolIcon(`<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>`)],
-	animate: ["Animate", toolIcon(TOOLBAR_ICONS.effect)],
-	source: [
-		"Source",
-		toolIcon(`<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>`)
-	],
-	position: ["Position", toolIcon(`<path d="M12 2v20M2 12h20"/><path d="m9 5 3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>`)],
-	timing: ["Timing", toolIcon(`<circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/>`, 16)]
-};
 
 // A page can hold more than one editor, and each Delete's description needs an id of its own
 let reasonIds = 0;
@@ -191,11 +158,7 @@ export class PropertiesPanel {
 
 	/** The selected clip's tools. The current one titles the panel; with none, the edit's settings do. */
 	setTools(tools: readonly PanelTool[], current: string | null): void {
-		const described = tools.map(tool => ({
-			id: tool.id,
-			label: tool.label ?? TOOLS[tool.id as PropertiesTool][0],
-			icon: tool.icon ?? TOOLS[tool.id as PropertiesTool][1]
-		}));
+		const described = tools.map(({ id, label, icon }) => ({ id, label, icon }));
 		const key = JSON.stringify(described);
 		const moved = key !== this.toolKey || current !== this.current;
 		if (key !== this.toolKey) {

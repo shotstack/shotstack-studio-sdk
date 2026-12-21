@@ -100,7 +100,7 @@ export class TextToImageToolbar extends BaseToolbar {
 			<!-- Dimensions Section -->
 			<div class="ss-tti-dimensions-section">
 				<span class="ss-tti-dim-icon" title="Size of the AI-generated image">${ICONS.dimensions}</span>
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="prompt">
 					<button class="ss-media-toolbar-btn ss-tti-dim-btn" data-action="width" data-tooltip="Generation width">
 						<span data-width-label>1024</span>
 						${ICONS.chevron}
@@ -121,7 +121,7 @@ export class TextToImageToolbar extends BaseToolbar {
 					</div>
 				</div>
 				<span class="ss-tti-dim-separator">×</span>
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="prompt">
 					<button class="ss-media-toolbar-btn ss-tti-dim-btn" data-action="height" data-tooltip="Generation height">
 						<span data-height-label>1024</span>
 						${ICONS.chevron}
@@ -148,7 +148,7 @@ export class TextToImageToolbar extends BaseToolbar {
 			<!-- Visual Controls -->
 			<div class="ss-tti-visual-section">
 				<!-- Fit Dropdown -->
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="fit">
 					<button class="ss-media-toolbar-btn" data-action="fit" data-tooltip="Fit">
 						${ICONS.fit}
 						<span data-fit-label>Crop</span>
@@ -172,7 +172,7 @@ export class TextToImageToolbar extends BaseToolbar {
 				<div class="ss-media-toolbar-divider"></div>
 
 				<!-- Opacity -->
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="fit">
 					<button class="ss-media-toolbar-btn" data-action="opacity" data-tooltip="Opacity">
 						${ICONS.opacity}
 						<span data-opacity-value>100%</span>
@@ -185,7 +185,7 @@ export class TextToImageToolbar extends BaseToolbar {
 				<div class="ss-media-toolbar-divider"></div>
 
 				<!-- Transition -->
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="animate">
 					<button class="ss-media-toolbar-btn" data-action="transition" data-tooltip="Transition">
 						${ICONS.transition}
 						<span>Transition</span>
@@ -198,7 +198,7 @@ export class TextToImageToolbar extends BaseToolbar {
 				<div class="ss-media-toolbar-divider"></div>
 
 				<!-- Effect -->
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="animate">
 					<button class="ss-media-toolbar-btn" data-action="effect" data-tooltip="Effect">
 						${ICONS.effect}
 						<span>Effect</span>

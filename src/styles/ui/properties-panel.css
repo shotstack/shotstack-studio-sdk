@@ -197,12 +197,7 @@
 		display: none;
 	}
 
-	/* Over each section's own display */
-	.ss-properties [data-ss-off] {
-		display: none !important;
-	}
-
-	/* A wrapper whose sections are all off would still take a gap in its bar's column */
+	/* A wrapper's sections take their places in the bar's column */
 	.ss-properties .ss-media-toolbar-visual:not(.hidden),
 	.ss-properties .ss-media-toolbar-volume:not(.hidden),
 	.ss-properties .ss-media-toolbar-speed:not(.hidden),

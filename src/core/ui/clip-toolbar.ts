@@ -35,9 +35,9 @@ export class ClipToolbar extends BaseToolbar {
 			${MODE_TOGGLE}
 			<div class="ss-toolbar-mode-divider"></div>
 
-			<div class="ss-clip-toolbar-section" data-start-mount></div>
-			<div class="ss-clip-toolbar-section" data-length-mount></div>
-			<div class="ss-clip-toolbar-section ss-clip-toolbar-transform" data-transform-mount></div>
+			<div class="ss-clip-toolbar-section" data-tool="timing" data-start-mount></div>
+			<div class="ss-clip-toolbar-section" data-tool="timing" data-length-mount></div>
+			<div class="ss-clip-toolbar-section ss-clip-toolbar-transform" data-tool="position" data-transform-mount></div>
 		`;
 
 		parent.insertBefore(this.container, parent.firstChild);

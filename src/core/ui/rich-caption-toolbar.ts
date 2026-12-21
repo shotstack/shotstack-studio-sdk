@@ -290,6 +290,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		// ── Source Dropdown ────────────────────────────────
 		const sourceDropdown = document.createElement("div");
 		sourceDropdown.className = "ss-toolbar-dropdown";
+		sourceDropdown.dataset["tool"] = "source";
 		sourceDropdown.innerHTML = `
 			<button data-action="caption-source-toggle"
 				class="ss-toolbar-btn ss-toolbar-btn--text-edit"
@@ -309,6 +310,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		// ── Word Animation Group ───────────────────────────
 		const wordAnimDropdown = document.createElement("div");
 		wordAnimDropdown.className = "ss-toolbar-dropdown";
+		wordAnimDropdown.dataset["tool"] = "animate";
 		wordAnimDropdown.innerHTML = `
 			<button data-action="caption-word-anim-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit" title="Word animation">Animation</button>
 			<div data-caption-word-anim-popup class="ss-toolbar-popup ss-toolbar-popup--wide">
@@ -343,6 +345,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		// ── Active Word Dropdown (Tabbed) ─────────────────
 		const activeWordDropdown = document.createElement("div");
 		activeWordDropdown.className = "ss-toolbar-dropdown";
+		activeWordDropdown.dataset["tool"] = "animate";
 		activeWordDropdown.innerHTML = `
 			<button data-action="active-word-toggle"
 				class="ss-toolbar-btn ss-toolbar-btn--text-edit"

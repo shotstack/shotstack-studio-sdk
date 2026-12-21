@@ -99,7 +99,7 @@ export class RichTextToolbar extends BaseToolbar {
 			</div>
 			<div class="ss-toolbar-mode-divider"></div>
 
-			<div class="ss-toolbar-group ss-toolbar-group--bordered">
+			<div class="ss-toolbar-group ss-toolbar-group--bordered" data-tool="style">
 				<button data-action="size-down" class="ss-toolbar-btn" title="Decrease font size">
 					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 						<line x1="5" y1="12" x2="19" y2="12"/>
@@ -117,7 +117,7 @@ export class RichTextToolbar extends BaseToolbar {
 				</button>
 			</div>
 
-			<div class="ss-toolbar-dropdown ss-toolbar-dropdown--weight">
+			<div class="ss-toolbar-dropdown ss-toolbar-dropdown--weight" data-tool="style">
 				<button data-action="weight-toggle" class="ss-toolbar-font-btn ss-toolbar-font-btn--weight" title="Font weight">
 					<span data-weight-preview>Regular</span>
 					<svg width="8" height="8" viewBox="0 0 12 12" fill="currentColor" style="opacity: 0.5;">
@@ -127,7 +127,7 @@ export class RichTextToolbar extends BaseToolbar {
 				<div data-weight-popup class="ss-toolbar-popup ss-toolbar-popup--weight"></div>
 			</div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="style">
 				<button data-action="font-toggle" class="ss-toolbar-font-btn" title="Font">
 					<span data-font-preview></span>
 					<svg width="8" height="8" viewBox="0 0 12 12" fill="currentColor" style="opacity: 0.5;">
@@ -137,14 +137,14 @@ export class RichTextToolbar extends BaseToolbar {
 				<div data-font-popup class="ss-toolbar-popup ss-toolbar-popup--font"></div>
 			</div>
 
-			<div class="ss-toolbar-color-wrap">
+			<div class="ss-toolbar-color-wrap" data-tool="style">
 				<button data-action="font-color-toggle" class="ss-toolbar-color" title="Font color" data-color-display></button>
 				<div data-font-color-popup class="ss-toolbar-popup ss-toolbar-popup--wide">
 					<div data-font-color-picker></div>
 				</div>
 			</div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="style">
 				<button data-action="spacing-toggle" class="ss-toolbar-btn" title="Spacing">
 					<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
 						<path d="M17.952 15.75a.75.75 0 0 1 .535.238l2.147 2.146a1.255 1.255 0 0 1 0 1.77l-2.147 2.145a.75.75 0 0 1-1.06-1.06l1.22-1.22H5.352l1.22 1.22a.753.753 0 0 1 .019 1.078.752.752 0 0 1-1.08-.018l-2.146-2.146a1.255 1.255 0 0 1-.342-.64 1.253 1.253 0 0 1-.02-.225L3 19.018c0-.02.002-.041.004-.062a1.25 1.25 0 0 1 .09-.416 1.25 1.25 0 0 1 .27-.406l2.147-2.146a.751.751 0 0 1 1.279.53c0 .2-.08.39-.22.53l-1.22 1.22h13.298l-1.22-1.22a.752.752 0 0 1-.02-1.078.752.752 0 0 1 .544-.22ZM15.854 3c.725 0 1.313.588 1.313 1.313v1.31a.782.782 0 0 1-1.563 0v-.956a.104.104 0 0 0-.104-.104l-2.754.005.007 8.245c0 .252.206.457.459.457h.996a.782.782 0 0 1 0 1.563H9.736a.781.781 0 0 1 0-1.563h.996a.458.458 0 0 0 .458-.457l-.006-8.245-2.767-.005a.104.104 0 0 0-.104.104v.976a.781.781 0 0 1-1.563 0v-1.33C6.75 3.587 7.338 3 8.063 3h7.791Z"/>
@@ -157,7 +157,7 @@ export class RichTextToolbar extends BaseToolbar {
 
 			<div class="ss-toolbar-divider"></div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="edit">
 				<button data-action="text-edit-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit ss-toolbar-btn--primary" title="Edit text">
 					<span>Edit text</span>
 				</button>
@@ -175,19 +175,19 @@ export class RichTextToolbar extends BaseToolbar {
 			<div class="ss-toolbar-divider"></div>
 
 			<!-- Formatting Group -->
-			<button data-action="align-cycle" class="ss-toolbar-btn" title="Text alignment">
+			<button data-action="align-cycle" data-tool="style" class="ss-toolbar-btn" title="Text alignment">
 				<svg data-align-icon width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
 					<path d="M3 5h18v2H3V5zm3 4h12v2H6V9zm-3 4h18v2H3v-2zm3 4h12v2H6v-2z"/>
 				</svg>
 			</button>
-			<button data-action="vertical-align-cycle" class="ss-toolbar-btn" title="Vertical alignment">
+			<button data-action="vertical-align-cycle" data-tool="style" class="ss-toolbar-btn" title="Vertical alignment">
 				<svg data-vertical-align-icon width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
 					<path d="M3 7h18v2H3V7zm3 4h12v2H6v-2zm-3 4h18v2H3v-2z"/>
 				</svg>
 			</button>
-			<button data-action="transform" class="ss-toolbar-btn ss-toolbar-btn--text" title="Text transform">Aa</button>
-			<button data-action="underline" class="ss-toolbar-btn ss-toolbar-btn--text ss-toolbar-btn--underline" title="Underline">U</button>
-			<button data-action="linethrough" class="ss-toolbar-btn" title="Strikethrough">
+			<button data-action="transform" data-tool="style" class="ss-toolbar-btn ss-toolbar-btn--text" title="Text transform">Aa</button>
+			<button data-action="underline" data-tool="style" class="ss-toolbar-btn ss-toolbar-btn--text ss-toolbar-btn--underline" title="Underline">U</button>
+			<button data-action="linethrough" data-tool="style" class="ss-toolbar-btn" title="Strikethrough">
 				<svg width="16" height="16" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
 					<path d="M7.349 15.508c0 1.263.43 2.249 1.292 2.957.861.708 2.01 1.063 3.445 1.063 1.436 0 2.571-.355 3.407-1.063.836-.708 1.254-1.636 1.254-2.785 0-.885-.205-1.611-.614-2.18H18V12H6.432v1.5h7.175c.388.185.688.367.9.544.492.408.737.957.737 1.646 0 .753-.27 1.362-.813 1.828-.542.46-1.324.689-2.345.689-1.02 0-1.815-.227-2.383-.68-.561-.453-.842-1.126-.842-2.019v-.23H7.349v.23ZM8.351 11h2.918c-.667-.268-1.147-.523-1.441-.765-.473-.396-.709-.916-.709-1.56 0-.715.233-1.28.699-1.694.466-.415 1.193-.622 2.182-.622.983 0 1.723.242 2.22.727.498.485.747 1.117.747 1.895v.21h1.512v-.21c0-1.148-.405-2.093-1.215-2.833-.804-.74-1.892-1.11-3.264-1.11-1.372 0-2.447.348-3.225 1.043-.772.69-1.158 1.573-1.158 2.651 0 .948.245 1.704.734 2.268Z"/>
 				</svg>
@@ -196,7 +196,7 @@ export class RichTextToolbar extends BaseToolbar {
 			<div class="ss-toolbar-divider"></div>
 
 			<!-- Box Styling Group - Consolidated Style Panel -->
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="style">
 				<button data-action="style-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit" title="Style">Style</button>
 				<div data-style-popup class="ss-toolbar-popup ss-toolbar-popup--style"></div>
 			</div>
@@ -204,7 +204,7 @@ export class RichTextToolbar extends BaseToolbar {
 			<div class="ss-toolbar-divider"></div>
 
 			<!-- Animation & Effects Group -->
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="animate">
 				<button data-action="animation-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit" title="Animation">Animate</button>
 				<div data-animation-popup class="ss-toolbar-popup ss-toolbar-popup--animation">
 					<div class="ss-toolbar-popup-section">
@@ -245,12 +245,12 @@ export class RichTextToolbar extends BaseToolbar {
 				</div>
 			</div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="animate">
 				<button data-action="transition-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit" title="Transition">Transition</button>
 				<div data-transition-popup class="ss-toolbar-popup ss-toolbar-popup--transition"></div>
 			</div>
 
-			<div class="ss-toolbar-dropdown">
+			<div class="ss-toolbar-dropdown" data-tool="animate">
 				<button data-action="effect-toggle" class="ss-toolbar-btn ss-toolbar-btn--text-edit" title="Effect">Effect</button>
 				<div data-effect-popup class="ss-toolbar-popup ss-toolbar-popup--effect"></div>
 			</div>

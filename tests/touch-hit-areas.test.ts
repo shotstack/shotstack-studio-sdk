@@ -285,17 +285,12 @@ describe("properties sheet and pane", () => {
 		});
 	});
 
-	it("hides a section the current tool doesn't hold, over the section's own display", () => {
-		expect(coarse(".ss-properties [data-ss-off]")).toEqual({ display: "none !important" });
-	});
-
-	it("lets each wrapper round several sections give way, so one whose sections are all off leaves no gap, while a hidden one stays hidden", () => {
+	it("lays a wrapper's sections out in the bar's column as the bar's own, while a hidden wrapper stays hidden", () => {
 		[
 			".ss-properties .ss-media-toolbar-visual:not(.hidden)",
 			".ss-properties .ss-media-toolbar-volume:not(.hidden)",
 			".ss-properties .ss-media-toolbar-speed:not(.hidden)",
 			".ss-properties .ss-media-toolbar-audio:not(.hidden)",
-			".ss-properties .ss-tti-prompt-section",
 			".ss-properties .ss-tti-dimensions-section",
 			".ss-properties .ss-tti-visual-section"
 		].forEach(selector => expect(coarse(selector)).toEqual({ display: "contents" }));

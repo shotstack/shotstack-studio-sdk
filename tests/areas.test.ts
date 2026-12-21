@@ -203,7 +203,9 @@ describe("toolbar areas", () => {
 		return { element, item };
 	}
 
-	const ours = (): boolean | undefined => document.querySelector(".ss-text-toolbar")?.classList.contains("visible");
+	// On a phone ours shows in the panel's tool view
+	const ours = (): boolean =>
+		[...document.querySelectorAll(".ss-text-toolbar")].some(bar => bar.classList.contains("visible") && !bar.closest(".ss-plugin-tool[hidden]"));
 
 	it("lets a plugin replace our text toolbar, and puts ours back when the plugin is removed", () => {
 		const { element, item } = view();

@@ -3,6 +3,7 @@ import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 
 import { isEditable } from "./layout-tier";
+import type { PropertiesTool } from "./tool-views";
 import { makeToolbarDraggable, type ToolbarDragHandle } from "./toolbar-drag";
 
 /** Asset, clip and generate tabs. The controller keeps every copy's active tab in step. */
@@ -272,6 +273,15 @@ export abstract class BaseToolbar {
 		this.closeAllPopups();
 		this.selectedTrackIdx = -1;
 		this.selectedClipIdx = -1;
+	}
+
+	/** @internal Removes another tool's `data-tool` sections at any depth, then each top-level child left holding none of this tool's. */
+	keepTool(tool: PropertiesTool): void {
+		const own = `[data-tool="${tool}"]`;
+		this.container?.querySelectorAll(`[data-tool]:not(${own})`).forEach(section => section.remove());
+		[...(this.container?.children ?? [])].forEach(child => {
+			if (!child.matches(own) && !child.querySelector(own)) child.remove();
+		});
 	}
 
 	/**

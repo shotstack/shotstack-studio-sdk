@@ -70,9 +70,9 @@ export class SvgToolbar extends BaseToolbar {
 			<div class="ss-toolbar-mode-divider"></div>
 
 			<!-- SVG Asset Controls -->
-			<input type="color" data-fill-color class="ss-toolbar-color-input" value="#0000ff" title="Fill color" />
+			<input type="color" data-fill-color data-tool="style" class="ss-toolbar-color-input" value="#0000ff" title="Fill color" />
 			<div class="ss-toolbar-mode-divider"></div>
-			<div class="ss-toolbar-slider-group--inline">
+			<div class="ss-toolbar-slider-group--inline" data-tool="style">
 				<svg class="ss-toolbar-inline-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 					<path d="M4 12 L4 7 Q4 4 7 4 L12 4"/>
 				</svg>
@@ -86,7 +86,7 @@ export class SvgToolbar extends BaseToolbar {
 			<!-- Clip-Level Visual Controls -->
 
 			<!-- Opacity -->
-			<div class="ss-media-toolbar-dropdown">
+			<div class="ss-media-toolbar-dropdown" data-tool="style">
 				<button class="ss-media-toolbar-btn" data-action="opacity" data-tooltip="Opacity">
 					${ICONS.opacity}
 					<span data-opacity-value>100%</span>
@@ -99,7 +99,7 @@ export class SvgToolbar extends BaseToolbar {
 			<div class="ss-media-toolbar-divider"></div>
 
 			<!-- Transition -->
-			<div class="ss-media-toolbar-dropdown">
+			<div class="ss-media-toolbar-dropdown" data-tool="animate">
 				<button class="ss-media-toolbar-btn" data-action="transition" data-tooltip="Transition">
 					${ICONS.transition}
 					<span>Transition</span>
@@ -112,7 +112,7 @@ export class SvgToolbar extends BaseToolbar {
 			<div class="ss-media-toolbar-divider"></div>
 
 			<!-- Effect -->
-			<div class="ss-media-toolbar-dropdown">
+			<div class="ss-media-toolbar-dropdown" data-tool="animate">
 				<button class="ss-media-toolbar-btn" data-action="effect" data-tooltip="Effect">
 					${ICONS.effect}
 					<span>Effect</span>

@@ -169,7 +169,7 @@ export class MediaToolbar extends BaseToolbar {
 			<!-- Visual controls (hidden for audio) -->
 			<div class="ss-media-toolbar-visual" data-visual-section>
 				<!-- Fit Dropdown -->
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="fit">
 					<button class="ss-media-toolbar-btn" data-action="fit" data-tooltip="Fit">
 						${ICONS.fit}
 						<span data-fit-label>Crop</span>
@@ -193,7 +193,7 @@ export class MediaToolbar extends BaseToolbar {
 				<div class="ss-media-toolbar-divider"></div>
 
 				<!-- Opacity -->
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="fit">
 					<button class="ss-media-toolbar-btn" data-action="opacity" data-tooltip="Opacity">
 						${ICONS.opacity}
 						<span data-opacity-value>100%</span>
@@ -206,7 +206,7 @@ export class MediaToolbar extends BaseToolbar {
 				<div class="ss-media-toolbar-divider"></div>
 
 				<!-- Transition -->
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="animate">
 					<button class="ss-media-toolbar-btn" data-action="transition" data-tooltip="Transition">
 						${ICONS.transition}
 						<span>Transition</span>
@@ -219,7 +219,7 @@ export class MediaToolbar extends BaseToolbar {
 				<div class="ss-media-toolbar-divider"></div>
 
 				<!-- Effect -->
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="animate">
 					<button class="ss-media-toolbar-btn" data-action="effect" data-tooltip="Effect">
 						${ICONS.effect}
 						<span>Effect</span>
@@ -233,7 +233,7 @@ export class MediaToolbar extends BaseToolbar {
 			<!-- Volume (video and audio only) -->
 			<div class="ss-media-toolbar-volume" data-volume-section>
 				<div class="ss-media-toolbar-divider"></div>
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="volume">
 					<button class="ss-media-toolbar-btn" data-action="volume" data-tooltip="Volume">
 						<span data-volume-icon>${ICONS.volume}</span>
 						<span data-volume-value>100%</span>
@@ -251,7 +251,7 @@ export class MediaToolbar extends BaseToolbar {
 			<!-- Speed (video and audio only) -->
 			<div class="ss-media-toolbar-speed" data-speed-section>
 				<div class="ss-media-toolbar-divider"></div>
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="timing">
 					<button class="ss-media-toolbar-btn" data-action="speed" data-tooltip="Speed">
 						${ICONS.speed}
 						<span data-speed-value>1×</span>
@@ -272,7 +272,7 @@ export class MediaToolbar extends BaseToolbar {
 			<!-- Audio Section - only visible for audio assets -->
 			<div class="ss-media-toolbar-audio" data-audio-section>
 				<div class="ss-media-toolbar-divider"></div>
-				<div class="ss-media-toolbar-dropdown">
+				<div class="ss-media-toolbar-dropdown" data-tool="fade">
 					<button class="ss-media-toolbar-btn" data-action="audio-fade" data-tooltip="Fade">
 						${ICONS.fadeNone}
 						<span>Fade</span>
@@ -303,7 +303,7 @@ export class MediaToolbar extends BaseToolbar {
 				<!-- Duck (audio assets only) -->
 				<div class="ss-media-toolbar-audio" data-duck-section>
 					<div class="ss-media-toolbar-divider"></div>
-					<div class="ss-media-toolbar-dropdown">
+					<div class="ss-media-toolbar-dropdown" data-tool="duck">
 						<button class="ss-media-toolbar-btn" data-action="duck" data-tooltip="Duck">
 							<span>Duck</span>
 							${ICONS.chevron}

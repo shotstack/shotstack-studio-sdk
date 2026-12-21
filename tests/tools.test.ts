@@ -6,6 +6,7 @@ import { Edit } from "@core/edit-session";
 import type { PluginAreas } from "@core/plugins";
 import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
+import * as pixi from "pixi.js";
 
 import standInCanvas from "./helpers/stand-in-canvas";
 
@@ -40,6 +41,7 @@ describe("plugin property tools", () => {
 	}
 
 	afterEach(() => {
+		jest.useRealTimers();
 		jest.restoreAllMocks();
 		ui.dispose();
 		edit.dispose();
@@ -68,7 +70,15 @@ describe("plugin property tools", () => {
 	const labels = (): string[] => [...document.querySelectorAll(".ss-properties-tool span")].map(label => label.textContent!);
 	const press = (id: string): void => document.querySelector<HTMLElement>(`.ss-properties-tool[data-tool="${id}"]`)!.click();
 	const visible = (element: HTMLElement): boolean => element.isConnected && !element.closest("[hidden]");
-	const off = (action: string): boolean => !!document.querySelector(`.ss-properties [data-action="${action}"]`)?.closest("[data-ss-off]");
+	const off = (action: string): boolean =>
+		[...document.querySelectorAll(`.ss-properties [data-action="${action}"]`)].every(control => control.closest("[hidden]"));
+	const inView = <T extends Element = HTMLElement>(selector: string): T | null =>
+		document.querySelector<T>(`.ss-properties .ss-plugin-tool:not([hidden]) ${selector}`);
+	const typeText = (text: string): void => {
+		const field = inView<HTMLTextAreaElement>("[data-text-edit-area]")!;
+		field.value = text;
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+	};
 
 	it("adds a plugin's tool to the row of the clip types it lists, on a phone, and shows its view in place of our sections", async () => {
 		await start("compact");
@@ -181,5 +191,79 @@ describe("plugin property tools", () => {
 			true,
 			true
 		]);
+	});
+
+	it("gives each of our tools a view of its own on a phone", async () => {
+		await start("compact");
+		edit.selectClip(0, 0);
+
+		press("style");
+
+		const shown = [...document.querySelectorAll(".ss-properties .ss-plugin-tool:not([hidden])")];
+		expect([
+			shown.map(view => !!view.querySelector('[data-action="bold"]')),
+			document.querySelectorAll(".ss-properties [data-ss-off]").length
+		]).toEqual([[true], 0]);
+	});
+
+	it("shows a plugin's view in place of the tool of ours it replaces, and our other tools' views beside it", async () => {
+		await start("compact");
+		const look = tool("Look");
+		install(areas => areas.replace("properties.tools", "style", look.item));
+		edit.selectClip(0, 0);
+		press("style");
+		const replaced = [labels(), visible(look.element), inView('[data-action="bold"]')];
+
+		press("animate");
+
+		expect([replaced, visible(look.element), !!inView('[data-action="transition-toggle"]')]).toEqual([
+			[["Edit text", "Look", "Animate", "Position", "Timing"], true, null],
+			false,
+			true
+		]);
+	});
+
+	it("shows a plugin's text toolbar on desktop while phones keep our tool views", async () => {
+		await start("desktop");
+		const kit = tool("Kit");
+		install(areas => areas.replace("toolbar.text", "text", kit.item));
+		edit.selectClip(0, 0);
+		const desktop = [kit.item.show.mock.calls, !!document.querySelector(".ss-text-toolbar.visible")];
+		kit.item.show.mockClear();
+
+		setTier("compact");
+		press("style");
+
+		expect([desktop, kit.item.show.mock.calls, !!inView('.ss-text-toolbar [data-action="bold"]')]).toEqual([[[[0, 0]], false], [], true]);
+	});
+
+	describe("text typed in the edit tool", () => {
+		beforeEach(() => jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics));
+
+		it("applies to its clip after a switch to another tool", async () => {
+			await start("compact");
+			edit.selectClip(0, 0);
+			press("edit");
+			jest.useFakeTimers();
+			typeText("Hello there");
+
+			press("style");
+			await jest.advanceTimersByTimeAsync(1000);
+
+			expect(edit.getResolvedClip(0, 0)?.asset).toMatchObject({ text: "Hello there" });
+		});
+
+		it("applies to its clip after the tier goes from compact to touch-wide", async () => {
+			await start("compact");
+			edit.selectClip(0, 0);
+			press("edit");
+			jest.useFakeTimers();
+			typeText("Hello there");
+
+			setTier("touch-wide");
+			await jest.advanceTimersByTimeAsync(1000);
+
+			expect(edit.getResolvedClip(0, 0)?.asset).toMatchObject({ text: "Hello there" });
+		});
 	});
 });

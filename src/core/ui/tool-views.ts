@@ -1,0 +1,154 @@
+import type { ToolItem } from "@core/areas";
+import type { Edit } from "@core/edit-session";
+import { canCarryPrompt } from "@core/shared/ai-asset-utils";
+
+import { type BaseToolbar, TOOLBAR_ICONS } from "./base-toolbar";
+import { ClipToolbar } from "./clip-toolbar";
+import { GenerateToolbar } from "./generate-toolbar";
+import { MediaToolbar } from "./media-toolbar";
+import { RichCaptionToolbar } from "./rich-caption-toolbar";
+import { RichTextToolbar } from "./rich-text-toolbar";
+import { SvgToolbar } from "./svg-toolbar";
+import { TextToImageToolbar } from "./text-to-image-toolbar";
+import { TextToSpeechToolbar } from "./text-to-speech-toolbar";
+import { TextToolbar } from "./text-toolbar";
+
+export type PropertiesTool = "prompt" | "edit" | "style" | "volume" | "fade" | "duck" | "fit" | "animate" | "source" | "position" | "timing";
+
+const toolIcon = (body: string, box = 24, stroke = box === 24 ? 2 : 1.5): string =>
+	`<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+
+export const TOOLS: Record<PropertiesTool, [label: string, icon: string]> = {
+	prompt: ["Prompt", toolIcon(`<path d="M8 2.5l1.3 3.2 3.2 1.3-3.2 1.3L8 11.5 6.7 8.3 3.5 7l3.2-1.3z"/>`, 16)],
+	edit: ["Edit text", toolIcon(TOOLBAR_ICONS.edit)],
+	style: [
+		"Style",
+		toolIcon(
+			`<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-.9-.7-1.2-.7-2.1 0-1 .8-1.4 1.7-1.4H17a4 4 0 0 0 4-4c0-5-4-9-9-9z"/><circle cx="7.5" cy="11" r=".6"/><circle cx="10" cy="7" r=".6"/><circle cx="15" cy="7.5" r=".6"/>`
+		)
+	],
+	volume: [
+		"Volume",
+		toolIcon(
+			`<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>`
+		)
+	],
+	fade: ["Fade", toolIcon(`<path d="M1.5 16.5 7.5 9h9l6 7.5"/>`, 24, 1.5)],
+	duck: ["Duck", toolIcon(`<path d="M1.5 9h6.75l2.25 6h3l2.25-6h6.75"/>`, 24, 1.5)],
+	fit: ["Fit", toolIcon(`<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/>`)],
+	animate: ["Animate", toolIcon(TOOLBAR_ICONS.effect)],
+	source: [
+		"Source",
+		toolIcon(`<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>`)
+	],
+	position: ["Position", toolIcon(`<path d="M12 2v20M2 12h20"/><path d="m9 5 3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>`)],
+	timing: ["Timing", toolIcon(`<circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/>`, 16)]
+};
+
+const IMAGE_TOOLS: PropertiesTool[] = ["fit", "animate", "position", "timing"];
+const TEXT_TOOLS: PropertiesTool[] = ["edit", "style", "animate", "position", "timing"];
+
+/** Each asset type's own tools, in order. Prompt leads where the clip can be generated. */
+export const TOOL_ROWS: Record<string, PropertiesTool[]> = {
+	video: ["volume", "fit", "animate", "position", "timing"],
+	image: IMAGE_TOOLS,
+	"image-to-video": IMAGE_TOOLS,
+	"text-to-image": IMAGE_TOOLS,
+	audio: ["volume", "fade", "duck", "timing"],
+	"text-to-speech": ["volume", "fade", "timing"],
+	text: TEXT_TOOLS,
+	"rich-text": TEXT_TOOLS,
+	"rich-caption": ["style", "animate", "source", "position", "timing"],
+	svg: ["style", "animate", "position", "timing"]
+};
+
+type Bar = new (edit: Edit) => BaseToolbar;
+
+const BARS: Record<string, Bar> = {
+	text: TextToolbar,
+	"rich-text": RichTextToolbar,
+	"rich-caption": RichCaptionToolbar,
+	svg: SvgToolbar,
+	video: MediaToolbar,
+	image: MediaToolbar,
+	audio: MediaToolbar,
+	"image-to-video": MediaToolbar,
+	"text-to-image": TextToImageToolbar,
+	"text-to-speech": TextToSpeechToolbar
+};
+
+/** The bars a tool shows for a clip type, in order */
+function barsFor(tool: PropertiesTool, type: string): Bar[] {
+	const own = BARS[type];
+	if (tool === "prompt") return own === TextToImageToolbar || own === TextToSpeechToolbar ? [GenerateToolbar, own] : [GenerateToolbar];
+	if (tool === "position") return [ClipToolbar];
+	if (tool === "timing") return own === MediaToolbar ? [ClipToolbar, MediaToolbar] : [ClipToolbar];
+	return own ? [own] : [];
+}
+
+/** One tool's controls, from the bars of the selected clip's type, each built the first time it shows */
+function toolView(edit: Edit, tool: PropertiesTool): ToolItem["view"] {
+	let parent: HTMLElement | null = null;
+	const bars = new Map<Bar, BaseToolbar>();
+	// The clip and type each bar shows: showing a rich-text bar again fills its field and rebuilds its font list
+	const shown = new Map<BaseToolbar, string>();
+	const build = (Bar: Bar): BaseToolbar => {
+		const bar = new Bar(edit);
+		bar.mount(parent!);
+		// A bar mounts first in its parent, and the tool's bars follow the order barsFor gives
+		parent!.append(bar.getContainer()!);
+		// The generate bar belongs to the prompt tool whole, and its model button is a disclosure that starts closed
+		if (bar instanceof GenerateToolbar) bar.showModels(false);
+		else bar.keepTool(tool);
+		bars.set(Bar, bar);
+		return bar;
+	};
+	return {
+		mount(container) {
+			parent = container;
+		},
+		show(trackIndex, clipIndex) {
+			const type = edit.getResolvedClip(trackIndex, clipIndex)?.asset?.type ?? "";
+			const key = `${edit.getClipId(trackIndex, clipIndex)}:${type}`;
+			const wanted = barsFor(tool, type).map(Bar => bars.get(Bar) ?? build(Bar));
+			bars.forEach(bar => {
+				if (wanted.includes(bar)) return;
+				bar.hide();
+				shown.delete(bar);
+			});
+			wanted.forEach(bar => {
+				if (shown.get(bar) === key) return;
+				bar.show(trackIndex, clipIndex);
+				shown.set(bar, key);
+			});
+		},
+		// A tool switch leaves the bars on the selected clip, so text still waiting to apply and a font search outlast it
+		hide() {
+			const selected = edit.getSelectedClipInfo();
+			const clipId = selected && edit.getClipId(selected.trackIndex, selected.clipIndex);
+			bars.forEach(bar => {
+				if (bar instanceof GenerateToolbar) bar.showModels(false);
+				if (bar.getSelectedClipId() === clipId) return;
+				bar.hide();
+				shown.delete(bar);
+			});
+		},
+		dispose() {
+			bars.forEach(bar => bar.dispose());
+			bars.clear();
+			shown.clear();
+		}
+	};
+}
+
+/** Our properties panel tools, each a view of its own. They keep to touch tiers, where the panel shows. */
+export function toolItems(edit: Edit): ToolItem[] {
+	return (Object.keys(TOOLS) as PropertiesTool[]).map(id => {
+		const [label, icon] = TOOLS[id];
+		const item: ToolItem = { id, label, icon, tiers: ["touch-wide", "compact"], view: toolView(edit, id) };
+		// Position and timing apply to every clip
+		if (id === "prompt") item.types = Object.keys(BARS).filter(type => canCarryPrompt({ type }));
+		else if (id !== "position" && id !== "timing") item.types = Object.keys(TOOL_ROWS).filter(type => TOOL_ROWS[type]?.includes(id));
+		return item;
+	});
+}

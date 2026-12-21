@@ -321,6 +321,7 @@ describe("plugins adding to our toolbars", () => {
 			const text = decoration("text", ["asset.font.lineHeight"]);
 			install(areas => areas.add("fields", text.item));
 			edit.selectClip(0, 0);
+			press("style");
 
 			expect(text.made.map(({ element }) => !!element.closest('.ss-properties [data-path="asset.font.lineHeight"]'))).toEqual([true]);
 		});
