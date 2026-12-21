@@ -5,7 +5,7 @@ import type { ButtonClickPayload } from "./ui/ui-controller";
 
 export type ButtonArea = "canvas.assets" | "timeline.actions" | "timeline.menu";
 /** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. */
-export type ViewArea = `toolbar.${string}` | "timeline";
+export type ViewArea = `toolbar.${string}` | "timeline" | "timeline.footer";
 /** `modes` holds the switch on the selected clip's toolbar. While a mode is picked, its view shows in place of our toolbar. `sections` holds buttons on that toolbar whose menus hold their views, and `canvas.settings` those on the canvas toolbar. On a touch screen modes and sections are among the properties panel's tools, the modes first. */
 export type ToolArea = "properties.tools" | "modes" | "sections" | "canvas.settings";
 export type FieldArea = "fields";
@@ -79,7 +79,7 @@ export interface PanelItem extends ViewItem {
 }
 
 /** @internal */
-export const isViewArea = (area: string): area is ViewArea => area.startsWith("toolbar.") || area === "timeline";
+export const isViewArea = (area: string): area is ViewArea => area.startsWith("toolbar.") || area === "timeline" || area === "timeline.footer";
 
 /** @internal */
 export type AreaChange =

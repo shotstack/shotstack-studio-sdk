@@ -93,6 +93,7 @@ export class Timeline {
 	private shown: ViewItem["view"] | null | undefined;
 	private viewHost: HTMLElement | null = null;
 	private stopFilling: (() => void) | null = null;
+	private footerViews: ViewItem["view"][] = [];
 	private actionBar: ActionBar | null = null;
 	private unsubscribeTier: (() => void) | null = null;
 	private toolbarObserver: ResizeObserver | null = null;
@@ -215,7 +216,7 @@ export class Timeline {
 		const height = rect.height || 300;
 		this.stateManager.setViewport({ width, height });
 
-		const stopAreas = this.edit.areas.on(area => area === "timeline" && this.fill());
+		const stopAreas = this.edit.areas.on(area => (area === "timeline" || area === "timeline.footer") && this.fill());
 		const stopTier = this.layoutTier.subscribe(() => this.fill());
 		this.stopFilling = () => {
 			stopAreas();
@@ -226,8 +227,13 @@ export class Timeline {
 		this.isLoaded = true;
 	}
 
-	/** Ours, or what a plugin put in the `timeline` area for this tier */
 	private fill(): void {
+		this.fillTimeline();
+		this.fillFooter();
+	}
+
+	/** Ours, or what a plugin put in the `timeline` area for this tier */
+	private fillTimeline(): void {
 		const [item] = this.edit.areas.items<ViewItem>("timeline", [OURS], this.layoutTier?.tier);
 		const next = item === OURS ? null : (item?.view ?? OURS.view);
 		if (next === this.shown) return;
@@ -249,6 +255,18 @@ export class Timeline {
 			this.setupEventListeners();
 			this.draw();
 		}
+	}
+
+	/** What plugins put in the `timeline.footer` area for this tier, in rows below our last track */
+	private fillFooter(): void {
+		const footer = this.shown === null ? this.trackList?.footerElement : undefined;
+		const views = footer ? this.edit.areas.items<ViewItem>("timeline.footer", [], this.layoutTier?.tier).map(({ view }) => view) : [];
+		if (footer?.childElementCount === views.length && views.every((view, at) => view === this.footerViews[at])) return;
+		this.footerViews.forEach(view => view.dispose());
+		this.footerViews = views;
+		if (!footer) return;
+		footer.replaceChildren();
+		views.forEach(view => view.mount(footer.appendChild(document.createElement("div"))));
 	}
 
 	/** Render/draw component to DOM (called each frame after update). @internal */
@@ -289,6 +307,7 @@ export class Timeline {
 		this.stopFilling = null;
 		this.shown?.dispose();
 		this.shown = undefined;
+		this.fillFooter();
 		this.viewHost?.remove();
 		this.viewHost = null;
 

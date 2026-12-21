@@ -803,6 +803,7 @@ const tidy: StudioPlugin = {
 | `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
 | `timeline` | The timeline's container | `timeline` |
+| `timeline.footer` | Rows below the timeline's last track, which scroll with the tracks. A press in one never reaches the timeline | None |
 | `properties.tools` | The properties panel's tools on a touch screen | `prompt`, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
 | `modes` | The mode switch on the selected clip's toolbar | `asset`, `clip`, and `generate` while the clip can be generated |
 | `sections` | Buttons in the selected clip's toolbar, each opening its menu | None |

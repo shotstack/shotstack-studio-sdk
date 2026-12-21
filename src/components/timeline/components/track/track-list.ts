@@ -6,6 +6,7 @@ import { TrackComponent, type TrackComponentOptions } from "./track-component";
 export class TrackListComponent {
 	public readonly element: HTMLElement;
 	public readonly contentElement: HTMLElement;
+	public readonly footerElement = document.createElement("div");
 	private readonly trackComponents: TrackComponent[] = [];
 	private readonly options: TrackComponentOptions;
 
@@ -32,6 +33,10 @@ export class TrackListComponent {
 		const content = document.createElement("div");
 		content.className = "ss-tracks-content";
 		this.element.appendChild(content);
+		this.footerElement.className = "ss-timeline-footer";
+		// A press on a plugin's row is the plugin's: it starts no marquee, seek or drag
+		this.footerElement.addEventListener("pointerdown", event => event.stopPropagation());
+		content.appendChild(this.footerElement);
 
 		// Set up scroll event
 		this.element.addEventListener("scroll", () => {
@@ -59,7 +64,7 @@ export class TrackListComponent {
 			const trackComponent = new TrackComponent(trackIndex, this.options);
 			trackComponent.setTouch(this.touchRows);
 			this.trackComponents.push(trackComponent);
-			this.contentElement.appendChild(trackComponent.element);
+			this.contentElement.insertBefore(trackComponent.element, this.footerElement);
 		}
 
 		while (this.trackComponents.length > tracks.length) {
