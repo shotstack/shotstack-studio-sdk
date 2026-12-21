@@ -179,6 +179,13 @@ export interface PluginClipDecoration {
 	dispose?(layer: HTMLElement): void;
 }
 
+export interface PluginTrackDecoration {
+	/** Runs when the track changes. The layer covers the track's row, above its clips, and lets presses through: give what you can press `pointer-events: auto`. Place by time with `left: calc(<seconds> * var(--ss-timeline-pixels-per-second) * 1px)`. */
+	render(track: { index: number; clips: ResolvedClip[] }, layer: HTMLElement): void;
+	/** Runs when the track goes, or the plugin does */
+	dispose?(layer: HTMLElement): void;
+}
+
 export interface PluginClipRow {
 	/** In pixels */
 	height: number;
@@ -247,6 +254,8 @@ export interface PluginContext {
 	unstable_registerClipRenderer(type: string, renderer: PluginClipRenderer): void;
 	/** Draws on every clip's timeline block. Decorations stack, the plugin installed last on top, and a press on one never drags its clip. */
 	unstable_registerClipDecoration(decoration: PluginClipDecoration): void;
+	/** Draws on every track's row. Decorations stack, the plugin installed last on top, and a press on one never reaches the timeline. */
+	unstable_registerTrackDecoration(decoration: PluginTrackDecoration): void;
 	/** Adds a row under each clip that shows it. The track grows to fit, and the row added first sits nearest the clip. */
 	unstable_registerClipRow(row: PluginClipRow): void;
 	/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
@@ -564,6 +573,14 @@ export class PluginHost extends Listeners {
 				whileInstalled(() =>
 					edit.clipDecorations.add({
 						render: untilThrows((clip, layer) => decoration.render(clip, layer)),
+						dispose: layer => attempt(() => decoration.dispose?.(layer))
+					})
+				);
+			},
+			unstable_registerTrackDecoration: decoration => {
+				whileInstalled(() =>
+					edit.trackDecorations.add({
+						render: untilThrows((track, layer) => decoration.render(track, layer)),
 						dispose: layer => attempt(() => decoration.dispose?.(layer))
 					})
 				);

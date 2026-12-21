@@ -1,8 +1,8 @@
-import type { PluginClipDecoration, PluginClipRow } from "@core/plugins";
+import type { PluginClipDecoration, PluginClipRow, PluginTrackDecoration } from "@core/plugins";
 
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT, TOUCH_MIN_TRACK_HEIGHT, getTrackHeight } from "../../timeline.types";
-import { ClipComponent } from "../clip/clip-component";
+import { ClipComponent, drawLayers } from "../clip/clip-component";
 
 export interface TrackComponentOptions {
 	showBadges: boolean;
@@ -10,6 +10,7 @@ export interface TrackComponentOptions {
 	getClipRenderer: (type: string) => ClipRenderer | undefined;
 	getClipDecorations: () => readonly Required<PluginClipDecoration>[];
 	getClipRows: () => readonly Required<PluginClipRow>[];
+	getTrackDecorations: () => readonly Required<PluginTrackDecoration>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
@@ -35,6 +36,7 @@ export interface TrackComponentOptions {
 export class TrackComponent {
 	public readonly element: HTMLElement;
 	private readonly clipComponents = new Map<string, ClipComponent>();
+	private readonly decorations = new Map<Required<PluginTrackDecoration>, HTMLElement>();
 	private readonly options: TrackComponentOptions;
 	private readonly resizeHandle: HTMLElement;
 	private trackIndex: number;
@@ -235,6 +237,10 @@ export class TrackComponent {
 		this.rowsHeight = Math.max(0, ...[...this.clipComponents.values()].map(clip => clip.rowsHeight));
 		this.element.style.setProperty("--ss-track-rows-height", `${this.rowsHeight}px`);
 		this.applyHeight();
+		drawLayers(this.decorations, this.options.getTrackDecorations(), this.element, "ss-track-decoration", {
+			index: track.index,
+			clips: track.clips.map(clip => clip.config)
+		});
 	}
 
 	public dispose(): void {
@@ -242,6 +248,7 @@ export class TrackComponent {
 			component.dispose();
 		}
 		this.clipComponents.clear();
+		this.decorations.forEach((layer, decoration) => decoration.dispose(layer));
 		this.element.remove();
 	}
 

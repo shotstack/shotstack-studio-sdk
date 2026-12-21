@@ -96,6 +96,7 @@ import {
 	type PluginClipRow,
 	type PluginGenerator,
 	PluginHost,
+	type PluginTrackDecoration,
 	type StudioPlugin
 } from "./plugins";
 import { Registry } from "./registry";
@@ -216,6 +217,8 @@ export class Edit {
 	public readonly clipDecorations = new Registry<Required<PluginClipDecoration>>();
 	/** @internal */
 	public readonly clipRows = new Registry<Required<PluginClipRow>>();
+	/** @internal */
+	public readonly trackDecorations = new Registry<Required<PluginTrackDecoration>>();
 	/** @internal */
 	public readonly dropTargets = new Registry<DropTarget>();
 	private heldEvents: Array<() => void> | null = null;

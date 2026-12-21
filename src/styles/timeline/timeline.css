@@ -1136,6 +1136,13 @@
 	pointer-events: none;
 }
 
+.ss-track-decoration {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+}
+
 /* An opacity keyframe: the toolbar's keyframe diamond in the clip's ink. It sits over the resize handles, so a keyframe at either end stays in reach. */
 .ss-clip-keyframe {
 	position: absolute;

@@ -1000,6 +1000,31 @@ const beats = (every: number): StudioPlugin => ({
 - The plugin installed last draws on top.
 - `render` runs each time the clip changes.
 
+### Track decorations
+
+`unstable_registerTrackDecoration` draws on every track's row, with the track's clips to hand.
+
+```typescript
+const adder: StudioPlugin = {
+  name: "acme-adder",
+  setup({ unstable_registerTrackDecoration: registerTrackDecoration }) {
+    registerTrackDecoration({
+      render(track, layer) {
+        const end = Math.max(0, ...track.clips.map(clip => clip.start + clip.length));
+        const add = document.createElement("button");
+        add.textContent = "+";
+        add.style.cssText = `position: absolute; top: 4px; pointer-events: auto; left: calc(${end} * var(--ss-timeline-pixels-per-second) * 1px + 8px)`;
+        layer.replaceChildren(add);
+      }
+    });
+  }
+});
+```
+
+- The layer covers the row, above its clips. `--ss-timeline-pixels-per-second` holds the zoom, so place things by time with `calc(<seconds> * var(--ss-timeline-pixels-per-second) * 1px)` and they keep their place at any zoom.
+- Presses pass through the layer. Anything you give `pointer-events: auto` takes its own presses, and they never reach the timeline.
+- `render` runs each time the track changes.
+
 ### Clip rows
 
 `unstable_registerClipRow` adds a row under each clip that shows it. This one marks the selected clip's opacity keyframes.

@@ -7,6 +7,34 @@ import { formatClipErrorMessage } from "../../error-messages";
 import { isTouchPointer } from "../../interaction/interaction-calculations";
 import type { ClipState, ClipRenderer } from "../../timeline.types";
 
+/** Draws each decoration on a layer of its own in `parent`, and takes down the layers of those that went */
+export function drawLayers<Subject, Decoration extends { render(subject: Subject, layer: HTMLElement): void; dispose(layer: HTMLElement): void }>(
+	layers: Map<Decoration, HTMLElement>,
+	current: readonly Decoration[],
+	parent: HTMLElement,
+	className: string,
+	subject: Subject
+): void {
+	layers.forEach((layer, decoration) => {
+		if (current.includes(decoration)) return;
+		decoration.dispose(layer);
+		layer.remove();
+		layers.delete(decoration);
+	});
+	current.forEach(decoration => {
+		let layer = layers.get(decoration);
+		if (!layer) {
+			layer = document.createElement("div");
+			layer.className = className;
+			// A press on a decoration is the plugin's, so it neither selects nor drags anything under it
+			layer.addEventListener("pointerdown", event => event.stopPropagation());
+			parent.appendChild(layer);
+			layers.set(decoration, layer);
+		}
+		decoration.render(subject, layer);
+	});
+}
+
 /** Reference to an attached luma clip */
 interface LumaRef {
 	trackIndex: number;
@@ -283,30 +311,8 @@ export class ClipComponent {
 		}
 		renderer?.render(config, this.element);
 		this.element.classList.toggle("ss-clip--own-label", renderer?.hideLabel === true);
-		this.drawDecorations(config);
+		drawLayers(this.decorations, this.options.getDecorations(), this.element, "ss-clip-decoration", config);
 		this.drawRows(config);
-	}
-
-	private drawDecorations(clip: ResolvedClip): void {
-		const current = this.options.getDecorations();
-		this.decorations.forEach((layer, decoration) => {
-			if (current.includes(decoration)) return;
-			decoration.dispose(layer);
-			layer.remove();
-			this.decorations.delete(decoration);
-		});
-		current.forEach(decoration => {
-			let layer = this.decorations.get(decoration);
-			if (!layer) {
-				layer = document.createElement("div");
-				layer.className = "ss-clip-decoration";
-				// A press on a decoration is the plugin's, so it neither selects nor drags the clip
-				layer.addEventListener("pointerdown", event => event.stopPropagation());
-				this.element.appendChild(layer);
-				this.decorations.set(decoration, layer);
-			}
-			decoration.render(clip, layer);
-		});
 	}
 
 	private drawRows(clip: ResolvedClip): void {
