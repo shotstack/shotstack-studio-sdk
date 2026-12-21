@@ -9,6 +9,7 @@ export default function pluginRegistries() {
 		clipDecorations: new Registry(),
 		clipRows: new Registry(),
 		trackDecorations: new Registry(),
-		dropTargets: new Registry()
+		dropTargets: new Registry(),
+		zoomTargets: new Registry()
 	};
 }

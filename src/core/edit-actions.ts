@@ -1,4 +1,4 @@
-import type { ClipMove, Edit } from "@core/edit-session";
+import type { ClipMove, Edit, TimelineZoom } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
@@ -155,6 +155,13 @@ export function addEditActions(edit: Edit): void {
 	add<{ id: string | null }>("canvasTool.use", {
 		can: ({ id }) => (id === null || edit.canvasTools.items().some(tool => tool.id === id) ? undefined : `No canvas tool "${id}"`),
 		run: ({ id }) => edit.editorState.set({ canvasTool: id })
+	});
+	add<TimelineZoom>("timeline.zoom", {
+		can: zoom => {
+			const timeline = edit.zoomTargets.items().at(-1);
+			return timeline ? timeline.can?.(zoom) : "No timeline is loaded";
+		},
+		run: zoom => edit.zoomTargets.items().at(-1)?.run(zoom)
 	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });

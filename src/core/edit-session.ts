@@ -70,7 +70,7 @@ import { calculateOverlap } from "@timeline/interaction/interaction-calculations
 import * as pixi from "pixi.js";
 import { z } from "zod";
 
-import { Actions } from "./actions";
+import { type Action, Actions } from "./actions";
 import { type EditKeyframes, addKeyframeActions } from "./animations/keyframe-actions";
 import { Areas } from "./areas";
 import type { DropTarget } from "./clip-drag";
@@ -124,6 +124,9 @@ export interface Transaction {
 	commit(): Promise<CommandResult>;
 	cancel(): void;
 }
+
+/** @internal */
+export type TimelineZoom = "in" | "out" | "fit" | number;
 
 export interface EditOptions {
 	html5Prerender?: "on-load" | "on-play";
@@ -221,6 +224,8 @@ export class Edit {
 	public readonly trackDecorations = new Registry<Required<PluginTrackDecoration>>();
 	/** @internal */
 	public readonly dropTargets = new Registry<DropTarget>();
+	/** @internal Each loaded timeline's zoom. `timeline.zoom` runs the one loaded last. */
+	public readonly zoomTargets = new Registry<Action<TimelineZoom>>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;

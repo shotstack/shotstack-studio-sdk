@@ -94,6 +94,7 @@ export class Timeline {
 	private viewHost: HTMLElement | null = null;
 	private stopFilling: (() => void) | null = null;
 	private footerViews: ViewItem["view"][] = [];
+	private removeZoom: (() => void) | null = null;
 	private actionBar: ActionBar | null = null;
 	private unsubscribeTier: (() => void) | null = null;
 	private toolbarObserver: ResizeObserver | null = null;
@@ -223,6 +224,21 @@ export class Timeline {
 			stopTier();
 		};
 		this.fill();
+		this.removeZoom = this.edit.zoomTargets.add({
+			can: zoom => {
+				if (this.shown !== null) return "A plugin's timeline is shown";
+				if (zoom !== "in" && zoom !== "out" && zoom !== "fit" && !Number.isFinite(zoom)) return 'The zoom is "in", "out", "fit" or pixels per second';
+				return undefined;
+			},
+			run: zoom => {
+				if (zoom === "in") return this.zoomIn();
+				if (zoom === "out") return this.zoomOut();
+				if (zoom !== "fit") return this.setZoom(zoom);
+				const viewport = this.stateManager.getViewport();
+				this.setZoom((viewport.width - (viewport.stationary ? 0 : 2 * viewport.origin)) / this.edit.totalDuration);
+				return this.scrollTo(sec(0));
+			}
+		});
 
 		this.isLoaded = true;
 	}
@@ -305,6 +321,8 @@ export class Timeline {
 	public dispose(): void {
 		this.stopFilling?.();
 		this.stopFilling = null;
+		this.removeZoom?.();
+		this.removeZoom = null;
 		this.shown?.dispose();
 		this.shown = undefined;
 		this.fillFooter();
@@ -1076,8 +1094,9 @@ export class Timeline {
 	/** @internal */
 	public setZoom(pixelsPerSecond: number): void {
 		this.stateManager.setPixelsPerSecond(pixelsPerSecond);
-		this.toolbar?.setZoom(pixelsPerSecond);
-		this.playhead?.setPixelsPerSecond(pixelsPerSecond);
+		const zoom = this.stateManager.getViewport().pixelsPerSecond;
+		this.toolbar?.setZoom(zoom);
+		this.playhead?.setPixelsPerSecond(zoom);
 		this.requestRender();
 	}
 
