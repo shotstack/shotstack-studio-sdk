@@ -606,6 +606,16 @@
 	vertical-align: middle;
 }
 
+/* A renderer that draws its own label leaves ours to screen readers */
+.ss-clip--own-label .ss-clip-content {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
 /* Clip label - dark text on light background */
 .ss-clip-label {
 	font-size: 11px;

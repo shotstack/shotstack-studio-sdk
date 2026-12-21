@@ -91,6 +91,22 @@ describe("clip renderers", () => {
 		]);
 	});
 
+	it("that draw their own label hide ours from view, and it comes back once their plugin goes", async () => {
+		await mount();
+		const hidden = () => [...document.querySelectorAll(".ss-clip")].map(clip => clip.classList.contains("ss-clip--own-label"));
+		edit.use(plugin("acme-labels", "shape", { hideLabel: true, render: () => {} }));
+		const during = hidden();
+		const labels = [...document.querySelectorAll(".ss-clip-label")].map(label => label.textContent);
+		edit.removePlugin("acme-labels");
+
+		expect([during, hidden()]).toEqual([
+			[true, true],
+			[false, false]
+		]);
+		// Screen readers still read it
+		expect(labels.every(Boolean)).toBe(true);
+	});
+
 	it("leave other types to ours", async () => {
 		await mount(made => made.use(drawing("acme-film", "video")));
 

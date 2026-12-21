@@ -968,6 +968,7 @@ const swatches: StudioPlugin = {
 
 - `render` runs each time the clip changes, a drag included, so keep it cheap.
 - The element holds our label, badges and resize handles. Draw with its background or with children of your own.
+- `hideLabel: true` hides our icon and label from view, for a renderer that draws its own. Screen readers still read ours.
 - `dispose` undoes `render`. It runs when the clip goes, and when another renderer takes the clip over. Removing the plugin hands its clips back to ours.
 
 ### Clip decorations

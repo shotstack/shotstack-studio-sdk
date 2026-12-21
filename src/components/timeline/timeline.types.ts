@@ -76,6 +76,7 @@ export interface ClipRenderer {
 	render(clip: ResolvedClip, element: HTMLElement): void;
 	/** Optional cleanup when clip is removed */
 	dispose?(element: HTMLElement): void;
+	hideLabel?: boolean;
 }
 
 export interface InteractionQuery {

@@ -168,6 +168,8 @@ export interface PluginClipRenderer {
 	render(clip: ResolvedClip, element: HTMLElement): void;
 	/** Undoes `render`: runs when the clip goes, or another renderer takes it over */
 	dispose?(element: HTMLElement): void;
+	/** Hides our icon and label from view, for a renderer that draws its own. Screen readers still read ours. */
+	hideLabel?: boolean;
 }
 
 export interface PluginClipDecoration {
@@ -553,7 +555,8 @@ export class PluginHost extends Listeners {
 					edit.clipRenderers.add({
 						type,
 						render: untilThrows((clip, element) => renderer.render(clip, element)),
-						dispose: element => attempt(() => renderer.dispose?.(element))
+						dispose: element => attempt(() => renderer.dispose?.(element)),
+						hideLabel: renderer.hideLabel === true
 					})
 				);
 			},

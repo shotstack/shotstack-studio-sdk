@@ -282,6 +282,7 @@ export class ClipComponent {
 			this.renderer = renderer;
 		}
 		renderer?.render(config, this.element);
+		this.element.classList.toggle("ss-clip--own-label", renderer?.hideLabel === true);
 		this.drawDecorations(config);
 		this.drawRows(config);
 	}
