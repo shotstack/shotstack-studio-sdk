@@ -118,9 +118,12 @@ describe("canvas strip overflow", () => {
 		const events = new EventEmitter<never>();
 		const areas = new Areas();
 		areas.change("merge-fields", "canvas.settings", { kind: "add", item: MERGE_FIELDS });
+		// The canvas publishes the orientation, and this one is a stub
+		const editorState = new EditorStateStore();
+		editorState.set({ orientation: landscape ? "landscape" : "portrait" });
 		const edit = {
 			events,
-			editorState: new EditorStateStore(),
+			editorState,
 			getInternalEvents: () => events,
 			areas,
 			size: { width: 1920, height: 1080 },

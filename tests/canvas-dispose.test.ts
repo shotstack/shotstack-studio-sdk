@@ -6,9 +6,11 @@
  * context underneath it is a stand-in, because jsdom has none.
  */
 
+import { Actions } from "@core/actions";
 import { Areas } from "@core/areas";
 import type { CanvasGesture } from "@canvas/canvas-gestures";
 import { Canvas } from "@canvas/shotstack-canvas";
+import { addEditActions } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
 import { EditorStateStore } from "@core/editor-state";
 import { InternalEvent } from "@core/events/edit-events";
@@ -762,10 +764,19 @@ describe("Canvas dispose", () => {
 		});
 
 		it("keeps the selection and the toolbar mode", async () => {
-			const edit = Object.assign(makeEdit(0), { selectClip: jest.fn(), clearSelection: jest.fn() });
+			// The last three are what the UI reads to draw its modes as the pick changes
+			const edit = Object.assign(makeEdit(0), {
+				selectClip: jest.fn(),
+				clearSelection: jest.fn(),
+				actions: new Actions(),
+				getClipId: () => null,
+				getResolvedClip: () => null,
+				hasAssetGenerator: () => false
+			});
+			addEditActions(edit);
 			const canvas = await load(true, edit);
 			const ui = UIController.minimal(edit as unknown as Edit, canvas);
-			Object.assign(ui, { toolbarMode: "clip" });
+			await edit.actions.run("toolbar.mode", { mode: "clip" });
 
 			size = { width: 600, height: 800 };
 			fire();
@@ -774,9 +785,10 @@ describe("Canvas dispose", () => {
 			expect(canvas.getZoom()).toBeCloseTo(fitZoom(600, 800));
 			expect(edit.selectClip).not.toHaveBeenCalled();
 			expect(edit.clearSelection).not.toHaveBeenCalled();
-			expect((ui as unknown as { toolbarMode: string }).toolbarMode).toBe("clip");
 			ui.dispose();
 			canvas.dispose();
+			const { picked, mode } = edit.editorState.get();
+			expect([picked.mode, mode]).toEqual(["clip", null]);
 		});
 
 		it("disconnects its observers, removes its focusout listeners and cancels a queued frame on dispose", async () => {

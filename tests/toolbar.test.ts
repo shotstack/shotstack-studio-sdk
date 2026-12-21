@@ -58,6 +58,8 @@ if (typeof structuredClone === "undefined") {
 	global.structuredClone = (value: unknown) => JSON.parse(JSON.stringify(value));
 }
 
+import { Actions } from "../src/core/actions";
+import { addEditActions } from "../src/core/edit-actions";
 import { EditorStateStore } from "../src/core/editor-state";
 import { Areas } from "../src/core/areas";
 import { AssetToolbar } from "../src/core/ui/asset-toolbar";
@@ -136,14 +138,14 @@ function createMockUIController() {
 
 function createMockEdit(overrides: Record<string, unknown> = {}) {
 	const events = createMockEventEmitter();
-	return {
+	const edit = {
 		areas: new Areas(),
 		editorState: new EditorStateStore(),
 		plugins: { has: () => true, on: () => () => {} },
 		getInternalEvents: jest.fn(() => events),
 		getPlayerClip: jest.fn((): MockPlayer | null => null),
 		getClip: jest.fn(() => null),
-		actions: { can: () => undefined },
+		actions: Object.assign(new Actions(), { can: () => undefined }),
 		getClipId: jest.fn(() => "mock-clip-id"),
 		getClipGenerationState: jest.fn(() => undefined),
 		getResolvedClip: jest.fn(() => null),
@@ -181,6 +183,8 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		size: { width: 1920, height: 1080 },
 		...overrides
 	};
+	addEditActions(edit as never);
+	return edit;
 }
 
 function createMockClip(assetType: string, overrides: Record<string, unknown> = {}): MockPlayer {

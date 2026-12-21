@@ -20,6 +20,8 @@ describe("plugin panels", () => {
 			output: { size: { width: 1280, height: 720 }, format: "mp4" }
 		});
 		await edit.load();
+		// The canvas publishes the orientation, and this one is a stub
+		edit.editorState.set({ orientation: landscape ? "landscape" : "portrait" });
 		if (tier) stubMatchMedia(media => landscape && media === "(orientation: landscape)");
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
 		ui = UIController.create(

@@ -349,19 +349,15 @@ describe("toolbar areas", () => {
 	let edit: Edit;
 	let ui: UIController;
 	let tier: LayoutTier;
-	const tierListeners = new Set<(next: LayoutTier) => void>();
 	const layout = {
 		get tier() {
 			return tier;
-		},
-		subscribe: (listener: (next: LayoutTier) => void) => {
-			tierListeners.add(listener);
-			return () => tierListeners.delete(listener);
 		}
 	};
+	// Stands in for the canvas, which publishes its tier observer's tier
 	const setTier = (next: LayoutTier): void => {
 		tier = next;
-		tierListeners.forEach(listener => listener(next));
+		edit.editorState.set({ tier: next });
 	};
 
 	beforeEach(async () => {

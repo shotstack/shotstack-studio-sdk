@@ -36,8 +36,15 @@ describe("canvas strip", () => {
 	let observer: LayoutTierObserver;
 	let ui: UIController;
 	let setStageReserve: jest.Mock;
+	let editorState: EditorStateStore;
 
-	const changed = (media: string) => mediaListeners.get(media)?.forEach(listener => listener());
+	// Stands in for the canvas, but publishes the raw orientation on purpose: the canvas holds it while a field has focus,
+	// and this skips that hold so the controller's own focus guard is what these tests reach
+	const publish = () => editorState.set({ tier: observer.tier, orientation: landscape ? "landscape" : "portrait" });
+	const changed = (media: string) => {
+		publish();
+		mediaListeners.get(media)?.forEach(listener => listener());
+	};
 	const toolbar = () => root.querySelector<HTMLElement>(".ss-canvas-toolbar")!;
 	const label = (text: string) => toolbar().querySelector<HTMLButtonElement>(`[aria-label="${text}"]`);
 	const zoomLabels = () => [...toolbar().querySelectorAll(".ss-canvas-zoom button")].map(button => button.getAttribute("aria-label"));
@@ -50,6 +57,9 @@ describe("canvas strip", () => {
 		rootWidth = options.width ?? 390;
 		viewportHeight = options.height ?? 844;
 		observer = new LayoutTierObserver(root, root);
+		editorState = new EditorStateStore();
+		publish();
+		observer.subscribe(publish);
 		setStageReserve = jest.fn();
 		const canvas = {
 			setUIController: jest.fn(),
@@ -64,7 +74,7 @@ describe("canvas strip", () => {
 		const events = new EventEmitter<never>();
 		const edit = {
 			events,
-			editorState: new EditorStateStore(),
+			editorState,
 			getInternalEvents: () => events,
 			plugins: { has: () => true, on: () => () => {} },
 			areas: new Areas(),

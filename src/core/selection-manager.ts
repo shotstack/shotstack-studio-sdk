@@ -121,7 +121,8 @@ export class SelectionManager {
 
 	private select(players: Player[]): void {
 		this.selected = players;
-		this.edit.editorState.set({ selection: players.flatMap(player => player.clipId ?? []) });
+		// A held tool ends with each select or clear, of the same clip too, and in this write so a hold made on hearing of it stands
+		this.edit.editorState.set({ selection: players.flatMap(player => player.clipId ?? []), heldTool: null });
 	}
 
 	// ─── Clipboard ────────────────────────────────────────────────────────────

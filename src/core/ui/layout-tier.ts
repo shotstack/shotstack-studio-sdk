@@ -12,12 +12,16 @@ export const isEditable = (target: EventTarget | null): boolean =>
 	target instanceof HTMLTextAreaElement ||
 	(target instanceof HTMLElement && target.isContentEditable);
 
-/** Keeps a component's `data-ss-tier` in step with its own container and the primary pointer */
+/** Keeps a component's `data-ss-tier` in step with its own container and the primary pointer, and tells subscribers of a turn too */
 export class LayoutTierObserver {
 	private current: LayoutTier;
 	private short = isShort();
 	private readonly listeners = new Set<(tier: LayoutTier) => void>();
 	private readonly coarsePointer = window.matchMedia("(pointer: coarse)");
+	// Read as the viewport resizes, which a turn always does
+	private readonly landscape = window.matchMedia("(orientation: landscape)");
+	private wide = this.landscape.matches;
+	private width: number;
 	private readonly resizeObserver: ResizeObserver;
 
 	constructor(
@@ -25,6 +29,7 @@ export class LayoutTierObserver {
 		private readonly container: HTMLElement
 	) {
 		this.current = this.measure();
+		this.width = container.getBoundingClientRect().width;
 		this.root.dataset["ssTier"] = this.current;
 		this.coarsePointer.addEventListener("change", this.update);
 		// A rotation can change the viewport's height without resizing the container
@@ -36,6 +41,10 @@ export class LayoutTierObserver {
 
 	public get tier(): LayoutTier {
 		return this.current;
+	}
+
+	public get orientation(): "portrait" | "landscape" {
+		return this.wide ? "landscape" : "portrait";
 	}
 
 	public subscribe(listener: (tier: LayoutTier) => void): () => void {
@@ -57,11 +66,17 @@ export class LayoutTierObserver {
 	private readonly leaveField = (e: FocusEvent): void => this.refresh(e.relatedTarget ?? document.activeElement);
 
 	private refresh(focused: EventTarget | null): void {
-		// A browser's keyboard shrinks only the visual viewport, but some WebViews shrink the layout one, so typing holds the verdict
-		if (!isEditable(focused)) this.short = isShort();
+		const typing = isEditable(focused);
+		const { width } = this.container.getBoundingClientRect();
+		// A browser's keyboard shrinks only the visual viewport, but some WebViews shrink the layout one, so typing holds the short verdict.
+		// That keyboard can also turn a portrait phone landscape, so typing holds the orientation too, until a turn or a fold changes the width.
+		if (!typing) this.short = isShort();
+		const wide = typing && width === this.width ? this.wide : this.landscape.matches;
+		this.width = width;
 		const tier = this.measure();
-		if (tier === this.current) return;
+		if (tier === this.current && wide === this.wide) return;
 		this.current = tier;
+		this.wide = wide;
 		this.root.dataset["ssTier"] = tier;
 		this.listeners.forEach(listener => listener(tier));
 	}

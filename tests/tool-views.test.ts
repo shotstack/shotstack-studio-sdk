@@ -139,6 +139,8 @@ describe("tool views", () => {
 			deleteClip: jest.fn()
 		};
 		addEditActions(edit as never);
+		// Stands in for the canvas, which publishes its tier observer's orientation: portrait here, as only the pointer query matches
+		edit.editorState.set({ orientation: observer.orientation });
 		ui = UIController.create(edit as never, standInCanvas({ getLayoutTier: () => observer }), { selectionHandles: false });
 	}
 

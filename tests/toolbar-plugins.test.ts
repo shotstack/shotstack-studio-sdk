@@ -20,6 +20,8 @@ describe("plugins adding to our toolbars", () => {
 			output: { size: { width: 1280, height: 720 }, format: "mp4" }
 		});
 		await edit.load();
+		// The canvas publishes the orientation, and this one is a stub on a screen that matches no media query
+		edit.editorState.set({ orientation: "portrait" });
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
 		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => (tier ? { tier, subscribe: () => () => {} } : undefined) }), {
 			selectionHandles: false

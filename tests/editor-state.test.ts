@@ -1,12 +1,20 @@
 /**
  * @jest-environment jsdom
  */
+import { Canvas } from "@canvas/shotstack-canvas";
 import type { EditorState } from "@core/editor-state";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
+import { sec } from "@core/timing/types";
+import { LayoutTierObserver } from "@core/ui/layout-tier";
 import { SelectionHandles } from "@core/ui/selection-handles";
+import { UIController } from "@core/ui/ui-controller";
 import * as pixi from "pixi.js";
+
+import installFakeWebGL from "./helpers/fake-webgl";
+import stubMatchMedia from "./helpers/match-media";
+import standInCanvas from "./helpers/stand-in-canvas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
@@ -131,6 +139,161 @@ describe("editor state", () => {
 			await run("selection.set", { clipIds: [] });
 
 			expect([edit.getSelectedClipInfo(), cleared.mock.calls.length]).toEqual([null, 1]);
+		});
+	});
+
+	describe("with our UI", () => {
+		let run: PluginContext["unstable_actions"]["run"];
+		let ui: UIController;
+
+		beforeEach(() => {
+			edit.use({
+				name: "acme-pick",
+				setup: ({ unstable_actions: actions }) => {
+					({ run } = actions);
+				}
+			});
+			ui = UIController.create(edit, standInCanvas(), { selectionHandles: false });
+			ui.mount(document.body);
+		});
+
+		afterEach(() => ui.dispose());
+
+		it("toolbar.mode switches the desktop bar", async () => {
+			const { state } = watch();
+			edit.selectClip(0, 0);
+			const opened = state.get().mode;
+
+			await run("toolbar.mode", { mode: "clip" });
+			const switched = [state.get().mode, document.querySelector(".ss-clip-toolbar")?.classList.contains("visible")];
+			edit.clearSelection();
+
+			expect([opened, switched, state.get().mode, state.get().picked.mode]).toEqual(["asset", ["clip", true], null, "clip"]);
+		});
+
+		it("properties.tool picks the panel tool", async () => {
+			const { state } = watch();
+			edit.selectClip(0, 0);
+			const opened = state.get().tool;
+
+			await run("properties.tool", { tool: "timing" });
+			const picked = state.get().tool;
+			edit.selectClip(1, 0);
+
+			expect([opened, picked, state.get().tool, state.get().picked.tool]).toEqual(["fit", "timing", "timing", "timing"]);
+		});
+
+		it.each([
+			["toolbar.mode", 'The mode is "asset", "clip", "generate" or a plugin mode\'s id', [undefined, {}, { mode: 7 }]],
+			["properties.tool", "The tool is its id, or null for the clip's default", [undefined, {}, { tool: 7 }, { selection: true }]]
+		])("%s refuses what names none, and the picks stay as they are", async (action, reason, payloads) => {
+			const { state, heard } = watch();
+			const { picked, heldTool } = state.get();
+			const refused = payloads.map(payload => edit.actions.can(action, payload));
+			const ran = await Promise.all(payloads.map(payload => run(action, payload)));
+
+			expect([refused, ran]).toEqual([payloads.map(() => reason), payloads.map(() => false)]);
+			expect([heard, state.get().picked, state.get().heldTool]).toEqual([[], picked, heldTool]);
+		});
+
+		it("a selection tool lasts until a clip is selected, the same one too, or the selection clears", async () => {
+			const { state } = watch();
+			const hold = async () => {
+				await run("properties.tool", { tool: "timing", selection: true });
+				return [state.get().tool, state.get().heldTool, state.get().picked.tool];
+			};
+			edit.selectClip(0, 0);
+
+			const held = await hold();
+			edit.selectClip(0, 0);
+			const reselected = [state.get().tool, state.get().heldTool];
+			await hold();
+			edit.clearSelection();
+
+			expect([held, reselected, state.get().heldTool]).toEqual([["timing", "timing", null], ["fit", null], null]);
+		});
+	});
+
+	describe("with our UI on a phone", () => {
+		let observer: LayoutTierObserver;
+		let ui: UIController;
+
+		beforeEach(() => {
+			stubMatchMedia(media => media === "(pointer: coarse)");
+			document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
+			const root = document.querySelector<HTMLDivElement>("[data-shotstack-studio]")!;
+			root.getBoundingClientRect = () => ({ width: 390, height: 700 }) as DOMRect;
+			observer = new LayoutTierObserver(root, root);
+			// Stands in for the canvas, which publishes its tier observer's tier and orientation
+			edit.editorState.set({ tier: observer.tier, orientation: observer.orientation });
+			ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => observer }), { selectionHandles: false });
+		});
+
+		afterEach(() => {
+			ui.dispose();
+			observer.dispose();
+			document.body.innerHTML = "";
+		});
+
+		it("shows the picked tool again once a double-tapped clip moves", async () => {
+			const shown = () => document.querySelector<HTMLElement>(".ss-properties-tool[aria-current]")?.dataset["tool"];
+			edit.selectClip(0, 0);
+			await edit.actions.run("properties.tool", { tool: "timing" });
+			edit.actions.gesture("doubleTap", { clipId });
+			const held = shown();
+
+			await edit.moveClipById(clipId, 0, sec(1));
+
+			expect([held, shown()]).toEqual(["fit", "timing"]);
+		});
+	});
+
+	describe("with a canvas", () => {
+		let landscape: boolean;
+
+		beforeAll(() => installFakeWebGL());
+
+		beforeEach(() => {
+			landscape = false;
+			stubMatchMedia(media => media === "(orientation: landscape)" && landscape);
+			document.body.innerHTML = `<div data-shotstack-studio></div>`;
+		});
+
+		it("orientation follows the screen", async () => {
+			const { state } = watch();
+			const canvas = new Canvas(edit);
+			await canvas.load();
+			canvas.application.stop();
+			const turn = (to: boolean): EditorState["orientation"] => {
+				landscape = to;
+				window.dispatchEvent(new Event("resize"));
+				return state.get().orientation;
+			};
+
+			const loaded = state.get().orientation;
+			const turned = [turn(true), turn(false)];
+			canvas.dispose();
+
+			expect([loaded, ...turned, state.get().orientation]).toEqual(["portrait", "landscape", "portrait", "landscape"]);
+		});
+
+		// Some WebViews shrink the layout viewport for the keyboard, which leaves the width alone and can turn a portrait phone landscape
+		it("holds the orientation while a field has focus, and follows once it loses it", async () => {
+			const { state } = watch();
+			const canvas = new Canvas(edit);
+			await canvas.load();
+			canvas.application.stop();
+			const field = document.body.appendChild(document.createElement("input"));
+			field.focus();
+
+			landscape = true;
+			window.dispatchEvent(new Event("resize"));
+			const typing = state.get().orientation;
+			field.blur();
+			const left = state.get().orientation;
+			canvas.dispose();
+
+			expect([typing, left]).toEqual(["portrait", "landscape"]);
 		});
 	});
 });

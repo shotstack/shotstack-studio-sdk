@@ -132,9 +132,16 @@ describe("properties sheet", () => {
 	const generateBar = () => shownBar(".ss-generate-toolbar")!;
 	const inGenerateBar = <T extends HTMLElement = HTMLElement>(selector: string) => generateBar().querySelector<T>(selector)!;
 	const xField = () => inView<HTMLInputElement>(".ss-value-field__input")!;
-	const changed = (media: string) => mediaListeners.get(media)?.forEach(listener => listener());
+	// Stands in for the canvas, which publishes its tier observer's tier and orientation. A turn resizes the viewport, which the observer hears.
+	const publish = () => editorState.set({ tier: observer.tier, orientation: observer.orientation });
+	const changed = (media: string) => {
+		if (media === ORIENTATION) window.dispatchEvent(new Event("resize"));
+		mediaListeners.get(media)?.forEach(listener => listener());
+	};
+	// The edit writes the selection, ending any held tool, before it tells anyone
 	const select = (clipIndex: number) => {
 		selected = clipIndex;
+		editorState.set({ selection: [`clip-${clipIndex}`], heldTool: null });
 		events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
 	};
 	const doubleTap = () => events.emit(InternalEvent.CanvasClipDoubleClicked, { player: null as never });
@@ -237,6 +244,8 @@ describe("properties sheet", () => {
 			asset: { type: assetType, src: "https://cdn.example/a.png", duck, ...(TEXT.includes(assetType) ? texts[id] : {}), ...clips[id]?.asset }
 		});
 		editorState = new EditorStateStore();
+		publish();
+		observer.subscribe(publish);
 		const installed = new Set<string>();
 		const edit = {
 			actions: new Actions(),

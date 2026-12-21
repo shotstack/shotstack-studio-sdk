@@ -178,9 +178,12 @@ export class Canvas {
 
 		// Before the first fit, which reads the tier
 		this.layoutTier?.dispose();
-		this.layoutTier = new LayoutTierObserver(root, root);
-		this.edit.editorState.set({ tier: this.layoutTier.tier });
-		this.layoutTier.subscribe(tier => this.edit.editorState.set({ tier }));
+		const layout = new LayoutTierObserver(root, root);
+		this.layoutTier = layout;
+		// In one write, so whoever lays out on either change reads both
+		const publish = (): void => this.edit.editorState.set({ tier: layout.tier, orientation: layout.orientation });
+		publish();
+		layout.subscribe(publish);
 		this.setupTouchHandling(root);
 		this.watchRoot(root);
 		// A claim made while the renderer started counts here, and a later one restages
@@ -973,7 +976,7 @@ export class Canvas {
 		this.tools = null;
 		this.layoutTier?.dispose();
 		this.layoutTier = undefined;
-		this.edit.editorState.set({ tier: null });
+		this.edit.editorState.set({ tier: null, orientation: "landscape" });
 		this.rootObserver?.disconnect();
 		document.removeEventListener("focusout", this.queueRefit);
 		cancelAnimationFrame(this.refitFrame);

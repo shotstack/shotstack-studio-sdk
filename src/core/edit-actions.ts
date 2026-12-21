@@ -156,6 +156,16 @@ export function addEditActions(edit: Edit): void {
 		can: ({ id }) => (id === null || edit.canvasTools.items().some(tool => tool.id === id) ? undefined : `No canvas tool "${id}"`),
 		run: ({ id }) => edit.editorState.set({ canvasTool: id })
 	});
+	add<{ mode: string }>("toolbar.mode", {
+		can: pick => (typeof pick?.mode === "string" ? undefined : 'The mode is "asset", "clip", "generate" or a plugin mode\'s id'),
+		run: ({ mode }) => edit.editorState.set({ picked: { ...edit.editorState.get().picked, mode } })
+	});
+	// A pick from the row ends any hold, so the tool picked shows
+	add<{ tool: string | null; selection?: boolean }>("properties.tool", {
+		can: pick => (pick?.tool === null || typeof pick?.tool === "string" ? undefined : "The tool is its id, or null for the clip's default"),
+		run: ({ tool, selection }) =>
+			edit.editorState.set(selection ? { heldTool: tool } : { picked: { ...edit.editorState.get().picked, tool }, heldTool: null })
+	});
 	add<TimelineZoom>("timeline.zoom", {
 		can: zoom => {
 			const timeline = edit.zoomTargets.items().at(-1);

@@ -11,14 +11,29 @@ export interface EditorState {
 	readonly canvasZoom: number;
 	/** Pixels per second. */
 	readonly timelineZoom: number;
-	/** The properties panel's tool: ours by name, a plugin's as `name:id`. */
+	/**
+	 * The selected clip's tool in the properties panel, on every tier, whether or not the panel shows: `heldTool`, or else `picked.tool`, while
+	 * the clip's row has it, otherwise the row's default. Ours by name, a plugin's as `name:id`. Null with no clip selected, and under
+	 * `UIController.minimal`, which has no properties panel.
+	 */
 	readonly tool: string | null;
+	/**
+	 * The selected clip's mode, on every tier, whether or not the desktop bar shows: `picked.mode` while the clip offers it, otherwise its first.
+	 * `asset`, `clip`, `generate` or a plugin mode's id. Null with no clip selected, and without our UI.
+	 */
+	readonly mode: string | null;
+	/** The mode and tool the user picked last. They outlast a clip that can't show them, so the next clip that can opens on them. */
+	readonly picked: { readonly mode: string; readonly tool: string | null };
+	/** A tool picked for the selection alone, shown over `picked.tool`. Selecting a clip, the same one included, or clearing the selection ends it. */
+	readonly heldTool: string | null;
 	/** The plugin canvas tool in use, as `name:id`. Null is the select tool. */
 	readonly canvasTool: string | null;
 	/** `properties` while the properties panel is open, or the open plugin panel's id, as `name:id`. */
 	readonly panel: string | null;
 	/** The canvas's layout tier, null without a canvas. */
 	readonly tier: LayoutTier | null;
+	/** The screen's, landscape without a canvas. While a field has focus it changes only with the width, so a keyboard doesn't turn it. */
+	readonly orientation: "portrait" | "landscape";
 }
 
 /** @internal */
@@ -29,9 +44,13 @@ export class EditorStateStore {
 		canvasZoom: 1,
 		timelineZoom: 50,
 		tool: null,
+		mode: null,
+		picked: Object.freeze({ mode: "asset", tool: null }),
+		heldTool: null,
 		canvasTool: null,
 		panel: null,
-		tier: null
+		tier: null,
+		orientation: "landscape"
 	});
 	private readonly listeners = new Set<(state: EditorState) => void>();
 
@@ -42,7 +61,7 @@ export class EditorStateStore {
 	set(patch: Partial<EditorState>): void {
 		const next = { ...this.state, ...patch };
 		if (same(this.state, next)) return;
-		this.state = Object.freeze({ ...next, selection: Object.freeze([...next.selection]) });
+		this.state = Object.freeze({ ...next, selection: Object.freeze([...next.selection]), picked: Object.freeze({ ...next.picked }) });
 		this.listeners.forEach(listener => listener(this.state));
 	}
 

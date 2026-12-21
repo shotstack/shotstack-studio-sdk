@@ -715,6 +715,8 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.open` | `{ clipId }` | double tap |
 | `panel.open`, `panel.close` | `{ id }` to open | |
 | `canvasTool.use` | `{ id }`, null for the select tool | |
+| `toolbar.mode` | `{ mode }`: `"asset"`, `"clip"`, `"generate"` or a plugin mode's id | |
+| `properties.tool` | `{ tool, selection? }`: ours by name, a plugin's as `name:id` | |
 | `clip.add` | `{ clip, trackIndex?, start? }`, start in seconds | |
 | `clip.place` | `{ clipId, start, trackIndex? }`, start in seconds | |
 | `clip.split` | `{ clipId, time? }`, the playhead by default | |
@@ -733,9 +735,11 @@ Our fields with a property path ask `clip.set` with no `value`, so a wrapper tha
 
 The timeline's action bar and clip menu send these actions for each of their buttons, Undo, Redo and Play included, so a plugin that wraps one dims the button with its reason.
 
+`toolbar.mode` and `properties.tool` set the user's picks in the editor state, and our UI shows them. A pick the selected clip can't show waits for a clip that can. With `selection: true`, `properties.tool` holds the tool until a clip is selected, the same one included, or the selection clears. Our mode tabs, the backtick and the properties panel's tools send them, as do a double tap and selecting a clip still to generate, so a wrapper can steer or refuse each.
+
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the properties panel's tool, the canvas tool in use, which panel is open, and the canvas's layout tier. None of it enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the user's picks of mode and tool and the selected clip's mode and tool, the canvas tool in use, which panel is open, and the canvas's layout tier and orientation. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
@@ -749,6 +753,9 @@ const follow: StudioPlugin = {
 - `get()` returns the state as it stands. It is frozen, so it can be kept.
 - `on` hears each change until the plugin is removed.
 - `selection` holds clip ids, the clip selected last at the end. The `selection.set` action selects several: the canvas and timeline show each, and the toolbars show the last.
+- `picked` holds the user's picks, `{ mode, tool }`, which `toolbar.mode` and `properties.tool` set. They outlast a clip that can't show them. `heldTool` is a tool picked with `selection: true`, dropped when a clip is selected, the same one included, or the selection clears.
+- `mode` and `tool` are the selected clip's mode and properties tool, on every tier, whether or not a bar or panel shows them: each pick while the clip has it, otherwise its first mode and its default tool, with `heldTool` shown over the picked tool. Both are null with no clip selected or without our UI, and `tool` stays null under `UIController.minimal`, which has no properties panel.
+- `orientation` is the screen's, `"portrait"` or `"landscape"`, from the canvas, and `"landscape"` without one. While a field has focus it changes only with the width, so a keyboard that shrinks the viewport doesn't turn it. A host that draws its own panels can place them by it and `tier`.
 
 ### Keyframes
 

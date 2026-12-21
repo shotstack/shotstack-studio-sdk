@@ -16,19 +16,16 @@ describe("kit layouts", () => {
 	let landscape: boolean;
 	let insets: Array<[boolean, string | undefined]>;
 	let bounds: { left: number; right: number; top: number; bottom: number };
-	const tierListeners = new Set<(next: LayoutTier) => void>();
 	const layoutTier = {
 		get tier() {
 			return tier;
-		},
-		subscribe: (listener: (next: LayoutTier) => void) => {
-			tierListeners.add(listener);
-			return () => tierListeners.delete(listener);
 		}
 	};
+	// Stands in for the canvas, which publishes its tier observer's tier and orientation
+	const publish = (): void => edit.editorState.set({ tier, orientation: landscape ? "landscape" : "portrait" });
 	const setTier = (next: LayoutTier): void => {
 		tier = next;
-		tierListeners.forEach(listener => listener(next));
+		publish();
 	};
 
 	async function start(first: LayoutTier): Promise<void> {
@@ -42,6 +39,7 @@ describe("kit layouts", () => {
 			output: { size: { width: 1280, height: 720 }, format: "mp4" }
 		});
 		await edit.load();
+		publish();
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
 		ui = UIController.create(
 			edit,
