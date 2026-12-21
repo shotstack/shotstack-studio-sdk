@@ -587,6 +587,11 @@ Clips are coloured by asset type. A track holding one type takes that type's bac
 | `--ss-radius-scale` | `1` | A multiplier on every corner's radius. `0` squares them |
 | `--ss-font` | None | The typeface of the editor's text, in place of each part's system font stack |
 | `--ss-font-mono` | None | The typeface of times, merge field names and shortcuts |
+| `--ss-timeline-track` | None | The band behind each track's clips, in place of a tint of their colour |
+| `--ss-timeline-track-radius` | None | The band's rounding |
+| `--ss-timeline-track-gap` | None | Space between the bands. The tracks keep their height |
+| `--ss-timeline-playhead` | None | The playhead, in place of `--ss-accent` |
+| `--ss-clip-selected` | None | The ring around the selected clip on the timeline, in place of the clip's border colour |
 | `--ss-selection` | `#0d99ff` | The outline and handles of the selected clip on the canvas |
 | `--ss-selection-active` | `#40e0ff` | The outline and handles while the pointer is over the clip or dragging it |
 | `--ss-selection-width` | `1px` | The outline's width |

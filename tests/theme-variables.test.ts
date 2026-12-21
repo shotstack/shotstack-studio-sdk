@@ -44,3 +44,34 @@ describe("theme variables", () => {
 		expect(theme.filter(name => !readme.includes(`| \`${name}\``))).toEqual([]);
 	});
 });
+
+describe("the timeline's rows and playhead", () => {
+	const timeline = styles("timeline/timeline.css");
+	const blocks = (selector: RegExp) => [...timeline.matchAll(new RegExp(`${selector.source}[^{]*\\{([^}]*)\\}`, "g"))].map(([, body]) => body);
+
+	it("draws each row's band from the theme", () => {
+		const [band] = blocks(/\.ss-track::before/);
+
+		expect(band).toMatch(/background:\s*var\(--ss-timeline-track,/);
+		expect(band).toMatch(/border-radius:\s*var\(--ss-timeline-track-radius,/);
+		expect(band).toMatch(/inset:\s*calc\(var\(--ss-timeline-track-gap,/);
+	});
+
+	it("tints the band, never the row, by asset type", () => {
+		expect(blocks(/\.ss-track\[data-asset-type="[a-z0-9-]+"\]/).filter(body => body.includes("background"))).toEqual([]);
+	});
+
+	it("colours the playhead from its own variable", () => {
+		const playhead = blocks(/\.ss-playhead[a-z-]*/);
+
+		expect(playhead.some(body => body.includes("var(--ss-timeline-playhead,"))).toBe(true);
+		expect(playhead.filter(body => /(?<!--ss-timeline-playhead, )var\(--ss-accent\)/.test(body))).toEqual([]);
+	});
+
+	it("rings the selected clip from its own variable, and from the clip's border where that is unset", () => {
+		const rings = blocks(/\.ss-clip\.(?:selected|resizing|ss-clip--lifted)/).filter(body => body.includes("outline:"));
+
+		expect(rings.map(body => /outline: 2px solid ([^;]+);/.exec(body)?.[1])).toEqual(Array(3).fill("var(--clip-ring)"));
+		expect(blocks(/\n\.ss-clip(?= \{)/)[0]).toMatch(/--clip-ring:\s*var\(--ss-clip-selected, var\(--clip-border, var\(--ss-accent\)\)\);/);
+	});
+});

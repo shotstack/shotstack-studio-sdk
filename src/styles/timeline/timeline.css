@@ -304,6 +304,17 @@
 	background: var(--ss-timeline-bg);
 }
 
+/* The row's band: a theme's gap insets it, so rows keep their height and hit areas */
+.ss-track::before {
+	content: "";
+	position: absolute;
+	inset: calc(var(--ss-timeline-track-gap, 0px) / 2) 0;
+	border-radius: var(--ss-timeline-track-radius, 0px);
+	background: var(--ss-timeline-track, var(--track-tint, transparent));
+	transition: background 0.15s ease;
+	pointer-events: none;
+}
+
 .ss-track.ss-track--resizing {
 	transition: none;
 }
@@ -325,50 +336,50 @@
 
 /* Track backgrounds by asset type - subtle tints on white */
 .ss-track[data-asset-type="video"] {
-	background: color-mix(in srgb, var(--ss-clip-video-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-video-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="image"] {
-	background: color-mix(in srgb, var(--ss-clip-image-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-image-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="audio"] {
-	background: color-mix(in srgb, var(--ss-clip-audio-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-audio-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="text"],
 .ss-track[data-asset-type="rich-text"] {
-	background: color-mix(in srgb, var(--ss-clip-text-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-text-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="shape"] {
-	background: color-mix(in srgb, var(--ss-clip-shape-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-shape-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="caption"],
 .ss-track[data-asset-type="rich-caption"] {
-	background: color-mix(in srgb, var(--ss-clip-caption-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-caption-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="svg"] {
-	background: color-mix(in srgb, var(--ss-clip-svg-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-svg-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="html"],
 .ss-track[data-asset-type="html5"] {
-	background: color-mix(in srgb, var(--ss-clip-html-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-html-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="luma"] {
-	background: color-mix(in srgb, var(--ss-clip-luma-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-luma-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="text-to-image"] {
-	background: color-mix(in srgb, var(--ss-clip-text-to-image-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-text-to-image-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="image-to-video"] {
-	background: color-mix(in srgb, var(--ss-clip-image-to-video-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-image-to-video-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="text-to-speech"] {
-	background: color-mix(in srgb, var(--ss-clip-text-to-speech-bg) 30%, transparent);
+	--track-tint: color-mix(in srgb, var(--ss-clip-text-to-speech-bg) 30%, transparent);
 }
 .ss-track[data-asset-type="empty"] {
-	background: var(--ss-timeline-empty-track);
+	--track-tint: var(--ss-timeline-empty-track);
 }
 
-.ss-track.drop-target {
-	background: color-mix(in srgb, var(--ss-accent) 15%, transparent);
+.ss-track.drop-target::before {
+	background: color-mix(in srgb, var(--ss-accent) 15%, var(--ss-timeline-track, transparent));
 }
 
 /* Clip - height adjusts to track via top/bottom */
@@ -385,6 +396,7 @@
 	padding-bottom: var(--ss-clip-rows-height, 0px);
 	background-origin: content-box;
 	border-left: 3px solid var(--clip-border, var(--ss-clip-border));
+	--clip-ring: var(--ss-clip-selected, var(--clip-border, var(--ss-accent)));
 	border-radius: calc(4px * var(--ss-radius-scale));
 	cursor: grab;
 	overflow: hidden;
@@ -414,14 +426,14 @@
 
 .ss-clip.selected {
 	/* Solid selection ring - professional, non-distracting */
-	outline: 2px solid var(--clip-border, var(--ss-accent));
+	outline: 2px solid var(--clip-ring);
 	outline-offset: 0px;
 
 	/* Subtle lift with soft glow */
 	box-shadow:
 		0 0 0 1px color-mix(in srgb, var(--ss-clip-highlight) 30%, transparent) inset,
 		0 2px 8px color-mix(in srgb, var(--ss-shadow) 20%, transparent),
-		0 0 0 3px color-mix(in srgb, var(--clip-border, var(--ss-accent)) 25%, transparent);
+		0 0 0 3px color-mix(in srgb, var(--clip-ring) 25%, transparent);
 }
 
 .ss-clip.focused {
@@ -818,12 +830,12 @@
 
 	/* The ring the tabs sit flush against */
 	.ss-clip.resizing {
-		outline: 2px solid var(--clip-border, var(--ss-accent));
+		outline: 2px solid var(--clip-ring);
 		outline-offset: 0px;
 		box-shadow:
 			0 0 0 1px color-mix(in srgb, var(--ss-clip-highlight) 30%, transparent) inset,
 			0 2px 8px color-mix(in srgb, var(--ss-shadow) 20%, transparent),
-			0 0 0 3px color-mix(in srgb, var(--clip-border, var(--ss-accent)) 25%, transparent);
+			0 0 0 3px color-mix(in srgb, var(--clip-ring) 25%, transparent);
 	}
 
 	.ss-clip.selected .ss-clip-content,
@@ -887,7 +899,7 @@
 	/* Same specificity as .selected and .dragging, so it must stay after them to win */
 	.ss-clip.ss-clip--lifted {
 		transform: scale(1.04);
-		outline: 2px solid var(--clip-border, var(--ss-accent));
+		outline: 2px solid var(--clip-ring);
 		box-shadow:
 			0 10px 24px color-mix(in srgb, var(--ss-shadow) 28%, transparent),
 			0 2px 6px color-mix(in srgb, var(--ss-shadow) 20%, transparent);
@@ -918,7 +930,7 @@
 	bottom: 0;
 	left: 0;
 	width: 2px;
-	background: var(--ss-accent);
+	background: var(--ss-timeline-playhead, var(--ss-accent));
 }
 
 .ss-playhead-handle {
@@ -928,7 +940,7 @@
 	transform: translateX(-50%);
 	width: 12px;
 	height: 12px;
-	background: var(--ss-accent);
+	background: var(--ss-timeline-playhead, var(--ss-accent));
 	border-radius: calc(2px * var(--ss-radius-scale)) calc(2px * var(--ss-radius-scale)) 50% 50%;
 	cursor: grab;
 	pointer-events: auto;
@@ -950,7 +962,7 @@
 	top: 0;
 	bottom: 0;
 	width: 1px;
-	background: color-mix(in srgb, var(--ss-accent) 40%, transparent);
+	background: color-mix(in srgb, var(--ss-timeline-playhead, var(--ss-accent)) 40%, transparent);
 	pointer-events: none;
 	z-index: 3;
 	opacity: 0;
