@@ -110,5 +110,11 @@
 	--ss-shadow: #000000;
 	--ss-knob: #ffffff;
 
+	--ss-selection: #0d99ff;
+	--ss-selection-active: #40e0ff;
+	--ss-selection-width: 1px;
+	--ss-selection-handle-size: 8px;
+	--ss-selection-handle-radius: 1px;
+
 	--ss-radius-scale: 1;
 }

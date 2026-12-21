@@ -52,9 +52,9 @@ type ClipChange = { offset?: Vector; width?: number; height?: number; transform?
  *
  * This class decouples interaction logic from Player, allowing Canvas to work as a pure renderer.
  */
-// Edge handle dimensions - refined for Canva-like elegance
-const EDGE_HANDLE_LENGTH = 20;
-const EDGE_HANDLE_THICKNESS = 4;
+// Side pills, in corner handle sizes
+const EDGE_HANDLE_LENGTH = 2.5;
+const EDGE_HANDLE_THICKNESS = 0.5;
 
 // Dimension label style
 const DIMENSION_FONT_SIZE = 11;
@@ -65,6 +65,59 @@ const DIMENSION_GAP = 8; // px below the clip outline
 // Focus glow style — matches timeline .ss-clip.focused orange
 const FOCUS_COLOR = 0xffab00;
 const FOCUS_OUTLINE_WIDTH = 2;
+
+type SelectionLook = {
+	colour: pixi.ColorSource;
+	active: pixi.ColorSource;
+	width: number;
+	fill: pixi.ColorSource | null;
+	border: pixi.ColorSource | null;
+	size: number;
+	radius: number;
+};
+
+const DEFAULT_LOOK: SelectionLook = {
+	colour: SELECTION_CONSTANTS.DEFAULT_COLOR,
+	active: SELECTION_CONSTANTS.ACTIVE_COLOR,
+	width: SELECTION_CONSTANTS.OUTLINE_WIDTH,
+	fill: null,
+	border: null,
+	size: SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS * 2,
+	radius: 1
+};
+
+/** The theme's `--ss-selection*` variables where the canvas sits in the page, each falling back to ours */
+function readLook(canvas: unknown): SelectionLook {
+	// Only a canvas in the document has the page's styles; anything else keeps ours
+	const style = (canvas as Partial<Element> | undefined)?.isConnected ? getComputedStyle(canvas as Element) : null;
+	const read = (suffix: string): string => style?.getPropertyValue(`--ss-selection${suffix}`).trim() ?? "";
+	const colour = <T>(suffix: string, fallback: T): pixi.Color | T => {
+		const value = read(suffix);
+		try {
+			return value ? new pixi.Color(value) : fallback;
+		} catch {
+			return fallback;
+		}
+	};
+	const length = (suffix: string, fallback: number): number => {
+		const px = /^(\d*\.?\d+)(px)?$/.exec(read(suffix));
+		return px ? Number(px[1]) : fallback;
+	};
+	return {
+		colour: colour("", DEFAULT_LOOK.colour),
+		active: colour("-active", DEFAULT_LOOK.active),
+		width: length("-width", DEFAULT_LOOK.width),
+		fill: colour("-handle", null),
+		border: colour("-handle-border", null),
+		size: length("-handle-size", DEFAULT_LOOK.size),
+		radius: length("-handle-radius", DEFAULT_LOOK.radius)
+	};
+}
+
+/** Which of the handles a press landed on, by Pixi's test against what's drawn */
+function pressed<K>(handles: Map<K, pixi.Graphics>, target: unknown): K | undefined {
+	return [...handles].find(([, handle]) => handle === target)?.[0];
+}
 
 /** In the order of `CORNER_NAMES` */
 const cornersOf = ({ width, height }: Size): Vector[] => [
@@ -94,6 +147,8 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	private handles: Map<CornerName, pixi.Graphics>;
 	private edgeHandles: Map<EdgeDirection, pixi.Graphics>;
 	private app: pixi.Application | null = null;
+	// Read on each draw, so presses test against the handles on screen
+	private look = DEFAULT_LOOK;
 
 	// Dimension label shown during resize (lives in overlay parent, not rotated container)
 	private dimensionContainer: pixi.Container;
@@ -268,6 +323,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 			for (const layer of [this.focusContainer, this.others, this.container, this.dimensionContainer]) layer.visible = false;
 			return;
 		}
+		this.look = readLook(this.app?.canvas);
 		this.drawOthers();
 		if (!this.selectedPlayer || !this.selectedPlayer.isActive() || this.edit.isInExportMode()) {
 			this.container.visible = false;
@@ -408,7 +464,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 				outline
 					.clear()
 					.rect(0, 0, width, height)
-					.stroke({ width: SELECTION_CONSTANTS.OUTLINE_WIDTH / uiScale, color: SELECTION_CONSTANTS.DEFAULT_COLOR });
+					.stroke({ width: this.look.width / uiScale, color: this.look.colour });
 			}
 		}
 	}
@@ -418,15 +474,15 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 		const size = this.selectedPlayer.getSize();
 		const uiScale = this.getUIScale();
-		const color = this.isHovering || this.isDragging ? SELECTION_CONSTANTS.ACTIVE_COLOR : SELECTION_CONSTANTS.DEFAULT_COLOR;
+		const color = this.isHovering || this.isDragging ? this.look.active : this.look.colour;
 
 		this.outline.clear();
-		this.outline.strokeStyle = { width: SELECTION_CONSTANTS.OUTLINE_WIDTH / uiScale, color };
+		this.outline.strokeStyle = { width: this.look.width / uiScale, color };
 		this.outline.rect(0, 0, size.width, size.height);
 		this.outline.stroke();
 
 		// Expand hit area to cover rotation zones outside corners
-		const hitRect = calculateHitArea(size, uiScale);
+		const hitRect = calculateHitArea(size, uiScale, this.look.size);
 		this.outline.hitArea = new pixi.Rectangle(hitRect.x, hitRect.y, hitRect.width, hitRect.height);
 	}
 
@@ -435,18 +491,20 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 		const size = this.selectedPlayer.getSize();
 		const uiScale = this.getUIScale();
-		const color = this.isHovering || this.isDragging ? SELECTION_CONSTANTS.ACTIVE_COLOR : SELECTION_CONSTANTS.DEFAULT_COLOR;
-		const handleSize = (SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS * 2) / uiScale;
+		const { fill, border } = this.look;
+		const color = fill ?? (this.isHovering || this.isDragging ? this.look.active : this.look.colour);
+		const handleSize = this.look.size / uiScale;
 
 		const corners = cornersOf(size);
-		const cornerRadius = 1 / uiScale; // Subtle softening
+		const cornerRadius = this.look.radius / uiScale;
 
 		for (const [corner, handle] of this.handles) {
 			const pos = corners[CORNER_NAMES.indexOf(corner)];
-			handle.clear();
-			handle.fillStyle = { color };
-			handle.roundRect(pos.x - handleSize / 2, pos.y - handleSize / 2, handleSize, handleSize, cornerRadius);
-			handle.fill();
+			handle
+				.clear()
+				.roundRect(pos.x - handleSize / 2, pos.y - handleSize / 2, handleSize, handleSize, cornerRadius)
+				.fill({ color });
+			if (border) handle.stroke({ width: 1 / uiScale, color: border });
 
 			// Set cursor
 			handle.cursor = this.getCornerResizeCursor(corner);
@@ -456,12 +514,13 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.drawEdgeHandles(size, uiScale, color);
 	}
 
-	private drawEdgeHandles(size: { width: number; height: number }, uiScale: number, color: number): void {
+	private drawEdgeHandles(size: { width: number; height: number }, uiScale: number, color: pixi.ColorSource): void {
 		const supportsEdge = this.selectedPlayer?.supportsEdgeResize() ?? false;
+		const { border } = this.look;
 
 		// Edge handle dimensions scaled for current zoom
-		const barLength = EDGE_HANDLE_LENGTH / uiScale;
-		const barThickness = EDGE_HANDLE_THICKNESS / uiScale;
+		const barLength = (this.look.size * EDGE_HANDLE_LENGTH) / uiScale;
+		const barThickness = (this.look.size * EDGE_HANDLE_THICKNESS) / uiScale;
 		const borderRadius = barThickness / 2; // Pill-shaped rounded corners
 
 		// Edge midpoint positions
@@ -481,24 +540,9 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 			} else {
 				handle.visible = true;
 				const pos = edgePositions[edge];
-
-				if (pos.isHorizontal) {
-					// Horizontal pill (top/bottom edges)
-					const x = pos.x - barLength / 2;
-					const y = pos.y - barThickness / 2;
-
-					handle.fillStyle = { color };
-					handle.roundRect(x, y, barLength, barThickness, borderRadius);
-					handle.fill();
-				} else {
-					// Vertical pill (left/right edges)
-					const x = pos.x - barThickness / 2;
-					const y = pos.y - barLength / 2;
-
-					handle.fillStyle = { color };
-					handle.roundRect(x, y, barThickness, barLength, borderRadius);
-					handle.fill();
-				}
+				const [width, height] = pos.isHorizontal ? [barLength, barThickness] : [barThickness, barLength];
+				handle.roundRect(pos.x - width / 2, pos.y - height / 2, width, height, borderRadius).fill({ color });
+				if (border) handle.stroke({ width: 1 / uiScale, color: border });
 
 				// Set resize cursor
 				const rotation = this.selectedPlayer?.getRotation() ?? 0;
@@ -522,6 +566,14 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		if (event.propagationStopped) return;
 		if (event.button !== Pointer.ButtonLeftClick) return;
 		if (!this.selectedPlayer) return;
+
+		// A press on a drawn handle resizes, even where a corner's rotate zone reaches over it
+		const cornerHandle = pressed(this.handles, event.target) ?? null;
+		const edgeHandle = pressed(this.edgeHandles, event.target) ?? null;
+		if (cornerHandle || edgeHandle) {
+			this.startResize(event, cornerHandle, edgeHandle);
+			return;
+		}
 
 		// Check if click is on selected player
 		const playerContainer = this.selectedPlayer.getContainer();
@@ -1013,7 +1065,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		}
 
 		const uiScale = this.getUIScale();
-		const handleRadius = SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS / uiScale;
+		const handleRadius = this.look.size / 2 / uiScale;
 		const rotationZone = SELECTION_CONSTANTS.ROTATION_HIT_ZONE / uiScale;
 
 		const corners = cornersOf(size);

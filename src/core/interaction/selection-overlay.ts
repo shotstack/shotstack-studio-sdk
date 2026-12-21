@@ -135,8 +135,8 @@ export interface HitAreaRect {
  * The margin scales inversely with UI scale so hit zones stay consistent in screen space.
  * Pure function - no side effects.
  */
-export function calculateHitArea(size: Size, uiScale: number): HitAreaRect {
-	const hitMargin = (SELECTION_CONSTANTS.ROTATION_HIT_ZONE + SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS) / uiScale;
+export function calculateHitArea(size: Size, uiScale: number, handleSize = SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS * 2): HitAreaRect {
+	const hitMargin = (SELECTION_CONSTANTS.ROTATION_HIT_ZONE + handleSize / 2) / uiScale;
 
 	return {
 		x: -hitMargin,
