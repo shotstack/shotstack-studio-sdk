@@ -3,9 +3,16 @@
 	touch-action: manipulation;
 }
 
-/* The stage starts past a pane docked on the left */
+/* The room beside the stage on each edge, ours and plugins'. Our panes take their widths from ours alone. */
+[data-shotstack-studio] {
+	--ss-stage-left: calc(var(--ss-stage-inset-left, 0px) + var(--ss-stage-claim-left, 0px));
+	--ss-stage-right: calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px) + var(--ss-stage-claim-right, 0px));
+	--ss-stage-bottom: calc(var(--ss-stage-reserve-bottom, 0px) + var(--ss-stage-claim-bottom, 0px));
+}
+
+/* The stage starts past a pane docked on the left and the room plugins claimed there */
 [data-shotstack-studio] > canvas {
-	margin-left: var(--ss-stage-inset-left, 0px);
+	margin-left: var(--ss-stage-left, 0px);
 }
 
 /* An inline canvas leaves a descender gap that a root sized by its canvas grows by on every refit.
@@ -14,14 +21,26 @@
 @media (pointer: coarse) {
 	[data-shotstack-studio] > canvas {
 		display: block;
-		margin-right: calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px));
+		margin-right: var(--ss-stage-right, 0px);
 	}
 
 	[data-shotstack-studio]::after {
 		content: "";
 		display: block;
-		height: var(--ss-stage-reserve-bottom, 0px);
+		height: var(--ss-stage-bottom, 0px);
 	}
+}
+
+/* Plugins' claims refit the stage on any pointer, so a root holding their room keeps it in its flow as a touch screen's does */
+[data-ss-claimed] > canvas {
+	display: block;
+	margin-right: var(--ss-stage-right, 0px);
+}
+
+[data-ss-claimed]::after {
+	content: "";
+	display: block;
+	height: var(--ss-stage-bottom, 0px);
 }
 
 .ss-canvas-panning,

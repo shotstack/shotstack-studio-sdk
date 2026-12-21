@@ -30,6 +30,7 @@ describe("Canvas.getContentBounds", () => {
 		Object.assign(canvas, {
 			edit: { size: { width: 100, height: 50 } },
 			currentZoom: 2,
+			stageLeft: 0,
 			viewportContainer
 		});
 		return canvas.getContentBounds();

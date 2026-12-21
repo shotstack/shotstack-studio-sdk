@@ -7,8 +7,11 @@ export class Registry<Item> extends Listeners {
 	add(item: Item): () => void {
 		this.entries.push(item);
 		this.emit();
+		// Safe to call twice, as a plugin's early give-back and its removal both do
 		return () => {
-			this.entries.splice(this.entries.indexOf(item), 1);
+			const at = this.entries.indexOf(item);
+			if (at < 0) return;
+			this.entries.splice(at, 1);
 			this.emit();
 		};
 	}

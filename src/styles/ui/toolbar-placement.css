@@ -1,13 +1,13 @@
-/* The selected clip's toolbars centre on the stage a docked pane leaves */
+/* The selected clip's toolbars centre on the stage a docked pane and plugins' room leave */
 :where([data-shotstack-studio])
 	> :is(.ss-toolbar, .ss-clip-toolbar, .ss-mode-toolbar, .ss-media-toolbar, .ss-generate-toolbar, .ss-tti-toolbar, .ss-tts-toolbar) {
-	left: calc(50% + (var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px)) / 2);
+	left: calc(50% + (var(--ss-stage-left, 0px) - var(--ss-stage-right, 0px)) / 2);
 }
 
 /* Along the bottom edge a kit can give them, their popups open upward */
 :where([data-ss-toolbars="bottom"])
 	> :is(.ss-toolbar, .ss-clip-toolbar, .ss-mode-toolbar, .ss-media-toolbar, .ss-generate-toolbar, .ss-tti-toolbar, .ss-tts-toolbar) {
-	top: calc(100% - 12px);
+	top: calc(100% - 12px - var(--ss-stage-bottom, 0px));
 	transform: translate(-50%, -100%);
 }
 

@@ -97,6 +97,7 @@ import {
 	type PluginGenerator,
 	PluginHost,
 	type PluginTrackDecoration,
+	type RoomClaim,
 	type StudioPlugin
 } from "./plugins";
 import { Registry } from "./registry";
@@ -224,6 +225,8 @@ export class Edit {
 	public readonly trackDecorations = new Registry<Required<PluginTrackDecoration>>();
 	/** @internal */
 	public readonly dropTargets = new Registry<DropTarget>();
+	/** @internal Plugins' room beside the stage, held here so a claim made before the canvas exists still counts */
+	public readonly roomClaims = new Registry<RoomClaim>();
 	/** @internal Each loaded timeline's zoom. `timeline.zoom` runs the one loaded last. */
 	public readonly zoomTargets = new Registry<Action<TimelineZoom>>();
 	private heldEvents: Array<() => void> | null = null;

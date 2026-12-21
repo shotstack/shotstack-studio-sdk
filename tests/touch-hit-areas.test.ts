@@ -179,9 +179,9 @@ describe("canvas strip in the touch tiers", () => {
 
 	it("docks the strip 8px up from the stage, centred on it and no wider, or 8px in from its right edge when vertical", () => {
 		expect(strip('[data-layout="strip"]')).toMatchObject({
-			left: "calc(50% + (var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px)) / 2)",
+			left: "calc(50% + (var(--ss-stage-left, 0px) - var(--ss-stage-right, 0px)) / 2)",
 			bottom: "8px",
-			"max-width": "calc(100% - var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - 16px)",
+			"max-width": "calc(100% - var(--ss-stage-left, 0px) - var(--ss-stage-right, 0px) - 16px)",
 			transform: "translateX(-50%)"
 		});
 		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({ right: "calc(var(--ss-stage-inset, 0px) + 8px)", top: "50%" });
@@ -279,9 +279,9 @@ describe("properties sheet and pane", () => {
 
 	it("centres the launcher on the stage the pane and the vertical strip leave, no wider than it less a margin", () => {
 		expect(coarse(".ss-properties-launcher")).toMatchObject({
-			left: "calc(50% + (var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px)) / 2)",
+			left: "calc(50% + (var(--ss-stage-left, 0px) - var(--ss-stage-right, 0px)) / 2)",
 			"box-sizing": "border-box",
-			"max-width": "calc(100% - var(--ss-stage-inset-left, 0px) - var(--ss-stage-inset, 0px) - var(--ss-stage-reserve-right, 0px) - 16px)"
+			"max-width": "calc(100% - var(--ss-stage-left, 0px) - var(--ss-stage-right, 0px) - 16px)"
 		});
 	});
 
@@ -845,14 +845,17 @@ describe("canvas root", () => {
 		expect(rootCanvas(primaryCoarse)).toEqual([
 			{
 				selector: canvas,
-				declarations: { display: "block", "margin-right": "calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px))" }
+				declarations: {
+					display: "block",
+					"margin-right": "var(--ss-stage-right, 0px)"
+				}
 			}
 		]);
 	});
 
 	it("starts the canvas past a pane docked on the left on any pointer, as a plugin's panel docks there on a desktop too", () => {
 		expect(rootCanvas(rulesIn([styles]))).toEqual([
-			{ selector: canvas, declarations: { "margin-left": "var(--ss-stage-inset-left, 0px)" } },
+			{ selector: canvas, declarations: { "margin-left": "var(--ss-stage-left, 0px)" } },
 			...rootCanvas(primaryCoarse)
 		]);
 	});
@@ -861,10 +864,31 @@ describe("canvas root", () => {
 		const below = (rules: Rule[]) => rules.filter(rule => rule.selector === "[data-shotstack-studio]::after");
 
 		expect(below(primaryCoarse)).toEqual([
-			{ selector: "[data-shotstack-studio]::after", declarations: { content: '""', display: "block", height: "var(--ss-stage-reserve-bottom, 0px)" } }
+			{
+				selector: "[data-shotstack-studio]::after",
+				declarations: { content: '""', display: "block", height: "var(--ss-stage-bottom, 0px)" }
+			}
 		]);
 		expect(below(rulesIn([styles]))).toHaveLength(1);
 		expect(rootCanvas(rulesIn([styles])).flatMap(rule => Object.keys(rule.declarations))).not.toContain("margin-bottom");
+	});
+
+	it("sums the room on each edge of the stage on the root, ours with plugins'", () => {
+		expect(declared(rulesIn([styles]), "[data-shotstack-studio]")).toMatchObject({
+			"--ss-stage-left": "calc(var(--ss-stage-inset-left, 0px) + var(--ss-stage-claim-left, 0px))",
+			"--ss-stage-right": "calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px) + var(--ss-stage-claim-right, 0px))",
+			"--ss-stage-bottom": "calc(var(--ss-stage-reserve-bottom, 0px) + var(--ss-stage-claim-bottom, 0px))"
+		});
+	});
+
+	it("holds plugins' room in the flow of a root marked as holding some on any pointer, as their claims refit the stage on any pointer", () => {
+		const marked = rulesIn([styles]).filter(rule => rule.selector.includes("data-ss-claimed"));
+
+		expect(marked).toEqual([
+			{ selector: "[data-ss-claimed] > canvas", declarations: declared(primaryCoarse, canvas) },
+			{ selector: "[data-ss-claimed]::after", declarations: declared(primaryCoarse, "[data-shotstack-studio]::after") }
+		]);
+		expect(rulesIn(mediaBlocks(styles, "@media")).filter(rule => rule.selector.includes("data-ss-claimed"))).toEqual([]);
 	});
 });
 

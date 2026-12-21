@@ -31,6 +31,7 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 		areas: new Areas(),
 		canvasOverlays: new Registry(),
 		dropTargets: new Registry(),
+		roomClaims: new Registry(),
 		editorState: new EditorStateStore(),
 		plugins: { has: () => true, on: () => () => {} },
 		setCanvas: () => {},
@@ -63,6 +64,20 @@ describe("Canvas dispose", () => {
 		expect([fitted[0], edit.editorState.get().canvasZoom]).toEqual([fitted[1], 2]);
 		expect(fitted[1]).not.toBe(1);
 		canvas.dispose();
+	});
+
+	it("unmarks the root it marked while plugins held room", async () => {
+		const root = document.querySelector<HTMLElement>("[data-shotstack-studio]")!;
+		root.getBoundingClientRect = () => ({ width: 800, height: 600 }) as DOMRect;
+		const edit = makeEdit(0);
+		const canvas = new Canvas(edit);
+		await canvas.load();
+		edit.roomClaims.add({ side: "bottom", px: 100 });
+		const marked = root.hasAttribute("data-ss-claimed");
+
+		canvas.dispose();
+
+		expect([marked, root.hasAttribute("data-ss-claimed")]).toEqual([true, false]);
 	});
 
 	const mount = async (clips = 0): Promise<Canvas> => {

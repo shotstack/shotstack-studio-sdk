@@ -398,7 +398,8 @@ describe("plugins", () => {
 				listener => edit.canvasOverlays.on(listener),
 				() => context.unstable_registerCanvasOverlay({ mount: () => {} }),
 				() => edit.canvasOverlays.items()
-			]
+			],
+			["room", listener => edit.roomClaims.on(listener), () => context.unstable_claimRoom("left", 10), () => edit.roomClaims.items()]
 		])("is undone at once when its plugin is removed as it makes it: %s", (_, listen, make, state) => {
 			const before = state();
 			let during: unknown;
@@ -410,6 +411,31 @@ describe("plugins", () => {
 
 			expect(during).not.toEqual(before);
 			expect([state(), edit.plugins.has("acme")]).toEqual([before, false]);
+		});
+
+		it.each<[string, () => () => void]>([
+			["room", () => context.unstable_claimRoom("left", 10)],
+			["an area listener", () => context.unstable_areas.on(() => {})],
+			["a frame listener", () => context.unstable_onFrame(() => {})]
+		])("given back leaves nothing for its plugin's removal to undo: %s", (_, take) => {
+			const added = jest.spyOn(context.signal, "addEventListener");
+			const removed = jest.spyOn(context.signal, "removeEventListener");
+			[1, 2, 3].forEach(() => take()());
+
+			expect(added).toHaveBeenCalledTimes(3);
+			expect(removed.mock.calls).toEqual(added.mock.calls);
+		});
+
+		it("given back twice leaves another's in place", () => {
+			const giveBack = context.unstable_claimRoom("left", 10);
+			context.unstable_claimRoom("left", 10);
+			giveBack();
+			giveBack();
+			const kept = edit.roomClaims.items().length;
+			edit.removePlugin("acme");
+			giveBack();
+
+			expect([kept, edit.roomClaims.items()]).toEqual([1, []]);
 		});
 	});
 

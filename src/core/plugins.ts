@@ -31,7 +31,7 @@ import type { Listener } from "./events/event-emitter";
 import type { AssetGeneratorHandler } from "./generation/asset-generator";
 import type { GenerationStatusProvider } from "./generation/generation-status";
 import type { GenerationModelCatalogueResponse } from "./generation/model-catalogue";
-import type { PluginLayouts } from "./layouts";
+import type { Placement, PluginLayouts } from "./layouts";
 import { Listeners } from "./listeners";
 import { Registry } from "./registry";
 import { type Clip, ClipSchema, type ResolvedClip } from "./schemas";
@@ -168,6 +168,15 @@ export interface PluginPanel {
 	dispose(): void;
 }
 
+/** In the canvas container's pixels */
+export type Rect = { left: number; top: number; right: number; bottom: number };
+
+/** @internal */
+export interface RoomClaim {
+	side: "left" | "right" | "bottom";
+	px: number;
+}
+
 export interface PluginCanvasOverlay {
 	/** Runs once a canvas has loaded. The layer sits above the frame, in the edit's pixels, and frame captures leave it out. */
 	mount?(layer: Container): void;
@@ -271,6 +280,10 @@ export interface PluginContext {
 	unstable_registerPanel(panel: PluginPanel): void;
 	/** Places the editor's parts on each tier named. A part left out keeps its place, and a later plugin's choice wins. */
 	unstable_setLayout(layouts: PluginLayouts): void;
+	/** On the current tier, or on desktop before the canvas loads */
+	unstable_getLayout(): Placement;
+	/** Keeps the stage clear of `px` along one edge until the returned call or the plugin's removal gives it back. Claims on one side add up. */
+	unstable_claimRoom(side: "left" | "right" | "bottom", px: number): () => void;
 	unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void;
 	/** `canvasTool.use` puts it in use as `name:id`. A tool in use takes the canvas's presses from the select tool. */
 	unstable_registerCanvasTool(tool: PluginCanvasTool): void;
@@ -297,6 +310,10 @@ export interface PluginContext {
 	/** The clip a press at a client point on the canvas would land on */
 	unstable_clipAt(x: number, y: number): string | null;
 	unstable_getCanvasElement(): HTMLCanvasElement | null;
+	/** `frame` is the output on screen, and `stage` the container less the room claimed beside it. Null until the canvas loads. */
+	unstable_getFrame(): { frame: Rect; stage: Rect } | null;
+	/** `listener` runs when the frame or the stage moves, as on a zoom, a pan, a resize or a claim */
+	unstable_onFrame(listener: () => void): () => void;
 	/** Draws the edit at `time` as a data URL, with the playhead left where it is. The canvas holds its last frame meanwhile. */
 	unstable_thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
 	/** Each track's clips with start and length worked out, the top track first */
@@ -581,6 +598,14 @@ export class PluginHost extends Listeners {
 				});
 			},
 			unstable_setLayout: layouts => whileInstalled(() => edit.areas.setLayout(layouts)),
+			unstable_getLayout: () => areas.layout(edit.editorState.get().tier ?? "desktop"),
+			unstable_claimRoom: (side, px) => {
+				// Anything else would leave the stage a size it can't take
+				if (!["left", "right", "bottom"].includes(side) || !Number.isFinite(px) || px < 0) {
+					throw new RangeError(`Plugin "${name}" can't claim ${px}px on "${side}"`);
+				}
+				return untilGivenBack(() => edit.roomClaims.add({ side, px }));
+			},
 			unstable_registerCanvasOverlay: overlay => {
 				const safe: PluginCanvasOverlay = {
 					mount: layer => attempt(() => overlay.mount?.(layer)),
@@ -640,6 +665,8 @@ export class PluginHost extends Listeners {
 			},
 			unstable_clipAt: (x, y) => edit.getClipIdAt(x, y),
 			unstable_getCanvasElement: () => edit.getCanvasElement(),
+			unstable_getFrame: () => edit.getCanvas()?.getFrame() ?? null,
+			unstable_onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
 			unstable_thumbnail: (time, options) => edit.captureThumbnail(time, options),
 			unstable_getTracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
 			unstable_getClipStatus: clipId => {

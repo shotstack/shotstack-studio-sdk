@@ -147,7 +147,8 @@ export interface UIControllerOptions {
  */
 export class UIController {
 	private toolbars = new Map<string, UIRegistration>();
-	private utilities: UIRegistration[] = [];
+	/** Ours in `canvas` */
+	private utilities: ViewItem[] = [];
 	private canvasOverlays: CanvasOverlayRegistration[] = [];
 	private container: HTMLElement | null = null;
 	private canvas: Canvas | null = null;
@@ -194,6 +195,10 @@ export class UIController {
 	private stopListening: Array<() => void> = [];
 	/** Plugin views mounted so far, with the asset type whose area holds each */
 	private readonly pluginViews = new Map<UIRegistration, string>();
+	/** Views mounted in `canvas`, with the nodes each put in the container */
+	private readonly canvasViews = new Map<UIRegistration, Element[]>();
+	/** Nodes out of the container while their view is off the tier or removed from ours, each with the comment keeping its place */
+	private readonly parked = new Map<Element, Comment>();
 	private toolbarRoot: HTMLElement | null = null;
 	private tier: LayoutTier | null = null;
 
@@ -327,9 +332,9 @@ export class UIController {
 
 		// Utilities
 		this.canvasToolbar = new CanvasToolbar(this.edit, { maxPixels: this.maxPixels });
-		this.registerUtility(this.canvasToolbar);
+		this.registerUtility(this.canvasToolbar, "settings");
 		this.zoomControls = new CanvasZoomControls(canvas);
-		this.registerUtility(this.zoomControls);
+		this.registerUtility(this.zoomControls, "zoom");
 
 		// Wire up toolbar callbacks to Edit methods
 		this.canvasToolbar.onResolutionChange((w, h) => this.edit.setOutputSize(w, h));
@@ -337,7 +342,7 @@ export class UIController {
 		this.canvasToolbar.onBackgroundChange(color => this.edit.setTimelineBackground(color));
 
 		this.assetToolbar = new AssetToolbar(this);
-		this.registerUtility(this.assetToolbar);
+		this.registerUtility(this.assetToolbar, "assets");
 
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
@@ -371,14 +376,16 @@ export class UIController {
 
 	/**
 	 * Register a utility component (Inspector, custom overlays, etc.).
-	 * Utilities are mounted but not tied to clip selection.
+	 * Utilities are ours in the `canvas` area, mounted but not tied to clip selection.
 	 *
 	 * @param component - The utility component implementing UIRegistration
+	 * @param id - Its id in `canvas`
 	 * @returns this (for chaining)
 	 * @internal
 	 */
-	registerUtility(component: UIRegistration): this {
-		this.utilities.push(component);
+	registerUtility(component: UIRegistration, id = `utility-${this.utilities.length}`): this {
+		this.utilities.push({ id, view: component });
+		this.syncCanvasViews();
 		return this;
 	}
 
@@ -422,18 +429,7 @@ export class UIController {
 		this.generateToolbar?.mount(canvasContainer);
 		this.modeToolbar?.mount(canvasContainer);
 
-		// Mount utilities, passing drag reset to sidebar toolbars
-		const resetPositions = () => this.updateToolbarPositions();
-		for (const utility of this.utilities) {
-			if (utility === this.assetToolbar) {
-				this.assetToolbar.mount(canvasContainer, { onDragReset: resetPositions });
-			} else if (utility === this.canvasToolbar) {
-				this.canvasToolbar.mount(canvasContainer, { onDragReset: resetPositions });
-				this.syncCanvasSections();
-			} else {
-				utility.mount(canvasContainer);
-			}
-		}
+		this.syncCanvasViews();
 
 		// Mount canvas overlays to the PixiJS overlay container
 		if (this.canvas) {
@@ -740,6 +736,7 @@ export class UIController {
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (area === "modes") this.syncModes();
 		if (area === "canvas.settings") this.syncCanvasSections();
+		if (area === "canvas") this.syncCanvasViews();
 		if (area === "fields" && this.toolbarRoot) this.updateToolbarVisibility();
 		if (area === "properties.tools" || area === "modes" || area === "sections") this.keepToolViews();
 		if (!isViewArea(area)) return;
@@ -758,6 +755,52 @@ export class UIController {
 		return this.edit.areas.items<ViewItem>(`toolbar.${type}`, own, this.layoutTier).map(({ view }) => view);
 	}
 
+	/** `canvas` as the plugins leave ours. A view mounts when it first shows and a plugin's is disposed when it leaves; until then, one not shown waits outside the container. */
+	private syncCanvasViews(): void {
+		const root = this.toolbarRoot;
+		if (!root) return;
+		const shown = this.edit.areas.items<ViewItem>("canvas", this.utilities, this.layoutTier).map(({ view }) => view);
+		const kept = [...this.utilities, ...this.edit.areas.brought<ViewItem>("canvas")].map(({ view }) => view);
+		this.canvasViews.forEach((nodes, view) => {
+			if (shown.includes(view)) return;
+			if (!kept.includes(view)) {
+				nodes.forEach(node => this.unpark(node));
+				view.dispose();
+				this.canvasViews.delete(view);
+				return;
+			}
+			nodes.forEach(node => {
+				if (this.parked.has(node) || !node.parentNode) return;
+				const mark = document.createComment("");
+				node.replaceWith(mark);
+				this.parked.set(node, mark);
+			});
+		});
+		shown.forEach(view => {
+			const nodes = this.canvasViews.get(view);
+			if (nodes) nodes.forEach(node => this.unpark(node));
+			else this.canvasViews.set(view, this.mountCanvasView(view, root));
+		});
+	}
+
+	// Back in place, so its view finds it there and a disposing one removes it
+	private unpark(node: Element): void {
+		this.parked.get(node)?.replaceWith(node);
+		this.parked.delete(node);
+	}
+
+	/** Mounts the view and returns the nodes it put in the container */
+	private mountCanvasView(view: UIRegistration, root: HTMLElement): Element[] {
+		const before = new Set(root.children);
+		const onDragReset = () => this.updateToolbarPositions();
+		if (view === this.assetToolbar) this.assetToolbar.mount(root, { onDragReset });
+		else if (view === this.canvasToolbar) {
+			this.canvasToolbar.mount(root, { onDragReset });
+			this.syncCanvasSections();
+		} else view.mount(root);
+		return [...root.children].filter(node => !before.has(node));
+	}
+
 	/** A plugin's view mounts when first shown */
 	private mountedView(view: UIRegistration, type: string): UIRegistration | null {
 		if (this.pluginViews.has(view) || view === this.clipToolbar || [...this.toolbars.values()].includes(view)) return view;
@@ -773,6 +816,7 @@ export class UIController {
 		if (tier === this.tier) return;
 		this.tier = tier;
 		this.buttonEvents.emit("buttons:changed");
+		this.syncCanvasViews();
 	};
 
 	/** One panel shows at a time. A docked pane comes back when a plugin's panel closes. */
@@ -818,10 +862,13 @@ export class UIController {
 		const inset = (name: string): number => parseFloat(containerEl?.style.getPropertyValue(name) ?? "") || 0;
 
 		// Left toolbar: to the left of video content
-		const leftX = Math.max(inset("--ss-stage-inset-left") + TOOLBAR_PADDING, bounds.left - TOOLBAR_WIDTH - TOOLBAR_PADDING);
+		const leftX = Math.max(
+			inset("--ss-stage-inset-left") + inset("--ss-stage-claim-left") + TOOLBAR_PADDING,
+			bounds.left - TOOLBAR_WIDTH - TOOLBAR_PADDING
+		);
 
 		// Right toolbar: to the right of video content
-		const maxRightX = containerWidth - inset("--ss-stage-inset") - TOOLBAR_WIDTH - TOOLBAR_PADDING;
+		const maxRightX = containerWidth - inset("--ss-stage-inset") - inset("--ss-stage-claim-right") - TOOLBAR_WIDTH - TOOLBAR_PADDING;
 		const rightX = Math.min(maxRightX, bounds.right + TOOLBAR_PADDING);
 
 		// Position sidebars with user drag offset applied
@@ -880,10 +927,14 @@ export class UIController {
 		for (const off of this.generationListeners) off();
 		this.generationListeners = [];
 
-		// Dispose utilities
-		for (const utility of this.utilities) {
-			utility.dispose();
-		}
+		// Parked nodes go back first, so each view's dispose removes its own. Ours go whether shown or not, then plugins' still mounted.
+		this.canvasViews.forEach(nodes => nodes.forEach(node => this.unpark(node)));
+		const ours = this.utilities.map(({ view }) => view);
+		ours.forEach(view => view.dispose());
+		this.canvasViews.forEach((_, view) => {
+			if (!ours.includes(view)) view.dispose();
+		});
+		this.canvasViews.clear();
 
 		// Dispose canvas overlays
 		for (const overlay of this.canvasOverlays) {

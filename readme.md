@@ -803,6 +803,7 @@ const tidy: StudioPlugin = {
 | `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
 | `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
+| `canvas` | The canvas's container, over the stage | `settings`, the canvas toolbar; `zoom`; `assets`, the left toolbar |
 | `timeline` | The timeline's container | `timeline` |
 | `timeline.footer` | Rows below the timeline's last track, which scroll with the tracks. A press in one never reaches the timeline | None |
 | `properties.tools` | The properties panel's tools on a touch screen | `prompt`, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
@@ -819,6 +820,7 @@ const tidy: StudioPlugin = {
 - Replacing one of ours is silent. When two plugins replace the same item, the one made later shows, unless it was made while a returning plugin set up. That takes the plugin's old place, so it can sit beneath a replacement made in between. The console names the plugin whose replacement shows, then the one it hides.
 - `registerButton` adds to `canvas.assets`.
 - A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. On the `compact` and `touch-wide` tiers the properties panel shows the clip's tools in place of every toolbar, so change those in `properties.tools`.
+- A view in `canvas` mounts in the canvas's container the first time it shows, and places itself from the [frame](#reading-the-canvas). It is disposed when it leaves the area. Ours that a plugin removes wait outside the container until it leaves.
 - A view that replaces ours in `timeline` mounts in the timeline's container, and is disposed when it leaves the area. Ours does no work while replaced. A replacement reads the edit as in [Reading the timeline](#reading-the-timeline) and changes it through the [actions](#actions-keys-and-gestures), so its edits undo like ours.
 - A tool in `properties.tools` applies to every clip, or to those whose asset type its `types` lists. On a touch screen it joins the panel's row, and picking it shows its view in place of our controls. On desktop, where that panel never shows, an added tool's view shows on the canvas while a clip it applies to is selected. Our tools are sections of our toolbars there, so removing or replacing one changes the touch panel only.
 - A mode in `modes` applies to the clips its `types` lists, or to every clip. It adds a button to the switch on our toolbars, and while picked its view shows in place of our toolbar, under the switch. On a touch screen a plugin's mode leads the panel's tools. A clip without the picked mode shows the first one, and the next clip with it shows it again.
@@ -880,6 +882,9 @@ const layout: StudioPlugin = {
 - A panel docked to a side narrows the stage from that side. On a tablet the properties panel stays open there; at the bottom it opens as a sheet.
 - A phone's panels are sheets: along the bottom while the phone is upright, and along a side while it is turned, the side the layout names or the right.
 - The canvas and the timeline stay where the host mounts them.
+- `unstable_getLayout()` gives the parts' places on the current tier, as `{ toolbars, properties, panels }`, with `properties` null on desktop. Before the canvas loads it gives desktop's.
+- `unstable_claimRoom(side, px)` keeps the stage `px` clear of the canvas container's `left`, `right` or `bottom` edge, for a pane of the plugin's own in `canvas`. Fitting, hit testing and gestures keep clear of the room, and our toolbars centre on the stage that is left. The call it returns gives the room back, as removing the plugin does.
+- Claims on one side add up. Our docked panes and the canvas strip keep the container's edge, so a claim's room begins at the stage's edge, where `unstable_getFrame()` puts it. Two plugins claiming one side agree between them which sits nearer the stage.
 
 ### Canvas overlays
 
@@ -1115,6 +1120,7 @@ const scenes: StudioPlugin = {
 - `unstable_getClipRect(clipId)` gives the clip's box, or null while the clip draws nothing at the playhead, such as outside its time, before it loads or between a caption's words. A clip that only makes sound never has one.
 - `unstable_thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails and `captureFrame()` take turns.
 - `unstable_whenSettled()` resolves once every asset has loaded. `unstable_getCanvasElement()` gives the `<canvas>` the editor draws in.
+- `unstable_getFrame()` gives two boxes in the canvas container's own pixels, as `{ left, top, right, bottom }`: `frame`, the output on screen, and `stage`, the container less the room [claimed](#layout) beside it. It is null until the canvas loads. `unstable_onFrame(listener)` runs `listener` when either moves, on a zoom, a pan, a resize or a claim, and returns a function that stops it.
 
 A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: context => context })` returns the context.
 

@@ -21,9 +21,10 @@ export interface PluginLayouts {
 	compact?: TouchLayout;
 }
 
-/** @internal */
+/** Where the editor's parts sit on a tier, with plugins' layouts applied */
 export interface Placement {
 	toolbars: "top" | "bottom";
+	/** Null where the properties panel never shows, as on desktop */
 	properties: PanelPosition | null;
 	panels: PanelPosition;
 }

@@ -3,8 +3,8 @@ import { Edit } from "@core/edit-session";
 
 import installFakeWebGL from "./fake-webgl";
 
-/** A real edit on a real canvas. A shape clip loads without the network. */
-export async function mountStudio(before?: (edit: Edit) => void): Promise<{ edit: Edit; canvas: Canvas }> {
+/** A real edit on a real canvas. A shape clip loads without the network. `during` runs while the canvas loads. */
+export async function mountStudio(before?: (edit: Edit) => void, during?: (edit: Edit) => void): Promise<{ edit: Edit; canvas: Canvas }> {
 	installFakeWebGL();
 	document.body.innerHTML = "<div data-shotstack-studio></div>";
 	const edit = new Edit({
@@ -15,7 +15,9 @@ export async function mountStudio(before?: (edit: Edit) => void): Promise<{ edit
 	});
 	before?.(edit);
 	const canvas = new Canvas(edit);
-	await canvas.load();
+	const loading = canvas.load();
+	during?.(edit);
+	await loading;
 	await edit.load();
 	canvas.application.stop();
 	return { edit, canvas };

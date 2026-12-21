@@ -120,6 +120,8 @@ export const InternalEvent = {
 	CanvasBackgroundClicked: "canvas:backgroundClicked",
 	CanvasGestureStarted: "canvas:gestureStarted",
 	CanvasRefitted: "canvas:refitted",
+	// The output or the stage moved on screen
+	CanvasFrameChanged: "canvas:frameChanged",
 
 	// Font capability detection
 	FontCapabilitiesChanged: "font:capabilitiesChanged",
@@ -219,6 +221,7 @@ export type InternalEventMap = {
 	[InternalEvent.CanvasBackgroundClicked]: void;
 	[InternalEvent.CanvasGestureStarted]: CanvasGesture;
 	[InternalEvent.CanvasRefitted]: void;
+	[InternalEvent.CanvasFrameChanged]: void;
 
 	// Font
 	[InternalEvent.FontCapabilitiesChanged]: { supportsBold: boolean };
