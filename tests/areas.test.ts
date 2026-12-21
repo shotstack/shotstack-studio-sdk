@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import type { AreaButton } from "@core/areas";
+import type { AreaButton, AreaTool } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
 import { AssetToolbar } from "@core/ui/asset-toolbar";
@@ -151,6 +151,197 @@ describe("areas", () => {
 
 		expect(onClick.mock.calls).toEqual([[{ position: 0, selectedClip: { trackIndex: 0, clipIndex: 0 } }]]);
 		ui.dispose();
+	});
+
+	describe("reading", () => {
+		const ownTool = (id: string, extra: Record<string, unknown> = {}) => ({
+			id,
+			label: id,
+			icon: "<svg></svg>",
+			view: { mount: jest.fn(), show: jest.fn(), hide: jest.fn(), dispose: jest.fn() },
+			...extra
+		});
+		const tool = (label: string, extra: Record<string, unknown> = {}) => ({
+			id: label,
+			label,
+			icon: "<svg></svg>",
+			mount: jest.fn(),
+			dispose: jest.fn(),
+			...extra
+		});
+		const read = (areas: PluginContext["unstable_areas"], type?: string, own: readonly unknown[] = []): string[] =>
+			areas.items("properties.tools", { own: own as never, type }).map(item => item.id);
+
+		const shown = (areas: PluginContext["unstable_areas"], type: string, own: readonly unknown[]): string[] =>
+			areas.items<AreaTool>("properties.tools", { own: own as never, type }).map(item => `${item.id}=${item.label}`);
+
+		it("a plugin reads an area as its renderer shows it", () => {
+			const own = [
+				ownTool("prompt", { types: ["image"] }),
+				ownTool("volume", { types: ["video"] }),
+				ownTool("position"),
+				ownTool("pad", { tiers: ["desktop"] })
+			];
+			const areas = install("acme");
+			areas.add("properties.tools", tool("tidy", { id: "tidy" }), "position");
+			areas.add("properties.tools", tool("narrow", { id: "narrow", tiers: ["compact"] }));
+			areas.replace("properties.tools", "position", { ...tool("where"), tiers: ["desktop"] });
+
+			edit.editorState.set({ tier: "desktop" });
+			const desktop = shown(areas, "image", own);
+			edit.editorState.set({ tier: "compact" });
+			const compact = shown(areas, "image", own);
+			edit.editorState.set({ tier: null });
+			const none = shown(areas, "image", own);
+
+			expect([desktop, compact, none]).toEqual([
+				["prompt=prompt", "acme:tidy=tidy", "position=where", "pad=pad"],
+				["prompt=prompt", "acme:tidy=tidy", "position=position", "acme:narrow=narrow"],
+				["prompt=prompt", "acme:tidy=tidy", "position=where", "pad=pad", "acme:narrow=narrow"]
+			]);
+		});
+
+		it("keeps ours where a replacement leaves the tier out, and returns copies that call through to the same view", () => {
+			const mine = ownTool("position");
+			const areas = install("acme");
+			areas.replace("properties.tools", "position", { ...tool("where"), tiers: ["desktop"] });
+			edit.editorState.set({ tier: "touch-wide" });
+
+			const [first] = areas.items<AreaTool>("properties.tools", { own: [mine as never] });
+			first?.mount(document.createElement("div"));
+			first?.show?.(1, 2);
+			first?.hide?.();
+			first?.dispose();
+			const [second] = areas.items<AreaTool>("properties.tools", { own: [mine as never] });
+
+			expect([
+				first?.label,
+				first === second,
+				mine.view.mount.mock.calls.length,
+				mine.view.show.mock.calls,
+				mine.view.hide.mock.calls.length,
+				mine.view.dispose.mock.calls.length
+			]).toEqual(["position", false, 1, [[1, 2]], 1, 1]);
+		});
+
+		it("hears an area change until it goes", () => {
+			const heard: string[] = [];
+			let off!: () => void;
+			edit.use({
+				name: "listener",
+				setup: ({ unstable_areas: areas }) => {
+					off = areas.on(area => heard.push(area));
+				}
+			});
+			const other = install("other");
+
+			other.add("properties.tools", tool("a"));
+			edit.use({ name: "layout", setup: ({ unstable_setLayout }) => unstable_setLayout({ desktop: {} }) });
+			off();
+			other.add("properties.tools", tool("b"));
+			const stopped = [...heard];
+			edit.plugins.remove("listener");
+			other.add("properties.tools", tool("c"));
+
+			expect([stopped, heard]).toEqual([["properties.tools", "layout"], stopped]);
+		});
+
+		it("stops hearing when the listening plugin goes", () => {
+			const heard: string[] = [];
+			edit.use({
+				name: "listener",
+				setup: ({ unstable_areas: areas }) => {
+					areas.on(area => heard.push(area));
+				}
+			});
+			const other = install("other");
+			edit.plugins.remove("listener");
+
+			other.add("properties.tools", tool("a"));
+
+			expect(heard).toEqual([]);
+		});
+
+		const setUp = (name: string, setup: (areas: PluginContext["unstable_areas"]) => void): PluginContext["unstable_areas"] => {
+			let areas!: PluginContext["unstable_areas"];
+			edit.use({
+				name,
+				setup: context => {
+					areas = context.unstable_areas;
+					setup(areas);
+				}
+			});
+			return areas;
+		};
+		const add = (id: string) => (areas: PluginContext["unstable_areas"]) => areas.add("properties.tools", tool(id, { id }));
+
+		it("a returning plugin's items keep their place", () => {
+			setUp("a", add("x"));
+			const b = setUp("b", add("y"));
+
+			edit.plugins.remove("a");
+			const away = read(b);
+			const back = setUp("a", add("x"));
+
+			expect([away, read(back)]).toEqual([["b:y"], ["a:x", "b:y"]]);
+		});
+
+		it("an earlier plugin changes a later plugin's item once both have set up", () => {
+			const a = setUp("a", add("x"));
+			setUp("b", add("y"));
+
+			a.add("properties.tools", tool("z", { id: "z" }));
+			a.move("properties.tools", "b:y", "a:x");
+			const moved = read(a);
+			a.remove("properties.tools", "b:y");
+
+			expect([moved, read(a)]).toEqual([
+				["b:y", "a:x", "a:z"],
+				["a:x", "a:z"]
+			]);
+		});
+
+		it("the later of two replacements wins whichever plugin ranks first, and the warning names it", () => {
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+			const a = setUp("a", add("x"));
+			const b = setUp("b", add("y"));
+			const own = [ownTool("position")];
+
+			b.replace("properties.tools", "position", tool("fromB"));
+			a.replace("properties.tools", "position", tool("fromA"));
+
+			expect([shown(a, "image", own).filter(item => item.startsWith("position")), warn.mock.calls]).toEqual([
+				["position=fromA"],
+				[[expect.stringMatching(/"a".*"b"/)]]
+			]);
+		});
+
+		it("a listener that hears another plugin's setup removes what it added", () => {
+			const listener = setUp("listener", areas => {
+				add("own")(areas);
+				areas.on(() => {
+					if (areas.items("properties.tools").some(item => item.id === "other:t")) areas.remove("properties.tools", "other:t");
+				});
+			});
+
+			setUp("other", add("t"));
+
+			expect(read(listener)).toEqual(["listener:own"]);
+		});
+
+		it("does not hear a panel register, which is no area it can read", () => {
+			const heard: string[] = [];
+			setUp("listener", areas => {
+				areas.on(area => heard.push(area));
+			});
+
+			edit.use({
+				name: "panel",
+				setup: ({ unstable_registerPanel }) => unstable_registerPanel({ id: "p", title: "P", icon: "", mount: () => {}, dispose: () => {} })
+			});
+
+			expect(heard).toEqual(["canvas.assets"]);
+		});
 	});
 });
 

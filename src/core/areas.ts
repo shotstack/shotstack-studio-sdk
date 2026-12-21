@@ -92,7 +92,14 @@ interface Entry {
 	readonly owner: string;
 	readonly area: string;
 	readonly change: AreaChange;
+	/** Where it sorts: its owner's rank for a change made while that plugin sets up, else its own `seq` */
+	readonly at: number;
+	readonly seq: number;
 }
+
+/** @internal An item sits on `tier` and applies to `type`. A null tier or no type keeps it. */
+export const appliesTo = ({ tiers, types }: Partial<ToolItem>, tier?: LayoutTier | null, type?: string): boolean =>
+	(!tier || !tiers || tiers.includes(tier)) && (type === undefined || !types || types.includes(type));
 
 /** @internal A clip's place, never its player: a player leads back to the whole edit. */
 export const clickPayload = (position: number, clip: { trackIndex: number; clipIndex: number } | null): ButtonClickPayload => ({
@@ -100,20 +107,26 @@ export const clickPayload = (position: number, clip: { trackIndex: number; clipI
 	selectedClip: clip && { trackIndex: clip.trackIndex, clipIndex: clip.clipIndex }
 });
 
-/** @internal Each area starts from its host's own items and takes the plugins' changes in the order they were made, so removing a plugin drops only its own. */
+/** @internal Each area starts from its host's own items and takes the plugins' changes in the order they were made, except those made as a plugin sets up, which take its rank, so removing a plugin drops only its own. */
 export class Areas extends Listeners<string> {
 	private readonly entries: Entry[] = [];
+	private seq = 0;
+	/** The `seq` of an owner's first change, kept when it leaves so what it sets up on return sorts where it did before */
+	private readonly ranks = new Map<string, number>();
 	private readonly layouts: PluginLayouts[] = [];
 
-	change(owner: string, area: string, change: AreaChange): () => void {
-		if (change.kind === "replace") {
-			const earlier = this.entries.find(
-				entry => entry.area === area && entry.owner !== owner && entry.change.kind === "replace" && entry.change.item.id === change.item.id
-			);
-			if (earlier) console.warn(`Plugin "${owner}" replaces "${change.item.id}" in ${area}, which plugin "${earlier.owner}" replaced`);
-		}
-		const entry = { owner, area, change };
+	change(owner: string, area: string, change: AreaChange, setup = false): () => void {
+		const { seq } = this;
+		this.seq += 1;
+		if (!this.ranks.has(owner)) this.ranks.set(owner, seq);
+		const entry = { owner, area, change, seq, at: setup ? (this.ranks.get(owner) ?? seq) : seq };
 		this.entries.push(entry);
+		if (change.kind === "replace") {
+			const replaced = this.ordered(area).filter(({ change: other }) => other.kind === "replace" && other.item.id === change.item.id);
+			const shown = replaced[replaced.length - 1];
+			const hidden = replaced.reverse().find(other => other.owner !== shown?.owner);
+			if (shown && hidden) console.warn(`Plugin "${shown.owner}" replaces "${change.item.id}" in ${area}, which plugin "${hidden.owner}" replaced`);
+		}
 		this.emit(area);
 		return () => {
 			this.entries.splice(this.entries.indexOf(entry), 1);
@@ -123,7 +136,7 @@ export class Areas extends Listeners<string> {
 
 	/** Every item the plugins' changes bring to the area, on any tier, shown or not */
 	brought<Item extends AreaItem = AreaItem>(area: string): Item[] {
-		return this.entries.flatMap(entry => (entry.area === area && "item" in entry.change ? [entry.change.item as Item] : []));
+		return this.ordered(area).flatMap(entry => ("item" in entry.change ? [entry.change.item as Item] : []));
 	}
 
 	/** A change naming an item not yet added by then does nothing. One adding an item on another tier, or for another clip type, is passed over, so a replacement leaves ours there. */
@@ -134,12 +147,8 @@ export class Areas extends Listeners<string> {
 			const at = find(before);
 			list.splice(at < 0 ? list.length : at, 0, item);
 		};
-		const applies = ({ change }: Entry): boolean => {
-			if (!("item" in change)) return true;
-			const { tiers, types } = change.item as Partial<ToolItem>;
-			return (!tier || !tiers || tiers.includes(tier)) && (type === undefined || !types || types.includes(type));
-		};
-		for (const { change } of this.entries.filter(entry => entry.area === area && applies(entry))) {
+		const applies = ({ change }: Entry): boolean => !("item" in change) || appliesTo(change.item, tier, type);
+		for (const { change } of this.ordered(area).filter(applies)) {
 			const at = find("item" in change ? change.item.id : change.id);
 			if (change.kind === "add" && at < 0) insert(change.item, change.before);
 			else if (at >= 0 && "item" in change) list[at] = change.item;
@@ -165,5 +174,9 @@ export class Areas extends Listeners<string> {
 
 	layout(tier: LayoutTier): Placement {
 		return placement(this.layouts, tier);
+	}
+
+	private ordered(area: string): Entry[] {
+		return this.entries.filter(entry => entry.area === area).sort((x, y) => x.at - y.at || x.seq - y.seq);
 	}
 }

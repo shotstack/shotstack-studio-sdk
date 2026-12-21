@@ -10,6 +10,7 @@ import {
 	type AreaDecoration,
 	type AreaTool,
 	type AreaView,
+	type AreaItem,
 	type ButtonArea,
 	type CompletionArea,
 	type DecorationItem,
@@ -19,6 +20,7 @@ import {
 	type ToolItem,
 	type ViewArea,
 	type ViewItem,
+	appliesTo,
 	isViewArea
 } from "./areas";
 import { dragClip } from "./clip-drag";
@@ -115,6 +117,24 @@ export interface PluginActions {
 	run<Payload = void>(name: string, payload: Payload): Promise<boolean>;
 }
 
+type Area = ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea;
+
+const publicItem = (item: AreaItem): AreaItem => {
+	if (!("view" in item)) return { ...item };
+	const { view, label, icon, types } = item as ToolItem;
+	return {
+		id: item.id,
+		tiers: item.tiers,
+		label,
+		icon,
+		types,
+		mount: container => view.mount(container),
+		show: view.show && ((trackIndex, clipIndex) => view.show?.(trackIndex, clipIndex)),
+		hide: view.hide && (() => view.hide?.()),
+		dispose: () => view.dispose()
+	} as AreaTool;
+};
+
 export interface PluginAreas {
 	/** Last, or before the item `before`. The id gets the plugin's name in front, as `name:id`. */
 	add(area: ButtonArea, item: AreaButton, before?: string): void;
@@ -122,15 +142,19 @@ export interface PluginAreas {
 	add(area: ToolArea, item: AreaTool, before?: string): void;
 	add(area: FieldArea, item: AreaDecoration, before?: string): void;
 	add(area: CompletionArea, item: AreaCompletion, before?: string): void;
-	remove(area: ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea, id: string): void;
+	remove(area: Area, id: string): void;
 	/** Last, or before the item `before`. */
-	move(area: ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea, id: string, before?: string): void;
+	move(area: Area, id: string, before?: string): void;
 	/** The new item takes the old one's id and place. */
 	replace(area: ButtonArea, id: string, item: Omit<AreaButton, "id">): void;
 	replace(area: ViewArea, id: string, item: Omit<AreaView, "id">): void;
 	replace(area: ToolArea, id: string, item: Omit<AreaTool, "id">): void;
 	replace(area: FieldArea, id: string, item: Omit<AreaDecoration, "id">): void;
 	replace(area: CompletionArea, id: string, item: Omit<AreaCompletion, "id">): void;
+	/** The area as it shows on the current tier. `own` is what the area starts from, and `type` keeps to the items that apply to that asset type. The items are new objects whose calls reach the plugin's own view, so `===` never matches what was passed to `add` or `replace`. */
+	items<Item extends AreaItem = AreaItem>(area: Area, options?: { own?: readonly AreaItem[]; type?: string }): Item[];
+	/** Called with the name of each area `items` reads that a plugin changes, and `"layout"` when a layout changes. Returns a function that stops listening, and listening ends with the plugin. */
+	on(listener: (area: Area | "layout") => void): () => void;
 }
 
 export interface PluginPanel {
@@ -305,6 +329,8 @@ interface Installed {
 	readonly controller: AbortController;
 	readonly plugin: StudioPlugin<unknown>;
 	api?: unknown;
+	/** True while its synchronous setup runs */
+	setting: boolean;
 	/** The plugins it looked up */
 	readonly uses: Set<string>;
 }
@@ -346,7 +372,7 @@ export class PluginHost extends Listeners {
 			standIn.ours = plugin;
 			return undefined as Api;
 		}
-		const entry: Installed = { controller: new AbortController(), uses: new Set(), plugin };
+		const entry: Installed = { controller: new AbortController(), uses: new Set(), plugin, setting: true };
 		this.installed.set(name, entry);
 		const undo = (error: unknown): never => {
 			// An async setup can fail after the same name has been removed and installed again
@@ -355,11 +381,14 @@ export class PluginHost extends Listeners {
 			throw error;
 		};
 		try {
-			const api = plugin.setup(this.contextFor(name, entry.controller.signal));
+			// Only the synchronous part of setup takes the plugin's rank
+			const api = plugin.setup(this.contextFor(name, entry.controller.signal, () => entry.setting));
+			entry.setting = false;
 			entry.api = api;
 			this.emit();
 			return api instanceof Promise ? (api.catch(undo) as Api) : api;
 		} catch (error) {
+			entry.setting = false;
 			return undo(error);
 		}
 	}
@@ -387,7 +416,7 @@ export class PluginHost extends Listeners {
 		[...this.installed.keys()].reverse().forEach(name => this.remove(name));
 	}
 
-	private contextFor(name: string, signal: AbortSignal): PluginContext {
+	private contextFor(name: string, signal: AbortSignal, setting: () => boolean): PluginContext {
 		const { edit, transactionHooks } = this;
 		const { actions, areas } = edit;
 		const untilGivenBack = (register: () => () => void): (() => void) => (signal.aborted ? () => {} : undoWith(signal, register()));
@@ -403,7 +432,7 @@ export class PluginHost extends Listeners {
 					console.error(`[${name}]`, error);
 				}
 			};
-		const change = (area: string, areaChange: AreaChange): void => whileInstalled(() => areas.change(name, area, areaChange));
+		const change = (area: string, areaChange: AreaChange): void => whileInstalled(() => areas.change(name, area, areaChange, setting()));
 		const attempt = <Result>(call: () => Result): Result | undefined => {
 			try {
 				return call();
@@ -450,7 +479,6 @@ export class PluginHost extends Listeners {
 			return used.api as Api;
 		};
 		type Entry = Omit<AreaButton, "id"> | Omit<AreaView, "id"> | Omit<AreaTool, "id"> | Omit<AreaDecoration, "id"> | Omit<AreaCompletion, "id">;
-		type Area = ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea;
 		const areaItem = (area: Area, entry: Entry, id: string): AreaButton | ViewItem | ToolItem | DecorationItem | AreaCompletion => {
 			if (area === "completions") {
 				const { trigger, tiers, suggest } = entry as AreaCompletion;
@@ -523,7 +551,24 @@ export class PluginHost extends Listeners {
 					change(area, { kind: "add", item: areaItem(area, entry, `${name}:${entry.id}`), before }),
 				remove: (area, id) => change(area, { kind: "remove", id }),
 				move: (area, id, before) => change(area, { kind: "move", id, before }),
-				replace: (area: Area, id: string, entry: Entry) => change(area, { kind: "replace", item: areaItem(area, entry, id) })
+				replace: (area: Area, id: string, entry: Entry) => change(area, { kind: "replace", item: areaItem(area, entry, id) }),
+				items: <Item extends AreaItem = AreaItem>(area: Area, options?: { own?: readonly AreaItem[]; type?: string }): Item[] => {
+					const { tier } = edit.editorState.get();
+					const own = options?.own ?? [];
+					const type = options?.type;
+					// `areas.items` keeps ours whatever their tier, so a plugin's item can anchor on one
+					return areas
+						.items(area, own, tier, type)
+						.filter(item => !own.includes(item) || appliesTo(item, tier, type))
+						.map(publicItem) as Item[];
+				},
+				on: listener =>
+					untilGivenBack(() =>
+						areas.on(area => {
+							// "panels" is not an area a plugin can read
+							if (area !== "panels") logged(listener)(area as Area | "layout");
+						})
+					)
 			},
 			unstable_registerPanel: panel => {
 				const id = `${name}:${panel.id}`;
