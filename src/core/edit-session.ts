@@ -2880,14 +2880,9 @@ export class Edit {
 	public getClipViewportRect(trackIndex: number, clipIndex: number): { left: number; top: number; width: number; height: number } | null {
 		const player = this.getPlayerClip(trackIndex, clipIndex);
 		if (!player || !player.isActive() || !this.canvas) return null;
-		const bounds = player.getContainer().getBounds();
-		const resolution = this.canvas.application.renderer?.resolution ?? 1;
-		return {
-			left: bounds.x / resolution,
-			top: bounds.y / resolution,
-			width: bounds.width / resolution,
-			height: bounds.height / resolution
-		};
+		// The stage's units are CSS pixels at any renderer resolution
+		const { x: left, y: top, width, height } = player.getContainer().getBounds();
+		return { left, top, width, height };
 	}
 
 	/**
