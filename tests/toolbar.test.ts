@@ -52,13 +52,6 @@ jest.mock("../src/core/shotstack-edit", () => ({
 // Mock edit-session (no longer exports MAX_PIXELS - constraint is now in toolbar options)
 jest.mock("../src/core/edit-session", () => ({}));
 
-// Mock IntersectionObserver (not provided by jsdom)
-global.IntersectionObserver = jest.fn().mockImplementation(() => ({
-	observe: jest.fn(),
-	unobserve: jest.fn(),
-	disconnect: jest.fn()
-})) as unknown as typeof IntersectionObserver;
-
 // Mock ResizeObserver (not provided by jsdom)
 global.ResizeObserver = jest.fn().mockImplementation(() => ({
 	observe: jest.fn(),

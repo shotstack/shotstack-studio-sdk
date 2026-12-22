@@ -7,9 +7,6 @@ import * as pixi from "pixi.js";
 
 import selectOnEdit from "./helpers/selection-handles-edit";
 
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
-
 describe("SelectionHandles mounted while a clip is selected", () => {
 	it.each([
 		["after a remount", false],

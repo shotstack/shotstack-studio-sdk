@@ -1,7 +1,6 @@
 /**
  * @jest-environment jsdom
  */
-import "./helpers/text-encoding";
 import { PlayerType } from "@canvas/players/player";
 import { AddClipCommand } from "@core/commands/add-clip-command";
 import { AddTrackCommand } from "@core/commands/add-track-command";
@@ -11,9 +10,6 @@ import { EditEvent } from "@core/events/edit-events";
 import { sec } from "@core/timing/types";
 import type { Clip, Track } from "@schemas";
 import { Timeline } from "@timeline/timeline";
-
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
 
 jest.mock("@loaders/asset-loader", () => ({
 	AssetLoader: jest.fn().mockImplementation(() => ({

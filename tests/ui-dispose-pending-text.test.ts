@@ -1,14 +1,10 @@
 /**
  * @jest-environment jsdom
  */
-import "./helpers/text-encoding";
 import type { Canvas } from "@canvas/shotstack-canvas";
 import { Edit } from "@core/edit-session";
 import { UIController } from "@core/ui/ui-controller";
 import * as pixi from "pixi.js";
-
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
 
 // Text editing and schema validation stay real; rendering needs no GPU or font downloads.
 jest.mock("@shotstack/shotstack-canvas", () => ({
@@ -20,16 +16,6 @@ jest.mock("@shotstack/shotstack-canvas", () => ({
 		destroy: () => {}
 	})
 }));
-
-// jsdom loads no fonts, and a text clip loads its font again once its text changes
-Object.assign(globalThis, {
-	FontFace: class {
-		load(): Promise<this> {
-			return Promise.resolve(this);
-		}
-	}
-});
-Object.defineProperty(document, "fonts", { value: { add: () => {} } });
 
 describe.each(["text", "rich-text"] as const)("disposing the UI while %s typed into a clip waits to apply", type => {
 	let edit: Edit;

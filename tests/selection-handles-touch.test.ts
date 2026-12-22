@@ -8,9 +8,6 @@ import { EventEmitter } from "@core/events/event-emitter";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
-
 // jsdom has no structuredClone, which the drag code uses.
 if (typeof structuredClone === "undefined") {
 	global.structuredClone = (value: unknown) => JSON.parse(JSON.stringify(value));

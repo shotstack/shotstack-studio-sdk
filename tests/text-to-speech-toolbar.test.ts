@@ -9,9 +9,6 @@ import type { ResolvedClip } from "@schemas";
 if (typeof structuredClone === "undefined") {
 	global.structuredClone = (value: unknown) => JSON.parse(JSON.stringify(value));
 }
-if (typeof CSS === "undefined") {
-	Object.defineProperty(global, "CSS", { value: { escape: (value: string) => value } });
-}
 
 jest.mock("pixi.js", () => ({}));
 jest.mock("../src/components/canvas/players/player", () => ({ Player: class MockPlayer {}, PlayerType: {} }));

@@ -1,12 +1,8 @@
 /**
  * @jest-environment jsdom
  */
-import "./helpers/text-encoding";
 import { Edit } from "@core/edit-session";
 import { ClipToolbar } from "@core/ui/clip-toolbar";
-
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
 
 jest.mock("@loaders/asset-loader", () => ({
 	AssetLoader: jest.fn().mockImplementation(() => ({
@@ -23,11 +19,6 @@ jest.mock("@loaders/asset-loader", () => ({
 	}))
 }));
 
-global.IntersectionObserver = jest.fn().mockImplementation(() => ({
-	observe: jest.fn(),
-	unobserve: jest.fn(),
-	disconnect: jest.fn()
-})) as unknown as typeof IntersectionObserver;
 global.ResizeObserver = jest.fn().mockImplementation(() => ({
 	observe: jest.fn(),
 	unobserve: jest.fn(),

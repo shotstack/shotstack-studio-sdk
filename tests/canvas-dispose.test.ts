@@ -6,16 +6,12 @@
  * context underneath it is a stand-in, because jsdom has none.
  */
 
-import "./helpers/text-encoding";
 import type { CanvasGesture } from "@canvas/canvas-gestures";
 import { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { UIController } from "@core/ui/ui-controller";
 import * as pixi from "pixi.js";
-
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
 
 type GlAnswer = (...args: number[]) => unknown;
 

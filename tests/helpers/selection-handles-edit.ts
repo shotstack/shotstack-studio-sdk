@@ -3,9 +3,6 @@ import { Edit } from "@core/edit-session";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
-
 // Every image loads as a blank texture, so the edit needs no network.
 jest.mock("@loaders/asset-loader", () => ({
 	AssetLoader: jest.fn().mockImplementation(() => ({

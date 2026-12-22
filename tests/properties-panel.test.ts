@@ -72,14 +72,6 @@ const SOURCE = { alias: "interview", asset: { type: "video", src: "https://cdn.e
 // The stylesheet hides a locked section with this selector, which jsdom matches but doesn't apply
 const LOCKED = ".ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup";
 
-global.IntersectionObserver = jest.fn(() => ({
-	observe: jest.fn(),
-	unobserve: jest.fn(),
-	disconnect: jest.fn()
-})) as unknown as typeof IntersectionObserver;
-// The voice list finds its rows with CSS.escape, which jsdom lacks
-Object.defineProperty(global, "CSS", { value: { escape: (value: string) => value } });
-
 describe("properties sheet", () => {
 	let coarse: boolean;
 	let rootWidth: number;

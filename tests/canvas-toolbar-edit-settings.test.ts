@@ -1,15 +1,11 @@
 /**
  * @jest-environment jsdom
  */
-import "./helpers/text-encoding";
 import { Edit } from "@core/edit-session";
 import { EditEvent, type EditEventMap } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { CanvasToolbar, EDIT_SETTINGS_EVENTS } from "@core/ui/canvas-toolbar";
 import type { EditConfig } from "@schemas";
-
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
 
 jest.mock("@loaders/asset-loader", () => ({
 	AssetLoader: jest.fn().mockImplementation(() => ({

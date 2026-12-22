@@ -3,9 +3,6 @@ import { Edit } from "@core/edit-session";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
-// Jest cannot load the ESM triangulator. The overlay test never renders a mesh.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
-
 afterEach(() => jest.restoreAllMocks());
 
 it.each([

@@ -37,12 +37,7 @@ jest.mock("../src/core/shotstack-edit", () => ({
 
 jest.mock("../src/core/edit-session", () => ({}));
 
-// Mock IntersectionObserver / ResizeObserver (not provided by jsdom)
-global.IntersectionObserver = jest.fn().mockImplementation(() => ({
-	observe: jest.fn(),
-	unobserve: jest.fn(),
-	disconnect: jest.fn()
-})) as unknown as typeof IntersectionObserver;
+// Mock ResizeObserver (not provided by jsdom)
 global.ResizeObserver = jest.fn().mockImplementation(() => ({
 	observe: jest.fn(),
 	unobserve: jest.fn(),
