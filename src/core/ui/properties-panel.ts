@@ -124,7 +124,7 @@ export class PropertiesPanel {
 		this.deleteReason.hidden = true;
 		this.actions.append(this.undoButton, this.redoButton, this.deleteButton, this.deleteReason);
 		this.header.append(this.title, this.actions, this.done);
-		this.body.className = "ss-properties-body";
+		this.body.className = "ss-properties-body ss-tool";
 		this.element.append(this.header, this.body);
 
 		this.launcher.className = "ss-properties-launcher";

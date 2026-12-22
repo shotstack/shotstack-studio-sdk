@@ -151,7 +151,7 @@
 	}
 
 	/* The header's Delete stands in for the trash that ends each bar */
-	.ss-properties .ss-toolbar-delete-wrap {
+	.ss-tool .ss-toolbar-delete-wrap {
 		display: none;
 	}
 
@@ -179,7 +179,7 @@
 	}
 
 	/* The field won't shrink, so only a cap at the panel's width lets its range wrap under the input */
-	.ss-properties .ss-value-field {
+	.ss-tool .ss-value-field {
 		box-sizing: border-box;
 		flex-wrap: wrap;
 		max-width: 100%;
@@ -188,27 +188,27 @@
 
 	/* A touch keeps the field's own 44px, which this selector would outrank */
 	@media not all and (pointer: coarse) {
-		.ss-properties .ss-value-field {
+		.ss-tool .ss-value-field {
 			min-height: 28px;
 		}
 	}
 
-	.ss-properties .ss-transform-fields {
+	.ss-tool .ss-transform-fields {
 		flex-wrap: wrap;
 	}
 
-	.ss-properties .ss-clip-toolbar-transform {
+	.ss-tool .ss-clip-toolbar-transform {
 		flex: 1 1 100%;
 		margin-left: 0;
 	}
 
 	/* No floating chrome in the sheet. A desktop drag leaves an inline transform, which would shift a static box. */
-	.ss-properties .ss-clip-toolbar,
-	.ss-properties .ss-media-toolbar,
-	.ss-properties .ss-toolbar,
-	.ss-properties .ss-tti-toolbar,
-	.ss-properties .ss-tts-toolbar,
-	.ss-properties .ss-generate-toolbar {
+	.ss-tool .ss-clip-toolbar,
+	.ss-tool .ss-media-toolbar,
+	.ss-tool .ss-toolbar,
+	.ss-tool .ss-tti-toolbar,
+	.ss-tool .ss-tts-toolbar,
+	.ss-tool .ss-generate-toolbar {
 		position: static;
 		transform: none !important;
 		width: auto;
@@ -223,20 +223,20 @@
 	}
 
 	/* The tool row picks what shows, and the panel isn't dragged */
-	.ss-properties-body .ss-toolbar-mode-toggle,
-	.ss-properties-body .ss-toolbar-mode-divider,
-	.ss-properties-body .ss-toolbar-drag-handle {
+	.ss-tool .ss-toolbar-mode-toggle,
+	.ss-tool .ss-toolbar-mode-divider,
+	.ss-tool .ss-toolbar-drag-handle {
 		display: none;
 	}
 
 	/* A wrapper's sections take their places in the bar's column */
-	.ss-properties .ss-media-toolbar-visual:not(.hidden),
-	.ss-properties .ss-media-toolbar-volume:not(.hidden),
-	.ss-properties .ss-media-toolbar-speed:not(.hidden),
-	.ss-properties .ss-media-toolbar-audio:not(.hidden),
-	.ss-properties .ss-tti-prompt-section,
-	.ss-properties .ss-tti-dimensions-section,
-	.ss-properties .ss-tti-visual-section {
+	.ss-tool .ss-media-toolbar-visual:not(.hidden),
+	.ss-tool .ss-media-toolbar-volume:not(.hidden),
+	.ss-tool .ss-media-toolbar-speed:not(.hidden),
+	.ss-tool .ss-media-toolbar-audio:not(.hidden),
+	.ss-tool .ss-tti-prompt-section,
+	.ss-tool .ss-tti-dimensions-section,
+	.ss-tool .ss-tti-visual-section {
 		display: contents;
 	}
 
@@ -430,48 +430,48 @@
 	}
 
 	/* A hosted media bar: one column of sections, each popup laid open under its trigger */
-	.ss-properties .ss-media-toolbar,
-	.ss-properties .ss-tti-toolbar,
-	.ss-properties .ss-tts-toolbar {
+	.ss-tool .ss-media-toolbar,
+	.ss-tool .ss-tti-toolbar,
+	.ss-tool .ss-tts-toolbar {
 		flex-direction: column;
 		align-items: stretch;
 		gap: 16px;
 	}
 
 	/* The icon and × only joined width and height into one row */
-	.ss-properties .ss-tti-dim-icon,
-	.ss-properties .ss-tti-dim-separator {
+	.ss-tool .ss-tti-dim-icon,
+	.ss-tool .ss-tti-dim-separator {
 		display: none;
 	}
 
 	/* Shorter than the phone sheet, leaving room to swipe the sheet, yet a group header, three rows and a peek of the fourth in a phone's landscape, whatever the engine's header height; a max-height clamps the list's inline height */
-	.ss-properties .ss-scrollable-list {
+	.ss-tool .ss-scrollable-list {
 		max-height: max(20vh, 168px);
 	}
 
-	.ss-properties .ss-tts-voice-popup .ss-media-toolbar-popup-header {
+	.ss-tool .ss-tts-voice-popup .ss-media-toolbar-popup-header {
 		padding: 0;
 	}
 
 	/* Secondary text at its floating bar's alpha reads under 4.5:1 on the panel */
-	.ss-properties .ss-tti-dim-description,
-	.ss-properties .ss-media-toolbar-popup-item-sublabel,
-	.ss-properties .ss-scrollable-list-group-header,
-	.ss-properties .ss-scrollable-list-group-detail {
+	.ss-tool .ss-tti-dim-description,
+	.ss-tool .ss-media-toolbar-popup-item-sublabel,
+	.ss-tool .ss-scrollable-list-group-header,
+	.ss-tool .ss-scrollable-list-group-detail {
 		color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 	}
 
-	.ss-properties .ss-media-toolbar-divider,
-	.ss-properties .ss-media-toolbar-popup::before,
-	.ss-properties .ss-media-toolbar-btn .chevron,
-	.ss-properties .ss-toolbar-divider,
-	.ss-properties .ss-toolbar-popup::before {
+	.ss-tool .ss-media-toolbar-divider,
+	.ss-tool .ss-media-toolbar-popup::before,
+	.ss-tool .ss-media-toolbar-btn .chevron,
+	.ss-tool .ss-toolbar-divider,
+	.ss-tool .ss-toolbar-popup::before {
 		display: none;
 	}
 
 	/* min-width: 0 beats the speed and duck popups' 260px, which would overflow the narrowest pane */
-	.ss-properties .ss-media-toolbar-popup,
-	.ss-properties .ss-toolbar-popup {
+	.ss-tool .ss-media-toolbar-popup,
+	.ss-tool .ss-toolbar-popup {
 		position: static;
 		display: block;
 		transform: none;
@@ -488,7 +488,7 @@
 	}
 
 	/* Every section stays open, so its trigger only labels it */
-	.ss-properties .ss-media-toolbar-btn {
+	.ss-tool .ss-media-toolbar-btn {
 		flex-wrap: wrap;
 		height: auto;
 		padding: 0;
@@ -498,11 +498,11 @@
 	}
 
 	/* A locked trigger opens nothing on desktop, and a touch can't hover for its title */
-	.ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup {
+	.ss-tool .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup {
 		display: none;
 	}
 
-	.ss-properties .ss-media-toolbar-btn:disabled::after {
+	.ss-tool .ss-media-toolbar-btn:disabled::after {
 		content: attr(title);
 		color: color-mix(in srgb, var(--ss-toolbar-fg) 60%, transparent);
 		flex-basis: 100%;
@@ -512,150 +512,150 @@
 	}
 
 	/* Model, Options and Generate share a line, so a landscape phone's short side sheet shows them */
-	.ss-properties .ss-generate-toolbar {
+	.ss-tool .ss-generate-toolbar {
 		flex-wrap: wrap;
 	}
 
-	.ss-properties .ss-ai-prompt-input {
+	.ss-tool .ss-ai-prompt-input {
 		flex: 1 0 100%;
 		width: auto;
 		height: 44px;
 	}
 
 	/* The model gives way first, its name shortening */
-	.ss-properties .ss-ai-picker-wrap {
+	.ss-tool .ss-ai-picker-wrap {
 		flex: 1 1 0;
 		min-width: 0;
 	}
 
 	/* An open list needs the line's width */
-	.ss-properties .ss-ai-picker-wrap:has(> .visible) {
+	.ss-tool .ss-ai-picker-wrap:has(> .visible) {
 		flex-basis: 100%;
 	}
 
-	.ss-properties .ss-ai-picker {
+	.ss-tool .ss-ai-picker {
 		max-width: 100%;
 	}
 
-	.ss-properties .ss-ai-error {
+	.ss-tool .ss-ai-error {
 		box-sizing: border-box;
 		flex: 1 0 100%;
 	}
 
 	/* These open or run something, unlike the labels the panel makes of other bars' triggers */
-	.ss-properties .ss-generate-toolbar .ss-media-toolbar-btn {
+	.ss-tool .ss-generate-toolbar .ss-media-toolbar-btn {
 		flex-wrap: nowrap;
 		height: 44px;
 		padding: 0 12px;
 		pointer-events: auto;
 	}
 
-	.ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:enabled:not(.has-error) {
+	.ss-tool .ss-generate-toolbar .ss-media-toolbar-btn:enabled:not(.has-error) {
 		background: color-mix(in srgb, var(--ss-toolbar-fg) 8%, transparent);
 	}
 
 	/* A touch can't hover for Options' missing settings, so its red is all that says why Generate is dimmed */
-	.ss-properties .ss-generate-toolbar .ss-ai-picker.has-error {
+	.ss-tool .ss-generate-toolbar .ss-ai-picker.has-error {
 		background: color-mix(in srgb, var(--ss-danger-soft) 12%, transparent);
 	}
 
 	/* Their titles are tooltips, not a locked section's reason */
-	.ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:disabled::after {
+	.ss-tool .ss-generate-toolbar .ss-media-toolbar-btn:disabled::after {
 		content: none;
 	}
 
 	/* A long list of models would push Generate out of view, so it stays shut until its button opens it */
-	.ss-properties .ss-ai-model-popup:not(.visible) {
+	.ss-tool .ss-ai-model-popup:not(.visible) {
 		display: none;
 	}
 
-	.ss-properties .ss-ai-picker .chevron {
+	.ss-tool .ss-ai-picker .chevron {
 		display: inline;
 	}
 
 	/* A touch can't hover for the rest of a cut-off status or error */
-	.ss-properties .ss-ai-note,
-	.ss-properties .ss-ai-error {
+	.ss-tool .ss-ai-note,
+	.ss-tool .ss-ai-error {
 		max-width: none;
 		white-space: normal;
 	}
 
-	.ss-properties .ss-ai-generate-group.has-status > .ss-ai-note:not([hidden]) {
+	.ss-tool .ss-ai-generate-group.has-status > .ss-ai-note:not([hidden]) {
 		height: auto;
 		min-height: 44px;
 	}
 
-	.ss-properties .ss-toolbar-weight-item,
-	.ss-properties .ss-toolbar-font-item,
-	.ss-properties .ss-animation-preset,
-	.ss-properties .ss-style-tab,
-	.ss-properties .ss-font-color-tab,
-	.ss-properties .ss-source-item,
-	.ss-properties .ss-autocomplete-item,
-	.ss-properties .ss-color-picker-enable-label,
-	.ss-properties .ss-transition-tab,
-	.ss-properties .ss-transition-effect,
-	.ss-properties .ss-transition-dir,
-	.ss-properties .ss-effect-type,
-	.ss-properties .ss-effect-variant,
-	.ss-properties .ss-effect-dir,
-	.ss-properties .ss-media-toolbar-preset,
-	.ss-properties .ss-duck-clip,
-	.ss-properties .ss-advanced-option,
-	.ss-properties .ss-media-toolbar-popup-item,
-	.ss-properties .ss-scrollable-list-item {
+	.ss-tool .ss-toolbar-weight-item,
+	.ss-tool .ss-toolbar-font-item,
+	.ss-tool .ss-animation-preset,
+	.ss-tool .ss-style-tab,
+	.ss-tool .ss-font-color-tab,
+	.ss-tool .ss-source-item,
+	.ss-tool .ss-autocomplete-item,
+	.ss-tool .ss-color-picker-enable-label,
+	.ss-tool .ss-transition-tab,
+	.ss-tool .ss-transition-effect,
+	.ss-tool .ss-transition-dir,
+	.ss-tool .ss-effect-type,
+	.ss-tool .ss-effect-variant,
+	.ss-tool .ss-effect-dir,
+	.ss-tool .ss-media-toolbar-preset,
+	.ss-tool .ss-duck-clip,
+	.ss-tool .ss-advanced-option,
+	.ss-tool .ss-media-toolbar-popup-item,
+	.ss-tool .ss-scrollable-list-item {
 		box-sizing: border-box;
 		min-height: 44px;
 	}
 
-	.ss-properties .ss-transition-speed-btn,
-	.ss-properties .ss-effect-speed-btn,
-	.ss-properties .ss-media-toolbar-keyframe-btn {
+	.ss-tool .ss-transition-speed-btn,
+	.ss-tool .ss-effect-speed-btn,
+	.ss-tool .ss-media-toolbar-keyframe-btn {
 		flex-basis: 44px;
 		width: 44px;
 		height: 44px;
 	}
 
 	/* Six speed presets don't fit one row of the narrowest pane */
-	.ss-properties .ss-media-toolbar-presets {
+	.ss-tool .ss-media-toolbar-presets {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
 	}
 
 	/* A merge-field label and three keyframe buttons don't fit one row of a landscape phone's sheet */
-	.ss-properties .ss-media-toolbar-keyframe-header {
+	.ss-tool .ss-media-toolbar-keyframe-header {
 		flex-wrap: wrap;
 	}
 
-	.ss-properties input.ss-media-toolbar-slider-value,
-	.ss-properties input.ss-toolbar-popup-value,
-	.ss-properties .ss-dynamic-input {
+	.ss-tool input.ss-media-toolbar-slider-value,
+	.ss-tool input.ss-toolbar-popup-value,
+	.ss-tool .ss-dynamic-input {
 		box-sizing: border-box;
 		height: 44px;
 	}
 
 	/* The floating bars' 52px cap, in a border box at the touch font, clips 100% */
-	.ss-properties input.ss-media-toolbar-slider-value,
-	.ss-properties input.ss-toolbar-popup-value {
+	.ss-tool input.ss-media-toolbar-slider-value,
+	.ss-tool input.ss-toolbar-popup-value {
 		max-width: 64px;
 	}
 
 	/* A touch can't hover to find the field's border; the error border still shows */
-	.ss-properties input.ss-media-toolbar-slider-value,
-	.ss-properties input.ss-toolbar-popup-value,
-	.ss-properties .ss-dynamic-input:not(.error) {
+	.ss-tool input.ss-media-toolbar-slider-value,
+	.ss-tool input.ss-toolbar-popup-value,
+	.ss-tool .ss-dynamic-input:not(.error) {
 		border-color: color-mix(in srgb, var(--ss-toolbar-fg) 40%, transparent);
 	}
 
 	/* The media slider paints its track with its own background, which would fill the taller box */
-	.ss-properties .ss-toolbar-slider,
-	.ss-properties .ss-media-toolbar-slider {
+	.ss-tool .ss-toolbar-slider,
+	.ss-tool .ss-media-toolbar-slider {
 		height: 44px;
 		background: none;
 	}
 
 	/* The switch sits flush right, and Dynamic Source's row isn't its label, so its 44px reach grows leftward */
-	.ss-properties .ss-toggle::after {
+	.ss-tool .ss-toggle::after {
 		content: "";
 		position: absolute;
 		inset: -12px 0 -12px -8px;
@@ -663,42 +663,42 @@
 
 	/* Inset, because the scrolling pane body and tool row clip a ring that leaves a control's box */
 	.ss-properties-tool:focus-visible,
-	.ss-properties .ss-media-toolbar :focus-visible,
-	.ss-properties .ss-toolbar :focus-visible,
-	.ss-properties .ss-tti-toolbar :focus-visible,
-	.ss-properties .ss-tts-toolbar :focus-visible,
-	.ss-properties .ss-generate-toolbar :focus-visible,
-	.ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider {
+	.ss-tool .ss-media-toolbar :focus-visible,
+	.ss-tool .ss-toolbar :focus-visible,
+	.ss-tool .ss-tti-toolbar :focus-visible,
+	.ss-tool .ss-tts-toolbar :focus-visible,
+	.ss-tool .ss-generate-toolbar :focus-visible,
+	.ss-tool .ss-toggle input:focus-visible + .ss-toggle-slider {
 		outline: 2px solid var(--ss-accent-strong);
 		outline-offset: -2px;
 	}
 
 	/* A hosted text bar: the formatting buttons share a row, and every other section takes its own */
-	.ss-properties .ss-toolbar {
+	.ss-tool .ss-toolbar {
 		flex-wrap: wrap;
 		gap: 16px 8px;
 	}
 
 	/* A colour well beside a range and its value is 1px wider than the narrowest pane unless both section and range may shrink */
-	.ss-properties .ss-toolbar > .ss-toolbar-dropdown,
-	.ss-properties .ss-toolbar > .ss-toolbar-color-wrap,
-	.ss-properties .ss-toolbar > .ss-toolbar-group,
-	.ss-properties .ss-toolbar > .ss-media-toolbar-dropdown {
+	.ss-tool .ss-toolbar > .ss-toolbar-dropdown,
+	.ss-tool .ss-toolbar > .ss-toolbar-color-wrap,
+	.ss-tool .ss-toolbar > .ss-toolbar-group,
+	.ss-tool .ss-toolbar > .ss-media-toolbar-dropdown {
 		flex-basis: 100%;
 		min-width: 0;
 	}
 
-	.ss-properties .ss-toolbar .ss-toolbar-slider {
+	.ss-tool .ss-toolbar .ss-toolbar-slider {
 		min-width: 0;
 	}
 
-	.ss-properties .ss-toolbar > .ss-toolbar-color-wrap {
+	.ss-tool .ss-toolbar > .ss-toolbar-color-wrap {
 		display: block;
 		width: auto;
 		height: auto;
 	}
 
-	.ss-properties .ss-toolbar [data-action$="-toggle"] {
+	.ss-tool .ss-toolbar [data-action$="-toggle"] {
 		width: auto;
 		height: auto;
 		padding: 0;
@@ -708,124 +708,124 @@
 	}
 
 	/* The open list already marks the clip's weight and font, so these triggers name their section instead */
-	.ss-properties .ss-toolbar [data-action="weight-toggle"] > *,
-	.ss-properties .ss-toolbar [data-action="font-toggle"] > * {
+	.ss-tool .ss-toolbar [data-action="weight-toggle"] > *,
+	.ss-tool .ss-toolbar [data-action="font-toggle"] > * {
 		display: none;
 	}
 
-	.ss-properties .ss-toolbar [data-action="weight-toggle"]::before,
-	.ss-properties .ss-toolbar [data-action="font-toggle"]::before {
+	.ss-tool .ss-toolbar [data-action="weight-toggle"]::before,
+	.ss-tool .ss-toolbar [data-action="font-toggle"]::before {
 		content: attr(title);
 	}
 
 	/* An icon or a swatch can't label a section, which a header or its fields' labels name.
 	   A trigger in words names its own, so its header would repeat it.
 	   The size field and its -/+ set any size, and the presets would break their row. */
-	.ss-properties .ss-toolbar [data-action="font-color-toggle"],
-	.ss-properties .ss-toolbar [data-action="spacing-toggle"],
-	.ss-properties .ss-toolbar [data-action="background-toggle"],
-	.ss-properties .ss-toolbar [data-action="stroke-toggle"],
-	.ss-properties .ss-toolbar-btn--text-edit + .ss-toolbar-popup > .ss-toolbar-popup-header,
-	.ss-properties .ss-toolbar-popup--size {
+	.ss-tool .ss-toolbar [data-action="font-color-toggle"],
+	.ss-tool .ss-toolbar [data-action="spacing-toggle"],
+	.ss-tool .ss-toolbar [data-action="background-toggle"],
+	.ss-tool .ss-toolbar [data-action="stroke-toggle"],
+	.ss-tool .ss-toolbar-btn--text-edit + .ss-toolbar-popup > .ss-toolbar-popup-header,
+	.ss-tool .ss-toolbar-popup--size {
 		display: none;
 	}
 
 	/* A list scrolling inside the scrolling panel would catch the swipes meant for it */
-	.ss-properties .ss-toolbar-popup--weight,
-	.ss-properties .ss-source-list {
+	.ss-tool .ss-toolbar-popup--weight,
+	.ss-tool .ss-source-list {
 		max-height: none;
 	}
 
 	/* The font picker keeps its light card. Its list stays shorter than the phone sheet, leaving room to swipe the sheet. */
-	.ss-properties .ss-font-picker {
+	.ss-tool .ss-font-picker {
 		width: auto;
 		height: auto;
 		box-shadow: none;
 	}
 
-	.ss-properties .ss-font-picker-list {
+	.ss-tool .ss-font-picker-list {
 		flex: none;
 		height: 20vh;
 	}
 
 	/* These rows are wider than the narrowest pane */
-	.ss-properties .ss-font-picker-categories,
-	.ss-properties .ss-font-picker-recent-list,
-	.ss-properties .ss-style-tabs {
+	.ss-tool .ss-font-picker-categories,
+	.ss-tool .ss-font-picker-recent-list,
+	.ss-tool .ss-style-tabs {
 		flex-wrap: wrap;
 		overflow: visible;
 	}
 
-	.ss-properties .ss-font-color-picker {
+	.ss-tool .ss-font-color-picker {
 		min-width: 0;
 		padding: 0;
 	}
 
-	.ss-properties .ss-gradient-swatches {
+	.ss-tool .ss-gradient-swatches {
 		grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
 	}
 
-	.ss-properties .ss-toolbar-btn,
-	.ss-properties .ss-toolbar-color-wrap,
-	.ss-properties .ss-toolbar-color,
-	.ss-properties .ss-toolbar-color-input {
+	.ss-tool .ss-toolbar-btn,
+	.ss-tool .ss-toolbar-color-wrap,
+	.ss-tool .ss-toolbar-color,
+	.ss-tool .ss-toolbar-color-input {
 		width: 44px;
 		height: 44px;
 	}
 
-	.ss-properties .ss-toolbar-dropdown--size {
+	.ss-tool .ss-toolbar-dropdown--size {
 		flex: 1;
 	}
 
-	.ss-properties .ss-toolbar-anchor-btn,
-	.ss-properties .ss-font-color-input,
-	.ss-properties .ss-color-picker-color,
-	.ss-properties .ss-font-picker-search-input,
-	.ss-properties .ss-toolbar-number-input {
+	.ss-tool .ss-toolbar-anchor-btn,
+	.ss-tool .ss-font-color-input,
+	.ss-tool .ss-color-picker-color,
+	.ss-tool .ss-font-picker-search-input,
+	.ss-tool .ss-toolbar-number-input {
 		box-sizing: border-box;
 		height: 44px;
 	}
 
 	/* A touch can't hover to find a field's edge */
-	.ss-properties .ss-toolbar-size-input,
-	.ss-properties .ss-toolbar-text-area {
+	.ss-tool .ss-toolbar-size-input,
+	.ss-tool .ss-toolbar-text-area {
 		box-sizing: border-box;
 		border: 1px solid color-mix(in srgb, var(--ss-toolbar-fg) 40%, transparent);
 	}
 
-	.ss-properties .ss-toolbar-size-input {
+	.ss-tool .ss-toolbar-size-input {
 		width: 100%;
 		height: 44px;
 	}
 
 	/* The range paints its track with its background, so the paint keeps to the content box's 4px */
-	.ss-properties .ss-font-color-opacity {
+	.ss-tool .ss-font-color-opacity {
 		box-sizing: border-box;
 		height: 44px;
 		padding: 20px 0;
 		background-clip: content-box;
 	}
 
-	.ss-properties .ss-font-picker-category,
-	.ss-properties .ss-font-picker-recent-chip {
+	.ss-tool .ss-font-picker-category,
+	.ss-tool .ss-font-picker-recent-chip {
 		box-sizing: border-box;
 		min-width: 44px;
 		min-height: 44px;
 	}
 
 	/* The icon ends its label's line, so its reach overhangs the lines around it, stopping at the stepper or label text 4px to its left and the field 8px below */
-	.ss-properties .ss-merge-label__icon {
+	.ss-tool .ss-merge-label__icon {
 		position: relative;
 	}
 
-	.ss-properties .ss-merge-label__icon::after {
+	.ss-tool .ss-merge-label__icon::after {
 		content: "";
 		position: absolute;
 		inset: -12px 0 -8px -4px;
 	}
 
 	/* A checkbox outside a label has no row to lend it reach, and a full-width colour well beside it would squeeze it */
-	.ss-properties .ss-toolbar-checkbox {
+	.ss-tool .ss-toolbar-checkbox {
 		flex: none;
 		width: 24px;
 		height: 24px;

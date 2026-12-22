@@ -226,7 +226,7 @@ describe("canvas strip in the touch tiers", () => {
 });
 
 describe("properties sheet and pane", () => {
-	const panel = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("ss-properties"));
+	const panel = (rules: Rule[]) => rules.filter(rule => /ss-(properties|tool )/.test(rule.selector));
 	// What a coarse pointer gets
 	const coarse = (selector: string) => declared([...primaryCoarse, ...panelRules], selector);
 
@@ -241,14 +241,14 @@ describe("properties sheet and pane", () => {
 	});
 
 	it("wraps X, Y, Scale and Rotation to the panel on any pointer, each field capped at its width so its range wraps under the input", () => {
-		expect(declared(panelRules, ".ss-properties .ss-value-field")).toMatchObject({
+		expect(declared(panelRules, ".ss-tool .ss-value-field")).toMatchObject({
 			"box-sizing": "border-box",
 			"max-width": "100%",
 			"flex-wrap": "wrap",
 			height: "auto"
 		});
-		expect(declared(panelRules, ".ss-properties .ss-transform-fields")).toEqual({ "flex-wrap": "wrap" });
-		expect(declared(panelRules, ".ss-properties .ss-clip-toolbar-transform")).toEqual({ flex: "1 1 100%", "margin-left": "0" });
+		expect(declared(panelRules, ".ss-tool .ss-transform-fields")).toEqual({ "flex-wrap": "wrap" });
+		expect(declared(panelRules, ".ss-tool .ss-clip-toolbar-transform")).toEqual({ flex: "1 1 100%", "margin-left": "0" });
 	});
 
 	it("keeps a value field 28px high with a mouse and 44px on touch, which the panel's stronger selector would override", () => {
@@ -256,8 +256,8 @@ describe("properties sheet and pane", () => {
 			rules.filter(rule => rule.selector === selector).flatMap(({ declarations }) => declarations["min-height"] ?? []);
 		const mouse = rulesIn(mediaBlocks(styles, "@media not all and (pointer: coarse)"));
 
-		expect(heights(mouse, ".ss-properties .ss-value-field")).toEqual(["28px"]);
-		expect(heights(rulesIn([styles]), ".ss-properties .ss-value-field")).toEqual(["28px"]);
+		expect(heights(mouse, ".ss-tool .ss-value-field")).toEqual(["28px"]);
+		expect(heights(rulesIn([styles]), ".ss-tool .ss-value-field")).toEqual(["28px"]);
 		expect(heights(primaryCoarse, ".ss-value-field")).toEqual(["44px"]);
 	});
 
@@ -307,12 +307,12 @@ describe("properties sheet and pane", () => {
 
 	it("lays a wrapper's sections out in the bar's column as the bar's own, while a hidden wrapper stays hidden", () => {
 		[
-			".ss-properties .ss-media-toolbar-visual:not(.hidden)",
-			".ss-properties .ss-media-toolbar-volume:not(.hidden)",
-			".ss-properties .ss-media-toolbar-speed:not(.hidden)",
-			".ss-properties .ss-media-toolbar-audio:not(.hidden)",
-			".ss-properties .ss-tti-dimensions-section",
-			".ss-properties .ss-tti-visual-section"
+			".ss-tool .ss-media-toolbar-visual:not(.hidden)",
+			".ss-tool .ss-media-toolbar-volume:not(.hidden)",
+			".ss-tool .ss-media-toolbar-speed:not(.hidden)",
+			".ss-tool .ss-media-toolbar-audio:not(.hidden)",
+			".ss-tool .ss-tti-dimensions-section",
+			".ss-tool .ss-tti-visual-section"
 		].forEach(selector => expect(coarse(selector)).toEqual({ display: "contents" }));
 	});
 
@@ -330,79 +330,73 @@ describe("properties sheet and pane", () => {
 	});
 
 	it("hides a hosted bar's own mode toggle and drag handle, and undoes its floating position", () => {
+		[".ss-tool .ss-toolbar-mode-toggle", ".ss-tool .ss-toolbar-mode-divider", ".ss-tool .ss-toolbar-drag-handle"].forEach(selector =>
+			expect(coarse(selector)["display"]).toBe("none")
+		);
 		[
-			".ss-properties-body .ss-toolbar-mode-toggle",
-			".ss-properties-body .ss-toolbar-mode-divider",
-			".ss-properties-body .ss-toolbar-drag-handle"
-		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
-		[
-			".ss-properties .ss-clip-toolbar",
-			".ss-properties .ss-media-toolbar",
-			".ss-properties .ss-toolbar",
-			".ss-properties .ss-tti-toolbar",
-			".ss-properties .ss-tts-toolbar",
-			".ss-properties .ss-generate-toolbar"
+			".ss-tool .ss-clip-toolbar",
+			".ss-tool .ss-media-toolbar",
+			".ss-tool .ss-toolbar",
+			".ss-tool .ss-tti-toolbar",
+			".ss-tool .ss-tts-toolbar",
+			".ss-tool .ss-generate-toolbar"
 		].forEach(selector => expect(coarse(selector)).toMatchObject({ position: "static", transform: "none !important" }));
 	});
 
 	it("lays a hosted generate bar out as the prompt across the line, then the model giving way to Options and Generate, all 44px buttons a tap reaches", () => {
-		expect(coarse(".ss-properties .ss-generate-toolbar")).toMatchObject({ "flex-wrap": "wrap" });
-		expect(coarse(".ss-properties .ss-ai-prompt-input")).toMatchObject({ flex: "1 0 100%", width: "auto", height: "44px" });
-		expect(coarse(".ss-properties .ss-ai-picker-wrap")).toMatchObject({ flex: "1 1 0", "min-width": "0" });
-		expect(coarse(".ss-properties .ss-ai-picker-wrap:has(> .visible)")).toMatchObject({ "flex-basis": "100%" });
-		expect(coarse(".ss-properties .ss-ai-picker")).toMatchObject({ "max-width": "100%" });
-		expect(coarse(".ss-properties .ss-generate-toolbar .ss-media-toolbar-btn")).toMatchObject({
+		expect(coarse(".ss-tool .ss-generate-toolbar")).toMatchObject({ "flex-wrap": "wrap" });
+		expect(coarse(".ss-tool .ss-ai-prompt-input")).toMatchObject({ flex: "1 0 100%", width: "auto", height: "44px" });
+		expect(coarse(".ss-tool .ss-ai-picker-wrap")).toMatchObject({ flex: "1 1 0", "min-width": "0" });
+		expect(coarse(".ss-tool .ss-ai-picker-wrap:has(> .visible)")).toMatchObject({ "flex-basis": "100%" });
+		expect(coarse(".ss-tool .ss-ai-picker")).toMatchObject({ "max-width": "100%" });
+		expect(coarse(".ss-tool .ss-generate-toolbar .ss-media-toolbar-btn")).toMatchObject({
 			"flex-wrap": "nowrap",
 			height: "44px",
 			"pointer-events": "auto"
 		});
 		// A disabled Options would otherwise show its tooltip as a label
-		expect(coarse(".ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:disabled::after")["content"]).toBe("none");
+		expect(coarse(".ss-tool .ss-generate-toolbar .ss-media-toolbar-btn:disabled::after")["content"]).toBe("none");
 	});
 
 	it("keeps Options red in the sheet while the model lacks a setting, the only sign a touch gets of why Generate is dimmed", () => {
-		expect(coarse(".ss-properties .ss-generate-toolbar .ss-media-toolbar-btn:enabled:not(.has-error)")["background"]).toBe(
-			"rgba(255, 255, 255, 0.08)"
-		);
-		expect(coarse(".ss-properties .ss-generate-toolbar .ss-ai-picker.has-error")["background"]).toBe("rgba(248, 113, 113, 0.12)");
+		expect(coarse(".ss-tool .ss-generate-toolbar .ss-media-toolbar-btn:enabled:not(.has-error)")["background"]).toBe("rgba(255, 255, 255, 0.08)");
+		expect(coarse(".ss-tool .ss-generate-toolbar .ss-ai-picker.has-error")["background"]).toBe("rgba(248, 113, 113, 0.12)");
 	});
 
 	it("keeps the model list shut in the sheet until its button opens it, the chevron showing it can", () => {
-		expect(coarse(".ss-properties .ss-ai-model-popup:not(.visible)")["display"]).toBe("none");
-		expect(coarse(".ss-properties .ss-ai-picker .chevron")["display"]).toBe("inline");
+		expect(coarse(".ss-tool .ss-ai-model-popup:not(.visible)")["display"]).toBe("none");
+		expect(coarse(".ss-tool .ss-ai-picker .chevron")["display"]).toBe("inline");
 	});
 
 	it("wraps a generation's status and error in the sheet, where a touch can't hover for the rest, and gives the status's action 44px", () => {
-		[".ss-properties .ss-ai-note", ".ss-properties .ss-ai-error"].forEach(selector =>
+		[".ss-tool .ss-ai-note", ".ss-tool .ss-ai-error"].forEach(selector =>
 			expect(coarse(selector)).toMatchObject({ "max-width": "none", "white-space": "normal" })
 		);
-		expect(coarse(".ss-properties .ss-ai-error")).toMatchObject({ "box-sizing": "border-box", flex: "1 0 100%" });
-		expect(coarse(".ss-properties .ss-ai-generate-group.has-status > .ss-ai-note:not([hidden])")).toMatchObject({
+		expect(coarse(".ss-tool .ss-ai-error")).toMatchObject({ "box-sizing": "border-box", flex: "1 0 100%" });
+		expect(coarse(".ss-tool .ss-ai-generate-group.has-status > .ss-ai-note:not([hidden])")).toMatchObject({
 			height: "auto",
 			"min-height": "44px"
 		});
 	});
 
 	it("lays a hosted media bar out as one column of open sections, each label only naming its own", () => {
-		expect(coarse(".ss-properties .ss-media-toolbar")).toMatchObject({ "flex-direction": "column", "align-items": "stretch" });
-		expect(coarse(".ss-properties .ss-media-toolbar-popup")).toMatchObject({
+		expect(coarse(".ss-tool .ss-media-toolbar")).toMatchObject({ "flex-direction": "column", "align-items": "stretch" });
+		expect(coarse(".ss-tool .ss-media-toolbar-popup")).toMatchObject({
 			position: "static",
 			display: "block",
 			transform: "none",
 			width: "100%",
 			"min-width": "0"
 		});
-		[
-			".ss-properties .ss-media-toolbar-divider",
-			".ss-properties .ss-media-toolbar-popup::before",
-			".ss-properties .ss-media-toolbar-btn .chevron"
-		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
-		expect(coarse(".ss-properties .ss-media-toolbar-btn")).toMatchObject({ background: "none", "pointer-events": "none" });
+		[".ss-tool .ss-media-toolbar-divider", ".ss-tool .ss-media-toolbar-popup::before", ".ss-tool .ss-media-toolbar-btn .chevron"].forEach(selector =>
+			expect(coarse(selector)["display"]).toBe("none")
+		);
+		expect(coarse(".ss-tool .ss-media-toolbar-btn")).toMatchObject({ background: "none", "pointer-events": "none" });
 	});
 
 	it("hides a locked section's controls and puts the reason on its label", () => {
-		expect(coarse(".ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup")["display"]).toBe("none");
-		expect(coarse(".ss-properties .ss-media-toolbar-btn:disabled::after")).toMatchObject({
+		expect(coarse(".ss-tool .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup")["display"]).toBe("none");
+		expect(coarse(".ss-tool .ss-media-toolbar-btn:disabled::after")).toMatchObject({
 			content: "attr(title)",
 			color: "rgba(255, 255, 255, 0.6)"
 		});
@@ -410,153 +404,149 @@ describe("properties sheet and pane", () => {
 
 	it("gives the media sections 44px targets, with preset rows that wrap to the pane", () => {
 		[
-			".ss-properties .ss-transition-tab",
-			".ss-properties .ss-transition-effect",
-			".ss-properties .ss-transition-dir",
-			".ss-properties .ss-effect-type",
-			".ss-properties .ss-effect-variant",
-			".ss-properties .ss-effect-dir",
-			".ss-properties .ss-media-toolbar-preset",
-			".ss-properties .ss-duck-clip",
-			".ss-properties .ss-advanced-option"
+			".ss-tool .ss-transition-tab",
+			".ss-tool .ss-transition-effect",
+			".ss-tool .ss-transition-dir",
+			".ss-tool .ss-effect-type",
+			".ss-tool .ss-effect-variant",
+			".ss-tool .ss-effect-dir",
+			".ss-tool .ss-media-toolbar-preset",
+			".ss-tool .ss-duck-clip",
+			".ss-tool .ss-advanced-option"
 		].forEach(selector => expect(coarse(selector)).toMatchObject({ "box-sizing": "border-box", "min-height": "44px" }));
-		[".ss-properties .ss-transition-speed-btn", ".ss-properties .ss-effect-speed-btn", ".ss-properties .ss-media-toolbar-keyframe-btn"].forEach(
-			selector => expect(coarse(selector)).toMatchObject({ "flex-basis": "44px", width: "44px", height: "44px" })
+		[".ss-tool .ss-transition-speed-btn", ".ss-tool .ss-effect-speed-btn", ".ss-tool .ss-media-toolbar-keyframe-btn"].forEach(selector =>
+			expect(coarse(selector)).toMatchObject({ "flex-basis": "44px", width: "44px", height: "44px" })
 		);
 		[
-			".ss-properties input.ss-media-toolbar-slider-value",
-			".ss-properties input.ss-toolbar-popup-value",
-			".ss-properties .ss-dynamic-input",
-			".ss-properties .ss-toolbar-slider",
-			".ss-properties .ss-media-toolbar-slider"
+			".ss-tool input.ss-media-toolbar-slider-value",
+			".ss-tool input.ss-toolbar-popup-value",
+			".ss-tool .ss-dynamic-input",
+			".ss-tool .ss-toolbar-slider",
+			".ss-tool .ss-media-toolbar-slider"
 		].forEach(selector => expect(coarse(selector)["height"]).toBe("44px"));
-		expect(coarse(".ss-properties .ss-media-toolbar-slider")["background"]).toBe("none");
-		expect(coarse(".ss-properties .ss-media-toolbar-presets")["grid-template-columns"]).toBe("repeat(auto-fit, minmax(52px, 1fr))");
-		expect(coarse(".ss-properties .ss-media-toolbar-keyframe-header")["flex-wrap"]).toBe("wrap");
-		expect(coarse(".ss-properties .ss-toggle::after")).toMatchObject({ position: "absolute", inset: "-12px 0 -12px -8px" });
+		expect(coarse(".ss-tool .ss-media-toolbar-slider")["background"]).toBe("none");
+		expect(coarse(".ss-tool .ss-media-toolbar-presets")["grid-template-columns"]).toBe("repeat(auto-fit, minmax(52px, 1fr))");
+		expect(coarse(".ss-tool .ss-media-toolbar-keyframe-header")["flex-wrap"]).toBe("wrap");
+		expect(coarse(".ss-tool .ss-toggle::after")).toMatchObject({ position: "absolute", inset: "-12px 0 -12px -8px" });
 	});
 
 	it("borders the media fields at 3:1, fits 100% in a value at the touch font, and rings each focused control inside its own box, which the pane body would clip", () => {
-		[
-			".ss-properties input.ss-media-toolbar-slider-value",
-			".ss-properties input.ss-toolbar-popup-value",
-			".ss-properties .ss-dynamic-input:not(.error)"
-		].forEach(selector => expect(coarse(selector)["border-color"]).toBe("rgba(255, 255, 255, 0.4)"));
-		[".ss-properties input.ss-media-toolbar-slider-value", ".ss-properties input.ss-toolbar-popup-value"].forEach(selector =>
+		[".ss-tool input.ss-media-toolbar-slider-value", ".ss-tool input.ss-toolbar-popup-value", ".ss-tool .ss-dynamic-input:not(.error)"].forEach(
+			selector => expect(coarse(selector)["border-color"]).toBe("rgba(255, 255, 255, 0.4)")
+		);
+		[".ss-tool input.ss-media-toolbar-slider-value", ".ss-tool input.ss-toolbar-popup-value"].forEach(selector =>
 			expect(coarse(selector)["max-width"]).toBe("64px")
 		);
-		[".ss-properties .ss-media-toolbar :focus-visible", ".ss-properties .ss-toggle input:focus-visible + .ss-toggle-slider"].forEach(selector =>
+		[".ss-tool .ss-media-toolbar :focus-visible", ".ss-tool .ss-toggle input:focus-visible + .ss-toggle-slider"].forEach(selector =>
 			expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" })
 		);
 	});
 
 	it("lays a hosted text bar out in wrapped rows, each popup open as a full-width section under the label naming it", () => {
-		expect(coarse(".ss-properties .ss-toolbar")).toMatchObject({ "flex-wrap": "wrap" });
+		expect(coarse(".ss-tool .ss-toolbar")).toMatchObject({ "flex-wrap": "wrap" });
 		[
-			".ss-properties .ss-toolbar > .ss-toolbar-dropdown",
-			".ss-properties .ss-toolbar > .ss-toolbar-color-wrap",
-			".ss-properties .ss-toolbar > .ss-toolbar-group"
+			".ss-tool .ss-toolbar > .ss-toolbar-dropdown",
+			".ss-tool .ss-toolbar > .ss-toolbar-color-wrap",
+			".ss-tool .ss-toolbar > .ss-toolbar-group"
 		].forEach(selector => expect(coarse(selector)).toMatchObject({ "flex-basis": "100%", "min-width": "0" }));
-		expect(coarse(".ss-properties .ss-toolbar-popup")).toMatchObject({
+		expect(coarse(".ss-tool .ss-toolbar-popup")).toMatchObject({
 			position: "static",
 			display: "block",
 			transform: "none",
 			width: "100%",
 			"min-width": "0"
 		});
-		expect(coarse('.ss-properties .ss-toolbar [data-action$="-toggle"]')).toMatchObject({ "pointer-events": "none", background: "none" });
-		['.ss-properties .ss-toolbar [data-action="weight-toggle"]::before', '.ss-properties .ss-toolbar [data-action="font-toggle"]::before'].forEach(
-			selector => expect(coarse(selector)["content"]).toBe("attr(title)")
+		expect(coarse('.ss-tool .ss-toolbar [data-action$="-toggle"]')).toMatchObject({ "pointer-events": "none", background: "none" });
+		['.ss-tool .ss-toolbar [data-action="weight-toggle"]::before', '.ss-tool .ss-toolbar [data-action="font-toggle"]::before'].forEach(selector =>
+			expect(coarse(selector)["content"]).toBe("attr(title)")
 		);
 	});
 
 	it("hides the size presets, the dividers, a header its label repeats, and a label that is only an icon, a swatch or a value", () => {
 		[
-			".ss-properties .ss-toolbar-divider",
-			".ss-properties .ss-toolbar-popup::before",
-			".ss-properties .ss-toolbar-popup--size",
-			".ss-properties .ss-toolbar-btn--text-edit + .ss-toolbar-popup > .ss-toolbar-popup-header",
-			...["font-color", "spacing", "background", "stroke"].map(name => `.ss-properties .ss-toolbar [data-action="${name}-toggle"]`),
-			...["weight", "font"].map(name => `.ss-properties .ss-toolbar [data-action="${name}-toggle"] > *`)
+			".ss-tool .ss-toolbar-divider",
+			".ss-tool .ss-toolbar-popup::before",
+			".ss-tool .ss-toolbar-popup--size",
+			".ss-tool .ss-toolbar-btn--text-edit + .ss-toolbar-popup > .ss-toolbar-popup-header",
+			...["font-color", "spacing", "background", "stroke"].map(name => `.ss-tool .ss-toolbar [data-action="${name}-toggle"]`),
+			...["weight", "font"].map(name => `.ss-tool .ss-toolbar [data-action="${name}-toggle"] > *`)
 		].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
 	});
 
 	it("fits the pickers and the style tabs to the narrowest pane, with a font list shorter than the phone sheet", () => {
-		expect(coarse(".ss-properties .ss-font-picker")).toMatchObject({ width: "auto", height: "auto", "box-shadow": "none" });
-		expect(coarse(".ss-properties .ss-font-picker-list")).toMatchObject({ flex: "none", height: "20vh" });
-		[".ss-properties .ss-font-picker-categories", ".ss-properties .ss-font-picker-recent-list", ".ss-properties .ss-style-tabs"].forEach(selector =>
+		expect(coarse(".ss-tool .ss-font-picker")).toMatchObject({ width: "auto", height: "auto", "box-shadow": "none" });
+		expect(coarse(".ss-tool .ss-font-picker-list")).toMatchObject({ flex: "none", height: "20vh" });
+		[".ss-tool .ss-font-picker-categories", ".ss-tool .ss-font-picker-recent-list", ".ss-tool .ss-style-tabs"].forEach(selector =>
 			expect(coarse(selector)["flex-wrap"]).toBe("wrap")
 		);
-		[".ss-properties .ss-font-color-picker", ".ss-properties .ss-toolbar .ss-toolbar-slider"].forEach(selector =>
+		[".ss-tool .ss-font-color-picker", ".ss-tool .ss-toolbar .ss-toolbar-slider"].forEach(selector =>
 			expect(coarse(selector)["min-width"]).toBe("0")
 		);
 		// The media and clip bars use the same slider class, and keep their own width
-		expect(coarse(".ss-properties .ss-toolbar-slider")["min-width"]).toBeUndefined();
-		expect(coarse(".ss-properties .ss-gradient-swatches")["grid-template-columns"]).toBe("repeat(auto-fit, minmax(44px, 1fr))");
+		expect(coarse(".ss-tool .ss-toolbar-slider")["min-width"]).toBeUndefined();
+		expect(coarse(".ss-tool .ss-gradient-swatches")["grid-template-columns"]).toBe("repeat(auto-fit, minmax(44px, 1fr))");
 	});
 
 	it("gives the text sections 44px targets, a checkbox's label row included, and a bare checkbox the 24px floor", () => {
-		[".ss-properties .ss-toolbar-btn", ".ss-properties .ss-toolbar-color-wrap", ".ss-properties .ss-toolbar-color"].forEach(selector =>
+		[".ss-tool .ss-toolbar-btn", ".ss-tool .ss-toolbar-color-wrap", ".ss-tool .ss-toolbar-color"].forEach(selector =>
 			expect(coarse(selector)).toMatchObject({ width: "44px", height: "44px" })
 		);
 		[
-			".ss-properties .ss-toolbar-size-input",
-			".ss-properties .ss-toolbar-anchor-btn",
-			".ss-properties .ss-font-color-input",
-			".ss-properties .ss-font-color-opacity",
-			".ss-properties .ss-color-picker-color",
-			".ss-properties .ss-font-picker-search-input"
+			".ss-tool .ss-toolbar-size-input",
+			".ss-tool .ss-toolbar-anchor-btn",
+			".ss-tool .ss-font-color-input",
+			".ss-tool .ss-font-color-opacity",
+			".ss-tool .ss-color-picker-color",
+			".ss-tool .ss-font-picker-search-input"
 		].forEach(selector => expect(coarse(selector)["height"]).toBe("44px"));
 		[
-			".ss-properties .ss-toolbar-weight-item",
-			".ss-properties .ss-toolbar-font-item",
-			".ss-properties .ss-animation-preset",
-			".ss-properties .ss-style-tab",
-			".ss-properties .ss-font-color-tab",
-			".ss-properties .ss-source-item",
-			".ss-properties .ss-autocomplete-item",
-			".ss-properties .ss-color-picker-enable-label"
+			".ss-tool .ss-toolbar-weight-item",
+			".ss-tool .ss-toolbar-font-item",
+			".ss-tool .ss-animation-preset",
+			".ss-tool .ss-style-tab",
+			".ss-tool .ss-font-color-tab",
+			".ss-tool .ss-source-item",
+			".ss-tool .ss-autocomplete-item",
+			".ss-tool .ss-color-picker-enable-label"
 		].forEach(selector => expect(coarse(selector)).toEqual({ "box-sizing": "border-box", "min-height": "44px" }));
-		[".ss-properties .ss-font-picker-category", ".ss-properties .ss-font-picker-recent-chip"].forEach(selector =>
+		[".ss-tool .ss-font-picker-category", ".ss-tool .ss-font-picker-recent-chip"].forEach(selector =>
 			expect(coarse(selector)).toEqual({ "box-sizing": "border-box", "min-width": "44px", "min-height": "44px" })
 		);
-		expect(coarse(".ss-properties .ss-merge-label__icon::after")).toMatchObject({ position: "absolute", inset: "-12px 0 -8px -4px" });
-		expect(coarse(".ss-properties .ss-toolbar-checkbox")).toMatchObject({ width: "24px", height: "24px" });
+		expect(coarse(".ss-tool .ss-merge-label__icon::after")).toMatchObject({ position: "absolute", inset: "-12px 0 -8px -4px" });
+		expect(coarse(".ss-tool .ss-toolbar-checkbox")).toMatchObject({ width: "24px", height: "24px" });
 	});
 
 	it("borders the text fields at 3:1 and rings each focused text control inside its own box", () => {
-		[".ss-properties .ss-toolbar-text-area", ".ss-properties .ss-toolbar-size-input"].forEach(selector =>
+		[".ss-tool .ss-toolbar-text-area", ".ss-tool .ss-toolbar-size-input"].forEach(selector =>
 			expect(coarse(selector)["border"]).toBe("1px solid rgba(255, 255, 255, 0.4)")
 		);
-		expect(coarse(".ss-properties .ss-toolbar :focus-visible")).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" });
+		expect(coarse(".ss-tool .ss-toolbar :focus-visible")).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" });
 	});
 
 	it("lays the SVG and generated bars out as one column of open sections with 44px targets, a voice list shorter than the phone sheet, and no label that is only an icon", () => {
-		[".ss-properties .ss-tti-toolbar", ".ss-properties .ss-tts-toolbar"].forEach(selector =>
+		[".ss-tool .ss-tti-toolbar", ".ss-tool .ss-tts-toolbar"].forEach(selector =>
 			expect(coarse(selector)).toMatchObject({ "flex-direction": "column", "align-items": "stretch" })
 		);
-		expect(coarse(".ss-properties .ss-toolbar > .ss-media-toolbar-dropdown")).toMatchObject({ "flex-basis": "100%", "min-width": "0" });
-		[".ss-properties .ss-tti-dim-icon", ".ss-properties .ss-tti-dim-separator"].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
-		expect(coarse(".ss-properties .ss-scrollable-list")["max-height"]).toBe("max(20vh, 168px)");
-		expect(coarse(".ss-properties .ss-tts-voice-popup .ss-media-toolbar-popup-header")["padding"]).toBe("0");
-		[".ss-properties .ss-media-toolbar-popup-item", ".ss-properties .ss-scrollable-list-item"].forEach(selector =>
+		expect(coarse(".ss-tool .ss-toolbar > .ss-media-toolbar-dropdown")).toMatchObject({ "flex-basis": "100%", "min-width": "0" });
+		[".ss-tool .ss-tti-dim-icon", ".ss-tool .ss-tti-dim-separator"].forEach(selector => expect(coarse(selector)["display"]).toBe("none"));
+		expect(coarse(".ss-tool .ss-scrollable-list")["max-height"]).toBe("max(20vh, 168px)");
+		expect(coarse(".ss-tool .ss-tts-voice-popup .ss-media-toolbar-popup-header")["padding"]).toBe("0");
+		[".ss-tool .ss-media-toolbar-popup-item", ".ss-tool .ss-scrollable-list-item"].forEach(selector =>
 			expect(coarse(selector)).toMatchObject({ "box-sizing": "border-box", "min-height": "44px" })
 		);
-		expect(coarse(".ss-properties .ss-toolbar-color-input")).toMatchObject({ width: "44px", height: "44px" });
-		expect(coarse(".ss-properties .ss-toolbar-number-input")).toMatchObject({ "box-sizing": "border-box", height: "44px" });
+		expect(coarse(".ss-tool .ss-toolbar-color-input")).toMatchObject({ width: "44px", height: "44px" });
+		expect(coarse(".ss-tool .ss-toolbar-number-input")).toMatchObject({ "box-sizing": "border-box", height: "44px" });
 	});
 
 	it("rings each focused SVG and generated control inside its own box, and lifts their secondary text, media's fit sublabels included, to 4.5:1", () => {
+		[".ss-tool .ss-tti-toolbar :focus-visible", ".ss-tool .ss-tts-toolbar :focus-visible", ".ss-tool .ss-generate-toolbar :focus-visible"].forEach(
+			selector => expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" })
+		);
 		[
-			".ss-properties .ss-tti-toolbar :focus-visible",
-			".ss-properties .ss-tts-toolbar :focus-visible",
-			".ss-properties .ss-generate-toolbar :focus-visible"
-		].forEach(selector => expect(coarse(selector)).toMatchObject({ outline: "2px solid #2563eb", "outline-offset": "-2px" }));
-		[
-			".ss-properties .ss-tti-dim-description",
-			".ss-properties .ss-media-toolbar-popup-item-sublabel",
-			".ss-properties .ss-scrollable-list-group-header",
-			".ss-properties .ss-scrollable-list-group-detail"
+			".ss-tool .ss-tti-dim-description",
+			".ss-tool .ss-media-toolbar-popup-item-sublabel",
+			".ss-tool .ss-scrollable-list-group-header",
+			".ss-tool .ss-scrollable-list-group-detail"
 		].forEach(selector => expect(coarse(selector)["color"]).toBe("rgba(255, 255, 255, 0.6)"));
 	});
 
@@ -576,7 +566,7 @@ describe("properties sheet and pane", () => {
 	});
 
 	it("hides each bar's own trash in the panel only, the header's Delete standing in for it", () => {
-		expect(coarse(".ss-properties .ss-toolbar-delete-wrap")).toEqual({ display: "none" });
+		expect(coarse(".ss-tool .ss-toolbar-delete-wrap")).toEqual({ display: "none" });
 		expect(declared(rulesIn([styles]), ".ss-toolbar-delete-wrap")["display"]).toBe("flex");
 	});
 

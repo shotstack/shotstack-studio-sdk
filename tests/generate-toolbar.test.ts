@@ -368,7 +368,7 @@ describe("GenerateToolbar", () => {
 
 	// On a phone Return is how the keyboard is put away, so in the sheet it must not spend a generation.
 	it.each([
-		["in the properties sheet, commits the prompt and puts the keyboard away without generating", "ss-properties", false],
+		["in the properties sheet, commits the prompt and puts the keyboard away without generating", "ss-tool", false],
 		["in the toolbar, commits the prompt and generates, keeping focus", "", true]
 	])("on Return, %s", (_name, parentClass, generates) => {
 		const edit = createMockEdit();
