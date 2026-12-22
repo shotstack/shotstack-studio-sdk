@@ -1,5 +1,6 @@
 import { Edit } from "@core/edit-session";
 import { getNestedValue } from "@core/shared/utils";
+import { sec } from "@core/timing/types";
 import { type Clip, EditSchema, type ResolvedClip } from "@schemas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -28,6 +29,11 @@ const settle = () =>
 	});
 /** Starts a clip with the one named "main" */
 const point = (trackIndex: number, clipIndex: number) => edit.updateClip(trackIndex, clipIndex, { start: "alias://main" } as object);
+const gestured = async (clipId: string, updates: object) => {
+	const gesture = edit.beginTransaction();
+	gesture.update(clipId, updates);
+	await gesture.commit();
+};
 const nudge = async (clipId: string) => {
 	await edit.actions.run("clip.move", { clipId, x: 5, y: 0 });
 	await settle();
@@ -287,4 +293,314 @@ it("starts a clip with one whose alias a merge field holds: loaded, added with a
 		["{{ AL }}", "main"],
 		["alias://main", 4]
 	]);
+});
+
+describe("a clip with merge fields", () => {
+	const FIELDS = { NAME: "Bo", OPACITY: "0.5" };
+	const asking = (prompt: string) => ({ ...image, prompt });
+	const HI = { asset: asking("Hi {{ NAME }}"), opacity: "{{ OPACITY }}", start: 6, length: 2 } as unknown as Clip;
+	const OTHER = { opacity: 0.9 };
+	const set = (find: string, replace: string) => edit.actions.run("merge.set", { find, replace });
+	/** What the clip that asks for something exports and draws */
+	const state = () => {
+		const at = edit
+			.getResolvedEdit()
+			.timeline.tracks.flatMap(({ clips }) => clips)
+			.findIndex(({ asset }) => "prompt" in asset);
+		return [both("asset.prompt", at), both("opacity", at)];
+	};
+	const holds = (name: string, opacity: number) => [
+		["Hi {{ NAME }}", `Hi ${name}`],
+		["{{ OPACITY }}", opacity]
+	];
+
+	it.each<[string, () => unknown]>([
+		["added", () => edit.addClip(0, HI)],
+		["added by an action", () => edit.actions.run("clip.add", { clip: HI, trackIndex: 0, start: 6 })],
+		["added with a track", () => edit.addTrack(1, { clips: [HI] })],
+		["added with several tracks", () => edit.addTracksFromJson([{ clips: [HI] }])],
+		["added again by a redo", async () => [await edit.addClip(0, HI), await edit.undo(), await edit.redo()]],
+		["added with a track again by a redo", async () => [await edit.addTrack(1, { clips: [HI] }), await edit.undo(), await edit.redo()]],
+		["brought back by an undo", async () => [await edit.addClip(0, HI), await edit.deleteClip(0, 1), await edit.undo()]],
+		["brought back with its track", async () => [await edit.addTrack(1, { clips: [HI] }), await edit.deleteTrack(1), await edit.undo()]],
+		[
+			"given them by a gesture",
+			async () => {
+				await edit.addClip(0, { ...HI, ...OTHER, asset: asking("Yo") } as Clip);
+				const gesture = edit.beginTransaction();
+				gesture.update(edit.getClipId(0, 1)!, { asset: HI.asset, opacity: HI.opacity } as object);
+				await gesture.commit();
+			}
+		],
+		[
+			"given them by an update",
+			async () => [await edit.addClip(0, { ...HI, ...OTHER, asset: asking("Yo") } as Clip), await edit.updateClip(0, 1, HI as object)]
+		],
+		[
+			"loaded by a load that only changes clips",
+			async () => {
+				await edit.addClip(0, HI);
+				const next = edit.getEdit();
+				Object.assign(next.timeline.tracks[0]!.clips[0]!, OTHER);
+				await edit.loadEdit(next);
+			}
+		]
+	])("%s keeps them through a nudge and follows them", async (_, act) => {
+		await open(FIELDS, [{}]);
+		await act();
+		await settle();
+		const seen = [state()];
+		const { id: clipId } = edit
+			.getResolvedEdit()
+			.timeline.tracks.flatMap(({ clips }) => clips)
+			.find(({ asset }) => "prompt" in asset)!;
+		await nudge(clipId);
+		seen.push(state());
+		await set("NAME", "Cy");
+		seen.push(state());
+		await edit.undo();
+		await edit.undo();
+		seen.push(state());
+		await edit.redo();
+		await edit.redo();
+		edit.updateMergeFieldValueLive("OPACITY", "0.2");
+		seen.push(state());
+		await nudge(clipId);
+		seen.push(state());
+
+		expect(seen).toEqual([holds("Bo", 0.5), holds("Bo", 0.5), holds("Cy", 0.5), holds("Bo", 0.5), holds("Cy", 0.2), holds("Cy", 0.2)]);
+	});
+
+	it.each<[string, () => unknown]>([
+		["its delete", () => edit.deleteClip(0, 1)],
+		["a nudge", () => nudge(edit.getClipId(0, 1)!)],
+		["an update to another field", () => edit.updateClip(0, 1, { asset: asking("Yo {{ OPACITY }}"), opacity: 0.1 } as object)]
+	])("follows a field changed after %s, once that is undone", async (_, act) => {
+		await open(FIELDS, [{}, HI]);
+		await act();
+		edit.updateMergeFieldValueLive("NAME", "Cy");
+		edit.updateMergeFieldValueLive("OPACITY", "0.2");
+		await edit.undo();
+		const undone = state();
+		await nudge(edit.getClipId(0, 1)!);
+
+		expect([undone, state()]).toEqual([holds("Cy", 0.2), holds("Cy", 0.2)]);
+	});
+
+	it("moves to the field an update gives it, and back on undo", async () => {
+		await open({ ...FIELDS, OTHER: "Di" }, [{}, HI]);
+		await edit.updateClip(0, 1, { asset: { prompt: "Hi {{ OTHER }}" } } as object);
+		await set("NAME", "Cy");
+		await set("OTHER", "Ed");
+		await nudge(edit.getClipId(0, 1)!);
+		const moved = both("asset.prompt", 1);
+		await edit.undo();
+		await edit.undo();
+		await edit.undo();
+		await edit.undo();
+
+		expect([moved, both("asset.prompt", 1)]).toEqual([
+			["Hi {{ OTHER }}", "Hi Ed"],
+			["Hi {{ NAME }}", "Hi Bo"]
+		]);
+	});
+
+	it.each([
+		["with other fields", FIELDS],
+		["with no fields", {}]
+	])("keeps a placeholder as written in an edit %s, and shows the field once there is one", async (_, fields) => {
+		await open(fields, [{}]);
+		await edit.addClip(0, { ...HI, asset: asking("Hi {{ NOBODY }}"), opacity: 1 } as Clip);
+		await nudge(edit.getClipId(0, 1)!);
+		const before = both("asset.prompt", 1);
+		await set("NOBODY", "Ed");
+		await nudge(edit.getClipId(0, 1)!);
+
+		expect([before, both("asset.prompt", 1)]).toEqual([
+			["Hi {{ NOBODY }}", "Hi {{ NOBODY }}"],
+			["Hi {{ NOBODY }}", "Hi Ed"]
+		]);
+	});
+
+	it("gives a duplicate the values it shows", async () => {
+		await open(FIELDS, [{}, HI]);
+		await edit.actions.run("clip.duplicate", { clipId: edit.getClipId(0, 1) });
+		await settle();
+
+		const copies = edit
+			.getEdit()
+			.timeline.tracks.flatMap(({ clips }) => clips.map(({ asset, opacity }) => [(asset as { prompt?: string }).prompt, opacity]));
+		expect(copies).toEqual(
+			expect.arrayContaining([
+				["Hi {{ NAME }}", "{{ OPACITY }}"],
+				["Hi Bo", 0.5]
+			])
+		);
+	});
+
+	it.each<[string, () => unknown]>([
+		["a clip", () => edit.deleteClip(0, 1)],
+		["a track", () => edit.deleteTrack(0)],
+		["an added clip's undo", async () => [await edit.updateClip(0, 1, { opacity: 1 }), await edit.addClip(0, HI), await edit.undo()]]
+	])("finds the clip that has a field once %s with it is gone", async (_, act) => {
+		await open(FIELDS, [{}, HI], [HI]);
+		await act();
+
+		const { trackIndex, clipIndex } = edit.getMergeFieldClipLocation("OPACITY")!;
+		expect(edit.getEdit().timeline.tracks[trackIndex]!.clips[clipIndex]!.opacity).toBe("{{ OPACITY }}");
+	});
+
+	it.each([
+		["is cancelled", {}],
+		["snaps back", { start: "alias://nope" }]
+	])("isn't bound to a field that a gesture showed once it %s", async (_, refused) => {
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		await open(FIELDS, [{}, { ...HI, ...OTHER }]);
+		const gesture = edit.beginTransaction();
+		const shown = gesture.update(edit.getClipId(0, 1)!, { opacity: "{{ OPACITY }}", ...refused } as object);
+		if (shown) gesture.cancel();
+		else await gesture.commit();
+		await edit.updateClip(0, 1, { opacity: 0.5 });
+
+		expect([shown, both("opacity", 1), warn.mock.calls.length]).toEqual("start" in refused ? [false, [0.5, 0.5], 1] : [true, [0.5, 0.5], 0]);
+		warn.mockRestore();
+	});
+
+	it("is split with each field on the half that keeps it", async () => {
+		const clipId = await open(FIELDS, [{ ...HI, transition: { in: "fade", out: "fade" } }]);
+		await edit.applyMergeField(clipId, "transition.out", "FADE", "fade");
+		await edit.splitClip(0, 0, 7);
+		const split = ["opacity", "transition.in", "transition.out"].map(path => [both(path)[0], both(path, 1)[0]]);
+		await edit.updateClip(0, 0, { transition: { in: "fade", out: "fade" } });
+		const faded = both("transition.out");
+		await edit.undo();
+		await edit.undo();
+
+		expect([split, faded, both("transition.out"), both("opacity")]).toEqual([
+			[
+				["{{ OPACITY }}", "{{ OPACITY }}"],
+				["fade", undefined],
+				[undefined, "{{ FADE }}"]
+			],
+			["fade", "fade"],
+			["{{ FADE }}", "fade"],
+			["{{ OPACITY }}", 0.5]
+		]);
+	});
+
+	it("keeps a placeholder as an update writes the value it shows, for a field just set", async () => {
+		await open({}, [{}, { ...HI, opacity: 1 }]);
+		await set("NAME", "Ed");
+		edit.refreshMergeFields();
+		await edit.updateClip(0, 1, { asset: asking("Hi Ed") } as object);
+
+		expect(both("asset.prompt", 1)).toEqual(["Hi {{ NAME }}", "Hi Ed"]);
+	});
+
+	const SHOWN = "Hi Bo from {{ NOBODY }}";
+	it.each<[string, (clipId: string) => unknown]>([
+		["a nudge", nudge],
+		["an update with the text it shows", () => edit.updateClip(0, 0, { asset: asking(SHOWN) } as object)],
+		[
+			"being typed, and a nudge",
+			async clipId => {
+				await edit.actions.run("clip.set", { clipId, path: "asset", value: asking("Hi") });
+				await edit.actions.run("clip.template", { clipId, path: "asset.prompt", template: "Hi {{ NAME }} from {{ NOBODY }}" });
+				await nudge(clipId);
+			}
+		]
+	])("keeps its field beside one the edit doesn't have through %s", async (_, act) => {
+		const clipId = await open(FIELDS, [{ ...HI, asset: asking("Hi {{ NAME }} from {{ NOBODY }}") }]);
+		await act(clipId);
+		await settle();
+		const kept = both("asset.prompt");
+		await set("NOBODY", "Al");
+		await nudge(clipId);
+
+		expect([kept, both("asset.prompt")]).toEqual([
+			["Hi {{ NAME }} from {{ NOBODY }}", SHOWN],
+			["Hi {{ NAME }} from {{ NOBODY }}", "Hi Bo from Al"]
+		]);
+	});
+
+	it("keeps its field through a nudge where the field's value reads as another", async () => {
+		await nudge(await open({ ...FIELDS, NAME: "{{ X }}" }, [HI]));
+
+		expect(both("asset.prompt")).toEqual(["Hi {{ NAME }}", "Hi {{ X }}"]);
+	});
+
+	it.each<[string, (clipId: string) => unknown]>([
+		[
+			"a cancelled gesture",
+			clipId => {
+				const gesture = edit.beginTransaction();
+				gesture.update(clipId, { start: sec(8) });
+				gesture.cancel();
+			}
+		],
+		["an undone gesture", async clipId => [await gestured(clipId, { start: sec(8) }), await edit.undo()]],
+		["an undone delete", async () => [await edit.deleteClip(0, 1), await edit.undo()]]
+	])("has the field on its start back once a move is undone, after %s", async (_, act) => {
+		await open({ START: "2" }, [{ start: 0, length: 1 }, { start: "{{ START }}" }]);
+		const clipId = edit.getClipId(0, 1)!;
+		await edit.moveClipById(clipId, 0, sec(6));
+		await act(clipId);
+		await edit.undo();
+		await nudge(clipId);
+
+		expect(both("start", 1)).toEqual(["{{ START }}", 2]);
+	});
+
+	it("isn't bound to a field a gesture put on it once that is undone", async () => {
+		const clipId = await open(FIELDS, [{ opacity: 0.5 }]);
+		await gestured(clipId, { opacity: "{{ OPACITY }}" });
+		const put = both("opacity");
+		await edit.undo();
+		const undone = both("opacity");
+		await edit.redo();
+
+		expect([put, undone, both("opacity")]).toEqual([
+			["{{ OPACITY }}", 0.5],
+			[0.5, 0.5],
+			["{{ OPACITY }}", 0.5]
+		]);
+	});
+
+	it("is added again by a redo as the clip a later change was made to", async () => {
+		await open(FIELDS, [{}]);
+		await edit.addClip(0, { ...HI, opacity: 1 } as Clip);
+		await edit.actions.run("merge.bind", { clipId: edit.getClipId(0, 1), path: "opacity", find: "OPACITY" });
+		await edit.undo();
+		await edit.undo();
+		await edit.redo();
+		await edit.redo();
+
+		expect(both("opacity", 1)).toEqual(["{{ OPACITY }}", 0.5]);
+	});
+
+	it.each<[string, "undo" | "redo", () => unknown]>([
+		["an added clip", "redo", () => edit.addClip(0, HI)],
+		["an added track", "redo", () => edit.addTrack(1, { clips: [HI] })],
+		["a split clip", "redo", () => edit.splitClip(0, 0, sec(2))],
+		["a deleted clip", "undo", () => edit.deleteClip(0, 0)],
+		["a deleted track", "undo", () => edit.deleteTrack(1)]
+	])("gives %s an id of its own on %s, in an edit loaded with the clip it was", async (_, back, change) => {
+		await open(FIELDS, [{}, {}], [HI]);
+		const ids = () => edit.getEdit({ includeIds: true }).timeline.tracks.map(({ clips }) => clips.map(({ id }: { id?: string }) => id));
+		let kept = edit.getEdit({ includeIds: true });
+		await change();
+		if (back === "redo") {
+			kept = edit.getEdit({ includeIds: true });
+			await edit.undo();
+		}
+		await edit.loadEdit(kept);
+		const loaded = ids();
+
+		await edit[back]();
+		const more = ids().flat();
+		await edit[back === "undo" ? "redo" : "undo"]();
+
+		expect([more.length, new Set(more).size]).toEqual([loaded.flat().length + 1, loaded.flat().length + 1]);
+		expect(ids()).toEqual(loaded);
+	});
 });

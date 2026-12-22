@@ -146,11 +146,4 @@ export class MergeFieldService {
 	createTemplate(fieldName: string): string {
 		return `{{ ${fieldName} }}`;
 	}
-
-	// ─── Serialization ──────────────────────────────────────────────────────────
-
-	/** Export fields in Shotstack API format ({ find, replace }) */
-	toSerializedArray(): SerializedMergeField[] {
-		return structuredClone(this.store.get() ?? []);
-	}
 }

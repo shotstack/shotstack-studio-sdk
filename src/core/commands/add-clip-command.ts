@@ -28,11 +28,9 @@ export class AddClipCommand implements EditCommand {
 
 		this.tracksBefore = document.getTrackCount();
 
-		// Document mutation only - reconciler creates the Player
-		const addedClip = context.documentAddClip(this.trackIdx, this.clip);
-
-		// Store clip ID for undo
-		this.addedClipId = (addedClip as { id?: string }).id;
+		// Document mutation only - reconciler creates the Player. A redo keeps the id, which the changes after it find the clip by.
+		const clip = this.addedClipId ? { ...this.clip, id: this.addedClipId } : this.clip;
+		this.addedClipId = (context.documentAddClip(this.trackIdx, clip) as { id?: string }).id;
 
 		// Restore alias references if this is a redo (after previous undo converted them)
 		if (this.convertedReferences && this.convertedReferences.size > 0) {

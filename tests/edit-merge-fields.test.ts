@@ -1000,15 +1000,6 @@ describe("Edit Merge Fields", () => {
 			const result = mergeFieldsOf(edit).resolve("{{ GREETING }}, {{ NAME }}!");
 			expect(result).toBe("Hello, John!");
 		});
-
-		it("toSerializedArray exports in Shotstack format", async () => {
-			mergeFieldsOf(edit).register({ name: "FIELD_A", defaultValue: "value_a" });
-			mergeFieldsOf(edit).register({ name: "FIELD_B", defaultValue: "value_b" });
-
-			const serialized = mergeFieldsOf(edit).toSerializedArray();
-			expect(serialized).toContainEqual({ find: "FIELD_A", replace: "value_a" });
-			expect(serialized).toContainEqual({ find: "FIELD_B", replace: "value_b" });
-		});
 	});
 
 	describe("text asset merge field display", () => {

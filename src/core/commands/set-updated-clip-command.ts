@@ -167,7 +167,8 @@ export class SetUpdatedClipCommand implements EditCommand {
 		const currentDocClip = structuredClone(context.getDocumentClip(trackIndex, clipIndex));
 
 		// The bindings go back first: writing the clip records what its fields show
-		if (this.clipId) doc.setClipBindingsForClip(this.clipId, this.storedInitialBindings);
+		const clipId = this.clipId ?? player.clipId;
+		if (clipId) doc.setClipBindingsForClip(clipId, this.storedInitialBindings);
 		// Replace all clip properties with the initial configuration.
 		doc.replaceClipProperties(trackIndex, clipIndex, this.initialTemplate ?? (configToRestore as unknown as Partial<Clip>));
 

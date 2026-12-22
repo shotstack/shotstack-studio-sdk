@@ -38,7 +38,7 @@ import { parseFontFamily } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumaForContent } from "@core/luma-pairing";
-import { keepPlaceholders, MergeFieldService, type SerializedMergeField } from "@core/merge";
+import { keepPlaceholders, MergeFieldService } from "@core/merge";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
@@ -398,13 +398,10 @@ export class Edit {
 		// 1. Invalidate resolved cache
 		this.lastResolved = null;
 
-		// 2. Detect merge field bindings
-		const bindingsPerClip = this.detectMergeFieldBindings(rawEdit.merge ?? []);
-
-		// 3. Parse raw edit
+		// 2. Parse raw edit
 		const parsedEdit = EditSchema.parse(rawEdit) as EditConfig;
 
-		// 4. Load fonts
+		// 3. Load fonts
 		await Promise.all(
 			(parsedEdit.timeline.fonts ?? []).map(async font => {
 				const identifier = font.src;
@@ -426,36 +423,31 @@ export class Edit {
 
 		if (signal.aborted) return;
 
-		// 5. Resolve the document
+		// 4. Resolve the document
 		const resolvedEdit = this.getResolvedEdit();
 
-		// 6. Initialize luma mask controller
+		// 5. Initialize luma mask controller
 		this.lumaMaskController.initialize();
 
-		// 7. Create players
+		// 6. Create players
 		this.timingManager.loading = true;
 		await this.playerReconciler.reconcileInitial(resolvedEdit);
 		this.timingManager.loading = false;
 
-		// 8. Set up clip bindings for merge field tracking
-		for (const [clipId, bindings] of bindingsPerClip) {
-			bindings.forEach((binding, path) => this.document.setClipBinding(clipId, path, binding));
-		}
-
-		// 9. Resolve async timing (auto-length for videos, etc.)
+		// 7. Resolve async timing (auto-length for videos, etc.)
 		await this.timingManager.resolveAllTiming();
 
-		// 9.5 Pair each luma with its content once lengths are measured, since the luma copies its content's timing
+		// 8. Pair each luma with its content once lengths are measured, since the luma copies its content's timing
 		await this.normalizeLumaAttachments();
 		this.resolve();
 
-		// 10. Update total duration
+		// 9. Update total duration
 		this.updateTotalDuration();
 
-		// Players built their dips at step 7, before timing resolved, and a Custom or unmeasurable dip never gets a level to rebuild on.
+		// Players built their dips at step 6, before timing resolved, and a Custom or unmeasurable dip never gets a level to rebuild on.
 		this.internalEvents.emit(InternalEvent.DuckLevelsChanged, {});
 
-		// 11. Load soundtrack if present. A load that has taken over brings its own, unless it only changes clips.
+		// 10. Load soundtrack if present. A load that has taken over brings its own, unless it only changes clips.
 		if (this.latestLoad === document && !signal.aborted) await this.loadSoundtrack();
 
 		this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
@@ -1935,8 +1927,9 @@ export class Edit {
 		const restore = (clipId: string, state: ClipState): void => {
 			const found = this.document.getClipById(clipId);
 			if (!found) return;
+			// The clip binds its own placeholders again, and none that a preview wrote
+			this.document.clearClipBindings(clipId);
 			this.document.replaceClipProperties(found.trackIndex, found.clipIndex, structuredClone(state.clip));
-			this.mergeFieldService.refreshBindings(this.document);
 			show(clipId, found.clip.start);
 		};
 		// A generation can land on a clip mid-gesture, so cancel and undo put back only the keys the gesture wrote
@@ -2239,76 +2232,6 @@ export class Edit {
 		if (this.isBatchingEvents) return;
 		this.selectionManager.followEdit();
 		this.internalEvents.emit(EditEvent.EditChanged, { source, timestamp: Date.now() });
-	}
-
-	/**
-	 * Detects merge field placeholders in the raw edit before substitution.
-	 */
-	private detectMergeFieldBindings(mergeFields: SerializedMergeField[]): Map<string, Map<string, MergeFieldBinding>> {
-		const result = new Map<string, Map<string, MergeFieldBinding>>();
-
-		if (!mergeFields.length) return result;
-
-		// Build lookup map: FIELD_NAME -> replacement value
-		const fieldValues = new Map<string, string>();
-		for (const { find, replace } of mergeFields) {
-			// Convert unknown replace value to string for placeholder matching
-			const replaceStr = typeof replace === "string" ? replace : JSON.stringify(replace);
-			fieldValues.set(find.toUpperCase(), replaceStr);
-		}
-
-		// Walk each clip and detect placeholder strings
-		for (let t = 0; t < this.document.getTrackCount(); t += 1) {
-			const clips = this.document.getClipsInTrack(t);
-			for (let c = 0; c < clips.length; c += 1) {
-				const clipId = this.document.getClipId(t, c);
-				if (clipId) {
-					const bindings = this.detectBindingsInObject(clips[c], "", fieldValues);
-					if (bindings.size > 0) {
-						result.set(clipId, bindings);
-					}
-				}
-			}
-		}
-
-		return result;
-	}
-
-	/**
-	 * Recursively walks an object to find merge field placeholders.
-	 */
-	private detectBindingsInObject(obj: unknown, basePath: string, fieldValues: Map<string, string>): Map<string, MergeFieldBinding> {
-		const bindings = new Map<string, MergeFieldBinding>();
-
-		if (typeof obj === "string") {
-			// Check if this string contains a merge field placeholder
-			const regex = /\{\{\s*([A-Z_0-9]+)\s*\}\}/gi;
-			const hasMatch = regex.test(obj);
-			if (hasMatch) {
-				// Compute the fully resolved text by replacing all merge fields
-				const resolvedText = obj.replace(
-					/\{\{\s*([A-Z_0-9]+)\s*\}\}/gi,
-					(match, fieldName: string) => fieldValues.get(fieldName.toUpperCase()) ?? match
-				);
-				bindings.set(basePath, {
-					placeholder: obj,
-					resolvedValue: resolvedText
-				});
-			}
-			return bindings;
-		}
-
-		if (obj !== null && typeof obj === "object") {
-			for (const [key, value] of Object.entries(obj)) {
-				const path = basePath ? `${basePath}.${key}` : key;
-				const childBindings = this.detectBindingsInObject(value, path, fieldValues);
-				for (const [p, b] of childBindings) {
-					bindings.set(p, b);
-				}
-			}
-		}
-
-		return bindings;
 	}
 
 	/**
@@ -3307,10 +3230,7 @@ export class Edit {
 	 * immediately, without a reload.
 	 */
 	public refreshMergeFields(): void {
-		const bindingsPerClip = this.detectMergeFieldBindings(this.mergeFieldService.toSerializedArray());
-		for (const [clipId, bindings] of bindingsPerClip) {
-			bindings.forEach((binding, path) => this.document.setClipBinding(clipId, path, binding));
-		}
+		this.document.bindAllMergeFields();
 		// resolve() recomputes the resolved edit and emits Resolved — the player
 		// reconciler and timeline react to that event and repaint with the new values.
 		this.resolve();

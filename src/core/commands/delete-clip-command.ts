@@ -1,4 +1,3 @@
-import type { MergeFieldBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
 import type { Clip } from "@schemas";
 
@@ -15,7 +14,6 @@ export class DeleteClipCommand implements EditCommand {
 	private deletedClipId?: string;
 	private deleteTrackCommand?: DeleteTrackCommand;
 	private trackWasDeleted = false;
-	private storedBindings?: Map<string, MergeFieldBinding>;
 	private convertedReferences?: AliasReferenceMap;
 
 	constructor(
@@ -41,14 +39,6 @@ export class DeleteClipCommand implements EditCommand {
 		// Save config for undo
 		this.deletedClipConfig = document.templateOf(clip);
 		this.deletedClipId = (clip as { id?: string }).id;
-
-		// Save merge field bindings for undo (from document)
-		if (this.deletedClipId) {
-			const bindings = context.getClipBindings(this.deletedClipId);
-			this.storedBindings = bindings ? new Map(bindings) : undefined;
-			// Clear bindings from document (will be recreated on undo)
-			document.clearClipBindings(this.deletedClipId);
-		}
 
 		// Convert alias references to resolved values before deletion
 		const clipAlias = (clip as { alias?: string }).alias;
@@ -107,8 +97,6 @@ export class DeleteClipCommand implements EditCommand {
 			document.addTrack(this.trackIdx);
 		}
 
-		// The bindings go back first: adding the clip records what its fields show
-		if (this.deletedClipId && this.storedBindings) document.setClipBindingsForClip(this.deletedClipId, this.storedBindings);
 		// Document mutation - add clip back at original position
 		context.documentAddClip(this.trackIdx, this.deletedClipConfig, this.clipIdx);
 
@@ -144,7 +132,6 @@ export class DeleteClipCommand implements EditCommand {
 		this.deletedClipConfig = undefined;
 		this.deletedClipId = undefined;
 		this.deleteTrackCommand = undefined;
-		this.storedBindings = undefined;
 		this.convertedReferences = undefined;
 	}
 }
