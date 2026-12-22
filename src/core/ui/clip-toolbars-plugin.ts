@@ -23,7 +23,7 @@ function modeButton({ id, label, icon }: ToolItem): HTMLElement {
 	return button;
 }
 
-/** The edit can refuse typed text by throwing, which stops nothing that follows */
+/** A plugin's bar can throw, which stops nothing that follows */
 function attempt(act: () => void): void {
 	try {
 		act();
@@ -75,11 +75,7 @@ class ClipToolbars {
 		// Ahead of our items, so on removal these stop first: a redraw as the items leave would hide a bar whose typed text is still to apply
 		context.on(EditEvent.ClipSelected, this.onClipSelected);
 		context.on(EditEvent.SelectionCleared, this.onSelectionCleared);
-		context.on(EditEvent.EditChanged, ({ source }) => {
-			// A held bar applies its text as its field lets go, which can be after an undo the text came before
-			if (this.held && /^(undo|redo):/.test(source)) this.typedBars().forEach(bar => bar.cancelTextEdit());
-			this.lockFields();
-		});
+		context.on(EditEvent.EditChanged, () => this.lockFields());
 		// Keep the generate segment's in-flight marker current.
 		for (const name of [EditEvent.ClipGenerationStarted, EditEvent.ClipGenerationCompleted, EditEvent.ClipGenerationFailed] as const) {
 			context.on(name, () => this.syncModes());
@@ -154,7 +150,7 @@ class ClipToolbars {
 		return [...this.toolbars.values(), ...this.pluginViews.keys()].filter(isToolbar);
 	}
 
-	/** Applies typed text still waiting, ahead of a redraw or a hide, which drop it */
+	/** Applies typed text still waiting, so what shows next has it */
 	private applyTyped(): void {
 		this.typedBars().forEach(bar => attempt(() => bar.flushTextEdit()));
 	}
@@ -167,7 +163,7 @@ class ClipToolbars {
 		);
 	}
 
-	/** Nothing hides first, as a hidden bar drops the text its dispose would apply. The edit can refuse that text by throwing, which keeps none of the others. */
+	/** A plugin's view can throw as it goes, which keeps none of the others */
 	private dispose(): void {
 		this.stop();
 		// Removing a field lets go of its focus with no word to the panel, which waits for it

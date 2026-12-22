@@ -52,7 +52,12 @@ function createMockEditSession() {
 	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
 	const updateClip = jest.fn();
 	return {
-		actions: { can: () => undefined },
+		actions: {
+			can: () => undefined,
+			// A real edit writes typed text as one clip update
+			run: async (_action: string, { path, template }: { path: string; template: string }) =>
+				updateClip(0, 0, { asset: { [path.replace("asset.", "")]: template } })
+		},
 		getClipId: jest.fn().mockReturnValue("clip-tti-1"),
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),
@@ -67,9 +72,6 @@ function createMockEditSession() {
 		},
 		resolveMergeFields: (text: string) => text,
 		updateClip,
-		// A real edit writes typed text as one clip update
-		updateClipTemplate: (track: number, clip: number, path: string, text: string) =>
-			updateClip(track, clip, { asset: { [path.replace("asset.", "")]: text } }),
 		transaction,
 		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),

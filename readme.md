@@ -698,6 +698,8 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `playhead.goTo` | `"start"`, `"end"`, `"clipStart"` or `"clipEnd"` | Home and End, the selected clip's with Shift |
 | `clip.move` | `{ clipId, x, y }` in pixels | |
 | `clip.set` | `{ clipId, path, value }`, as `path: "opacity"` | |
+| `clip.template` | `{ clipId, path, template }`, as `path: "asset.text"` with `template: "Hi {{ NAME }}"` | |
+| `clip.timing` | `{ clipId, start?, length? }`, start a number of seconds or `"auto"`, length a number, `"auto"` or `"end"` | |
 | `clip.nudge` | `{ x, y }` in pixels | the arrows on a selected clip, 10 px with Shift |
 | `clip.delete` | `{ clipId }` | |
 | `selection.delete` | | Delete or Backspace |
@@ -727,9 +729,11 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.paste` exists while `Controls` is loaded. `timeline.zoom` zooms the timeline loaded last, and refuses while none is, or while a plugin fills its `timeline` area. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
-`merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. `merge.bind` puts a field's placeholder on a clip's property, and refuses a field whose value the property can't take. Given `replace`, it adds the field with that value in the same step, and refuses a field the edit has. `merge.unbind` puts back the value the property shows, and drops the field once no clip uses it. Each is one undo step.
+`merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. `merge.bind` puts a field's placeholder on a clip's property, and refuses `alias` and a field whose value the property can't take. Given `replace`, it adds the field with that value in the same step, and refuses a field the edit has. `merge.unbind` puts back the value the property shows, and drops the field once no clip uses it. Each is one undo step.
 
 Our fields with a property path ask `clip.set` with no `value`, so a wrapper that refuses a path locks those fields, with its reason as their title. They ask again as the selection or the edit changes. `clip.set` refuses a property a merge field holds, so a bound field stays locked until `merge.unbind` takes its field off.
+
+`clip.template` writes text with its placeholders: the canvas shows the fields' values, and the edit keeps the text as given. It refuses text the property can't take, a property that holds a number, which `clip.set`, `clip.timing` or `merge.bind` sets, and `alias`, which `clip.set` sets. `clip.timing` sets a clip's start, its length or both. It refuses a number below 0, any other word, and a start or length a merge field holds. Each is one undo step. Both ask `clip.set` first, so a wrapper that refuses a path keeps their changes out too. For text it sees `{ clipId, path, template }`.
 
 `clip.place`, `clip.split`, `clip.trim`, `clip.stepFrame` and `clip.stepTrack` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip. `clip.stepFrame` moves a clip a frame, and the clips that follow it with an `"auto"` start go with it. `clip.duplicate` copies a clip to straight after its end, without its matte.
 

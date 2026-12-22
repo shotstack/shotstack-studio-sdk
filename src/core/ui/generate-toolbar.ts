@@ -117,7 +117,8 @@ export class GenerateToolbar extends BaseToolbar {
 		this.promptInput?.addEventListener(
 			"input",
 			() => {
-				this.debounceTextEdit(() => this.commitPrompt(), PROMPT_DEBOUNCE_MS);
+				const prompt = this.promptInput?.value ?? "";
+				this.debounceTextEdit(prompt, clipId => this.writePrompt(clipId, prompt), PROMPT_DEBOUNCE_MS);
 				this.syncState();
 			},
 			{ signal }
@@ -130,10 +131,10 @@ export class GenerateToolbar extends BaseToolbar {
 			e => {
 				if (e.key !== "Enter") return;
 				e.preventDefault();
-				this.commitPrompt();
+				const written = this.commitPrompt();
 				// In the sheet Return is how a phone's keyboard is put away, and Generate has its own button
 				if (this.inPanel) this.promptInput?.blur();
-				else this.requestGeneration();
+				else if (written) this.requestGeneration();
 			},
 			{ signal }
 		);
@@ -142,8 +143,7 @@ export class GenerateToolbar extends BaseToolbar {
 			"click",
 			e => {
 				e.stopPropagation();
-				this.commitPrompt();
-				this.requestGeneration();
+				if (this.commitPrompt()) this.requestGeneration();
 			},
 			{ signal }
 		);
@@ -220,23 +220,30 @@ export class GenerateToolbar extends BaseToolbar {
 		this.generationUnsubscribers.push(() => events.off(InternalEvent.AssetGeneratorChanged, onGeneratorChanged));
 
 		const onEditChanged = ({ source }: { source: string }): void => {
-			// The panel keeps the prompt focused through its Undo and Redo, and text still waiting would land after them as a new edit
-			if (this.inPanel && /^(undo|redo):/.test(source)) this.cancelTextEdit();
+			// Text still waiting would land after an undo or redo as a new edit, which clears the redo
+			if (/^(undo|redo):/.test(source)) this.cancelTextEdit();
 			this.syncState();
 		};
 		this.edit.events.on(EditEvent.EditChanged, onEditChanged);
 		this.generationUnsubscribers.push(() => this.edit.events.off(EditEvent.EditChanged, onEditChanged));
 	}
 
-	private commitPrompt(): void {
-		this.cancelTextEdit();
+	/** Sends the prompt in the field ahead of a generation, which would read the old one. Returns false when the action refused it, which leaves out a transaction hook's veto. */
+	private commitPrompt(): boolean {
+		this.takeOverTextEdit();
+		const clipId = this.getSelectedClipId();
+		const asset = this.getSelectedClip()?.asset;
+		if (!clipId || !asset) return false;
+		const prompt = this.promptInput?.value ?? "";
+		// A plugin can lock a prompt that is still there to generate from
+		return prompt === this.getWrittenText(promptProperty(asset)) || this.writePrompt(clipId, prompt);
+	}
 
-		const clip = this.getSelectedClip();
-		const rawText = this.promptInput?.value ?? "";
-		// Empty/undefined prompt fails Zod (required string, or src-or-prompt refine). Skip
-		// the clip update rather than writing invalid asset state.
-		if (!clip || rawText.trim() === "") return;
-		this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, `asset.${promptProperty(clip.asset)}`, rawText);
+	private writePrompt(clipId: string, template: string): boolean {
+		const asset = this.context.edit.getClipById(clipId)?.asset;
+		// Clearing the field isn't refused, as a new prompt usually follows. The clip can't be without one, so it keeps its own.
+		if (!asset || template.trim() === "") return false;
+		return this.send("clip.template", { clipId, path: `asset.${promptProperty(asset)}`, template });
 	}
 
 	private selectModel(model: GenerationModelDefinition): void {
@@ -316,11 +323,7 @@ export class GenerateToolbar extends BaseToolbar {
 		const clip = this.getSelectedClip();
 		const asset = clip?.asset;
 		if (!canCarryPrompt(asset) || !this.generateBtn) return;
-		// While a commit is pending the field holds newer text than the asset, so the field
-		// wins. The enabled state below reads the field, so it must not be overwritten here.
-		if (this.promptInput && !this.textEditPending) {
-			this.promptInput.value = this.getWrittenText(promptProperty(asset));
-		}
+		if (this.promptInput) this.promptInput.value = this.getWrittenText(promptProperty(asset));
 
 		const missing = this.syncCatalogueControls(record(asset));
 		const hasGenerator = this.edit.hasAssetGenerator();

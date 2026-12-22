@@ -1247,7 +1247,10 @@ describe("TextToolbar", () => {
 
 		it("hands a typed placeholder to any edit, which binds it so the export keeps it while the canvas shows its value", () => {
 			jest.useFakeTimers();
-			Object.assign(mockEdit, { updateClipTemplate: jest.fn() });
+			const updateClipTemplate = jest.fn();
+			mockEdit.actions.wrap<{ path: string; template: string }>("clip.template", () => ({
+				run: ({ path, template }) => updateClipTemplate(0, 0, path, template)
+			}));
 			toolbar.mount(container);
 			toolbar.show(0, 0);
 			const textArea = container.querySelector<HTMLTextAreaElement>("[data-text-edit-area]")!;
@@ -1257,7 +1260,7 @@ describe("TextToolbar", () => {
 			jest.advanceTimersByTime(150);
 			jest.useRealTimers();
 
-			expect((mockEdit as unknown as { updateClipTemplate: jest.Mock }).updateClipTemplate).toHaveBeenCalledWith(0, 0, "asset.text", "Hi {{ NAME }}");
+			expect(updateClipTemplate).toHaveBeenCalledWith(0, 0, "asset.text", "Hi {{ NAME }}");
 		});
 	});
 

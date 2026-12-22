@@ -259,8 +259,12 @@ describe("the generation plugin", () => {
 			const before = bars();
 
 			leave();
+			const after = bars();
+			await new Promise(resolve => {
+				setTimeout(resolve);
+			});
 
-			expect([before > 5, bars(), dispose.mock.calls.length, error.mock.calls.length]).toEqual([true, 0, 1, 1]);
+			expect([before > 5, after, dispose.mock.calls.length, error.mock.calls.length]).toEqual([true, 0, 1, 1]);
 		});
 	});
 
@@ -317,7 +321,7 @@ describe("the generation plugin", () => {
 		field.blur();
 
 		const bars = document.querySelectorAll(".ss-generate-toolbar.visible:not(.ss-properties *)").length;
-		expect([bars, document.querySelector(".ss-properties") !== null, error.mock.calls.map(([name]) => name)]).toEqual([0, true, ["[clip-toolbars]"]]);
+		expect([bars, document.querySelector(".ss-properties") !== null, error.mock.calls.map(([name]) => name)]).toEqual([0, true, ["[toolbar]"]]);
 	});
 
 	it("docks the panel at once as a plugin takes the bars out of `canvas` while the prompt has the focus, and lands the prompt", async () => {

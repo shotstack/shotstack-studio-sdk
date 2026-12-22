@@ -190,13 +190,13 @@ describe.each(["text", "rich-text"] as const)("while %s typed into a clip waits 
 		expect(clips).toEqual(undone ? [own, ["Neighbour", undefined]] : [["Neighbour", undefined], own]);
 	});
 
-	it("an undo leaves the text waiting where no layout is held", async () => {
+	it("an undo drops the text still waiting where no layout is held, and the redo stays", async () => {
 		await edit.updateClip(0, 1, { opacity: 0.5 });
 		typeText("Typed");
 		await edit.undo();
 		await jest.advanceTimersByTimeAsync(1000);
 
-		expect(texts()).toEqual(["Typed", "Neighbour"]);
+		expect([texts(), edit.canRedo]).toEqual([["Original", "Neighbour"], true]);
 	});
 
 	describe("in a bar held as a panel docks", () => {
@@ -289,19 +289,16 @@ describe.each(["text", "rich-text"] as const)("while %s typed into a clip waits 
 					jest.spyOn(edit, "updateClipTemplate").mockImplementation(refuse);
 				}
 			]
-		])("text the edit refuses %s is reported, and the panel still docks", (_, refuse) => {
+		])("text the edit refuses %s is reported, and the panel still docks", async (_, refuse) => {
 			const error = jest.spyOn(console, "error").mockImplementation(() => {});
 			refuse();
 			typeText("Typed");
 
 			area.blur();
+			const at = [onCanvas(), docked(), document.activeElement === area];
+			await jest.advanceTimersByTimeAsync(0);
 
-			expect([onCanvas(), docked(), document.activeElement === area, error.mock.calls]).toEqual([
-				0,
-				true,
-				false,
-				[["[clip-toolbars]", new Error("Refused")]]
-			]);
+			expect([...at, error.mock.calls]).toEqual([0, true, false, [["[toolbar]", new Error("Refused")]]]);
 		});
 
 		it("the panel docks at once as a plugin takes our bars out of `canvas`, and the text lands", async () => {

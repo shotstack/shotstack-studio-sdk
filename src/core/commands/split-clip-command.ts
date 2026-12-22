@@ -110,6 +110,7 @@ export class SplitClipCommand implements EditCommand {
 			}
 		}
 
+		const held = this.parts.map(({ id }) => document.getClipById(id)!.clip);
 		for (const part of this.parts) {
 			const { trackIndex, clipIndex } = locate(document, part.id);
 			document.replaceClipProperties(trackIndex, clipIndex, part.first);
@@ -122,8 +123,8 @@ export class SplitClipCommand implements EditCommand {
 		context.resolve();
 		context.updateDuration();
 
-		for (const part of this.parts) {
-			emitUpdated(context, document, part.id, part.original, part.first);
+		for (const [index, part] of this.parts.entries()) {
+			emitUpdated(context, document, part.id, held[index], part.first);
 			context.emitEvent(EditEvent.ClipAdded, locate(document, part.secondId));
 		}
 		return CommandSuccess();

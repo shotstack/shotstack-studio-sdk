@@ -80,7 +80,7 @@ import { SetFontsCommand } from "./commands/set-fonts-command";
 import { SetMergeFieldCommand } from "./commands/set-merge-field-command";
 import { SetMergeValueCommand } from "./commands/set-merge-value-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
-import { addEditActions } from "./edit-actions";
+import { addEditActions, changeAt } from "./edit-actions";
 import { EditDocument } from "./edit-document";
 import { EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
@@ -1742,8 +1742,7 @@ export class Edit {
 	 */
 	public updateClipTemplate(trackIdx: number, clipIdx: number, path: string, template: string): Promise<CommandResult> {
 		const value = this.resolveMergeFields(template);
-		const updates = {};
-		setNestedValue(updates, path, value);
+		const updates = changeAt(this, this.document.getClipId(trackIdx, clipIdx) ?? "", path, value);
 		const binding = this.mergeFieldService.isMergeFieldTemplate(template) ? { placeholder: template, resolvedValue: value } : null;
 		return this.applyClipUpdate(trackIdx, clipIdx, updates, { [path]: binding });
 	}
@@ -1781,15 +1780,15 @@ export class Edit {
 	 * Update clip timing mode and/or values.
 	 * @internal Use updateClip() for public API access
 	 */
-	public updateClipTiming(trackIdx: number, clipIdx: number, params: TimingUpdateParams): void {
+	public updateClipTiming(trackIdx: number, clipIdx: number, params: TimingUpdateParams): Promise<CommandResult> {
 		const clip = this.getPlayerClip(trackIdx, clipIdx);
 		if (!clip) {
 			console.warn(`Clip not found at track ${trackIdx}, index ${clipIdx}`);
-			return;
+			return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
 		}
 
 		const command = new UpdateClipTimingCommand(trackIdx, clipIdx, params);
-		this.executeCommand(command);
+		return this.executeCommand(command);
 	}
 
 	/** @internal */

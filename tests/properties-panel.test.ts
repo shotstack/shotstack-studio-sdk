@@ -335,6 +335,8 @@ describe("properties sheet", () => {
 			deleteClip
 		};
 		addEditActions(edit as never);
+		// These clips hold what the sheet shows, which their schema doesn't take
+		edit.actions.wrap("clip.template", action => ({ ...action, can: () => undefined }));
 		host = new PluginHost(edit as never);
 		const create = () =>
 			UIController.create(edit as never, canvas as never, {
@@ -1932,7 +1934,7 @@ describe("properties sheet", () => {
 			expect([generateBar().closest(".ss-properties-body"), showing(generateBar()), currentTool()]).toEqual([body(), true, "Prompt"]);
 		});
 
-		it("with a mouse, floats the generate bar in the canvas, its model list toggling with no disclosure state, and keeps a prompt typed through an undo", () => {
+		it("with a mouse, floats the generate bar in the canvas, its model list toggling with no disclosure state, and drops a prompt still waiting for an undo", () => {
 			jest.useFakeTimers();
 			start({ coarse: false, height: 900 });
 			select(0);
@@ -1952,7 +1954,7 @@ describe("properties sheet", () => {
 			prompt.dispatchEvent(new Event("input"));
 			events.emit(EditEvent.EditChanged, { source: "undo:setUpdatedClip" });
 			jest.runOnlyPendingTimers();
-			expect(updateClip).toHaveBeenLastCalledWith(0, 0, { asset: expect.objectContaining({ prompt: "A red fox at dusk" }) });
+			expect(updateClip).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2314,14 +2316,10 @@ describe("properties sheet", () => {
 			});
 
 			it.each([
-				["another clip is selected, which drops the text typed", () => select(1), []],
-				["the selection clears, which drops the text typed", clear, []],
-				[
-					"the field lets go, and lands the text typed",
-					() => (document.activeElement as HTMLElement).blur(),
-					[[0, 0, { asset: { [property]: "Typed" } }]]
-				]
-			])("gives way to the panel at once as %s", (__, act, landed) => {
+				["another clip is selected", () => select(1)],
+				["the selection clears", clear],
+				["the field lets go", () => (document.activeElement as HTMLElement).blur()]
+			])("gives way to the panel at once as %s, and what was typed lands on its own clip", (__, act) => {
 				const field = type();
 				toTouch();
 
@@ -2329,7 +2327,7 @@ describe("properties sheet", () => {
 
 				expect([onCanvas(), docked(), document.activeElement === field]).toEqual([[], true, false]);
 				jest.advanceTimersByTime(1000);
-				expect(updateClip.mock.calls).toEqual(landed);
+				expect(updateClip.mock.calls).toEqual([[0, 0, { asset: { [property]: "Typed" } }]]);
 			});
 		});
 

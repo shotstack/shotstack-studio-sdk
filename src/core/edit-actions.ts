@@ -2,9 +2,9 @@ import type { ClipMove, Edit, TimelineZoom } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
-import { getNestedValue, setNestedValue } from "@core/shared/utils";
+import { deepMerge, getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
-import { ClipSchema, type Clip } from "@schemas";
+import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
 
@@ -32,6 +32,31 @@ export function moveLockReason(edit: Edit, clipId: string): string | undefined {
 export function lockReason(edit: Edit, clipId: string, path: string): string | null {
 	return edit.actions.can("clip.set", { clipId, path }) ?? null;
 }
+
+const ALIAS_REFUSAL = "Set alias with clip.set: other clips find this one by name, which a merge field can't hold";
+
+/** Why the clip's property can't take the text, checked with its merge fields' values in place as the clip would hold it */
+function templateRefusal(edit: Edit, clipId: string, path: string, template: string): string | undefined {
+	if (path === "start" || path === "length") return `Set ${path} with clip.timing`;
+	if (path === "alias") return ALIAS_REFUSAL;
+	const clip = edit.getDocumentClipById(clipId);
+	const changed = deepMerge({ ...clip }, changeAt(edit, clipId, path, edit.resolveMergeFields(template)));
+	const { success, data, error } = ResolvedClipSchema.safeParse(changed);
+	if (!success) return `${path} can't take this text: ${error.issues[0]?.message}`;
+	return typeof getNestedValue(data, path) === "string"
+		? undefined
+		: `${path} can't take text. Set a value with clip.set, or a merge field with merge.bind`;
+}
+
+const TIMING_WORDS = { start: ["auto"], length: ["auto", "end"] };
+
+function timingRefusal(path: "start" | "length", value: unknown): string | undefined {
+	const words = TIMING_WORDS[path];
+	if (typeof value === "number" ? Number.isFinite(value) && value >= 0 : words.some(word => word === value)) return undefined;
+	return `${path} can't be ${value}: give seconds from 0, or ${words.map(word => `"${word}"`).join(" or ")}`;
+}
+
+const asSeconds = <T>(value: number | T) => (typeof value === "number" ? sec(value) : value);
 
 /** @internal Our actions, keys and gestures, under any a plugin adds. */
 export function addEditActions(edit: Edit): void {
@@ -76,16 +101,32 @@ export function addEditActions(edit: Edit): void {
 			if (player && clip) edit.setUpdatedClip(player, structuredClone(clip), { ...structuredClone(clip), offset: player.calculateMoveOffset(x, y) });
 		}
 	});
-	add<{ clipId: string; path: string; value: unknown }>("clip.set", {
-		can: ({ clipId, path }) => {
+	add<{ clipId: string; path: string; value?: unknown; template?: string }>("clip.set", {
+		can: ({ clipId, path, template }) => {
 			// Nothing is written at a path that leads out of the clip
 			const written = {};
 			setNestedValue(written, path, true);
 			if (getNestedValue(written, path) !== true) return `${path} isn't a clip property`;
-			const name = edit.getMergeFieldForProperty(clipId, path);
+			// `clip.template` asks here too, and its text brings its own placeholders
+			const name = template === undefined && edit.getMergeFieldForProperty(clipId, path);
 			return name ? `Merge field: {{ ${name} }}` : undefined;
 		},
 		run: ({ clipId, path, value }) => edit.updateClipById(clipId, changeAt(edit, clipId, path, value))
+	});
+	add<{ clipId: string; path: string; template: string }>("clip.template", {
+		can: ({ clipId, path, template }) =>
+			atClip(clipId, () => actions.can("clip.set", { clipId, path, template }) ?? templateRefusal(edit, clipId, path, template)),
+		run: ({ clipId, path, template }) => atClip(clipId, (track, index) => edit.updateClipTemplate(track, index, path, template))
+	});
+	add<{ clipId: string; start?: number | "auto"; length?: number | "auto" | "end" }>("clip.timing", {
+		can: ({ clipId, ...timing }) =>
+			atClip(clipId, () => {
+				const given = (["start", "length"] as const).filter(path => timing[path] !== undefined);
+				if (!given.length) return "Give a start or length";
+				return given.map(path => timingRefusal(path, timing[path]) ?? actions.can("clip.set", { clipId, path })).find(Boolean);
+			}),
+		run: ({ clipId, start, length }) =>
+			atClip(clipId, (track, index) => edit.updateClipTiming(track, index, { start: asSeconds(start), length: asSeconds(length) }))
 	});
 	add<{ x: number; y: number }>("clip.nudge", {
 		can: needsClip,
@@ -122,6 +163,7 @@ export function addEditActions(edit: Edit): void {
 			if (replace !== undefined && existing !== undefined) return `Merge field "${find}" exists`;
 			if (value === undefined) return `No merge field "${find}"`;
 			if (!clip) return `No clip with id ${clipId}`;
+			if (path === "alias") return ALIAS_REFUSAL;
 			if (Array.isArray(getNestedValue(clip, path))) return `${path} is keyframed`;
 			return edit.isValueCompatibleWithClipProperty(clipId, path, value) ? undefined : `${path} can't take ${find}'s value`;
 		},

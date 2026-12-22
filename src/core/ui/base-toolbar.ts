@@ -113,7 +113,13 @@ export abstract class BaseToolbar {
 	private readonly sectionMenus = new Map<ToolItem["view"], { dropdown: HTMLElement; menu: HTMLElement }>();
 	private clipCountListener: (() => void) | null = null;
 	private unsubPanelEdits: (() => void) | null = null;
-	private pendingTextEdit: { clipId: string | null; type: string | undefined; apply: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
+	private pendingTextEdit: {
+		clipId: string;
+		type: string | undefined;
+		text: string;
+		apply: () => void;
+		timer: ReturnType<typeof setTimeout>;
+	} | null = null;
 
 	constructor(
 		edit: Edit,
@@ -275,8 +281,10 @@ export abstract class BaseToolbar {
 		return clipId ? this.context.unstable_getTemplateClip(clipId) : null;
 	}
 
-	/** A text property of the selected clip's asset as the edit has it written, which keeps its placeholders */
+	/** A text property of the selected clip's asset as the edit has it written, which keeps its placeholders. Text typed in the bar and still waiting is newer. */
 	protected getWrittenText(property: string): string {
+		const pending = this.pendingTextEdit;
+		if (pending && pending.clipId === this.getSelectedClipId()) return pending.text;
 		const asset = this.getWrittenClip()?.asset;
 		const text: unknown = asset && Reflect.get(asset, property);
 		return typeof text === "string" ? text : "";
@@ -343,15 +351,7 @@ export abstract class BaseToolbar {
 	 * Subclasses should call super.dispose() and then null their own references.
 	 */
 	dispose(): void {
-		try {
-			this.flushTextEdit();
-		} finally {
-			// The edit can refuse the text by throwing, and the bar goes either way
-			this.takeDown();
-		}
-	}
-
-	private takeDown(): void {
+		this.flushTextEdit();
 		this.dragResult?.dispose();
 		this.dragResult = null;
 
@@ -402,42 +402,61 @@ export abstract class BaseToolbar {
 
 	/**
 	 * @internal The panel lays every section open, so they follow the clip as an undo, the canvas or the host changes it.
-	 * On an undo or redo a bar drops text still waiting to apply, which would land after it as a new edit and clear the redo.
+	 * On an undo or redo any bar drops text still waiting to apply, which would land after it as a new edit and clear the redo.
 	 */
 	protected followEditsInPanel(refresh: (historyStep: boolean) => void): void {
 		this.unsubPanelEdits = this.edit.getInternalEvents().on(EditEvent.EditChanged, ({ source }) => {
-			if (!this.inPanel || this.selectedTrackIdx < 0) return;
 			const historyStep = /^(undo|redo):/.test(source);
+			const dropped = historyStep && this.pendingTextEdit !== null;
+			if (historyStep) this.cancelTextEdit();
+			if (!(this.inPanel || dropped) || this.selectedTrackIdx < 0) return;
 			// An undo or redo asks for its change, so it reaches even the field being typed in; any other edit, the bar's own echo included, leaves that field as typed
 			const focused = document.activeElement;
 			if (historyStep || !isEditable(focused) || !this.container?.contains(focused)) refresh(historyStep);
 		});
 	}
 
-	/** @internal Typed text applies once typing pauses, or when the bar is disposed or leaves the canvas, so the last characters survive a host tearing down mid-word. */
-	protected debounceTextEdit(apply: () => void, delayMs: number): void {
-		this.cancelTextEdit();
+	/**
+	 * @internal Typed text goes to the clip it was typed for once typing pauses, whatever is selected by then. It goes at once
+	 * when the bar is disposed or leaves the canvas, so the last characters survive a host tearing down mid-word.
+	 */
+	protected debounceTextEdit(text: string, apply: (clipId: string) => void, delayMs: number): void {
+		this.takeOverTextEdit();
 		const clipId = this.getSelectedClipId();
-		this.pendingTextEdit = { clipId, type: this.getSelectedClip()?.asset.type, apply, timer: setTimeout(() => this.flushTextEdit(), delayMs) };
+		if (!clipId) return;
+		const type = this.getSelectedClip()?.asset.type;
+		this.pendingTextEdit = { clipId, type, text, apply: () => apply(clipId), timer: setTimeout(() => this.flushTextEdit(), delayMs) };
 	}
 
-	/** @internal Applies typed text still waiting. A hidden bar has let go of its clip, so this comes before `hide`. */
+	/** @internal Makes way for what the field holds: text still waiting for the clip shown is dropped, and another clip's lands. */
+	protected takeOverTextEdit(): void {
+		if (this.pendingTextEdit?.clipId === this.getSelectedClipId()) this.cancelTextEdit();
+		else this.flushTextEdit();
+	}
+
+	/** @internal Applies typed text still waiting */
 	flushTextEdit(): void {
 		const pending = this.pendingTextEdit;
 		this.cancelTextEdit();
-		// A deleted or deselected clip's place may now hold another clip, and generating leaves another type of clip. Neither takes the text.
-		if (pending?.clipId && pending.clipId === this.getSelectedClipId() && pending.type === this.getSelectedClip()?.asset.type) pending.apply();
+		// A deleted clip has no use for its text, and generating leaves another type of clip, which doesn't take it
+		const clip = pending && this.context.unstable_getResolvedClip(pending.clipId);
+		if (clip && clip.asset.type === pending.type) pending.apply();
+	}
+
+	/** @internal Runs an action. A field has no place to say why it refused, so the console does. Returns false when it refused, but not for a transaction hook's later veto, which nothing reports. */
+	protected send(action: string, payload: unknown): boolean {
+		const { unstable_actions: actions } = this.context;
+		const report = (error: unknown): void => console.error("[toolbar]", error);
+		const reason = actions.can(action, payload);
+		if (reason === undefined) actions.run(action, payload).catch(report);
+		else report(new Error(reason));
+		return reason === undefined;
 	}
 
 	/** @internal Drops typed text still waiting, as an undo or redo does: applied after one, it would clear the redo. */
-	cancelTextEdit(): void {
+	protected cancelTextEdit(): void {
 		if (this.pendingTextEdit) clearTimeout(this.pendingTextEdit.timer);
 		this.pendingTextEdit = null;
-	}
-
-	/** While text typed for the shown clip waits to apply, its field is newer than the clip. */
-	protected get textEditPending(): boolean {
-		return this.pendingTextEdit !== null && this.pendingTextEdit.clipId === this.getSelectedClipId();
 	}
 
 	/** @internal In the panel the trigger showing a list's value is hidden from a screen reader, so the list tells it which item is current. */

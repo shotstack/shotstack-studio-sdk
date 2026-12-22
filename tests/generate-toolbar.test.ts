@@ -35,7 +35,6 @@ type MockEdit = ReturnType<typeof createMockEdit>;
 function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt: "a cat" }) {
 	const internalEvents = { on: jest.fn(), off: jest.fn(), emit: jest.fn() };
 	const edit = {
-		actions: { can: () => undefined },
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn().mockReturnValue({ asset }),
 		getDocumentClip: jest.fn().mockReturnValue({ asset }),
@@ -62,7 +61,11 @@ function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt
 	const updateClipTemplate = jest.fn((track: number, clip: number, path: string, text: string) =>
 		edit.updateClip(track, clip, { asset: { [path.replace("asset.", "")]: edit.resolveMergeFields(text) } })
 	);
-	return { ...edit, updateClipTemplate };
+	const actions = {
+		can: () => undefined,
+		run: async (_action: string, { path, template }: { path: string; template: string }) => updateClipTemplate(0, 0, path, template)
+	};
+	return { ...edit, actions, updateClipTemplate };
 }
 
 const model = (

@@ -371,13 +371,7 @@ export class TextToolbar extends BaseToolbar {
 			this.openTextEditPopup();
 		});
 
-		this.followEditsInPanel(historyStep => {
-			if (historyStep) this.cancelTextEdit();
-			// Text still waiting to apply is newer than the clip's, and saves over it
-			const typed = this.textEditPending ? this.textEditArea?.value : undefined;
-			this.syncState();
-			if (typed !== undefined && this.textEditArea) this.textEditArea.value = typed;
-		});
+		this.followEditsInPanel(() => this.syncState());
 
 		// Mount composite panels
 		this.mountCompositePanels();
@@ -541,9 +535,8 @@ export class TextToolbar extends BaseToolbar {
 
 	// Text content
 	private debouncedApplyTextEdit(): void {
-		this.debounceTextEdit(() => {
-			this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", this.textEditArea?.value ?? "");
-		}, 150);
+		const template = this.textEditArea?.value ?? "";
+		this.debounceTextEdit(template, clipId => this.send("clip.template", { clipId, path: "asset.text", template }), 150);
 	}
 
 	// Font size

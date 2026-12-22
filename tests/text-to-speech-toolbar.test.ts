@@ -21,7 +21,7 @@ import contextOf from "./helpers/plugin-context";
 function createMockEdit(clip: ResolvedClip) {
 	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
 	return {
-		actions: { can: () => undefined },
+		actions: { can: () => undefined, run: jest.fn(async () => true) },
 		getClipId: jest.fn(() => "clip-tts-1"),
 		getResolvedClipById: jest.fn(() => clip),
 		getClipById: jest.fn(() => undefined),

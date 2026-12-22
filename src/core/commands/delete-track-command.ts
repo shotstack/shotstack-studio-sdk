@@ -36,8 +36,8 @@ export class DeleteTrackCommand implements EditCommand {
 			this.deletedClips = track.clips.map(c => document.templateOf(c));
 		}
 
-		// Convert alias references to resolved values before deletion
-		const aliasNames = extractAliasNames(this.deletedClips);
+		// Convert alias references to resolved values before deletion, by the names the document holds
+		const aliasNames = extractAliasNames(track?.clips ?? []);
 		if (aliasNames.length > 0) {
 			// Build set of clips being deleted (all clips on this track)
 			const skipIndices = new Set<string>();

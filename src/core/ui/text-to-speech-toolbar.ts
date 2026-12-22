@@ -434,7 +434,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 
 		// Text
 		const text = this.getWrittenText("text");
-		if (this.textArea && !this.textEditPending) this.textArea.value = text;
+		if (this.textArea) this.textArea.value = text;
 		this.updateTextPreview(text);
 
 		// Volume
@@ -471,11 +471,9 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	// ─── Text Handlers ───────────────────────────────────────────────────────────
 
 	private debouncedApplyTextEdit(): void {
-		this.debounceTextEdit(() => {
-			const text = this.textArea?.value ?? "";
-			this.updateTextPreview(text);
-			this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", text);
-		}, TEXT_DEBOUNCE_MS);
+		const template = this.textArea?.value ?? "";
+		this.updateTextPreview(template);
+		this.debounceTextEdit(template, clipId => this.send("clip.template", { clipId, path: "asset.text", template }), TEXT_DEBOUNCE_MS);
 	}
 
 	private updateTextPreview(text: string): void {

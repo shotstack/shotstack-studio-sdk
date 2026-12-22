@@ -86,9 +86,9 @@ export class ClipToolbar extends BaseToolbar {
 	}
 
 	private applyTimingUpdate(params: TimingUpdateParams): void {
-		if (this.selectedTrackIdx < 0 || this.selectedClipIdx < 0) return;
-
-		this.edit.updateClipTiming(this.selectedTrackIdx, this.selectedClipIdx, params);
+		const clipId = this.getSelectedClipId();
+		// The control shows what was typed, so a refusal puts the clip's own value back
+		if (clipId && !this.send("clip.timing", { clipId, ...params })) this.syncState();
 	}
 
 	protected override syncState(): void {

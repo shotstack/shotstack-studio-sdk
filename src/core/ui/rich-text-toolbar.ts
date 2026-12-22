@@ -478,7 +478,7 @@ export class RichTextToolbar extends BaseToolbar {
 			// Apply on Ctrl/Cmd+Enter (allow normal Enter for newlines)
 			if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
 				e.preventDefault();
-				this.cancelTextEdit();
+				this.takeOverTextEdit();
 				if (this.applyTextEdit()) this.closeAllPopups();
 			}
 			if (e.key === "Escape") {
@@ -509,7 +509,7 @@ export class RichTextToolbar extends BaseToolbar {
 			this.openTextEditPopup();
 		});
 
-		this.followEditsInPanel(historyStep => this.refreshPanel(historyStep));
+		this.followEditsInPanel(() => this.refreshPanel());
 	}
 
 	protected handleClick(e: MouseEvent): void {
@@ -808,11 +808,9 @@ export class RichTextToolbar extends BaseToolbar {
 		this.syncFontColorPicker();
 	}
 
-	private refreshPanel(historyStep: boolean): void {
-		if (historyStep) this.cancelTextEdit();
+	private refreshPanel(): void {
 		this.syncState();
-		// Text still waiting to apply is newer than the clip's, and saves over it
-		if (!this.textEditPending) this.fillTextEdit();
+		this.fillTextEdit();
 		this.fillPanel();
 		// A rebuild loses the user's search and scroll, so only a font the list doesn't mark rebuilds it
 		if (this.fontPickerFamily !== this.getCurrentAsset()?.font?.family) this.buildFontPicker(false);
@@ -828,7 +826,8 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private debouncedApplyTextEdit(): void {
-		this.debounceTextEdit(() => this.applyTextEdit(), 150);
+		const template = this.textEditArea?.value ?? "";
+		this.debounceTextEdit(template, clipId => this.applyTextEdit(clipId, template), 150);
 	}
 
 	private validateTextEdit(templateText: string, resolvedText: string): boolean {
@@ -839,14 +838,14 @@ export class RichTextToolbar extends BaseToolbar {
 		return this.textEditArea.reportValidity();
 	}
 
-	private applyTextEdit(): boolean {
-		if (!this.textEditArea) return false;
-		const templateText = this.textEditArea.value;
-		if (!this.validateTextEdit(templateText, this.edit.resolveMergeFields(templateText))) return false;
+	private applyTextEdit(clipId = this.getSelectedClipId(), template = this.textEditArea?.value ?? ""): boolean {
+		if (!clipId) return false;
+		// The field says when its own clip's text is too long. It may hold another clip's by now.
+		if (clipId === this.getSelectedClipId() && !this.validateTextEdit(template, this.edit.resolveMergeFields(template))) return false;
 
-		this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", templateText);
+		const sent = this.send("clip.template", { clipId, path: "asset.text", template });
 		this.syncState();
-		return true;
+		return sent;
 	}
 
 	// ─── Completions from plugins ───────────────────────────────────────────────
@@ -901,7 +900,7 @@ export class RichTextToolbar extends BaseToolbar {
 		const area = this.textEditArea;
 		const suggestion = this.completion?.items[at];
 		if (!area || !this.completion || !suggestion) return;
-		this.cancelTextEdit();
+		this.takeOverTextEdit();
 		const upTo = area.value.slice(0, this.completion.from) + suggestion.text;
 		const text = upTo + area.value.slice(area.selectionStart);
 		if (!this.validateTextEdit(text, this.edit.resolveMergeFields(text))) return;

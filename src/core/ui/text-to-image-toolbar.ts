@@ -340,7 +340,7 @@ export class TextToImageToolbar extends BaseToolbar {
 
 		// Prompt
 		const prompt = this.getWrittenText("prompt");
-		if (this.promptTextarea && !this.textEditPending) this.promptTextarea.value = prompt;
+		if (this.promptTextarea) this.promptTextarea.value = prompt;
 		this.updatePromptButtonText(prompt);
 
 		// Dimensions
@@ -377,11 +377,9 @@ export class TextToImageToolbar extends BaseToolbar {
 	// ─── Prompt Handlers ──────────────────────────────────────────────────────────
 
 	private debouncedApplyPromptEdit(): void {
-		this.debounceTextEdit(() => {
-			const rawText = this.promptTextarea?.value ?? "";
-			this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.prompt", rawText);
-			this.updatePromptButtonText(rawText);
-		}, PROMPT_DEBOUNCE_MS);
+		const template = this.promptTextarea?.value ?? "";
+		this.updatePromptButtonText(template);
+		this.debounceTextEdit(template, clipId => this.send("clip.template", { clipId, path: "asset.prompt", template }), PROMPT_DEBOUNCE_MS);
 	}
 
 	private updatePromptButtonText(text: string): void {

@@ -83,12 +83,9 @@ export interface ToolbarView {
 	moveTo(trackIndex: number, clipIndex: number): void;
 	/** Applies text still waiting. Throws where the edit refuses it. */
 	flushTextEdit(): void;
-	cancelTextEdit(): void;
 }
 
-const TOOLBAR_CALLS = ["getContainer", "setSections", "moveTo", "flushTextEdit", "cancelTextEdit"] as const satisfies ReadonlyArray<
-	keyof ToolbarView
->;
+const TOOLBAR_CALLS = ["getContainer", "setSections", "moveTo", "flushTextEdit"] as const satisfies ReadonlyArray<keyof ToolbarView>;
 
 /** @internal */
 export const isToolbar = <View extends object>(view: View): view is View & ToolbarView => TOOLBAR_CALLS.every(name => name in view);
