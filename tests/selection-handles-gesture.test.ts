@@ -42,7 +42,7 @@ describe("SelectionHandles when a second pointer lands", () => {
 		const before = harness.edit.getEdit();
 		const shown = structuredClone(harness.player.clipConfiguration);
 		const entries = harness.history();
-		const clearGuides = jest.spyOn(harness.edit, "clearAlignmentGuides");
+		const clearGuides = jest.spyOn(harness.context.unstable_guides, "clear");
 
 		harness.touch(x, y);
 		harness.drag(toX, toY);

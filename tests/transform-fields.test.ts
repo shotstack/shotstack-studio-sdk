@@ -21,7 +21,7 @@ function createEdit(initial: { doc?: Doc; resolved?: Doc; bound?: Record<string,
 	const transactions: Array<Record<"update" | "commit" | "cancel", jest.Mock>> = [];
 	const edit = {
 		actions: new Actions(),
-		size: { width: 1920, height: 1080 },
+		getOutputSize: () => ({ width: 1920, height: 1080 }),
 		getResolvedClipById: jest.fn((id: string) => {
 			if (!docs[id]) return null;
 			return id === "clip" ? state.resolved : { id, ...docs[id] };

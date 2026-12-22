@@ -19,6 +19,7 @@ export type { EditConfig } from "@core/schemas";
 export type { PendingCaptures } from "@core/pending-captures";
 export type { EditOptions, Transaction } from "@core/edit-session";
 export type {
+	ClipFrame,
 	PluginActions,
 	PluginAreas,
 	PluginButton,

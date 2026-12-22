@@ -101,7 +101,8 @@ export class Canvas {
 		this.onTickBound = this.onTick.bind(this);
 		this.onBackgroundClickBound = this.onBackgroundClick.bind(this);
 		this.onWheelBound = this.onWheel.bind(this);
-		edit.setCanvas(this);
+		// One that has loaded stays the edit's until this one loads
+		if (!edit.getCanvas()?.getFrame()) edit.setCanvas(this);
 	}
 
 	/**
@@ -153,7 +154,7 @@ export class Canvas {
 		this.viewportContainer.addChild(this.viewportMask);
 		this.viewportContainer.setMask({ mask: this.viewportMask });
 
-		this.alignmentGuides = new AlignmentGuides(this.viewportContainer, this.edit.size.width, this.edit.size.height);
+		this.alignmentGuides = new AlignmentGuides(this.overlayContainer, this.edit.size.width, this.edit.size.height);
 
 		this.subscribeToEditEvents();
 
@@ -176,6 +177,7 @@ export class Canvas {
 		publish();
 		layout.subscribe(publish);
 		rootHosts.set(root, this);
+		this.edit.setCanvas(this);
 		this.setupTouchHandling(root);
 		this.watchRoot(root);
 		// A claim made while the renderer started counts here, and a later one restages
@@ -203,7 +205,10 @@ export class Canvas {
 	}
 
 	private readonly syncOverlays = (): void => {
-		const overlays = overlayHosts.get(this.edit) === this ? this.edit.canvasOverlays.items() : [];
+		const hosts = overlayHosts.get(this.edit) === this;
+		// A plugin clears its guides on the canvas loaded last alone
+		if (!hosts) this.clearAlignmentGuides();
+		const overlays = hosts ? this.edit.canvasOverlays.items() : [];
 		this.overlayLayers.forEach((layer, overlay) => {
 			if (!overlays.includes(overlay)) this.unmountOverlay(overlay, layer);
 		});
@@ -582,7 +587,8 @@ export class Canvas {
 		this.overlayContainer.scale.y = this.currentZoom;
 		this.overlayContainer.position.x = this.viewportContainer.position.x;
 		this.overlayContainer.position.y = this.viewportContainer.position.y;
-		this.edit.editorState.set({ canvasZoom: this.currentZoom });
+		// Our handles are drawn to it, on the canvas loaded last
+		if (this.edit.getCanvas() === this) this.edit.editorState.set({ canvasZoom: this.currentZoom });
 		// Listeners read the frame, which only a loaded canvas has
 		if (this.canvasRoot) this.edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
 	}
@@ -930,7 +936,7 @@ export class Canvas {
 		const marked = this.canvasRoot && this.marks(this.canvasRoot) ? this.canvasRoot : null;
 		this.layoutTier?.dispose(!!marked);
 		this.layoutTier = undefined;
-		// A canvas made since has a tier of its own there
+		// A canvas loaded since has a tier of its own there
 		if (this.edit.getCanvas() === this) this.edit.editorState.set({ tier: null, orientation: "landscape" });
 		this.rootObserver?.disconnect();
 		document.removeEventListener("focusout", this.queueRefit);

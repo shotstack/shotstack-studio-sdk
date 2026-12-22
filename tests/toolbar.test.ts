@@ -189,7 +189,7 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		keyframes: { get: () => [], on: () => () => {} },
 		setTimelineBackground: jest.fn(),
 		getTimelineBackground: jest.fn(() => "#000000"),
-		size: { width: 1920, height: 1080 },
+		getOutputSize: () => ({ width: 1920, height: 1080 }),
 		...overrides
 	};
 	addEditActions(edit as never);

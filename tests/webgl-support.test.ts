@@ -32,6 +32,7 @@ jest.mock("pixi.js/mesh", () => ({}));
 
 const makeEditStub = (): Edit =>
 	({
+		getCanvas: () => null,
 		setCanvas: () => {},
 		size: { width: 1280, height: 720 }
 	}) as unknown as Edit;

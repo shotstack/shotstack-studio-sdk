@@ -5,7 +5,7 @@ import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import type { PluginCanvasTool } from "@core/plugins";
 import { SelectionHandles } from "@core/ui/selection-handles";
-import type * as pixi from "pixi.js";
+import * as pixi from "pixi.js";
 
 import contextOf from "./helpers/plugin-context";
 import { mountStudio } from "./helpers/studio-canvas";
@@ -105,14 +105,14 @@ describe("canvas tools", () => {
 	it("hide the select tool's handles while in use", async () => {
 		await mount();
 		const handles = new SelectionHandles(edit, contextOf(edit));
-		handles.mount(canvas.overlayContainer, canvas.application);
+		const layer = canvas.overlayContainer.addChild(new pixi.Container());
+		handles.mount(layer, canvas.application);
 		edit.selectClip(0, 0);
 		const shown = (container: pixi.Container): boolean =>
 			container.visible && container.children.some(child => child.visible && (child.children.length === 0 || shown(child as pixi.Container)));
 		const drawn = () => {
-			handles.update(0, 0);
 			handles.draw();
-			return shown(canvas.overlayContainer);
+			return shown(layer);
 		};
 		const before = drawn();
 		await use("acme-pen:pen");

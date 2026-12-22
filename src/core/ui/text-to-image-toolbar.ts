@@ -344,8 +344,8 @@ export class TextToImageToolbar extends BaseToolbar {
 		this.updatePromptButtonText(prompt);
 
 		// Dimensions
-		this.currentWidth = asset.width ?? this.edit.size.width;
-		this.currentHeight = asset.height ?? this.edit.size.height;
+		this.currentWidth = asset.width ?? this.edit.getOutputSize().width;
+		this.currentHeight = asset.height ?? this.edit.getOutputSize().height;
 		this.updateWidthDisplay();
 		this.updateHeightDisplay();
 		this.updateDimensionActiveStates();

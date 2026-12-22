@@ -17,10 +17,7 @@ export function selectionHandles(edit: Edit): StudioPlugin {
 					handles = new SelectionHandles(edit, context);
 					handles.mount(layer, edit.getCanvas()!.application);
 				},
-				draw: () => {
-					handles?.update(0, 0);
-					handles?.draw();
-				},
+				draw: () => handles?.draw(),
 				dispose: () => {
 					handles?.dispose();
 					handles = null;

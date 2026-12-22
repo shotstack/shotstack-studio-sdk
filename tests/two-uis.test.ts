@@ -418,7 +418,7 @@ describe("two UIs on one edit", () => {
 		expect([[...one.children], dispose.mock.calls.length]).toEqual([[own], 0]);
 	});
 
-	it("the zoom buttons reach the canvas made last once the first goes", () => {
+	it("the zoom buttons reach the edit's canvas once the first goes", () => {
 		edit.editorState.set({ tier: "touch-wide" });
 		const canvases = [standIn(), standIn()];
 		const [first] = canvases.map(canvas => {
@@ -556,28 +556,50 @@ describe("one UI mounted again", () => {
 describe("two canvases on one edit", () => {
 	let canvases: Canvas[];
 
-	/** A second canvas and its UI, loaded in place of the first's root while both are still there */
-	const both = async (): Promise<UIController[]> => {
+	const one = async (): Promise<void> => {
 		edit.dispose();
 		const studio = await mountStudio();
 		edit = studio.edit;
 		canvases = [studio.canvas];
 		create({}, canvases[0]);
 		edit.selectClip(0, 0);
+	};
+	/** A second canvas and its UI, made but not loaded */
+	const another = (): void => {
 		canvases.push(new Canvas(edit));
 		create({}, canvases[1]);
+	};
+	/** Loads a canvas in a root of its own */
+	const load = async (canvas: Canvas): Promise<void> => {
 		document.body.innerHTML = "<div data-shotstack-studio></div>";
-		await canvases[1]!.load();
-		canvases[1]!.application.stop();
+		await canvas.load();
+		canvas.application.stop();
+	};
+	/** A second canvas and its UI, loaded in place of the first's root while both are still there */
+	const both = async (): Promise<UIController[]> => {
+		await one();
+		another();
+		await load(canvases[1]!);
 		return uis;
 	};
 	/** How many parts each overlay draws */
 	const drawn = (canvas: Canvas): number[] => {
 		frames(canvas, 1);
-		return canvas.overlayContainer.children.map(layer => layer.children.filter(({ visible }) => visible).length);
+		// The canvas's own guides are the one drawing beside the overlays' layers
+		const layers = canvas.overlayContainer.children.filter(layer => !(layer instanceof pixi.Graphics));
+		return layers.map(layer => layer.children.filter(({ visible }) => visible).length);
 	};
 
-	afterEach(() => canvases[1]!.dispose());
+	/** The width on screen of a corner handle, on the canvas that has them */
+	const corner = (canvas: Canvas): number | undefined => {
+		frames(canvas, 1);
+		const parts = (node: pixi.Container): pixi.Container[] => [node, ...node.children.flatMap(parts)];
+		return parts(canvas.overlayContainer)
+			.find(({ cursor, visible }) => cursor && visible)
+			?.getBounds().width;
+	};
+
+	afterEach(() => canvases[1]?.dispose());
 
 	it("the second keeps its tier and its handles as the first goes", async () => {
 		const [first] = await both();
@@ -589,6 +611,89 @@ describe("two canvases on one edit", () => {
 			["desktop", [1], []],
 			["desktop", [1]]
 		]);
+	});
+
+	it("zooming the first leaves the second's handles their size", async () => {
+		await both();
+		drawn(canvases[1]!);
+		const size = () => {
+			const { width, height } = canvases[1]!.overlayContainer.getLocalBounds();
+			return [width, height];
+		};
+		const before = [size(), canvases.map(canvas => canvas.getZoom())];
+		canvases[0]!.getRootElement()!.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: -100 }));
+		drawn(canvases[1]!);
+		const [first, second] = canvases.map(canvas => canvas.getZoom());
+
+		expect([size(), [first! / Math.E, second]]).toEqual([before[0], [expect.closeTo(before[1]![0] as number), before[1]![1]]]);
+		expect(edit.editorState.get().canvasZoom).toBe(second);
+	});
+
+	describe("the first has the handles, at their size, and the edit's zoom", () => {
+		const zoomed = () => {
+			canvases[0]!.setZoom(2);
+			return [corner(canvases[0]!), edit.editorState.get().canvasZoom, edit.getCanvas() === canvases[0]];
+		};
+		const its = [expect.closeTo(8), 2, true];
+
+		it("while the second is only made", async () => {
+			await one();
+			another();
+			const seen = zoomed();
+			canvases.pop();
+
+			expect(seen).toEqual(its);
+		});
+
+		it("when the second fails to load", async () => {
+			await one();
+			another();
+			document.body.innerHTML = "";
+			await expect(canvases[1]!.load()).rejects.toThrow("not found");
+			const seen = zoomed();
+			canvases.pop();
+
+			expect(seen).toEqual(its);
+		});
+
+		it("when it finishes loading after the second, however the second is zoomed", async () => {
+			await one();
+			canvases.pop()!.dispose();
+			another();
+			another();
+			const [late, early] = canvases as [Canvas, Canvas];
+			const init = late.application.init.bind(late.application);
+			jest.spyOn(late.application, "init").mockImplementation(async options => {
+				await load(early);
+				await init(options);
+			});
+			await load(late);
+			const seen = zoomed();
+			early.setZoom(3);
+
+			expect([seen, corner(early), corner(late), edit.editorState.get().canvasZoom]).toEqual([its, undefined, its[0], 2]);
+		});
+
+		it("once it loads again after the second", async () => {
+			await both();
+			const before = [corner(canvases[0]!), corner(canvases[1]!)];
+			await load(canvases[0]!);
+
+			expect([before, zoomed(), corner(canvases[1]!)]).toEqual([[undefined, its[0]], its, undefined]);
+		});
+	});
+
+	it("a plugin's guide goes from the first as the second loads", async () => {
+		await one();
+		another();
+		edit.use({ name: "acme-guide", setup: ({ unstable_guides: guides }) => guides.show("canvas", "x", 100) });
+		const lit = () =>
+			canvases[0]!.overlayContainer.children.filter(child => child instanceof pixi.Graphics && child.getLocalBounds().width > 0).length;
+		const before = lit();
+		await load(canvases[1]!);
+		edit.removePlugin("acme-guide");
+
+		expect([before, lit()]).toEqual([1, 0]);
 	});
 
 	it("an overlay leaves the first before it joins the second, one added later included", async () => {

@@ -99,7 +99,7 @@ describe("tool views", () => {
 			events,
 			getInternalEvents: () => events,
 			areas: new Areas(),
-			size: { width: 1920, height: 1080 },
+			getOutputSize: () => ({ width: 1920, height: 1080 }),
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
 			keyframes: { get: () => [], on: () => () => {} },

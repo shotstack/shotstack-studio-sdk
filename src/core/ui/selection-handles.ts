@@ -1,6 +1,4 @@
 import type { CanvasGesture, Pair } from "@canvas/canvas-gestures";
-import type { Player } from "@canvas/players/player";
-import { moveLockReason } from "@core/edit-actions";
 import type { Edit, Transaction } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import {
@@ -32,13 +30,13 @@ import {
 	DEFAULT_ROTATION_SNAP_THRESHOLD,
 	visualToLogical
 } from "@core/interaction/snap-system";
-import type { PluginContext } from "@core/plugins";
+import type { ClipFrame, PluginContext } from "@core/plugins";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { updateSvgViewBox, isSimpleRectSvg } from "@core/shared/svg-utils";
 import { Pointer } from "@inputs/pointer";
 import type { Size, Vector } from "@layouts/geometry";
 import { absoluteToRelative } from "@layouts/position-builder";
-import type { ResolvedClip, SvgAsset } from "@schemas";
+import type { Clip, ResolvedClip, SvgAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
 import { selectedClip } from "./clip-reads";
@@ -128,16 +126,28 @@ const cornersOf = ({ width, height }: Size): Vector[] => [
 	{ x: 0, y: height }
 ];
 
-function visual(player: Player | null): Player | null {
-	const type = player?.clipConfiguration.asset.type;
-	return type === "audio" || type === "text-to-speech" ? null : player;
+/** An outline stays square to the clip, so a skew shows in the clip alone */
+function place(target: pixi.Container, frame: ClipFrame): void {
+	target.position.set(frame.x, frame.y);
+	target.pivot.set(frame.pivotX, frame.pivotY);
+	target.scale.set(frame.scaleX, frame.scaleY);
+	target.angle = frame.rotation; // eslint-disable-line no-param-reassign -- moving the target is the point
 }
 
-function follow(target: pixi.Container, source: pixi.Container): void {
-	target.position.copyFrom(source.position);
-	target.scale.copyFrom(source.scale);
-	target.rotation = source.rotation; // eslint-disable-line no-param-reassign -- moving the target is the point
-	target.pivot.copyFrom(source.pivot);
+const RADIANS = Math.PI / 180;
+
+/** From the clip's own pixels to the edit's */
+function toEdit({ x, y, pivotX, pivotY, scaleX, scaleY, rotation, skewX, skewY }: ClipFrame): pixi.Matrix {
+	return new pixi.Matrix().setTransform(x, y, pivotX, pivotY, scaleX, scaleY, rotation * RADIANS, skewX * RADIANS, skewY * RADIANS);
+}
+
+function isInside({ x, y }: Vector, { width, height }: Size): boolean {
+	return x >= 0 && x <= width && y >= 0 && y <= height;
+}
+
+/** The box a clip's scale gives it, before any rotation */
+function scaledBox({ x, y, width, height, pivotX, pivotY, scaleX, scaleY }: ClipFrame): { position: Vector; size: Size } {
+	return { position: { x: x - pivotX * scaleX, y: y - pivotY * scaleY }, size: { width: width * scaleX, height: height * scaleY } };
 }
 
 export class SelectionHandles {
@@ -147,6 +157,7 @@ export class SelectionHandles {
 	private readonly otherOutlines: pixi.Graphics[] = [];
 	private handles: Map<CornerName, pixi.Graphics>;
 	private edgeHandles: Map<EdgeDirection, pixi.Graphics>;
+	private layer: pixi.Container | null = null;
 	private app: pixi.Application | null = null;
 	// Read on each draw, so presses test against the handles on screen
 	private look = DEFAULT_LOOK;
@@ -157,11 +168,10 @@ export class SelectionHandles {
 	private dimensionLabel: pixi.Text;
 
 	// Selection state
-	private selectedPlayer: Player | null = null;
 	private selectedClipId: string | null = null;
 
 	// Focus glow state (visual-only, no interaction)
-	private focusedPlayer: Player | null = null;
+	private focusedClipId: string | null = null;
 	private focusContainer: pixi.Container;
 	private focusOutline: pixi.Graphics;
 
@@ -190,10 +200,10 @@ export class SelectionHandles {
 	private touchOnClip = false;
 	// Where a touch gesture pressed, until it moves past the slop.
 	private slopFrom: Vector | null = null;
-	private pinch: { initial: ResolvedClip; size: OriginalDimensions; angle: number; moved: ClipChange | null } | null = null;
+	private pinch: { initial: Clip; size: OriginalDimensions; angle: number; moved: ClipChange | null } | null = null;
 
 	// Bound event handlers for cleanup
-	private onClipSelectedBound: (payload: { trackIndex: number; clipIndex: number }) => void;
+	private onClipSelectedBound: () => void;
 	private onSelectionClearedBound: () => void;
 	private onClipFocusedBound: (payload: { trackIndex: number; clipIndex: number }) => void;
 	private onClipBlurredBound: () => void;
@@ -264,7 +274,9 @@ export class SelectionHandles {
 		internal.on(InternalEvent.CanvasRefitted, this.onRefitted);
 	}
 
+	/** `parent` sits in the edit's pixels */
 	mount(parent: pixi.Container, app: pixi.Application): void {
+		this.layer = parent;
 		this.app = app;
 
 		// Create outline
@@ -307,37 +319,28 @@ export class SelectionHandles {
 		app.canvas.addEventListener("pointercancel", this.onPointerCancelBound);
 
 		// A clip selected before these handles existed sent its event before they listened
-		const selected = selectedClip(this.context);
-		if (selected) this.onClipSelected(selected);
-	}
-
-	update(_deltaTime: number, _elapsed: number): void {
-		// Sync position/scale with selected player each frame
-		if (this.selectedPlayer) {
-			this.syncToPlayer();
-		}
-		if (this.focusedPlayer) {
-			this.syncFocusToPlayer();
-		}
+		if (selectedClip(this.context)) this.onClipSelected();
 	}
 
 	draw(): void {
 		// Another tool in use has the canvas's presses
-		if (this.edit.editorState.get().canvasTool !== null) {
+		if (this.context.unstable_state.get().canvasTool !== null) {
 			for (const layer of [this.focusContainer, this.others, this.container, this.dimensionContainer]) layer.visible = false;
 			return;
 		}
 		this.look = readLook(this.app?.canvas);
 		this.drawOthers();
-		if (!this.selectedPlayer || !this.selectedPlayer.isActive() || this.edit.isInExportMode()) {
+		const frame = this.getFrame();
+		if (!frame?.visible) {
 			this.container.visible = false;
 			this.focusContainer.visible = false;
 			return;
 		}
 
 		this.container.visible = true;
-		this.drawOutline();
-		this.drawHandles();
+		place(this.container, frame);
+		this.drawOutline(frame);
+		this.drawHandles(frame);
 
 		this.drawFocusGlow();
 	}
@@ -383,27 +386,21 @@ export class SelectionHandles {
 
 	// ─── Selection Event Handlers ────────────────────────────────────────────────
 
-	private getVisualPlayer(trackIndex: number, clipIndex: number): Player | null {
-		return visual(this.edit.getPlayerClip(trackIndex, clipIndex));
-	}
-
-	private onClipSelected({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
-		const player = this.getVisualPlayer(trackIndex, clipIndex);
-		if (!player) {
+	private onClipSelected(): void {
+		const clipId = this.context.unstable_state.get().selection.at(-1);
+		if (!clipId || !this.context.unstable_getClipFrame(clipId)) {
 			this.onSelectionCleared();
 			return;
 		}
 
 		// A pinch belongs to the clip it started on, so that clip goes back before the selection moves.
-		if (player?.clipId !== this.selectedClipId) this.dropPinch();
-		this.selectedPlayer = player;
-		this.selectedClipId = player.clipId ?? null;
+		if (clipId !== this.selectedClipId) this.dropPinch();
+		this.selectedClipId = clipId;
 	}
 
 	private onSelectionCleared(): void {
 		this.dropPinch();
 		this.cancelInteraction();
-		this.selectedPlayer = null;
 		this.selectedClipId = null;
 		this.resetDragState();
 	}
@@ -411,95 +408,70 @@ export class SelectionHandles {
 	// ─── Focus Event Handlers ───────────────────────────────────────────────────
 
 	private onClipFocused({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
-		this.focusedPlayer = this.getVisualPlayer(trackIndex, clipIndex);
+		this.focusedClipId = this.context.unstable_getTracks()[trackIndex]?.[clipIndex]?.id ?? null;
 	}
 
 	private onClipBlurred(): void {
-		this.focusedPlayer = null;
+		this.focusedClipId = null;
 		this.focusContainer.visible = false;
 	}
 
 	// ─── Focus Glow Rendering ───────────────────────────────────────────────────
 
-	private syncFocusToPlayer(): void {
-		if (this.focusedPlayer) follow(this.focusContainer, this.focusedPlayer.getContainer());
-	}
-
 	private drawFocusGlow(): void {
-		if (!this.focusedPlayer || !this.focusedPlayer.isActive() || this.edit.isInExportMode()) {
-			this.focusContainer.visible = false;
-			return;
-		}
+		const frame = this.getFrame(this.focusedClipId);
+		this.focusContainer.visible = frame?.visible ?? false;
+		if (!frame?.visible) return;
 
-		this.focusContainer.visible = true;
-		const size = this.focusedPlayer.getSize();
-		const playerScale = this.focusedPlayer.getScale();
-		const canvasZoom = this.edit.getCanvasZoom();
-		const uiScale = playerScale * canvasZoom;
-
+		place(this.focusContainer, frame);
 		this.focusOutline.clear();
-		this.focusOutline.strokeStyle = { width: (FOCUS_OUTLINE_WIDTH * 2) / uiScale, color: FOCUS_COLOR, alpha: 0.45 };
-		this.focusOutline.rect(0, 0, size.width, size.height);
+		this.focusOutline.strokeStyle = { width: (FOCUS_OUTLINE_WIDTH * 2) / this.getUIScale(frame), color: FOCUS_COLOR, alpha: 0.45 };
+		this.focusOutline.rect(0, 0, frame.width, frame.height);
 		this.focusOutline.stroke();
 	}
 
 	// ─── Rendering ───────────────────────────────────────────────────────────────
 
-	private syncToPlayer(): void {
-		if (this.selectedPlayer) follow(this.container, this.selectedPlayer.getContainer());
-	}
-
 	/** The selected clips other than the one with handles: a plugin can select several. */
 	private drawOthers(): void {
-		const ids = this.edit.isInExportMode() ? [] : this.edit.editorState.get().selection.slice(0, -1);
-		const players = ids.flatMap(clipId => {
-			const player = visual(this.edit.getPlayerByClipId(clipId));
-			return player?.isActive() ? [player] : [];
-		});
-		while (this.otherOutlines.length < players.length) this.otherOutlines.push(this.others.addChild(new pixi.Graphics()));
-		this.others.visible = players.length > 0;
+		const ids = this.context.unstable_state.get().selection.slice(0, -1);
+		const frames = ids.map(clipId => this.getFrame(clipId)).filter(frame => frame?.visible);
+		while (this.otherOutlines.length < frames.length) this.otherOutlines.push(this.others.addChild(new pixi.Graphics()));
+		this.others.visible = frames.length > 0;
 		for (const [i, outline] of this.otherOutlines.entries()) {
-			const player = players[i];
-			outline.visible = Boolean(player);
-			if (player) {
-				const { width, height } = player.getSize();
-				follow(outline, player.getContainer());
-				const uiScale = player.getScale() * this.edit.getCanvasZoom();
+			const frame = frames[i];
+			outline.visible = Boolean(frame);
+			if (frame) {
+				place(outline, frame);
 				outline
 					.clear()
-					.rect(0, 0, width, height)
-					.stroke({ width: this.look.width / uiScale, color: this.look.colour });
+					.rect(0, 0, frame.width, frame.height)
+					.stroke({ width: this.look.width / this.getUIScale(frame), color: this.look.colour });
 			}
 		}
 	}
 
-	private drawOutline(): void {
-		if (!this.selectedPlayer) return;
-
-		const size = this.selectedPlayer.getSize();
-		const uiScale = this.getUIScale();
+	private drawOutline(frame: ClipFrame): void {
+		const uiScale = this.getUIScale(frame);
 		const color = this.isHovering || this.isDragging ? this.look.active : this.look.colour;
 
 		this.outline.clear();
 		this.outline.strokeStyle = { width: this.look.width / uiScale, color };
-		this.outline.rect(0, 0, size.width, size.height);
+		this.outline.rect(0, 0, frame.width, frame.height);
 		this.outline.stroke();
 
 		// Expand hit area to cover rotation zones outside corners
-		const hitRect = calculateHitArea(size, uiScale, this.look.size);
+		const hitRect = calculateHitArea(frame, uiScale, this.look.size);
 		this.outline.hitArea = new pixi.Rectangle(hitRect.x, hitRect.y, hitRect.width, hitRect.height);
 	}
 
-	private drawHandles(): void {
-		if (!this.selectedPlayer) return;
-
-		const size = this.selectedPlayer.getSize();
-		const uiScale = this.getUIScale();
+	private drawHandles(frame: ClipFrame): void {
+		const uiScale = this.getUIScale(frame);
 		const { fill, border } = this.look;
 		const color = fill ?? (this.isHovering || this.isDragging ? this.look.active : this.look.colour);
 		const handleSize = this.look.size / uiScale;
 
-		const corners = cornersOf(size);
+		const corners = cornersOf(frame);
 		const cornerRadius = this.look.radius / uiScale;
 
 		for (const [corner, handle] of this.handles) {
@@ -511,15 +483,14 @@ export class SelectionHandles {
 			if (border) handle.stroke({ width: 1 / uiScale, color: border });
 
 			// Set cursor
-			handle.cursor = this.getCornerResizeCursor(corner);
+			handle.cursor = buildResizeCursor((CURSOR_BASE_ANGLES[`${corner}Resize`] ?? 45) + frame.rotation);
 		}
 
 		// Draw edge handles for players that support edge resize
-		this.drawEdgeHandles(size, uiScale, color);
+		this.drawEdgeHandles(frame, uiScale, color);
 	}
 
-	private drawEdgeHandles(size: { width: number; height: number }, uiScale: number, color: pixi.ColorSource): void {
-		const supportsEdge = this.selectedPlayer?.supportsEdgeResize() ?? false;
+	private drawEdgeHandles(frame: ClipFrame, uiScale: number, color: pixi.ColorSource): void {
 		const { border } = this.look;
 
 		// Edge handle dimensions scaled for current zoom
@@ -529,17 +500,17 @@ export class SelectionHandles {
 
 		// Edge midpoint positions
 		const edgePositions: Record<EdgeDirection, { x: number; y: number; isHorizontal: boolean }> = {
-			top: { x: size.width / 2, y: 0, isHorizontal: true },
-			bottom: { x: size.width / 2, y: size.height, isHorizontal: true },
-			left: { x: 0, y: size.height / 2, isHorizontal: false },
-			right: { x: size.width, y: size.height / 2, isHorizontal: false }
+			top: { x: frame.width / 2, y: 0, isHorizontal: true },
+			bottom: { x: frame.width / 2, y: frame.height, isHorizontal: true },
+			left: { x: 0, y: frame.height / 2, isHorizontal: false },
+			right: { x: frame.width, y: frame.height / 2, isHorizontal: false }
 		};
 
 		for (const [edge, handle] of this.edgeHandles) {
 			handle.clear();
 
 			// Hide edge handles if player doesn't support edge resize
-			if (!supportsEdge) {
+			if (!frame.resizable) {
 				handle.visible = false;
 			} else {
 				handle.visible = true;
@@ -549,18 +520,15 @@ export class SelectionHandles {
 				if (border) handle.stroke({ width: 1 / uiScale, color: border });
 
 				// Set resize cursor
-				const rotation = this.selectedPlayer?.getRotation() ?? 0;
 				const baseAngle = CURSOR_BASE_ANGLES[edge] ?? 0;
-				handle.cursor = buildResizeCursor(baseAngle + rotation);
+				handle.cursor = buildResizeCursor(baseAngle + frame.rotation);
 			}
 		}
 	}
 
-	private getUIScale(): number {
-		if (!this.selectedPlayer) return 1;
-		const playerScale = this.selectedPlayer.getScale();
-		const canvasZoom = this.edit.getCanvasZoom();
-		return playerScale * canvasZoom;
+	/** Screen pixels to each of the clip's own, along the side its scale stretches most */
+	private getUIScale({ scaleX, scaleY }: ClipFrame): number {
+		return Math.max(scaleX, scaleY) * this.context.unstable_state.get().canvasZoom;
 	}
 
 	// ─── Pointer Event Handlers ──────────────────────────────────────────────────
@@ -569,7 +537,8 @@ export class SelectionHandles {
 		// Pixi still calls the stage's own listeners after a capture claim when the stage is the target.
 		if (event.propagationStopped) return;
 		if (event.button !== Pointer.ButtonLeftClick) return;
-		if (!this.selectedPlayer) return;
+		const frame = this.getFrame();
+		if (!frame) return;
 
 		// A press on a drawn handle resizes, even where a corner's rotate zone reaches over it
 		const cornerHandle = pressed(this.handles, event.target) ?? null;
@@ -580,12 +549,10 @@ export class SelectionHandles {
 		}
 
 		// Check if click is on selected player
-		const playerContainer = this.selectedPlayer.getContainer();
-		const localPoint = event.getLocalPosition(playerContainer);
-		const size = this.selectedPlayer.getSize();
+		const localPoint = this.toClip(event, frame);
 
 		// Check for rotation zone (outside corners)
-		const rotationCorner = this.getRotationCorner(localPoint, size);
+		const rotationCorner = this.getRotationCorner(localPoint, frame);
 		if (rotationCorner) {
 			this.startRotation(event, rotationCorner);
 			return;
@@ -600,9 +567,9 @@ export class SelectionHandles {
 		}
 
 		// Check for edge resize (zone extends outside clip bounds)
-		if (this.selectedPlayer.supportsEdgeResize()) {
-			const hitZone = SELECTION_CONSTANTS.EDGE_HIT_ZONE / this.getUIScale();
-			const edge = detectEdgeZone(localPoint, size, hitZone);
+		if (frame.resizable) {
+			const hitZone = SELECTION_CONSTANTS.EDGE_HIT_ZONE / this.getUIScale(frame);
+			const edge = detectEdgeZone(localPoint, frame, hitZone);
 			if (edge) {
 				this.startResize(event, null, edge);
 				return;
@@ -610,10 +577,10 @@ export class SelectionHandles {
 		}
 
 		// Check if inside player bounds for drag
-		if (localPoint.x >= 0 && localPoint.x <= size.width && localPoint.y >= 0 && localPoint.y <= size.height) {
+		if (isInside(localPoint, frame)) {
 			// Started first, so a refit the click sets off ends this drag too
 			this.startDrag(event);
-			this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
+			this.emitClick();
 			return;
 		}
 
@@ -626,19 +593,19 @@ export class SelectionHandles {
 		if (event.pointerType !== "touch") return;
 		this.touchOnClip = false;
 		// Only what draw() shows: a clip outside the playhead's time stays selected with no handles.
-		if (!this.selectedPlayer?.isActive() || this.edit.isInExportMode()) return;
+		const frame = this.getFrame();
+		if (!frame?.visible) return;
 
-		const localPoint = event.getLocalPosition(this.selectedPlayer.getContainer());
-		const size = this.selectedPlayer.getSize();
-		const uiScale = this.getUIScale();
-		const cap = SELECTION_CONSTANTS.TOUCH_ZONE_MAX_SHARE * Math.min(size.width, size.height);
+		const localPoint = this.toClip(event, frame);
+		const uiScale = this.getUIScale(frame);
+		const cap = SELECTION_CONSTANTS.TOUCH_ZONE_MAX_SHARE * Math.min(frame.width, frame.height);
 		const handleRadius = Math.min(SELECTION_CONSTANTS.TOUCH_HANDLE_RADIUS / uiScale, cap);
-		const corners = cornersOf(size);
-		const inside = localPoint.x >= 0 && localPoint.x <= size.width && localPoint.y >= 0 && localPoint.y <= size.height;
+		const corners = cornersOf(frame);
+		const inside = isInside(localPoint, frame);
 
 		const corner = CORNER_NAMES.find((_, i) => Math.hypot(localPoint.x - corners[i].x, localPoint.y - corners[i].y) <= handleRadius);
 		const edgeZone = Math.min(SELECTION_CONSTANTS.TOUCH_EDGE_HIT_ZONE / uiScale, cap);
-		const edge = this.selectedPlayer.supportsEdgeResize() ? detectEdgeZone(localPoint, size, edgeZone) : null;
+		const edge = frame.resizable ? detectEdgeZone(localPoint, frame, edgeZone) : null;
 		// On a small clip the rotation band reaches the edge pills, and a finger aimed at a pill means resize.
 		const rotationCorner =
 			inside || corner || edge ? null : detectCornerZone(localPoint, corners, handleRadius, SELECTION_CONSTANTS.TOUCH_ROTATION_HIT_ZONE / uiScale);
@@ -654,11 +621,16 @@ export class SelectionHandles {
 		if (corner || edge) this.startResize(event, corner ?? null, edge);
 		else this.startDrag(event);
 		// Started first, so a refit the click sets off ends the gesture too; a still tap on a handle is a tap on the clip
-		this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player: this.selectedPlayer });
+		this.emitClick();
+	}
+
+	private emitClick(): void {
+		const player = this.selectedClipId && this.edit.getPlayerByClipId(this.selectedClipId);
+		if (player) this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player });
 	}
 
 	private onPointerMove(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer) return;
+		if (!this.selectedClipId) return;
 		// A finger wobbles on a tap; past the slop the gesture runs from the press, so nothing is lost
 		if (this.slopFrom && Math.hypot(event.globalX - this.slopFrom.x, event.globalY - this.slopFrom.y) <= SELECTION_CONSTANTS.TOUCH_SLOP) return;
 		this.slopFrom = null;
@@ -684,19 +656,19 @@ export class SelectionHandles {
 	}
 
 	private onPointerUp(): void {
-		if (!this.selectedPlayer) return;
+		if (!this.selectedClipId) return;
 
 		if (this.isDragging || this.scaleDirection || this.edgeDragDirection || this.isRotating) {
 			this.commit(this.moved, Boolean(this.scaleDirection || this.edgeDragDirection));
 		}
 
 		this.resetDragState();
-		this.edit.clearAlignmentGuides();
+		this.context.unstable_guides.clear();
 	}
 
 	/** Settles the gesture as one history entry; a resize also sets the fit and a simple SVG's viewBox. */
 	private commit(moved: boolean, resized: boolean): void {
-		const finalClip = this.selectedPlayer?.clipConfiguration;
+		const finalClip = this.getClip();
 		// Puts back the size a resize press gives a clip that had none.
 		if (!moved || !finalClip) {
 			this.endTransaction("cancel");
@@ -734,7 +706,7 @@ export class SelectionHandles {
 
 		this.endTransaction("cancel");
 		this.resetDragState();
-		this.edit.clearAlignmentGuides();
+		this.context.unstable_guides.clear();
 	}
 
 	/** A refit moves the stage under the finger, so the gesture's next point would read against a different layout. */
@@ -743,19 +715,21 @@ export class SelectionHandles {
 	/** The pinch is the clip's when the first finger landed on it; otherwise it zooms the canvas. */
 	private onGestureStarted(gesture: CanvasGesture): void {
 		this.cancelInteraction();
-		if (!this.touchOnClip || !this.selectedPlayer || this.positionLocked()) return;
+		const initial = this.getClip();
+		const frame = this.getFrame();
+		if (!this.touchOnClip || !initial || !frame || this.positionLocked()) return;
 
-		const initial = structuredClone(this.selectedPlayer.clipConfiguration);
 		this.captureOriginalDimensions();
 		if (!this.originalDimensions) return;
 
-		this.pinch = { initial, size: this.originalDimensions, angle: this.selectedPlayer.getRotation(), moved: null };
+		this.pinch = { initial, size: this.originalDimensions, angle: frame.rotation, moved: null };
 		gesture.claim({ move: (landed, now) => this.movePinch(landed, now), end: () => this.endPinch(), cancel: () => this.dropPinch() });
 	}
 
 	private movePinch([a, b]: Pair, [c, d]: Pair): void {
 		const { pinch } = this;
-		if (!pinch || !this.selectedPlayer || !this.selectedClipId) return;
+		const clip = this.getClip();
+		if (!pinch || !clip) return;
 
 		const { size } = pinch;
 		const spread = Math.hypot(b.x - a.x, b.y - a.y);
@@ -767,12 +741,13 @@ export class SelectionHandles {
 		const { width, height } = roundDimensions(size.width * held, size.height * held);
 
 		// The centre stays put: the top left moves back by half of what the size grew.
-		const anchor = this.selectedPlayer.clipConfiguration.position ?? "center";
-		const from = absoluteToRelative(this.edit.size, size, anchor, { x: 0, y: 0 });
-		const to = absoluteToRelative(this.edit.size, { width, height }, anchor, { x: (size.width - width) / 2, y: (size.height - height) / 2 });
+		const anchor = clip.position ?? "center";
+		const output = this.context.edit.getOutputSize();
+		const from = absoluteToRelative(output, size, anchor, { x: 0, y: 0 });
+		const to = absoluteToRelative(output, { width, height }, anchor, { x: (size.width - width) / 2, y: (size.height - height) / 2 });
 		const moved: ClipChange = { width, height, offset: { x: size.offsetX + (to.x - from.x), y: size.offsetY + (to.y - from.y) } };
 
-		if (!this.hasKeyframedRotation()) {
+		if (!isKeyframedValue(clip.transform?.rotate?.angle)) {
 			// Wrapped to ±180°, so fingers that start level don't add a full turn as they cross it.
 			const twist = ((((Math.atan2(d.y - c.y, d.x - c.x) - Math.atan2(b.y - a.y, b.x - a.x)) * 180) / Math.PI + 540) % 360) - 180;
 			// The first 5° are a dead zone, so a resize's drift leaves a slight tilt alone, and rotation picks up from zero past it.
@@ -780,7 +755,7 @@ export class SelectionHandles {
 			if (turn === 0) moved.transform = structuredClone(pinch.initial.transform);
 			else {
 				const { angle } = snapRotation(pinch.angle + turn);
-				moved.transform = { ...this.selectedPlayer.clipConfiguration.transform, rotate: { angle: angle % 360 } };
+				moved.transform = { ...clip.transform, rotate: { angle: angle % 360 } };
 			}
 		}
 
@@ -817,103 +792,79 @@ export class SelectionHandles {
 	// ─── Drag Operations ─────────────────────────────────────────────────────────
 
 	private startDrag(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || this.positionLocked()) return;
+		const frame = this.getFrame();
+		if (!frame || this.positionLocked()) return;
 
 		this.isDragging = true;
 		this.activePointerId = event.pointerId;
-		const viewportContainer = this.edit.getViewportContainer();
-		const timelinePoint = event.getLocalPosition(viewportContainer);
-		const playerPos = this.selectedPlayer.getContainer().position;
-
-		this.dragOffset = {
-			x: timelinePoint.x - playerPos.x,
-			y: timelinePoint.y - playerPos.y
-		};
+		const point = this.toLayer(event);
+		this.dragOffset = { x: point.x - frame.x, y: point.y - frame.y };
 	}
 
 	private handleDrag(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || !this.selectedClipId || this.positionLocked()) return;
+		const frame = this.getFrame();
+		if (!frame || this.positionLocked()) return;
 
-		const viewportContainer = this.edit.getViewportContainer();
-		const timelinePoint = event.getLocalPosition(viewportContainer);
-		const pivot = this.selectedPlayer.getPivot();
+		const point = this.toLayer(event);
+		const moved = { ...frame, x: point.x - this.dragOffset.x, y: point.y - this.dragOffset.y };
 
-		const cursorPosition: Vector = {
-			x: timelinePoint.x - this.dragOffset.x,
-			y: timelinePoint.y - this.dragOffset.y
-		};
-
-		// Compute visual (scaled) bounds for snap — accounts for container scale from fit mode
-		const dragScale = this.selectedPlayer.getContainer().scale;
-		const dragSize = this.selectedPlayer.getSize();
-		const visualPosition: Vector = {
-			x: cursorPosition.x - pivot.x * dragScale.x,
-			y: cursorPosition.y - pivot.y * dragScale.y
-		};
-		const visualSize: Size = {
-			width: dragSize.width * dragScale.x,
-			height: dragSize.height * dragScale.y
-		};
+		// Snap by the clip's bounds as scaled, which the fit can do too
+		const { position: visualPosition, size: visualSize } = scaledBox(moved);
 
 		// Clear and recalculate snap guides
-		this.edit.clearAlignmentGuides();
+		this.context.unstable_guides.clear();
 
-		const otherPlayers = this.edit.getActivePlayersExcept(this.selectedPlayer);
-		const otherClipBounds: ClipBounds[] = otherPlayers.map(other => {
-			const pos = other.getContainer().position;
-			const size = other.getSize();
-			const otherPivot = other.getPivot();
-			const otherScale = other.getContainer().scale;
-			return createClipBounds(
-				{ x: pos.x - otherPivot.x * otherScale.x, y: pos.y - otherPivot.y * otherScale.y },
-				{ width: size.width * otherScale.x, height: size.height * otherScale.y }
-			);
-		});
+		const otherClipBounds: ClipBounds[] = this.context
+			.unstable_getClipFrames()
+			.filter(({ clipId }) => clipId !== this.selectedClipId)
+			.map(other => {
+				const { position, size } = scaledBox(other);
+				return createClipBounds(position, size);
+			});
 
 		// Filter out clips where one fully contains the other
 		const draggedBounds = createClipBounds(visualPosition, visualSize);
 		const snapTargets = filterContainedClips(draggedBounds, otherClipBounds);
 
-		const snapContext = createSnapContext(visualSize, this.edit.size, snapTargets);
+		const output = this.context.edit.getOutputSize();
+		const snapContext = createSnapContext(visualSize, output, snapTargets);
 		const snapResult = snap(visualPosition, snapContext);
 
 		// Draw alignment guides
 		for (const guide of snapResult.guides) {
-			this.edit.showAlignmentGuide(guide.type, guide.axis, guide.position, guide.bounds);
+			this.context.unstable_guides.show(guide.type, guide.axis, guide.position, guide.bounds);
 		}
 
 		// Convert snapped visual position back to logical space for offset calculation
-		const snappedLogicalPosition = visualToLogical(snapResult.position, pivot, dragScale);
-		const size = this.selectedPlayer.getSize();
-		const position = this.selectedPlayer.clipConfiguration.position ?? "center";
-		const updatedRelative = absoluteToRelative(this.edit.size, size, position, snappedLogicalPosition);
+		const pivot = { x: frame.pivotX, y: frame.pivotY };
+		const snappedLogicalPosition = visualToLogical(snapResult.position, pivot, { x: frame.scaleX, y: frame.scaleY });
+		const updatedRelative = absoluteToRelative(output, frame, this.getClip()?.position ?? "center", snappedLogicalPosition);
 
 		this.moved = true;
 		this.write({ offset: { x: updatedRelative.x, y: updatedRelative.y } });
 	}
 
 	private startResize(event: pixi.FederatedPointerEvent, corner: ScaleDirection | null, edge: EdgeDirection | null): void {
-		if (!this.selectedPlayer || this.positionLocked()) return;
+		if (this.positionLocked()) return;
 
 		this.scaleDirection = corner;
 		this.edgeDragDirection = edge;
 		this.activePointerId = event.pointerId;
-		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
-		this.edgeDragStart = timelinePoint;
+		this.edgeDragStart = this.toLayer(event);
 
 		this.captureOriginalDimensions();
 	}
 
 	private handleResize(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || !this.selectedClipId || !this.originalDimensions || this.positionLocked()) return;
+		if (!this.originalDimensions || this.positionLocked()) return;
 
-		const timelinePoint = event.getLocalPosition(this.edit.getViewportContainer());
+		const timelinePoint = this.toLayer(event);
 		const delta = {
 			x: timelinePoint.x - this.edgeDragStart.x,
 			y: timelinePoint.y - this.edgeDragStart.y
 		};
 
-		const { size } = this.edit;
+		const size = this.context.edit.getOutputSize();
 		const corner = this.scaleDirection && calculateCornerScale(this.scaleDirection, delta, this.originalDimensions, size);
 		const result = corner ?? (this.edgeDragDirection && calculateEdgeResize(this.edgeDragDirection, delta, this.originalDimensions, size));
 		if (!result) return;
@@ -927,29 +878,30 @@ export class SelectionHandles {
 	}
 
 	private startRotation(event: pixi.FederatedPointerEvent, _corner: CornerName): void {
-		if (!this.selectedPlayer || this.hasKeyframedRotation()) return;
+		const frame = this.getFrame();
+		if (!frame || isKeyframedValue(this.getClip()?.transform?.rotate?.angle)) return;
 
 		this.isRotating = true;
 		this.activePointerId = event.pointerId;
 
-		const center = this.getContentCenter();
-		this.rotationStart = Math.atan2(event.globalY - center.y, event.globalX - center.x);
-		this.initialRotation = this.selectedPlayer.getRotation();
+		const point = this.toLayer(event);
+		this.rotationStart = Math.atan2(point.y - frame.y, point.x - frame.x);
+		this.initialRotation = frame.rotation;
 	}
 
 	private handleRotation(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer || !this.selectedClipId || this.rotationStart === null || this.hasKeyframedRotation()) return;
+		const frame = this.getFrame();
+		// Get current transform to preserve other properties (scale, etc.)
+		const currentTransform = this.getClip()?.transform ?? {};
+		if (!frame || this.rotationStart === null || isKeyframedValue(currentTransform.rotate?.angle)) return;
 
-		const center = this.getContentCenter();
-		const currentAngle = Math.atan2(event.globalY - center.y, event.globalX - center.x);
+		const point = this.toLayer(event);
+		const currentAngle = Math.atan2(point.y - frame.y, point.x - frame.x);
 		const deltaAngle = (currentAngle - this.rotationStart) * (180 / Math.PI);
 
 		const rawRotation = this.initialRotation + deltaAngle;
 		const { angle: snappedRotation } = snapRotation(rawRotation);
 		const normalizedRotation = snappedRotation % 360;
-
-		// Get current transform to preserve other properties (scale, etc.)
-		const currentTransform = this.selectedPlayer.clipConfiguration.transform ?? {};
 
 		this.moved = true;
 		this.write({ transform: { ...currentTransform, rotate: { angle: normalizedRotation } } });
@@ -958,7 +910,8 @@ export class SelectionHandles {
 	// ─── Dimension Label ────────────────────────────────────────────────────────
 
 	private showDimensionLabel(width: number, height: number): void {
-		if (!this.selectedPlayer) return;
+		const frame = this.getFrame();
+		if (!frame) return;
 
 		// Update text
 		this.dimensionLabel.text = `${width} \u00d7 ${height}`;
@@ -976,19 +929,11 @@ export class SelectionHandles {
 
 		this.dimensionLabel.position.set(DIMENSION_PADDING_X, DIMENSION_PADDING_Y);
 
-		// Position at bottom-center of clip in overlay-parent space.
-		// The clip's container is rotated/scaled, so transform the bottom-center
-		// point through the worldTransform to get a screen-axis-aligned position.
-		const playerContainer = this.selectedPlayer.getContainer();
-		const size = this.selectedPlayer.getSize();
-		const bottomCenter = playerContainer.toGlobal({ x: size.width / 2, y: size.height });
-
-		// Convert from global to the overlay parent's local space
-		const overlayParent = this.dimensionContainer.parent;
-		const local = overlayParent ? overlayParent.toLocal(bottomCenter) : bottomCenter;
+		// Position at the bottom centre of the clip, which its rotation and scale move
+		const local = toEdit(frame).apply({ x: frame.width / 2, y: frame.height });
 
 		// Account for canvas zoom so the gap is constant screen-space pixels
-		const canvasZoom = this.edit.getCanvasZoom();
+		const { canvasZoom } = this.context.unstable_state.get();
 		this.dimensionContainer.position.set(local.x - pillWidth / 2, local.y + DIMENSION_GAP / canvasZoom);
 
 		this.dimensionContainer.scale.set(1 / canvasZoom);
@@ -1001,20 +946,35 @@ export class SelectionHandles {
 
 	// ─── Helpers ─────────────────────────────────────────────────────────────────
 
-	/** Moves, resizes and pinches all write the clip's position. */
-	private positionLocked(): boolean {
-		const clipId = this.selectedPlayer?.clipId;
-		return Boolean(clipId && moveLockReason(this.edit, clipId) !== undefined);
+	private getFrame(clipId = this.selectedClipId): ClipFrame | null {
+		return clipId === null ? null : this.context.unstable_getClipFrame(clipId);
 	}
 
-	private hasKeyframedRotation(): boolean {
-		return isKeyframedValue(this.selectedPlayer?.clipConfiguration.transform?.rotate?.angle);
+	private getClip(): Clip | null {
+		const at = this.selectedClipId === null ? null : this.context.edit.getClipPositionById(this.selectedClipId);
+		return at && this.context.edit.getClip(at.trackIndex, at.clipIndex);
+	}
+
+	/** The pointer in the edit's pixels */
+	private toLayer(event: pixi.FederatedPointerEvent): Vector {
+		const point = { x: event.globalX, y: event.globalY };
+		return this.layer?.toLocal(point) ?? point;
+	}
+
+	/** The pointer in the clip's own pixels */
+	private toClip(event: pixi.FederatedPointerEvent, frame: ClipFrame): Vector {
+		return toEdit(frame).applyInverse(this.toLayer(event));
+	}
+
+	/** Moves, resizes and pinches all write the clip's position. */
+	private positionLocked(): boolean {
+		return this.context.unstable_actions.can("clip.move", { clipId: this.selectedClipId, x: 0, y: 0 }) !== undefined;
 	}
 
 	private captureOriginalDimensions(): void {
-		if (!this.selectedPlayer || !this.selectedClipId) return;
+		const config = this.getClip();
+		if (!config) return;
 
-		const config = this.selectedPlayer.clipConfiguration;
 		let width: number;
 		let height: number;
 
@@ -1023,9 +983,7 @@ export class SelectionHandles {
 			height = config.height;
 		} else {
 			// Use canvas size to preserve visual appearance (clips without explicit dimensions fill the canvas)
-			width = this.edit.size.width;
-			height = this.edit.size.height;
-
+			({ width, height } = this.context.edit.getOutputSize());
 			this.write({ width, height });
 		}
 
@@ -1040,69 +998,42 @@ export class SelectionHandles {
 		};
 	}
 
-	private getContentCenter(): Vector {
-		if (!this.selectedPlayer) return { x: 0, y: 0 };
-
-		const contentContainer = this.selectedPlayer.getContentContainer();
-
-		if (contentContainer.destroyed) {
-			const container = this.selectedPlayer.getContainer();
-			return { x: container.x, y: container.y };
-		}
-
-		const bounds = contentContainer.getBounds();
-		return {
-			x: bounds.x + bounds.width / 2,
-			y: bounds.y + bounds.height / 2
-		};
-	}
-
-	private getRotationCorner(localPoint: Vector, size: { width: number; height: number }): CornerName | null {
+	private getRotationCorner(localPoint: Vector, frame: ClipFrame): CornerName | null {
 		// Rotation zones only active outside content bounds
-		if (localPoint.x >= 0 && localPoint.x <= size.width && localPoint.y >= 0 && localPoint.y <= size.height) {
-			return null;
-		}
+		if (isInside(localPoint, frame)) return null;
 
-		const uiScale = this.getUIScale();
+		const uiScale = this.getUIScale(frame);
 		const handleRadius = this.look.size / 2 / uiScale;
 		const rotationZone = SELECTION_CONSTANTS.ROTATION_HIT_ZONE / uiScale;
 
-		const corners = cornersOf(size);
+		const corners = cornersOf(frame);
 
 		return detectCornerZone(localPoint, corners, handleRadius, rotationZone);
 	}
 
-	private getCornerResizeCursor(corner: string): string {
-		const rotation = this.selectedPlayer?.getRotation() ?? 0;
-		const baseAngle = CURSOR_BASE_ANGLES[`${corner}Resize`] ?? 45;
-		return buildResizeCursor(baseAngle + rotation);
-	}
-
 	private updateHoverState(event: pixi.FederatedPointerEvent): void {
-		if (!this.selectedPlayer) {
+		const frame = this.getFrame();
+		if (!frame) {
 			this.isHovering = false;
 			return;
 		}
 
-		const playerContainer = this.selectedPlayer.getContainer();
-		const localPoint = event.getLocalPosition(playerContainer);
-		const size = this.selectedPlayer.getSize();
-		const uiScale = this.getUIScale();
-		const rotation = this.selectedPlayer.getRotation() ?? 0;
+		const localPoint = this.toClip(event, frame);
+		const { rotation } = frame;
 
-		this.isHovering = localPoint.x >= 0 && localPoint.x <= size.width && localPoint.y >= 0 && localPoint.y <= size.height;
+		this.isHovering = isInside(localPoint, frame);
 
 		// Priority order mirrors onPointerDown: rotation → edges → default
-		const rotationCorner = this.getRotationCorner(localPoint, size);
+		const rotationCorner = this.getRotationCorner(localPoint, frame);
 		if (rotationCorner) {
 			const baseAngle = CURSOR_BASE_ANGLES[rotationCorner] ?? 0;
 			this.outline.cursor = buildRotationCursor(baseAngle + rotation);
 			return;
 		}
 
-		if (this.selectedPlayer.supportsEdgeResize()) {
-			const hitZone = SELECTION_CONSTANTS.EDGE_HIT_ZONE / uiScale;
-			const edge = detectEdgeZone(localPoint, size, hitZone);
+		if (frame.resizable) {
+			const hitZone = SELECTION_CONSTANTS.EDGE_HIT_ZONE / this.getUIScale(frame);
+			const edge = detectEdgeZone(localPoint, frame, hitZone);
 
 			if (edge) {
 				const baseAngle = CURSOR_BASE_ANGLES[edge] ?? 0;
@@ -1116,7 +1047,7 @@ export class SelectionHandles {
 
 	private write(updates: Partial<ResolvedClip>): void {
 		if (!this.selectedClipId) return;
-		this.transaction ??= this.edit.beginTransaction();
+		this.transaction ??= this.context.unstable_beginTransaction();
 		this.transaction.update(this.selectedClipId, updates);
 	}
 

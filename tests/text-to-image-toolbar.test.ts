@@ -78,7 +78,7 @@ function createMockEditSession() {
 		canDeleteClip: jest.fn(() => true),
 		getInternalEvents: () => ({ on: jest.fn() }),
 		events: { on: jest.fn(), off: jest.fn() },
-		size: { width: 1920, height: 1080 }
+		getOutputSize: () => ({ width: 1920, height: 1080 })
 	};
 }
 
@@ -256,8 +256,7 @@ describe("TextToImageToolbar", () => {
 
 		it("falls back to edit size when asset has no dimensions", () => {
 			const mockEdit = createMockEditSession();
-			mockEdit.size.width = 1280;
-			mockEdit.size.height = 720;
+			mockEdit.getOutputSize = () => ({ width: 1280, height: 720 });
 			const clip = createTtiClip({
 				asset: { type: "text-to-image", prompt: "test" } as any
 			});

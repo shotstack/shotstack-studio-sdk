@@ -93,7 +93,6 @@ function createHarness() {
 		getLoadingClipIds: jest.fn(() => [] as string[]),
 		getTracks: () => edit.tracks,
 		getClipError: jest.fn<{ error: string; assetType: string } | null, [number, number]>(() => null),
-		setExportMode: jest.fn(),
 		executeEditCommand: jest.fn(),
 		getViewportContainer: () => viewport,
 		// Like the editor's own: seeking pauses, and both report it.
@@ -527,7 +526,6 @@ describe("off-screen export", () => {
 		expect(renderer.render.mock.calls.every(([options]) => options.container === viewport && options.target)).toBe(true);
 		expect(viewAtExtract).toEqual([before, before]);
 		expect(viewport).toEqual(before);
-		expect(edit.setExportMode).not.toHaveBeenCalled();
 		expect(edit.executeEditCommand).not.toHaveBeenCalled();
 		exporter.dispose();
 	});

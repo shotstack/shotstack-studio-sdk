@@ -532,7 +532,8 @@ export class CanvasToolbar {
 
 	private readonly syncFromEdit = (): void => {
 		if (!this.edit) return;
-		this.setResolution(this.edit.size.width, this.edit.size.height);
+		const { width, height } = this.edit.getOutputSize();
+		this.setResolution(width, height);
 		this.setBackground(this.edit.getTimelineBackground());
 		try {
 			this.setFps(this.edit.getOutputFps());

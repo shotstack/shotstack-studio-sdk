@@ -97,6 +97,8 @@ jest.mock("pixi.js", () => {
 			position: { set: jest.fn() },
 			destroy: jest.fn()
 		})),
+		// Leaves points where they are, far off every clip in the tests that press
+		Matrix: jest.fn(() => ({ setTransform: jest.fn().mockReturnThis(), applyInverse: (point: unknown) => point })),
 		Rectangle: jest.fn().mockImplementation((x: number, y: number, width: number, height: number) => ({ x, y, width, height })),
 		Texture: { from: jest.fn() },
 		Assets: { load: jest.fn(), unload: jest.fn(), cache: { has: jest.fn().mockReturnValue(false) } },
@@ -2017,17 +2019,14 @@ describe("SelectionHandles fall-through dismiss", () => {
 		});
 		await edit.load();
 
-		const player = edit.getPlayerClip(0, 0);
-		if (!player) throw new Error("player missing");
-
 		handles = new SelectionHandles(edit, contextOf(edit));
+		edit.selectClip(0, 0);
 		// Reach into private fields for surgical testing; the public API requires a full
 		// Pixi Application mount which is overkill for verifying one branch of onPointerDown.
-		const handlesAny = handles as unknown as { outline: object; app: { stage: object }; selectedPlayer: typeof player };
+		const handlesAny = handles as unknown as { outline: object; app: { stage: object } };
 		outline = handlesAny.outline;
 		fakeStage = { __label: "stage" };
 		handlesAny.app = { stage: fakeStage };
-		handlesAny.selectedPlayer = player;
 		unrelatedContainer = { __label: "unrelated" };
 
 		emitSpy = jest.spyOn(edit.getInternalEvents(), "emit");
@@ -2043,8 +2042,7 @@ describe("SelectionHandles fall-through dismiss", () => {
 			button: Pointer.ButtonLeftClick,
 			target,
 			globalX: -1000,
-			globalY: -1000,
-			getLocalPosition: () => ({ x: -1000, y: -1000 })
+			globalY: -1000
 		};
 		// onPointerDown is private; invoke via bracket access for the test.
 		(handles as unknown as { onPointerDown: (e: unknown) => void }).onPointerDown(event);
@@ -2074,7 +2072,7 @@ describe("SelectionHandles fall-through dismiss", () => {
 			x: [{ from: 0, to: 1, start: 0, length: 1, interpolation: "linear" }],
 			y: 0
 		};
-		const event = { getLocalPosition: jest.fn() };
+		const event = { globalX: 0, globalY: 0 };
 		const guardedHandles = handles as unknown as {
 			startDrag: (value: unknown) => void;
 			startResize: (value: unknown, corner: "topLeft" | null, edge: "left" | null) => void;
@@ -2087,7 +2085,6 @@ describe("SelectionHandles fall-through dismiss", () => {
 		guardedHandles.startResize(event, "topLeft", null);
 		guardedHandles.startResize(event, null, "left");
 
-		expect(event.getLocalPosition).not.toHaveBeenCalled();
 		expect(guardedHandles.isDragging).toBe(false);
 		expect(guardedHandles.scaleDirection).toBeNull();
 		expect(guardedHandles.edgeDragDirection).toBeNull();

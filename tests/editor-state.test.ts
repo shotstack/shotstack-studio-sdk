@@ -110,7 +110,6 @@ describe("editor state", () => {
 			handles.mount(new pixi.Container(), { stage: new pixi.Container(), canvas: new EventTarget() } as unknown as pixi.Application);
 
 			await run("selection.set", { clipIds: [otherId, clipId] });
-			handles.update(0, 0);
 			handles.draw();
 
 			const outlines = (handles as unknown as { others: pixi.Container }).others.children.filter(outline => outline.visible);

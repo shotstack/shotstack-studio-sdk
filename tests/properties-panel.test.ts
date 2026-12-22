@@ -273,9 +273,7 @@ describe("properties sheet", () => {
 			events,
 			getInternalEvents: () => events,
 			areas: new Areas(),
-			get size() {
-				return output;
-			},
+			getOutputSize: () => output,
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
 			keyframes: { get: () => [], on: () => () => {} },

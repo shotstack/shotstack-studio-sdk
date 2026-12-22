@@ -6,7 +6,6 @@ import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
 import selectOnEdit from "./helpers/selection-handles-edit";
-import contextOf from "./helpers/plugin-context";
 
 type Drawn = {
 	outline: pixi.Graphics;
@@ -28,7 +27,7 @@ async function themed(theme: Record<string, string> = {}, clip: Record<string, u
 	rig.handles.dispose();
 	const canvas = document.body.appendChild(document.createElement("canvas"));
 	Object.entries(theme).forEach(([name, value]) => canvas.style.setProperty(name, value));
-	const handles = new SelectionHandles(rig.edit, contextOf(rig.edit));
+	const handles = new SelectionHandles(rig.edit, rig.context);
 	handles.mount(new pixi.Container(), { stage: rig.stage, canvas } as unknown as pixi.Application);
 	disposals.push(() => {
 		handles.dispose();
@@ -40,7 +39,6 @@ async function themed(theme: Record<string, string> = {}, clip: Record<string, u
 		...rig,
 		drawn,
 		draw: (): Drawn => {
-			handles.update(0, 0);
 			handles.draw();
 			return drawn;
 		}

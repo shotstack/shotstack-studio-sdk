@@ -187,6 +187,28 @@ export interface PluginPanel {
 /** In the canvas container's pixels */
 export type Rect = { left: number; top: number; right: number; bottom: number };
 
+/** Where a clip sits, in the edit's pixels at any zoom, with its angles in degrees */
+export interface ClipFrame {
+	/** Where the pivot lands, which is the point the clip turns and scales about */
+	x: number;
+	y: number;
+	/** The clip's own size, before its scale */
+	width: number;
+	height: number;
+	rotation: number;
+	skewX: number;
+	skewY: number;
+	scaleX: number;
+	scaleY: number;
+	/** In the clip's own pixels, from its top left */
+	pivotX: number;
+	pivotY: number;
+	/** Whether each side can be dragged on its own */
+	resizable: boolean;
+	/** Whether the clip shows at the playhead */
+	visible: boolean;
+}
+
 /** @internal */
 export interface RoomClaim {
 	side: "left" | "right" | "bottom";
@@ -334,6 +356,16 @@ export interface PluginContext {
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip draws nothing at the playhead. */
 	unstable_getClipRect(clipId: string): DOMRect | null;
+	/** Where the clip sits, a change still to be drawn included. Null for a clip that only makes sound. */
+	unstable_getClipFrame(clipId: string): ClipFrame | null;
+	/** The frame of each clip showing at the playhead, the top track first */
+	unstable_getClipFrames(): ReadonlyArray<ClipFrame & { clipId: string }>;
+	/** Alignment guides, in the edit's pixels over the frame, which captures leave out. Plugins share one set, and removing one that drew clears it. */
+	readonly unstable_guides: {
+		/** A `canvas` guide crosses the frame, and a `clip` guide is dashed from `bounds.start` to `bounds.end`. An `x` guide runs down the frame at `position`, and a `y` guide across it. */
+		show(kind: "canvas" | "clip", axis: "x" | "y", position: number, bounds?: { start: number; end: number }): void;
+		clear(): void;
+	};
 	/** The clip a press at a client point on the canvas would land on */
 	unstable_clipAt(x: number, y: number): string | null;
 	/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
@@ -604,6 +636,9 @@ export class PluginHost extends Listeners {
 			return isViewArea(area) ? { id, tiers: entry.tiers, view: guarded(entry as AreaView) } : button(entry as AreaButton, id);
 		};
 
+		const clearGuides = (): void => edit.getCanvas()?.clearAlignmentGuides();
+		let guided: (() => void) | undefined;
+
 		return {
 			edit: this.calls,
 			signal,
@@ -766,6 +801,23 @@ export class PluginHost extends Listeners {
 				const box = at && edit.getClipViewportRect(at.trackIndex, at.clipIndex);
 				const canvas = edit.getCanvasElement()?.getBoundingClientRect();
 				return box && canvas ? new DOMRect(canvas.left + box.left, canvas.top + box.top, box.width, box.height) : null;
+			},
+			unstable_getClipFrame: clipId => edit.getClipFrame(clipId),
+			unstable_getClipFrames: () =>
+				edit.getTracks().flatMap(track =>
+					track.flatMap(({ clipId }) => {
+						const frame = clipId && edit.getClipFrame(clipId);
+						return frame && frame.visible ? [{ ...frame, clipId }] : [];
+					})
+				),
+			unstable_guides: {
+				show: (kind, axis, position, bounds) => {
+					if (signal.aborted || !Number.isFinite(position)) return;
+					// One undo for them all, as a drag shows many
+					guided ??= untilGivenBack(() => clearGuides);
+					edit.getCanvas()?.showAlignmentGuide(kind, axis, position, bounds);
+				},
+				clear: clearGuides
 			},
 			unstable_clipAt: (x, y) => edit.getClipIdAt(x, y),
 			unstable_timelineClipAt: (x, y) => {

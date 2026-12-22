@@ -1,5 +1,6 @@
 import { AudioPlayer } from "@canvas/players/audio-player";
 import { Edit } from "@core/edit-session";
+import { InternalEvent } from "@core/events/edit-events";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 import contextOf from "./helpers/plugin-context";
@@ -41,9 +42,12 @@ it.each([
 
 	const click = new pixi.FederatedPointerEvent(new pixi.EventBoundary(stage));
 	click.button = 0;
-	const hitTest = jest.spyOn(click, "getLocalPosition");
+	click.target = stage;
+	const heard = jest.fn();
+	edit.getInternalEvents().on(InternalEvent.CanvasClipClicked, heard);
+	edit.getInternalEvents().on(InternalEvent.CanvasBackgroundClicked, heard);
 	stage.emit("pointerdown", click);
-	expect(hitTest).not.toHaveBeenCalled();
+	expect(heard).not.toHaveBeenCalled();
 
 	handles.dispose();
 	edit.dispose();

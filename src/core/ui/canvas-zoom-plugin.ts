@@ -19,7 +19,7 @@ export function canvasZoom(edit: Edit, canvas: Canvas): StudioPlugin {
 	return {
 		name: "canvas-zoom",
 		setup: ({ unstable_areas: areas }) => {
-			// The plugin can outlast the canvas it was installed with, and the edit has the one made last
+			// The plugin can outlast the canvas it was installed with, and the edit has the one loaded last
 			const shown = (): Canvas => edit.getCanvas() ?? canvas;
 			const button = (name: string, label: string, svg: string, onClick: () => void): HTMLButtonElement => {
 				const made = iconButton(`ss-canvas-zoom-btn ss-canvas-zoom-${name}`, label, svg);

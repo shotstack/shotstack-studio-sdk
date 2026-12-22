@@ -67,8 +67,8 @@ export class CanvasSettings {
 	}
 
 	private readonly sync = (): void => {
-		const width = String(Math.round(this.edit.size.width));
-		const height = String(Math.round(this.edit.size.height));
+		const width = String(Math.round(this.edit.getOutputSize().width));
+		const height = String(Math.round(this.edit.getOutputSize().height));
 		this.check("size", `${width}x${height}`);
 		this.width.value = width;
 		this.height.value = height;

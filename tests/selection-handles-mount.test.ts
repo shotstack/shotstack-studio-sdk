@@ -6,24 +6,22 @@ import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
 import selectOnEdit from "./helpers/selection-handles-edit";
-import contextOf from "./helpers/plugin-context";
 
 describe("SelectionHandles mounted while a clip is selected", () => {
 	it.each([
 		["after a remount", false],
 		["after a selection made with none mounted", true]
 	])("show on the clip %s", async (_, reselect) => {
-		const { edit, handles } = await selectOnEdit();
+		const { edit, context, handles } = await selectOnEdit();
 		handles.dispose();
 		if (reselect) {
 			edit.clearSelection();
 			edit.selectClip(0, 0);
 		}
 		const overlay = new pixi.Container();
-		const mounted = new SelectionHandles(edit, contextOf(edit));
+		const mounted = new SelectionHandles(edit, context);
 		mounted.mount(overlay, { stage: new pixi.Container(), canvas: new EventTarget() } as unknown as pixi.Application);
 
-		mounted.update(0, 0);
 		mounted.draw();
 
 		expect(overlay.children.some(child => child.visible)).toBe(true);

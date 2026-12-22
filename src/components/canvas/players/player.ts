@@ -6,6 +6,7 @@ import { type Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { calculateContainerScale, calculateFitScale, calculateSpriteTransform, type FitMode } from "@core/layout/fit-system";
 import { type PlaybackReadiness } from "@core/pending-captures";
+import { type ClipFrame } from "@core/plugins";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import {
 	type AliasReference,
@@ -275,21 +276,14 @@ export abstract class Player extends Entity {
 			return;
 		}
 
-		const pivot = this.getPivot();
-		const position = this.getPosition();
-		const scaleVector = this.getContainerScale();
-		const angle = this.getRotation();
-		const turn = this.getRotationOriginOffset(angle, scaleVector);
-
-		this.getContainer().scale.set(scaleVector.x, scaleVector.y);
-		this.getContainer().pivot.set(pivot.x, pivot.y);
-		this.getContainer().position.set(position.x + pivot.x + turn.x, position.y + pivot.y + turn.y);
+		const frame = this.getFrame();
+		this.getContainer().scale.set(frame.scaleX, frame.scaleY);
+		this.getContainer().pivot.set(frame.pivotX, frame.pivotY);
+		this.getContainer().position.set(frame.x, frame.y);
 
 		this.contentContainer.alpha = this.getOpacity();
-		this.getContainer().angle = angle;
-
-		const skew = this.getSkew();
-		this.getContainer().skew?.set(skew.x * (Math.PI / 180), skew.y * (Math.PI / 180));
+		this.getContainer().angle = frame.rotation;
+		this.getContainer().skew?.set(frame.skewX * (Math.PI / 180), frame.skewY * (Math.PI / 180));
 
 		if (this.clipConfiguration.width && this.clipConfiguration.height) {
 			this.applyFixedDimensions();
@@ -646,6 +640,32 @@ export abstract class Player extends Entity {
 	public getPivot(): Vector {
 		const size = this.getSize();
 		return { x: size.width / 2, y: size.height / 2 };
+	}
+
+	/** @internal Where the clip sits at the time being drawn, whether or not it has drawn since it last changed */
+	public getFrame(): ClipFrame {
+		const { width, height } = this.getSize();
+		const pivot = this.getPivot();
+		const position = this.getPosition();
+		const scale = this.getContainerScale();
+		const rotation = this.getRotation();
+		const turn = this.getRotationOriginOffset(rotation, scale);
+		const skew = this.getSkew();
+		return {
+			x: position.x + pivot.x + turn.x,
+			y: position.y + pivot.y + turn.y,
+			width,
+			height,
+			rotation,
+			skewX: skew.x,
+			skewY: skew.y,
+			scaleX: scale.x,
+			scaleY: scale.y,
+			pivotX: pivot.x,
+			pivotY: pivot.y,
+			resizable: this.supportsEdgeResize(),
+			visible: this.isActive()
+		};
 	}
 
 	/**

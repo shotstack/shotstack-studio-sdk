@@ -15,7 +15,7 @@ export class AlignmentGuides {
 		this.canvasHeight = canvasHeight;
 
 		this.graphics = new pixi.Graphics();
-		this.graphics.zIndex = 999999; // Above everything
+		this.graphics.zIndex = -1; // Under the handles and anything else over the frame
 		container.addChild(this.graphics);
 	}
 
@@ -27,57 +27,39 @@ export class AlignmentGuides {
 	 * Draw a solid guide line for canvas alignment (extends full canvas width/height)
 	 */
 	drawCanvasGuide(axis: "x" | "y", position: number): void {
-		this.graphics.strokeStyle = { width: GUIDE_WIDTH, color: GUIDE_COLOR };
-
-		if (axis === "x") {
-			// Vertical line at x position
-			this.graphics.moveTo(position, 0);
-			this.graphics.lineTo(position, this.canvasHeight);
-		} else {
-			// Horizontal line at y position
-			this.graphics.moveTo(0, position);
-			this.graphics.lineTo(this.canvasWidth, position);
-		}
-		this.graphics.stroke();
+		this.addLine(axis, position, 0, axis === "x" ? this.canvasHeight : this.canvasWidth);
+		this.graphics.fill({ color: GUIDE_COLOR });
 	}
 
 	/**
 	 * Draw a dotted guide line for clip-to-clip alignment (bounded to clip area)
 	 */
 	drawClipGuide(axis: "x" | "y", position: number, start: number, end: number): void {
-		if (axis === "x") {
-			// Vertical dotted line
-			this.drawDashedLine(position, start, position, end);
-		} else {
-			// Horizontal dotted line
-			this.drawDashedLine(start, position, end, position);
+		const step = DASH_LENGTH + GAP_LENGTH;
+		const along = axis === "x" ? this.canvasHeight : this.canvasWidth;
+		// Dashes are counted from `start`, and only those in the frame are drawn, so bounds far off it cost nothing
+		const direction = end < start ? -1 : 1;
+		const toFrame = direction === 1 ? -start : start - along;
+		const first = Math.max(0, Math.floor(toFrame / step));
+		const count = Math.min(Math.floor(Math.abs(end - start) / step), Math.ceil((toFrame + along) / step)) - first;
+		for (let i = 0; i < count; i += 1) {
+			const from = start + direction * (first + i) * step;
+			const to = from + direction * DASH_LENGTH;
+			this.addLine(axis, position, Math.min(from, to), Math.max(from, to));
 		}
+		this.graphics.fill({ color: GUIDE_COLOR });
 	}
 
-	private drawDashedLine(x1: number, y1: number, x2: number, y2: number): void {
-		const dx = x2 - x1;
-		const dy = y2 - y1;
-		const length = Math.sqrt(dx * dx + dy * dy);
-		const dashCount = Math.floor(length / (DASH_LENGTH + GAP_LENGTH));
-
-		const unitX = dx / length;
-		const unitY = dy / length;
-
-		this.graphics.strokeStyle = { width: GUIDE_WIDTH, color: GUIDE_COLOR };
-
-		for (let i = 0; i < dashCount; i += 1) {
-			const startOffset = i * (DASH_LENGTH + GAP_LENGTH);
-			const endOffset = startOffset + DASH_LENGTH;
-
-			const startX = x1 + unitX * startOffset;
-			const startY = y1 + unitY * startOffset;
-			const endX = x1 + unitX * Math.min(endOffset, length);
-			const endY = y1 + unitY * Math.min(endOffset, length);
-
-			this.graphics.moveTo(startX, startY);
-			this.graphics.lineTo(endX, endY);
-		}
-		this.graphics.stroke();
+	/** Cut to the frame, as the guides sit above its mask */
+	private addLine(axis: "x" | "y", position: number, start: number, end: number): void {
+		const isVertical = axis === "x";
+		const [across, along] = isVertical ? [this.canvasWidth, this.canvasHeight] : [this.canvasHeight, this.canvasWidth];
+		const clamp = (value: number, max: number): number => Math.min(Math.max(value, 0), max);
+		const [side, from] = [clamp(position - GUIDE_WIDTH / 2, across), clamp(start, along)];
+		const [thickness, length] = [clamp(position + GUIDE_WIDTH / 2, across) - side, clamp(end, along) - from];
+		if (thickness <= 0 || length <= 0) return;
+		if (isVertical) this.graphics.rect(side, from, thickness, length);
+		else this.graphics.rect(from, side, length, thickness);
 	}
 
 	updateSize(width: number, height: number): void {

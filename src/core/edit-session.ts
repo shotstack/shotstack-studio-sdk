@@ -91,6 +91,7 @@ import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
 import {
+	type ClipFrame,
 	type PluginCanvasOverlay,
 	type PluginCanvasTool,
 	type PluginClipDecoration,
@@ -266,7 +267,6 @@ export class Edit {
 	private lumaContentRelations = new Map<string, string>();
 	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number }>();
 	private isBatchingEvents: boolean = false;
-	private isExporting: boolean = false;
 	private lastResolved: ResolvedEdit | null = null;
 
 	/**
@@ -2894,38 +2894,6 @@ export class Edit {
 		return this.selectionManager.getSelectedClip();
 	}
 
-	/** @internal Get all active players except the specified one. */
-	public getActivePlayersExcept(excludePlayer: Player): Player[] {
-		const active: Player[] = [];
-		for (const track of this.tracks) {
-			for (const player of track) {
-				if (player !== excludePlayer && player.isActive()) {
-					active.push(player);
-				}
-			}
-		}
-		return active;
-	}
-
-	/** @internal Show an alignment guide line. */
-	public showAlignmentGuide(type: "canvas" | "clip", axis: "x" | "y", position: number, bounds?: { start: number; end: number }): void {
-		this.canvas?.showAlignmentGuide(type, axis, position, bounds);
-	}
-
-	/** @internal Clear all alignment guides. */
-	public clearAlignmentGuides(): void {
-		this.canvas?.clearAlignmentGuides();
-	}
-
-	/** @internal */
-	public setExportMode(exporting: boolean): void {
-		this.isExporting = exporting;
-	}
-	/** @internal */
-	public isInExportMode(): boolean {
-		return this.isExporting;
-	}
-
 	/** @internal */
 	public setCanvas(canvas: Canvas): void {
 		this.canvas = canvas;
@@ -2934,11 +2902,6 @@ export class Edit {
 	/** @internal */
 	public getCanvas(): Canvas | null {
 		return this.canvas;
-	}
-
-	/** @internal */
-	public getCanvasZoom(): number {
-		return this.canvas?.getZoom() ?? 1;
 	}
 
 	/**
@@ -2957,6 +2920,20 @@ export class Edit {
 		// The stage's units are CSS pixels at any renderer resolution
 		const { x: left, y: top, width, height } = player.getContainer().getBounds();
 		return width || height ? { left, top, width, height } : null;
+	}
+
+	/** @internal Where the clip sits at the playhead, or null for a clip that only makes sound */
+	public getClipFrame(clipId: string): ClipFrame | null {
+		const player = this.getPlayerByClipId(clipId);
+		if (!player || ["audio", "text-to-speech"].includes(player.clipConfiguration.asset.type)) return null;
+		// A thumbnail holds the players at its own time while it draws
+		const { thumbnailTime } = this;
+		this.thumbnailTime = null;
+		try {
+			return player.getFrame();
+		} finally {
+			this.thumbnailTime = thumbnailTime;
+		}
 	}
 
 	/** @internal The clip on top at a client point on the canvas, or null where none shows */

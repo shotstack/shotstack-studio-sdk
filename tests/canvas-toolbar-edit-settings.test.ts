@@ -54,14 +54,19 @@ describe("CanvasToolbar edit settings", () => {
 		let events: EventEmitter<EditEventMap>;
 		let edit: {
 			events: EventEmitter<EditEventMap>;
-			size: { width: number; height: number };
+			getOutputSize: jest.Mock;
 			getOutputFps: jest.Mock;
 			getTimelineBackground: jest.Mock;
 		};
 
 		beforeEach(() => {
 			events = new EventEmitter<EditEventMap>();
-			edit = { events, size: { width: 1280, height: 720 }, getOutputFps: jest.fn(() => 25), getTimelineBackground: jest.fn(() => "#ff0000") };
+			edit = {
+				events,
+				getOutputSize: jest.fn(() => ({ width: 1280, height: 720 })),
+				getOutputFps: jest.fn(() => 25),
+				getTimelineBackground: jest.fn(() => "#ff0000")
+			};
 			toolbar = new CanvasToolbar(edit as never, contextOf(edit));
 		});
 
@@ -75,7 +80,7 @@ describe("CanvasToolbar edit settings", () => {
 			"re-reads all three settings on %s",
 			name => {
 				toolbar.mount(host);
-				edit.size = { width: 1080, height: 1080 };
+				edit.getOutputSize.mockReturnValue({ width: 1080, height: 1080 });
 				edit.getOutputFps.mockReturnValue(24);
 				edit.getTimelineBackground.mockReturnValue("#0000ff");
 

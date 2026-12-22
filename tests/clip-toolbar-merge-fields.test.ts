@@ -545,7 +545,7 @@ describe("TimingControl scrub and steppers", () => {
 		const edit = {
 			actions: new Actions(),
 			events: { on: jest.fn(), off: jest.fn(), emit: jest.fn() },
-			size: { width: 1920, height: 1080 },
+			getOutputSize: () => ({ width: 1920, height: 1080 }),
 			getInternalEvents: jest.fn(),
 			getClipId: jest.fn(() => "clip"),
 			getClipById: jest.fn(() => ({ start: 1, length: "alias://a" })),
@@ -589,7 +589,7 @@ describe("ClipToolbar merge field integration", () => {
 		const edit = {
 			actions: new Actions(),
 			events,
-			size: { width: 1920, height: 1080 },
+			getOutputSize: () => ({ width: 1920, height: 1080 }),
 			getInternalEvents: jest.fn(() => events),
 			getClipId: jest.fn(() => "test-clip-id"),
 			getClipById: jest.fn(() => ({ start: 0, length: 5 })),
@@ -808,7 +808,7 @@ describe("ClipToolbar timing updates", () => {
 		const edit = {
 			actions: new Actions(),
 			events: { on: jest.fn(), off: jest.fn(), emit: jest.fn() },
-			size: { width: 1920, height: 1080 },
+			getOutputSize: () => ({ width: 1920, height: 1080 }),
 			getInternalEvents: jest.fn(),
 			getClipId: jest.fn(() => "clip"),
 			getClipById: jest.fn(() => ({ start: 1, length: "alias://a" })),
@@ -854,7 +854,7 @@ describe("ClipToolbar transform fields", () => {
 		const edit = {
 			actions: new Actions(),
 			events,
-			size: { width: 1920, height: 1080 },
+			getOutputSize: () => ({ width: 1920, height: 1080 }),
 			getInternalEvents: jest.fn(() => events),
 			getClipId: jest.fn(() => "test-clip-id"),
 			getClipById: jest.fn(() => ({ start: 0, length: 5 })),

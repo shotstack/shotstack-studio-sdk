@@ -57,7 +57,7 @@ function canvasAt({ zoom, x, y }: State) {
 	const overlayContainer = { position: point(0, 0), scale: point(1, 1) };
 	const canvas = Object.create(Canvas.prototype) as Canvas;
 	Object.assign(canvas, {
-		edit: { editorState: new EditorStateStore() },
+		edit: { editorState: new EditorStateStore(), getCanvas: () => canvas },
 		viewportContainer,
 		overlayContainer,
 		currentZoom: zoom,
@@ -185,7 +185,10 @@ describe("Canvas.zoomBy", () => {
 describe("Canvas.zoomToFit", () => {
 	const fitted = (tier: string | undefined, padding?: number): number => {
 		const { canvas } = canvasAt({ zoom: 1, x: 0, y: 0 });
-		Object.assign(canvas, { edit: { editorState: new EditorStateStore(), size: { width: 1000, height: 500 } }, layoutTier: tier && { tier } });
+		Object.assign(canvas, {
+			edit: { editorState: new EditorStateStore(), getCanvas: () => canvas, size: { width: 1000, height: 500 } },
+			layoutTier: tier && { tier }
+		});
 		canvas.zoomToFit(padding);
 		return canvas.getZoom();
 	};

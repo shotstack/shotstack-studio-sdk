@@ -11,7 +11,7 @@ type Pointer = { pointerType?: string; pointerId?: number; target?: unknown };
 
 const image = (src: string): { type: "image"; src: string } => ({ type: "image", src });
 
-/** A real edit whose first clip, 400 × 300 at the origin of its own pixels, is selected under mounted SelectionHandles. */
+/** A real edit whose first clip, 400 × 300 unless told otherwise, is selected under mounted SelectionHandles. */
 export default async function selectOnEdit(clip: Record<string, unknown> = {}, later: Record<string, unknown>[] = []) {
 	const edit = new Edit({
 		timeline: {
@@ -27,34 +27,37 @@ export default async function selectOnEdit(clip: Record<string, unknown> = {}, l
 		output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 	});
 	await edit.load();
-	jest.spyOn(edit, "getViewportContainer").mockReturnValue(new pixi.Container());
 	// Measuring the dimension label needs a DOM canvas; its size doesn't matter here.
 	jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
 
-	const handles = new SelectionHandles(edit, contextOf(edit));
+	const context = contextOf(edit);
+	const handles = new SelectionHandles(edit, context);
 	const stage = new pixi.Container();
 	const canvas = new EventTarget();
 	handles.mount(new pixi.Container(), { stage, canvas } as unknown as pixi.Application);
 	edit.selectClip(0, 0);
+	const player = edit.getPlayerClip(0, 0) as Player;
+	player.applyPlayheadState();
+	const start = player.getContainer().getGlobalTransform().clone();
 
-	/** A pointer at a point in the clip's own pixels; the stand-in clip sits at the origin, so it's the global point too. */
+	/** A pointer at a point in the clip's own pixels, by where the clip starts out: it stays put as the clip moves. */
 	const pointerEvent = (
 		x: number,
 		y: number,
 		{ pointerType = "touch", pointerId = 1, target = stage as unknown }: Pointer = {}
 	): pixi.FederatedPointerEvent => {
+		const at = start.apply({ x, y });
 		const event = {
 			pointerType,
 			pointerId,
 			button: 0,
-			globalX: x,
-			globalY: y,
+			globalX: at.x,
+			globalY: at.y,
 			target,
 			propagationStopped: false,
 			stopPropagation: () => {
 				event.propagationStopped = true;
-			},
-			getLocalPosition: () => ({ x, y })
+			}
 		};
 		return event as unknown as pixi.FederatedPointerEvent;
 	};
@@ -68,10 +71,11 @@ export default async function selectOnEdit(clip: Record<string, unknown> = {}, l
 
 	return {
 		edit,
+		context,
 		handles,
 		stage,
 		canvas,
-		player: edit.getPlayerClip(0, 0) as Player,
+		player,
 		touchEvent: (x: number, y: number, target?: unknown) => pointerEvent(x, y, { target }),
 		press,
 		/** A first finger landing. */

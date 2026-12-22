@@ -104,7 +104,7 @@ describe("Canvas.centerEdit", () => {
 		const viewportContainer = { position: point(0, 0), scale: point(0.2, 0.2) };
 		const canvas = Object.create(Canvas.prototype) as Canvas;
 		Object.assign(canvas, {
-			edit: { editorState: new EditorStateStore(), size: { width: 1920, height: 1080 } },
+			edit: { editorState: new EditorStateStore(), getCanvas: () => canvas, size: { width: 1920, height: 1080 } },
 			application: { canvas: { width: 800, height: 600 } },
 			viewportSize: { width: 400, height: 300 },
 			currentZoom: 0.2,

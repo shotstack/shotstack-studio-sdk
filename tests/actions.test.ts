@@ -330,21 +330,14 @@ describe("actions", () => {
 
 		it("lets a plugin lock clips, so the handles, fields and arrows refuse to move them", async () => {
 			edit.use(plugin("acme-lock", actions => actions.wrap("clip.move", move => ({ ...move, can: () => "Locked" }))));
+			const handles = new SelectionHandles(edit, contextOf(edit)) as unknown as { startDrag(event: unknown): void; isDragging: boolean };
 			edit.selectClip(0, 0);
 			const before = offset();
-			const handles = new SelectionHandles(edit, contextOf(edit)) as unknown as {
-				selectedPlayer: unknown;
-				startDrag(event: unknown): void;
-				isDragging: boolean;
-			};
-			handles.selectedPlayer = edit.getPlayerByClipId(clipId);
-			// Without a canvas there is no viewport, which an unlocked drag reads
-			jest.spyOn(edit, "getViewportContainer").mockReturnValue({} as never);
 			const host = document.body.appendChild(document.createElement("div"));
 			const fields = new TransformFields(edit, contextOf(edit));
 			fields.mount(host);
 
-			handles.startDrag({ getLocalPosition: () => ({ x: 0, y: 0 }) });
+			handles.startDrag({ globalX: 0, globalY: 0 });
 			fields.show(clipId);
 			press("ArrowRight");
 			await settle();

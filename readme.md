@@ -1167,7 +1167,7 @@ const gallery: StudioPlugin = {
 
 ### Reading the canvas
 
-These calls take and give the page's client pixels, as a pointer event's `clientX` and `clientY` do.
+Unless a call below says otherwise, it takes and gives the page's client pixels, as a pointer event's `clientX` and `clientY` do.
 
 ```typescript
 const scenes: StudioPlugin = {
@@ -1187,6 +1187,9 @@ const scenes: StudioPlugin = {
 - `unstable_clipAt(x, y)` gives the clip a press at that point would land on. It is null off the canvas and where no clip shows.
 - `unstable_getClipRect(clipId)` gives the clip's box, or null while the clip draws nothing at the playhead, such as outside its time, before it loads or between a caption's words. A clip that only makes sound never has one.
 - `unstable_thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails and `captureFrame()` take turns.
+- `unstable_getClipFrame(clipId)` says where the clip sits in the edit's own pixels, the same at any zoom, with its angles in degrees. To place a Pixi container on the clip in an [overlay](#canvas-overlays), set its `position` to `x` and `y`, its `pivot` to `pivotX` and `pivotY`, its `scale` to `scaleX` and `scaleY`, its `angle` to `rotation`, and its `skew` to `skewX` and `skewY` in radians. `width` and `height` are the clip's size before its scale. It is null for a clip that only makes sound.
+- `unstable_getClipFrames()` gives the same for each clip showing at the playhead, with its `clipId`, the top track first.
+- `unstable_guides.show(kind, axis, position, bounds?)` draws an alignment guide in the edit's pixels, and `unstable_guides.clear()` takes every guide away. An `"x"` guide runs down the frame at `position`, and a `"y"` guide across it. A `"canvas"` guide is solid from edge to edge, and a `"clip"` guide is dashed from `bounds.start` to `bounds.end`. Captures leave guides out.
 - `unstable_whenSettled()` resolves once every asset has loaded and every clip whose size changed has redrawn. `unstable_getCanvasElement()` gives the `<canvas>` the editor draws in.
 - `unstable_getFrame()` gives two boxes in the canvas container's own pixels, as `{ left, top, right, bottom }`: `frame`, the output on screen, and `stage`, the container less the room [claimed](#layout) beside it. It is null until the canvas loads. `unstable_onFrame(listener)` runs `listener` when either moves, on a zoom, a pan, a resize or a claim, and returns a function that stops it.
 

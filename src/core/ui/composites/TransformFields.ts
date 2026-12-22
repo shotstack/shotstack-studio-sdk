@@ -107,7 +107,7 @@ export class TransformFields {
 		const clip = this.context.unstable_getResolvedClip(clipId);
 		if (!clip) return;
 		this.rows.forEach(row => {
-			row.field.setValue(row.read(clip, this.edit.size));
+			row.field.setValue(row.read(clip, this.edit.getOutputSize()));
 			row.field.setDisabled(row.keyframed(clip) ?? lockReason(this.edit, clipId, row.path));
 		});
 	}
@@ -154,7 +154,7 @@ export class TransformFields {
 
 	private apply({ clipId, transaction }: Session, row: Row, value: number): void {
 		const doc = this.context.edit.getClipById(clipId);
-		if (doc) transaction.update(clipId, row.write(doc, value, this.edit.size));
+		if (doc) transaction.update(clipId, row.write(doc, value, this.edit.getOutputSize()));
 	}
 
 	private endDrags(): void {
@@ -163,7 +163,7 @@ export class TransformFields {
 
 	private sync(row: Row): void {
 		const clip = this.clipId ? this.context.unstable_getResolvedClip(this.clipId) : null;
-		if (clip) row.field.setValue(row.read(clip, this.edit.size));
+		if (clip) row.field.setValue(row.read(clip, this.edit.getOutputSize()));
 	}
 
 	private preview(row: Row, value: number): void {

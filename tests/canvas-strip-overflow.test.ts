@@ -388,7 +388,7 @@ describe("canvas strip overflow", () => {
 				rootHeight = 60;
 				const standIn = {
 					events: new EventEmitter<never>(),
-					size: { width: 1920, height: 1080 },
+					getOutputSize: () => ({ width: 1920, height: 1080 }),
 					getOutputFps: () => 25,
 					getTimelineBackground: () => "#000000"
 				};

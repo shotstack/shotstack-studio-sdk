@@ -9,7 +9,7 @@ describe("CanvasSettings", () => {
 	let events: EventEmitter<EditEventMap>;
 	let edit: {
 		events: EventEmitter<EditEventMap>;
-		size: { width: number; height: number };
+		getOutputSize: jest.Mock;
 		getOutputFps: jest.Mock;
 		getTimelineBackground: jest.Mock;
 		setOutputSize: jest.Mock;
@@ -34,7 +34,7 @@ describe("CanvasSettings", () => {
 	function create(overrides: Partial<typeof edit> = {}): void {
 		edit = {
 			events,
-			size: { width: 1080, height: 1920 },
+			getOutputSize: jest.fn(() => ({ width: 1080, height: 1920 })),
 			getOutputFps: jest.fn(() => 30),
 			getTimelineBackground: jest.fn(() => "#ef4444"),
 			setOutputSize: jest.fn(),
@@ -64,7 +64,11 @@ describe("CanvasSettings", () => {
 	});
 
 	it("checks nothing in a group whose value is off its list, keeping the size and colour in their fields", () => {
-		create({ size: { width: 1000, height: 1000 }, getTimelineBackground: jest.fn(() => "123456"), getOutputFps: jest.fn(() => 50) });
+		create({
+			getOutputSize: jest.fn(() => ({ width: 1000, height: 1000 })),
+			getTimelineBackground: jest.fn(() => "123456"),
+			getOutputFps: jest.fn(() => 50)
+		});
 
 		expect(checked()).toEqual({ size: null, background: null, fps: null });
 		expect(fields()).toEqual(["1000", "1000", "#123456"]);
@@ -74,7 +78,7 @@ describe("CanvasSettings", () => {
 		"follows %s",
 		name => {
 			create();
-			edit.size = { width: 1280, height: 720 };
+			edit.getOutputSize.mockReturnValue({ width: 1280, height: 720 });
 			edit.getOutputFps.mockReturnValue(60);
 			edit.getTimelineBackground.mockReturnValue("#3B82F6");
 
