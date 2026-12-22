@@ -163,3 +163,11 @@ export class Actions extends Listeners {
 		return true;
 	}
 }
+
+/** @internal Runs an action from one of our controls, which has no place to say what a plugin's wrapper threw. False then, as for a refusal. */
+export function runLogged(actions: Pick<Actions, "run">, name: string, payload?: unknown): Promise<boolean> {
+	return actions.run(name, payload).catch(error => {
+		console.error(`Action "${name}" failed:`, error);
+		return false;
+	});
+}

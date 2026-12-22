@@ -1,4 +1,5 @@
 import type { Pair, PinchTarget } from "@canvas/canvas-gestures";
+import { runLogged } from "@core/actions";
 import type { Transaction } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import {
@@ -554,7 +555,7 @@ export class SelectionHandles {
 		}
 
 		if (event.target === this.outline || event.target === this.app?.stage) {
-			this.context.unstable_actions.run("canvas.click", { clipId: null });
+			runLogged(this.context.unstable_actions, "canvas.click", { clipId: null });
 		}
 	}
 
@@ -595,7 +596,7 @@ export class SelectionHandles {
 	}
 
 	private emitClick(): void {
-		if (this.selectedClipId) this.context.unstable_actions.run("canvas.click", { clipId: this.selectedClipId });
+		if (this.selectedClipId) runLogged(this.context.unstable_actions, "canvas.click", { clipId: this.selectedClipId });
 	}
 
 	private onPointerMove(event: pixi.FederatedPointerEvent): void {

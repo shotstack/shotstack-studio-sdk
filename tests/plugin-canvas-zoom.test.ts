@@ -49,6 +49,25 @@ describe("the canvas.zoom action", () => {
 		expect(pressed).toEqual(acted);
 	});
 
+	it("logs what a plugin throws around a zoom button", async () => {
+		await mount();
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		wrap(inner => ({
+			...inner,
+			run: () => {
+				throw new Error("Broken wrapper");
+			}
+		}));
+		press("in");
+		await new Promise(resolve => {
+			setTimeout(resolve, 0);
+		});
+		const logged = error.mock.calls;
+		error.mockRestore();
+
+		expect(logged).toEqual([['Action "canvas.zoom" failed:', new Error("Broken wrapper")]]);
+	});
+
 	it("refuses until a canvas has loaded, and once it is disposed", async () => {
 		edit = new Edit({
 			timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 1 }] }] },

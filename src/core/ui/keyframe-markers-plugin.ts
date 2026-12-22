@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import { TIME_EPSILON } from "@core/animations/keyframe-builder";
 import { snapKeyframeTime } from "@core/animations/keyframes";
 import { followPress } from "@core/clip-drag";
@@ -30,7 +31,7 @@ export function keyframeMarkers(): StudioPlugin {
 			};
 			const move = (marker: HTMLElement, to: number) => {
 				const { clip, time } = marked.get(marker)!;
-				return actions.run("keyframe.move", { clipId: clip.id, path: PATH, time, to });
+				return runLogged(actions, "keyframe.move", { clipId: clip.id, path: PATH, time, to });
 			};
 
 			const create = (layer: HTMLElement) => {

@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import type { AreaPanel } from "@core/areas";
 import type { StudioPlugin } from "@core/plugins";
 
@@ -17,7 +18,7 @@ export function panelDock(): StudioPlugin {
 			let stops: (() => void)[] | null = null;
 			const dock = new PanelDock(
 				side => room?.dock(side),
-				() => actions.run("panel.close", undefined)
+				() => runLogged(actions, "panel.close")
 			);
 
 			const panels = () => areas.items<AreaPanel>("panels");

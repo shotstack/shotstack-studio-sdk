@@ -4,6 +4,7 @@ import { CanvasTools } from "@canvas/canvas-tools";
 import type { Player } from "@canvas/players/player";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
+import { runLogged } from "@core/actions";
 import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import type { PluginCanvasOverlay, Rect, RoomClaim } from "@core/plugins";
@@ -215,7 +216,7 @@ export class Canvas {
 		this.stopDrops = this.edit.dropTargets.add({
 			element: this.application.canvas,
 			// On top of what plays at the playhead
-			drop: clip => this.edit.actions.run("clip.add", { clip, trackIndex: 0, start: this.edit.playbackTime })
+			drop: clip => runLogged(this.edit.actions, "clip.add", { clip, trackIndex: 0, start: this.edit.playbackTime })
 		});
 
 		// Auto-mount UIController to canvas root (toolbars sit inside canvas)

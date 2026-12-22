@@ -297,6 +297,21 @@ describe("canvas.click", () => {
 	});
 });
 
+it("our handles log what a plugin throws around a press", async () => {
+	const error = jest.spyOn(console, "error").mockImplementation(() => {});
+	select();
+	context.unstable_actions.wrap("canvas.click", click => ({
+		...click,
+		run: () => {
+			throw new Error("Broken wrapper");
+		}
+	}));
+	pressClip();
+	await settle();
+
+	expect(error.mock.calls).toEqual([['Action "canvas.click" failed:', new Error("Broken wrapper")]]);
+});
+
 describe("an overlay above our handles that sends its presses on", () => {
 	it.each([
 		["stops them there", true, ["clip:click"]],

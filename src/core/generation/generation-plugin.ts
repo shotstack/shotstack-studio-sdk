@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { StudioPlugin } from "@core/plugins";
@@ -33,8 +34,8 @@ export function generation(edit: Edit): StudioPlugin {
 			/** Opens a clip still to generate on its prompt, as it has nothing for the other modes to act on */
 			const open = (): void => {
 				if (!isPendingAiAsset(asset())) return;
-				actions.run("properties.tool", { tool: PROMPT_TOOL, selection: true });
-				actions.run("toolbar.mode", { mode: "generate" });
+				runLogged(actions, "properties.tool", { tool: PROMPT_TOOL, selection: true });
+				runLogged(actions, "toolbar.mode", { mode: "generate" });
 			};
 
 			// The state changes before anything hears the event, so what draws on the event finds all of this in place, whichever plugin hears it first

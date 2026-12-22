@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import { EditEvent } from "@core/events/edit-events";
 import { fromSerialized, MERGE_FIELD_PATTERN } from "@core/merge";
 import type { PluginContext, PluginEdit, StudioPlugin } from "@core/plugins";
@@ -128,7 +129,7 @@ function addDynamicSource(context: PluginContext): void {
 			url.classList.toggle("error", Boolean(reason));
 			url.title = reason || "";
 		}
-		if (!reason) await actions.run(name, payload);
+		if (!reason) await runLogged(actions, name, payload);
 	};
 
 	areas.add("sections", {
@@ -144,7 +145,7 @@ function addDynamicSource(context: PluginContext): void {
 			toggle.addEventListener("change", () => {
 				panel.style.display = toggle.checked ? "block" : "none";
 				if (toggle.checked) url.focus();
-				else if (clip?.find) actions.run("merge.unbind", { clipId: clip.clipId, path: "asset.src" });
+				else if (clip?.find) runLogged(actions, "merge.unbind", { clipId: clip.clipId, path: "asset.src" });
 			});
 			url.addEventListener("keydown", ({ key }) => {
 				// Enter applies through the blur, which runs once however the field is left
@@ -196,14 +197,15 @@ function addFieldLabels(context: PluginContext): void {
 				label.setState(Boolean(held), held);
 			};
 			label.onBind(name =>
-				actions.run(
+				runLogged(
+					actions,
 					"merge.bind",
 					fieldsOf(edit).some(field => field.name === name)
 						? { clipId, path, find: name }
 						: { clipId, path, find: uniqueName(edit, prefix), replace: String(value() ?? unset) }
 				)
 			);
-			label.onClear(() => actions.run("merge.unbind", { clipId, path }));
+			label.onClear(() => runLogged(actions, "merge.unbind", { clipId, path }));
 			return {
 				mount: slot => label.mount(slot),
 				show: (trackIndex, clipIndex) => {
@@ -249,7 +251,7 @@ export function mergeFields(): StudioPlugin {
 				item.querySelector(".ss-variable-name")!.textContent = `{{ ${name} }}`;
 				const remove = item.querySelector("button")!;
 				remove.setAttribute("aria-label", `Remove {{ ${name} }}`);
-				remove.addEventListener("click", () => actions.run("merge.remove", { find: name }));
+				remove.addEventListener("click", () => runLogged(actions, "merge.remove", { find: name }));
 				const input = item.querySelector("input")!;
 				input.addEventListener("change", async () => {
 					const replace = input.value;
@@ -258,7 +260,7 @@ export function mergeFields(): StudioPlugin {
 					input.classList.toggle("error", Boolean(reason));
 					input.title = reason || "";
 					if (reason) return;
-					await actions.run("merge.set", { find: name, replace });
+					await runLogged(actions, "merge.set", { find: name, replace });
 					// A plugin can refuse the change
 					input.value = fields().find(field => field.name === name)?.defaultValue ?? replace;
 				});
@@ -296,7 +298,7 @@ export function mergeFields(): StudioPlugin {
 			const addField = async () => {
 				const name = panel?.name.value.trim().toUpperCase().replace(/\s+/g, "_");
 				closeForm();
-				if (name && !fields().some(field => field.name === name)) await actions.run("merge.set", { find: name, replace: "" });
+				if (name && !fields().some(field => field.name === name)) await runLogged(actions, "merge.set", { find: name, replace: "" });
 			};
 
 			areas.add("canvas.settings", {

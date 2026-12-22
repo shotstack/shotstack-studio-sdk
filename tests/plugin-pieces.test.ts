@@ -184,6 +184,53 @@ describe("our pieces", () => {
 		]);
 	});
 
+	it.each<[control: string, action: string, press: string | (() => void)]>([
+		["Done on a plugin's panel", "panel.close", ".ss-panel-done"],
+		["the mode switch", "toolbar.mode", ".visible .ss-toolbar-mode-btn[data-mode='clip']"],
+		["its key", "toolbar.mode", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "`" }))],
+		["an opacity keyframe", "keyframe.add", ".visible [data-opacity-keyframe]"],
+		["Play", "playback.toggle", ".ss-play-btn"],
+		["a step back", "playhead.step", "[data-action='skip-back']"],
+		["a step on", "playhead.step", "[data-action='skip-forward']"],
+		["the timeline's zoom", "timeline.zoom", "[data-action='zoom-in']"],
+		["the tool a clip opens on", "properties.tool", () => select(TO_GENERATE)],
+		["the mode it opens on", "toolbar.mode", () => select(TO_GENERATE)],
+		[
+			"a merge field's Remove",
+			"merge.remove",
+			() =>
+				['[data-section="merge-fields:variables"]', ".ss-variable-item button"].forEach(button => root.querySelector<HTMLElement>(button)!.click())
+		]
+	])("log what a plugin throws around %s", async (_, action, press) => {
+		edit = new Edit({ ...newEdit().getEdit(), merge: [{ find: "NAME", replace: "Bo" }] });
+		openAll();
+		select();
+		edit.use({
+			name: "acme-throws",
+			setup: ({ unstable_actions: actions, unstable_registerPanel: registerPanel }) => {
+				registerPanel({ id: "gallery", title: "Gallery", icon: "", mount: () => {}, dispose: () => {} });
+				actions.wrap(action, inner => ({
+					...inner,
+					run: () => {
+						throw new Error("Broken wrapper");
+					}
+				}));
+			}
+		});
+		await edit.actions.run("panel.open", { id: "acme-throws:gallery" });
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		if (typeof press === "string") root.querySelector<HTMLElement>(press)!.click();
+		else press();
+		await new Promise(resolve => {
+			setTimeout(resolve, 0);
+		});
+
+		// Selecting a clip can ask for its tool twice
+		expect(new Set(error.mock.calls.map(([said, { message }]) => `${said} ${message}`))).toEqual(
+			new Set([`Action "${action}" failed: Broken wrapper`])
+		);
+	});
+
 	describe("taken out of `canvas` by a plugin that then leaves", () => {
 		const PARTS = [".ss-properties", ".ss-properties-launcher", ".ss-panel"];
 		const count = () => PARTS.map(part => root.querySelectorAll(part).length);

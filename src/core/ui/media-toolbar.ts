@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import { TIME_EPSILON } from "@core/animations/keyframe-builder";
 import { type Keyframe, encodeKeyframes, evaluateKeyframes, findKeyframe, snapKeyframeTime, upsertKeyframe } from "@core/animations/keyframes";
 import { lockReason } from "@core/edit-actions";
@@ -935,7 +936,7 @@ export class MediaToolbar extends BaseToolbar {
 		if (!clipId || time === null) return;
 		const points = this.opacityPoints(clipId) ?? [];
 		const action = findKeyframe(points, time, this.edit.getOutputFps()) ? "keyframe.remove" : "keyframe.add";
-		this.edit.actions.run(action, { clipId, path: "opacity", time });
+		runLogged(this.context.unstable_actions, action, { clipId, path: "opacity", time });
 	}
 
 	private navigateOpacityKeyframe(direction: -1 | 1): void {

@@ -585,6 +585,33 @@ describe("RichCaptionToolbar", () => {
 			expect(mockEdit.actions.run).toHaveBeenCalledWith("clip.focus", { clipId: "clip-1-0" });
 		});
 
+		it.each([
+			["mouseenter", "clip.focus"],
+			["mouseleave", "clip.blur"]
+		])("should log what a plugin throws around a %s", async (event, action) => {
+			setupCaptionClip(mockEdit);
+			mockEdit.getDocument.mockReturnValue({
+				getFonts: jest.fn(() => []),
+				getClipBinding: jest.fn(() => null),
+				getTrackCount: jest.fn(() => 1),
+				getClipsInTrack: jest.fn(() => [{ asset: { type: "video" }, start: 0, length: 10 }])
+			} as never);
+			mockEdit.getClipId.mockImplementation((t: number, c: number) => `clip-${t}-${c}`);
+			toolbar.mount(container);
+			toolbar.show(0, 0);
+			simulateClick(container.querySelector('[data-action="caption-source-toggle"]'));
+			const error = jest.spyOn(console, "error").mockImplementation(() => {});
+			mockEdit.actions.run.mockRejectedValueOnce(new Error("Broken wrapper"));
+			container.querySelector(".ss-source-item")!.dispatchEvent(new MouseEvent(event));
+			await Promise.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+			const logged = error.mock.calls;
+			error.mockRestore();
+
+			expect(logged).toEqual([[`Action "${action}" failed:`, new Error("Broken wrapper")]]);
+		});
+
 		it("should blur focus on mouse leave without changing selection", () => {
 			setupCaptionClip(mockEdit);
 			mockEdit.getDocument.mockReturnValue({

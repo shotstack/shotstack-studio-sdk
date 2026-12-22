@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import type { AreaView } from "@core/areas";
 import type { StudioPlugin } from "@core/plugins";
 
@@ -18,7 +19,7 @@ export function canvasZoom(): StudioPlugin {
 			const button = (name: "out" | "fit" | "in", label: string, svg: string): HTMLButtonElement => {
 				const made = iconButton(`ss-canvas-zoom-btn ss-canvas-zoom-${name}`, label, svg);
 				made.toggleAttribute("data-ss-fold", name !== "fit");
-				made.addEventListener("click", () => actions.run("canvas.zoom", name));
+				made.addEventListener("click", () => runLogged(actions, "canvas.zoom", name));
 				return made;
 			};
 			const zoom = (reversed: (container: HTMLElement) => boolean): Omit<AreaView, "id"> => {

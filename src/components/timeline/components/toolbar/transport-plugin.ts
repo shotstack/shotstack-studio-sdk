@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import { EditEvent } from "@core/events/edit-events";
 import type { StudioPlugin } from "@core/plugins";
 import { sec } from "@core/timing/types";
@@ -48,10 +49,10 @@ export function transport(): StudioPlugin {
 				id: "bar",
 				mount: container => {
 					toolbar = new ToolbarComponent({
-						onToggle: () => actions.run("playback.toggle", undefined),
-						onSkip: step => actions.run("playhead.step", step),
+						onToggle: () => runLogged(actions, "playback.toggle"),
+						onSkip: step => runLogged(actions, "playhead.step", step),
 						// A zoom refused leaves the slider where the zoom is
-						onZoom: to => actions.run("timeline.zoom", to).then(drawZoom)
+						onZoom: to => runLogged(actions, "timeline.zoom", to).then(drawZoom)
 					});
 					toolbar.leftSection.dataset["ssArea"] = "timeline.transport";
 					container.append(toolbar.element);

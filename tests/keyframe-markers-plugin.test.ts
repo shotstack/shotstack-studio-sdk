@@ -196,6 +196,31 @@ describe("keyframe markers", () => {
 		expect([refused, returned, cancelled, otherButton, frames(), edit.playbackTime]).toEqual([at(1), [at(1), false], at(1), at(1), [0, 25, 50], 0]);
 	});
 
+	it("put a keyframe back, and log it, when a plugin throws around its drop", async () => {
+		await mount();
+		edit.selectClip(0, 0);
+		lay();
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		edit.actions.wrap("keyframe.move", inner => ({
+			...inner,
+			run: () => {
+				throw new Error("Broken wrapper");
+			}
+		}));
+		pointer(markers()[1], "pointerdown", 100);
+		pointer(document, "pointermove", 150);
+		pointer(markers()[1], "pointerup", 150);
+		await settle();
+		const logged = error.mock.calls;
+		error.mockRestore();
+
+		expect([lefts(), frames(), logged]).toEqual([
+			[at(0), at(1), at(2)],
+			[0, 25, 50],
+			[['Action "keyframe.move" failed:', new Error("Broken wrapper")]]
+		]);
+	});
+
 	it("follow only the pointer that pressed the marker", async () => {
 		await mount();
 		edit.selectClip(0, 0);

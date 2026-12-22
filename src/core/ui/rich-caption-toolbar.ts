@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import { findEligibleSourceClips, findCurrentSource, ensureClipAlias, UNLINKED_SOURCE } from "@core/shared/source-clip-finder";
 import type { RichCaptionAsset } from "@schemas";
 
@@ -568,11 +569,11 @@ export class RichCaptionToolbar extends RichTextToolbar {
 	}
 
 	private focusSourceClip(clipId: string): void {
-		this.context.unstable_actions.run("clip.focus", { clipId });
+		runLogged(this.context.unstable_actions, "clip.focus", { clipId });
 	}
 
 	private blurSourceClip(): void {
-		this.context.unstable_actions.run("clip.blur", undefined);
+		runLogged(this.context.unstable_actions, "clip.blur");
 	}
 
 	// ─── Word Animation Wiring ─────────────────────────────────────────

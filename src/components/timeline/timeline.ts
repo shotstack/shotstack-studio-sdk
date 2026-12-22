@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import type { ViewItem } from "@core/areas";
 import { CreateTrackMoveAndDetachLumaCommand } from "@core/commands/create-track-move-and-detach-luma-command";
 import type { Edit, TimelineTarget } from "@core/edit-session";
@@ -997,7 +998,7 @@ export class Timeline {
 				tracks.querySelectorAll<HTMLElement>(".ss-track").forEach(track => track.classList.toggle("drop-target", track.dataset["trackIndex"] === at));
 			},
 			leave: () => tracks.querySelectorAll(".ss-track.drop-target").forEach(track => track.classList.remove("drop-target")),
-			drop: (clip, x, y) => this.edit.actions.run("clip.add", { clip, ...controller.dropPoint(x, y) })
+			drop: (clip, x, y) => runLogged(this.edit.actions, "clip.add", { clip, ...controller.dropPoint(x, y) })
 		});
 
 		this.pinch = new TimelinePinch(this.element, {
@@ -1062,7 +1063,7 @@ export class Timeline {
 	/** False with no plugin to draw one, which leaves a right click to the browser */
 	private openClipMenu(clipId: string | null | undefined, x: number, y: number): boolean {
 		if (!clipId || !this.edit.actions.has("clip.menu")) return false;
-		this.edit.actions.run("clip.menu", { clipId, x, y }).catch(error => console.error('Action "clip.menu" failed:', error));
+		runLogged(this.edit.actions, "clip.menu", { clipId, x, y });
 		return true;
 	}
 

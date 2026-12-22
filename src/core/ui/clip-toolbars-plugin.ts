@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import { type AreaItem, type DecorationItem, isToolbar, type ToolbarView, type ToolItem, type ViewItem } from "@core/areas";
 import { lockReason } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
@@ -531,14 +532,14 @@ class ClipToolbars {
 			e.preventDefault();
 			const modes = this.modes().map(({ id }) => id);
 			const next = modes[(modes.indexOf(this.effectiveMode()) + 1) % modes.length];
-			this.edit.actions.run("toolbar.mode", { mode: next ?? "asset" });
+			runLogged(this.context.unstable_actions, "toolbar.mode", { mode: next ?? "asset" });
 		}
 	};
 
 	private onModeClick = (event: MouseEvent): void => {
 		const btn = (event.target as Element).closest<HTMLElement>(".ss-toolbar-mode-btn");
 		const mode = btn?.dataset["mode"];
-		if (mode) this.edit.actions.run("toolbar.mode", { mode });
+		if (mode) runLogged(this.context.unstable_actions, "toolbar.mode", { mode });
 	};
 
 	private onClipSelected = (clip: { trackIndex: number; clipIndex: number }): void => {

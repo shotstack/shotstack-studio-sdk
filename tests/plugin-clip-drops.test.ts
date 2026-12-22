@@ -114,6 +114,26 @@ describe("dragging a clip in from a plugin", () => {
 		]);
 	});
 
+	it.each<[string, () => void]>([
+		["the canvas", () => drag(canvas.application.canvas, [50, 50])],
+		["a track", () => drag(trackAt(0), onTrack(4))]
+	])("logs what a plugin throws around a drop on %s", async (_, drop) => {
+		await mount();
+		edit.actions.wrap("clip.add", action => ({
+			...action,
+			run: () => {
+				throw new Error("Broken wrapper");
+			}
+		}));
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		drop();
+		const landed = await tracks();
+		const logged = error.mock.calls;
+		error.mockRestore();
+
+		expect([landed, logged]).toEqual([[[[0, 2]]], [['Action "clip.add" failed:', new Error("Broken wrapper")]]]);
+	});
+
 	it("drops below the last track onto a track of its own", async () => {
 		await mount();
 		drag(tracksElement(), [TIMELINE_PADDING + 4 * PPS, 1000]);
