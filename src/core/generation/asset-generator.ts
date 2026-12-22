@@ -187,13 +187,19 @@ export class AssetGenerator {
 
 	/** Drop generation for clips that are no longer in the edit. */
 	public abortMissing(liveClipIds: ReadonlySet<string>): void {
-		for (const clipId of [...this.controllers.keys()]) if (!liveClipIds.has(clipId)) this.abort(clipId);
-		for (const clipId of [...this.states.keys()]) if (!liveClipIds.has(clipId)) this.states.delete(clipId);
+		this.drop([...this.states.keys()].filter(clipId => !liveClipIds.has(clipId)));
 	}
 
 	public abortAll(): void {
-		for (const clipId of [...this.controllers.keys()]) this.abort(clipId);
-		this.states.clear();
+		this.drop([...this.states.keys()]);
 		this.describe(null);
+	}
+
+	/** Listeners hear in a microtask, which puts them after the event of the removal itself, such as `clip:deleted` */
+	private drop(clipIds: readonly string[]): void {
+		clipIds.forEach(clipId => {
+			this.abort(clipId);
+			queueMicrotask(() => this.deps.emitStatusChanged(clipId));
+		});
 	}
 }

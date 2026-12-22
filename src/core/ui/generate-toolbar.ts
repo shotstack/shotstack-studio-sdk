@@ -1,4 +1,4 @@
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { EditEvent } from "@core/events/edit-events";
 import { missingGenerationOptions, reconcileGenerationOptions, type GenerationModelDefinition } from "@core/generation/model-catalogue";
 import { canCarryPrompt, GENERATION_TYPE, promptProperty } from "@core/shared/ai-asset-utils";
 import { AssetSchema } from "@schemas";
@@ -162,10 +162,9 @@ export class GenerateToolbar extends BaseToolbar {
 			e => {
 				e.stopPropagation();
 				const clipId = this.getSelectedClipId();
-				const { model } = record(this.getSelectedClip()?.asset);
-				if (!clipId || typeof model !== "string") return;
+				if (!clipId) return;
 				this.closeAllPopups();
-				this.edit.generationSettings?.({ clipId, model });
+				this.context.unstable_generation.openSettings(clipId);
 			},
 			{ signal }
 		);
@@ -174,7 +173,7 @@ export class GenerateToolbar extends BaseToolbar {
 			e => {
 				e.stopPropagation();
 				const clipId = this.getSelectedClipId();
-				if (clipId) this.edit.getGenerationStatus(clipId)?.onActivate?.();
+				if (clipId) this.context.unstable_generation.status(clipId)?.onActivate?.();
 			},
 			{ signal }
 		);
@@ -183,13 +182,13 @@ export class GenerateToolbar extends BaseToolbar {
 	private requestGeneration(): void {
 		const asset = record(this.getSelectedClip()?.asset);
 		const type = GENERATION_TYPE[String(asset["type"])];
-		const model = type ? this.edit.getGenerationModels(type)?.find(entry => entry.model === asset["model"]) : undefined;
+		const model = type ? this.context.unstable_generation.models(type)?.find(entry => entry.model === asset["model"]) : undefined;
 		if (model && missingGenerationOptions(model, record(asset["options"])).length > 0) return;
 		const clipId = this.getSelectedClipId();
 		if (!clipId) return;
 		if ((this.promptInput?.value ?? "").trim() === "") return;
-		if (this.edit.getClipGenerationState(clipId)?.status === "generating") return;
-		const status = this.edit.getGenerationStatus(clipId);
+		if (this.context.unstable_generation.clipState(clipId)?.status === "generating") return;
+		const status = this.context.unstable_generation.status(clipId);
 		if (status?.pending || status?.tone === "error") return;
 		// A generation failure surfaces as clip state; a rejection means the clip could not be
 		// generated at all — no handler registered, or nothing on the asset to generate from.
@@ -201,23 +200,11 @@ export class GenerateToolbar extends BaseToolbar {
 	private subscribeToEditState(): void {
 		// mount() can run more than once on an instance; never stack listeners.
 		if (this.generationUnsubscribers.length > 0) return;
-		const events = this.edit.getInternalEvents();
-		const names = [
-			EditEvent.ClipGenerationStarted,
-			EditEvent.ClipGenerationCompleted,
-			EditEvent.ClipGenerationFailed,
-			InternalEvent.GenerationStatusChanged
-		] as const;
-		for (const name of names) {
-			const handler = (payload: { clipId: string }): void => {
-				if (payload.clipId === this.getSelectedClipId()) this.syncState();
-			};
-			events.on(name, handler);
-			this.generationUnsubscribers.push(() => events.off(name, handler));
-		}
-		const onGeneratorChanged = (): void => this.syncState();
-		events.on(InternalEvent.AssetGeneratorChanged, onGeneratorChanged);
-		this.generationUnsubscribers.push(() => events.off(InternalEvent.AssetGeneratorChanged, onGeneratorChanged));
+		this.generationUnsubscribers.push(
+			this.context.unstable_generation.on(clipId => {
+				if (clipId === undefined || clipId === this.getSelectedClipId()) this.syncState();
+			})
+		);
 
 		const onEditChanged = ({ source }: { source: string }): void => {
 			// Text still waiting would land after an undo or redo as a new edit, which clears the redo
@@ -251,7 +238,7 @@ export class GenerateToolbar extends BaseToolbar {
 		const resolvedAsset = record(this.getSelectedClip()?.asset);
 		const options = reconcileGenerationOptions(model, record(rawAsset["options"]), record(resolvedAsset["options"]));
 		if (
-			this.edit.generationSettings &&
+			this.context.unstable_generation.hasSettings() &&
 			model.optionNames.includes("imageUrls") &&
 			rawAsset["type"] === "image" &&
 			typeof rawAsset["src"] === "string" &&
@@ -296,7 +283,7 @@ export class GenerateToolbar extends BaseToolbar {
 
 	private syncCatalogueControls(asset: Record<string, unknown>): readonly string[] {
 		const type = typeof asset["type"] === "string" && canCarryModel(asset["type"]) ? GENERATION_TYPE[asset["type"]] : undefined;
-		const models = type ? this.edit.getGenerationModels(type) : undefined;
+		const models = type ? this.context.unstable_generation.models(type) : undefined;
 		const selected = typeof asset["model"] === "string" ? asset["model"] : undefined;
 		const selectedModel = models?.find(model => model.model === selected);
 
@@ -313,7 +300,7 @@ export class GenerateToolbar extends BaseToolbar {
 		this.renderModelPopup(models ?? [], selected);
 
 		if (this.optionsBtn) {
-			this.optionsBtn.hidden = models === undefined || models.length === 0 || !this.edit.generationSettings;
+			this.optionsBtn.hidden = models === undefined || models.length === 0 || !this.context.unstable_generation.hasSettings();
 			this.optionsBtn.disabled = selectedModel === undefined;
 		}
 		return this.syncMissingOptions(selectedModel, record(asset["options"]));
@@ -326,9 +313,9 @@ export class GenerateToolbar extends BaseToolbar {
 		if (this.promptInput) this.promptInput.value = this.getWrittenText(promptProperty(asset));
 
 		const missing = this.syncCatalogueControls(record(asset));
-		const hasGenerator = this.edit.hasAssetGenerator();
+		const hasGenerator = this.context.unstable_generation.hasGenerator();
 		this.generateBtn.hidden = !hasGenerator;
-		const status = hasGenerator ? this.edit.getGenerationStatus(this.getSelectedClipId() ?? "") : undefined;
+		const status = hasGenerator ? this.context.unstable_generation.status(this.getSelectedClipId() ?? "") : undefined;
 		this.generateGroup?.classList.toggle("has-status", status !== undefined);
 		if (this.generateNote && this.generateNoteAction) {
 			const actionable = status?.onActivate !== undefined;
@@ -360,7 +347,7 @@ export class GenerateToolbar extends BaseToolbar {
 		}
 
 		const clipId = this.getSelectedClipId();
-		const state = clipId ? this.edit.getClipGenerationState(clipId) : undefined;
+		const state = clipId ? this.context.unstable_generation.clipState(clipId) : undefined;
 		const generating = state?.status === "generating";
 		const hasPrompt = (this.promptInput?.value ?? "").trim() !== "";
 		const label = this.generateBtn.querySelector("[data-generate-label]");

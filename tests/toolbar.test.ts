@@ -153,6 +153,7 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		getClip: jest.fn(() => null),
 		actions: Object.assign(new Actions(), { can: () => undefined }),
 		getClipId: jest.fn(() => "mock-clip-id"),
+		getClipPositionById: () => ({ trackIndex: 0, clipIndex: 0 }),
 		getClipGenerationState: jest.fn(() => undefined),
 		getResolvedClip: jest.fn(() => null),
 		getResolvedClipById() {

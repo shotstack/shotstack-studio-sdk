@@ -1282,6 +1282,38 @@ const acmeGenerator: StudioPlugin = {
 - Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
 - What a plugin's generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. `registerAssetGenerator` keeps the prompt beside `src`.
 
+`unstable_generation` reads what the edit's generator offers and where each clip's generation stands, whichever way the generator was registered. A generate button of your own needs little more:
+
+```typescript
+const generateButton: StudioPlugin = {
+  name: "acme-generate-button",
+  setup({ edit, signal, unstable_state: state, unstable_generation: generation }) {
+    const button = document.body.appendChild(document.createElement("button"));
+    const selected = () => state.get().selection.at(-1);
+    const draw = () => {
+      const clipId = selected();
+      const generating = clipId !== undefined && generation.clipState(clipId)?.status === "generating";
+      button.textContent = generating ? "Generating…" : "Generate";
+      button.disabled = !clipId || generating || !generation.hasGenerator();
+    };
+    button.addEventListener("click", () => {
+      const clipId = selected();
+      if (clipId) edit.generateClip(clipId).catch(console.warn);
+    });
+    draw();
+    state.on(draw);
+    generation.on(draw);
+    signal.addEventListener("abort", () => button.remove());
+  }
+};
+```
+
+- `models(type)` gives the catalogue's models for `"image"`, `"video"` or `"audio"`, or an empty list when it has none of that type. It is undefined while the generator has no catalogue, so there is nothing to choose from. Each model lists the `options` Studio can show and names the rest under `unsupported`. A model that requires one of those is left out until the generator has settings.
+- `clipState(clipId)` gives `{ status: "generating" }`, or `{ status: "failed", error }` once a generation fails. It is undefined for any other clip.
+- `status(clipId)` gives the note the generator wrote for the selected clip, and undefined for the rest.
+- `openSettings(clipId)` opens the generator's settings on the clip and its model. It returns false when nothing opens. Ask `hasSettings()` before you show a button for it.
+- `on(listener)` runs `listener` when any of these may have changed, with the clip's id, or with none when the generator or its settings changed. One generation can run it a few times, as the note is asked for again once the result lands. It returns a function that stops it.
+
 Our generate bar, its segment in each toolbar's mode switch, the Prompt tool, and the toolbars of `text-to-image` and `text-to-speech` clips show while the `generation(edit)` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`. On desktop those two clip types then open with no toolbar, as a `shape` does, and the backtick brings the clip toolbar with its mode switch and Delete.
 
 ### Using another plugin

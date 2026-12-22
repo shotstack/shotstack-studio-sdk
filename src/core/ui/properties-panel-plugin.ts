@@ -106,7 +106,7 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			// Prompt pulses while its clip generates, as the generate tab does
 			const syncGenerating = (): void => {
 				const clipId = selected && context.unstable_getClipId(selected.trackIndex, selected.clipIndex);
-				panel.tools.toggleAttribute("data-generating", !!clipId && edit.getClipGenerationState(clipId)?.status === "generating");
+				panel.tools.toggleAttribute("data-generating", !!clipId && context.unstable_generation.clipState(clipId)?.status === "generating");
 			};
 			/** The current tool's view shows in the panel. Where none docks, `tool` is null. */
 			const draw = (): void => {

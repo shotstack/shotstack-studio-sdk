@@ -300,7 +300,7 @@ export class Edit {
 	/**
 	 * Clip removal reaches the generator the way it reaches the reconciler: from resolved state,
 	 * once the mutation is committed. While events are held a removal can still be refused, so it
-	 * waits with them. Bookkeeping only — emitting from here re-enters the command queue.
+	 * waits with them. Nothing is emitted in this call: the generator tells its listeners in a microtask.
 	 */
 	private readonly onResolvedForGeneration = (): void => {
 		if (this.heldEvents) {

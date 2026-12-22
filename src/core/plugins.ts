@@ -30,9 +30,9 @@ import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
-import type { AssetGeneratorHandler } from "./generation/asset-generator";
-import type { GenerationStatusProvider } from "./generation/generation-status";
-import type { GenerationModelCatalogueResponse } from "./generation/model-catalogue";
+import type { AssetGeneratorHandler, ClipGenerationState } from "./generation/asset-generator";
+import type { GenerationStatus, GenerationStatusProvider } from "./generation/generation-status";
+import type { GenerationAssetType, GenerationModelCatalogueResponse, GenerationModelDefinition } from "./generation/model-catalogue";
 import type { Placement, PluginLayouts } from "./layouts";
 import { Listeners } from "./listeners";
 import { Registry } from "./registry";
@@ -311,6 +311,22 @@ export interface PluginGenerator {
 	onSettings?: (request: { clipId: string; model: string }) => void;
 }
 
+/** What the edit's generator offers, and where each clip's generation stands */
+export interface PluginGeneration {
+	hasGenerator(): boolean;
+	/** `type` is `"image"`, `"video"` or `"audio"`. Undefined while the generator has no catalogue. Leaves out a model that needs an option Studio can't show, until something registers settings for it. */
+	models(type: string): readonly GenerationModelDefinition[] | undefined;
+	/** The generator's note on the selected clip, such as its price */
+	status(clipId: string): GenerationStatus | undefined;
+	/** Undefined unless the clip is generating, or its last generation failed */
+	clipState(clipId: string): ClipGenerationState | undefined;
+	hasSettings(): boolean;
+	/** Opens the generator's own settings on the clip and its model. False when there are none, or the clip has no model. */
+	openSettings(clipId: string): boolean;
+	/** Runs when any of these may have changed, with the clip's id when only one clip's did. Returns a function that stops it. */
+	on(listener: (clipId?: string) => void): () => void;
+}
+
 export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
@@ -407,6 +423,7 @@ export interface PluginContext {
 	unstable_onClipStatus(listener: () => void): void;
 	/** One per edit. Removing the plugin cancels the generations under way, which fail. */
 	unstable_registerGenerator(generator: PluginGenerator): void;
+	readonly unstable_generation: PluginGeneration;
 }
 
 const STATUS_EVENTS = [
@@ -417,6 +434,14 @@ const STATUS_EVENTS = [
 	EditEvent.ClipCaptureStarted,
 	EditEvent.ClipCaptureCompleted,
 	EditEvent.ClipCaptureFailed
+] as const;
+
+const GENERATION_EVENTS = [
+	EditEvent.ClipGenerationStarted,
+	EditEvent.ClipGenerationCompleted,
+	EditEvent.ClipGenerationFailed,
+	InternalEvent.GenerationStatusChanged,
+	InternalEvent.AssetGeneratorChanged
 ] as const;
 
 export interface StudioPlugin<Api = void> {
@@ -581,6 +606,8 @@ export class PluginHost extends Listeners {
 		const logged =
 			<Payload>(handler: (payload: Payload) => unknown) =>
 			async (payload: Payload): Promise<void> => {
+				// Removal undoes a plugin's changes one by one, and each can reach a listener of its own that has yet to go
+				if (signal.aborted) return;
 				try {
 					await handler(payload);
 				} catch (error) {
@@ -938,6 +965,47 @@ export class PluginHost extends Listeners {
 				);
 			},
 			unstable_registerGenerator: generator => whileInstalled(() => edit.registerPluginGenerator(name, generator)),
+			unstable_generation: {
+				hasGenerator: () => edit.hasAssetGenerator(),
+				// By hand, as a host's reactive catalogue leaves proxies here that structuredClone refuses
+				models: type =>
+					edit.getGenerationModels(type as GenerationAssetType)?.map(model => ({
+						...model,
+						optionNames: [...model.optionNames],
+						options: model.options.map(option => ({ ...option, ...(option.values && { values: [...option.values] }) })),
+						unsupported: model.unsupported.map(option => ({ ...option }))
+					})),
+				status: clipId => {
+					// A deleted clip keeps its note until the selection catches up
+					const status = edit.getClipPositionById(clipId) ? edit.getGenerationStatus(clipId) : undefined;
+					return (
+						status && {
+							text: status.text,
+							pending: status.pending,
+							tone: status.tone,
+							onActivate: status.onActivate && (() => status.onActivate?.())
+						}
+					);
+				},
+				clipState: clipId => {
+					const state = edit.getClipPositionById(clipId) ? edit.getClipGenerationState(clipId) : undefined;
+					return state && { ...state };
+				},
+				hasSettings: () => edit.generationSettings !== undefined,
+				openSettings: clipId => {
+					const { model } = (edit.getResolvedClipById(clipId)?.asset ?? {}) as { model?: unknown };
+					if (!edit.generationSettings || typeof model !== "string") return false;
+					edit.generationSettings({ clipId, model });
+					return true;
+				},
+				on: listener => {
+					const heard = logged((payload: { clipId: string } | void) => listener(payload?.clipId));
+					return untilGivenBack(() => {
+						const offs = GENERATION_EVENTS.map(event => edit.getInternalEvents().on(event, heard));
+						return () => offs.forEach(off => off());
+					});
+				}
+			},
 			unstable_plugin: lookup,
 			unstable_use: <Api>(plugin: StudioPlugin<Api>): Api => {
 				if (signal.aborted) throw new Error(`Plugin "${name}" is removed`);

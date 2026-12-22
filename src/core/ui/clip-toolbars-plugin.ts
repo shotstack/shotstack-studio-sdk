@@ -473,7 +473,7 @@ class ClipToolbars {
 		const generative = modes.some(({ id }) => id === "generate");
 		const mode = this.effectiveMode(modes);
 		const clipId = this.context.unstable_getClipId(this.currentTrackIndex, this.currentClipIndex);
-		const generating = clipId ? this.edit.getClipGenerationState(clipId)?.status === "generating" : false;
+		const generating = clipId ? this.context.unstable_generation.clipState(clipId)?.status === "generating" : false;
 		const { held, toolbarRoot } = this;
 		toolbarRoot?.querySelectorAll<HTMLElement>(".ss-toolbar-mode-toggle").forEach(toggle => {
 			if (held) return;

@@ -33,9 +33,10 @@ import contextOf from "./helpers/plugin-context";
 type MockEdit = ReturnType<typeof createMockEdit>;
 
 function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt: "a cat" }) {
-	const internalEvents = { on: jest.fn(), off: jest.fn(), emit: jest.fn() };
+	const internalEvents = { on: jest.fn().mockReturnValue(() => {}), off: jest.fn(), emit: jest.fn() };
 	const edit = {
 		getClipId: jest.fn().mockReturnValue("clip-1"),
+		getClipPositionById: () => ({ trackIndex: 0, clipIndex: 0 }),
 		getResolvedClip: jest.fn().mockReturnValue({ asset }),
 		getDocumentClip: jest.fn().mockReturnValue({ asset }),
 		getResolvedClipById() {
@@ -45,6 +46,7 @@ function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt
 			return this.getDocumentClip();
 		},
 		getGenerationModels: jest.fn(),
+		generationSettings: undefined,
 		getDocument: jest.fn(() => ({ getTemplateClip: jest.fn(() => ({ asset })) })),
 		hasAssetGenerator: jest.fn().mockReturnValue(true),
 		getClipGenerationState: jest.fn(),

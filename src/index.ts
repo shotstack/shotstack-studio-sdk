@@ -15,7 +15,9 @@ export { WebGLUnsupportedError } from "@core/webgl-support";
 
 export type { UIControllerOptions, ToolbarButtonConfig } from "@core/ui/ui-controller";
 export type { TimelineOptions } from "@timeline/index";
-export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptions } from "@core/generation/asset-generator";
+export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptions, ClipGenerationState } from "@core/generation/asset-generator";
+export type { GenerationStatus } from "@core/generation/generation-status";
+export type { GenerationModelDefinition } from "@core/generation/model-catalogue";
 export type { EditConfig } from "@core/schemas";
 export type { PendingCaptures } from "@core/pending-captures";
 export type { EditOptions, Transaction } from "@core/edit-session";
@@ -33,6 +35,7 @@ export type {
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,
+	PluginGeneration,
 	PluginGenerator,
 	PluginKeyframes,
 	PluginPanel,

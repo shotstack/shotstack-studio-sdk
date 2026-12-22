@@ -1,5 +1,5 @@
 import type { Edit } from "@core/edit-session";
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { EditEvent } from "@core/events/edit-events";
 import type { StudioPlugin } from "@core/plugins";
 import { canCarryPrompt, GENERATION_TYPE, isAiAsset, isPendingAiAsset } from "@core/shared/ai-asset-utils";
 import { same } from "@core/transactions";
@@ -11,7 +11,7 @@ export function generation(edit: Edit): StudioPlugin {
 	return {
 		name: "generation",
 		setup: context => {
-			const { unstable_areas: areas, unstable_actions: actions, unstable_state: state, signal } = context;
+			const { unstable_areas: areas, unstable_actions: actions, unstable_state: state, unstable_generation: generator, signal } = context;
 			let { selection } = state.get();
 			let clipId = selection.at(-1) ?? null;
 			/** Where the selected clip was as last told of */
@@ -22,7 +22,7 @@ export function generation(edit: Edit): StudioPlugin {
 			const asset = () => (clipId ? context.unstable_getResolvedClip(clipId)?.asset : undefined);
 			const offer = (): void => {
 				const clip = asset();
-				const offered = isAiAsset(clip) || (edit.hasAssetGenerator() && canCarryPrompt(clip));
+				const offered = isAiAsset(clip) || (generator.hasGenerator() && canCarryPrompt(clip));
 				if (offered === (hides.length === 0)) return;
 				if (offered) hides.splice(0).forEach(undo => undo());
 				else {
@@ -56,10 +56,7 @@ export function generation(edit: Edit): StudioPlugin {
 				if (state.get().heldTool === null) open();
 			});
 			// Its clip can have been given a prompt since it was selected
-			context.on(EditEvent.ClipGenerationStarted, offer);
-			const internal = edit.getInternalEvents();
-			internal.on(InternalEvent.AssetGeneratorChanged, offer);
-			signal.addEventListener("abort", () => internal.off(InternalEvent.AssetGeneratorChanged, offer));
+			generator.on(offer);
 
 			// The bars leave first: a redraw as the mode or the tool goes would refill a field whose text is still to apply
 			GENERATION_BARS.forEach(([types, Bar]) =>
