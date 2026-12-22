@@ -15,8 +15,10 @@ async function attempt(label: string, paste: () => Promise<unknown>): Promise<bo
 	}
 }
 
-/** Resolves true when something was pasted. */
-export async function pasteFromClipboard(edit: Edit, isCancelled: () => boolean): Promise<boolean> {
+/** Resolves true when something was pasted. An edit disposed meanwhile takes nothing. */
+export async function pasteFromClipboard(edit: Edit, isStopped: () => boolean): Promise<boolean> {
+	const { signal } = edit.life;
+	const isCancelled = (): boolean => signal.aborted || isStopped();
 	// Reading the clipboard can wait on the system Paste prompt while playback runs on
 	const start = edit.playbackTime as Seconds;
 	const svgFromMime = await readSvgFromClipboardItems();

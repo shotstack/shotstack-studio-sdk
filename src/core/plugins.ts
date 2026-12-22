@@ -27,6 +27,7 @@ import {
 } from "./areas";
 import type { DuckLevels } from "./audio/duck-levels";
 import { dragClip } from "./clip-drag";
+import type { CommandResult } from "./commands/types";
 import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
@@ -116,8 +117,10 @@ export interface PluginActions {
 	bindKey(key: string, ...bindings: Array<string | KeyBinding>): void;
 	/** With no action, the gesture does nothing. */
 	bindGesture(gesture: Gesture, action?: string): void;
-	can<Payload = void>(name: string, payload: Payload): string | void;
-	run<Payload = void>(name: string, payload: Payload): Promise<boolean>;
+	can<Payload = void>(name: string, payload?: Payload): string | void;
+	run<Payload = void>(name: string, payload?: Payload): Promise<boolean>;
+	/** Runs the action, and resolves to why it changed nothing, worded for people: its refusal, as `can` gives it, or what the edit said. Undefined once it has run. */
+	attempt<Payload = void>(name: string, payload?: Payload): Promise<string | undefined>;
 }
 
 type Area = ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea;
@@ -706,13 +709,14 @@ export class PluginHost extends Listeners {
 			if (this.focusOwner === signal) edit.blurClip();
 		};
 		whileInstalled(() => endFocus);
-		const focus = async (payload: unknown): Promise<boolean> => {
+		const sent = async <Result>(action: string, payload: unknown, send: () => Promise<Result>): Promise<Result> => {
+			if (action !== "clip.focus") return send();
 			// Owned as it lands: a wrapper can refuse it, or hold it while another clip takes the focus or the plugin goes
 			const off = edit.getInternalEvents().on(InternalEvent.ClipFocused, () => {
 				if (edit.editorState.get().focusedClip === (payload as { clipId?: string } | undefined)?.clipId) this.focusOwner = signal;
 			});
 			try {
-				return await actions.run("clip.focus", payload);
+				return await send();
 			} finally {
 				off();
 				if (signal.aborted) endFocus();
@@ -738,7 +742,13 @@ export class PluginHost extends Listeners {
 					),
 				bindGesture: (gesture, action) => whileInstalled(() => actions.bindGesture(name, gesture, action)),
 				can: (action, payload) => actions.can(action, payload),
-				run: (action, payload) => (action === "clip.focus" ? focus(payload) : actions.run(action, payload))
+				run: (action, payload) => sent(action, payload, () => actions.run(action, payload)),
+				attempt: async (action, payload) => {
+					const outcome = await sent(action, payload, () => actions.attempt(action, payload));
+					if ("refused" in outcome) return outcome.refused;
+					const { status, message } = (outcome.returned ?? {}) as Partial<CommandResult>;
+					return status === "noop" ? (message ?? "Nothing changed") : undefined;
+				}
 			},
 			unstable_state: {
 				get: () => edit.editorState.get(),

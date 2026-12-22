@@ -1,29 +1,32 @@
-import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { Edit } from "@core/edit-session";
 
 export class Controls {
 	private edit: Edit;
-	private pendingPaste: Promise<void> | null = null;
-	private disposed = false;
-	private removePaste: (() => void) | null = null;
+	private stopPastes: (() => void) | null = null;
 
 	constructor(edit: Edit) {
 		this.edit = edit;
 	}
 
 	public async load(): Promise<void> {
-		this.disposed = false;
-		this.removePaste?.();
+		this.stopPastes?.();
+		const loaded = new AbortController();
 		// A paste gives up if this Controls is disposed while it reads the clipboard
-		this.removePaste = this.edit.actions.add("clip.paste", { run: () => this.handlePaste() });
+		const unwrap = this.edit.actions.wrap<{ signal?: AbortSignal } | void>("clip.paste", paste => ({
+			...paste,
+			run: payload => paste.run({ signal: payload?.signal ?? loaded.signal })
+		}));
+		this.stopPastes = () => {
+			unwrap();
+			loaded.abort();
+		};
 		document.addEventListener("keydown", this.handleKeyDown);
 		document.addEventListener("keyup", this.handleKeyUp);
 	}
 
 	public dispose(): void {
-		this.disposed = true;
-		this.removePaste?.();
-		this.removePaste = null;
+		this.stopPastes?.();
+		this.stopPastes = null;
 		document.removeEventListener("keydown", this.handleKeyDown);
 		document.removeEventListener("keyup", this.handleKeyUp);
 	}
@@ -49,18 +52,6 @@ export class Controls {
 	private handleKeyDown = (event: KeyboardEvent): void => {
 		if (!this.shouldIgnoreKeyboardEvent(event)) this.edit.actions.handleKey(event);
 	};
-
-	private handlePaste(): void {
-		if (this.pendingPaste) return;
-		this.pendingPaste = this.dispatchPaste().finally(() => {
-			this.pendingPaste = null;
-		});
-	}
-
-	/** Resolve Ctrl/Cmd+V across all paste sources. */
-	private async dispatchPaste(): Promise<void> {
-		await pasteFromClipboard(this.edit, () => this.disposed);
-	}
 
 	private handleKeyUp = (event: KeyboardEvent): void => {
 		if (this.shouldIgnoreKeyboardEvent(event)) {

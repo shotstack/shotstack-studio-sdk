@@ -693,6 +693,7 @@ const skip: StudioPlugin = {
 - `add` names a new action. A second action with the same name throws, so prefix names with your plugin's.
 - `wrap` receives an action as it stands and returns the one to use. It can change the payload, refuse in `can` or replace `run`. Wrappers run in install order. A wrapper is built again on each `can` and `run`, so it keeps no state of its own.
 - `can` returns a reason to refuse. Buttons and handles ask it often, so keep it cheap. `run` resolves `false` when refused.
+- `attempt` runs an action as `run` does, and resolves to why nothing changed, worded for people, or `undefined` once it has. Use it for a control that shows the reason: a run can pass `can` and still change nothing, as a paste does with an empty clipboard. Your own action says so by returning `{ status: "noop", message }`. `attempt` rejects where the action throws.
 - Keys are `KeyboardEvent.code` names, with `Mod` for Cmd or Ctrl, `Alt` and `Shift`. The most specific chord held wins, and a chord ignores modifiers it doesn't name. The first of its bindings that can run takes the key, and the browser gets a key nothing takes. Keys work while `Controls` is loaded.
 - A plugin that binds a key or gesture replaces what it did until the plugin is removed. `bindKey(key)` with no bindings, or `bindGesture(gesture)` with no action, makes it do nothing.
 - `doubleTap` runs its action with `{ clipId }`.
@@ -711,7 +712,8 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.nudge` | `{ x, y }` in pixels | the arrows on a selected clip, 10 px with Shift |
 | `clip.delete` | `{ clipId }` | |
 | `selection.delete` | | Delete or Backspace |
-| `clip.copy`, `clip.paste` | | Mod+C, Mod+V |
+| `clip.copy` | | Mod+C |
+| `clip.paste` | `{ signal? }`, an `AbortSignal` | Mod+V |
 | `merge.set` | `{ find, replace }` | |
 | `merge.remove` | `{ find }` | |
 | `merge.bind` | `{ clipId, path, find, replace? }` | |
@@ -743,7 +745,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `timeline.snap` | `{ on }` | |
 | `canvas.zoom` | `"in"`, `"out"` or `"fit"` | |
 
-`clip.paste` exists while `Controls` is loaded. `timeline.zoom` zooms the timeline loaded last, and refuses while none is, or while a plugin fills its `timeline` area. `"fit"` shows the whole edit from its start. `timeline.tracks` lends the tracks of a folded timeline more height, or takes it back, and refuses while `folded` in the [editor state](#editor-state) is false. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
+`clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is, or while a plugin fills its `timeline` area. `"fit"` shows the whole edit from its start. `timeline.tracks` lends the tracks of a folded timeline more height, or takes it back, and refuses while `folded` in the [editor state](#editor-state) is false. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
 `timeline.pickMask` has the user choose what an image or video masks. The timeline loaded last highlights the clips it can mask, and a click or tap on one attaches it there as a matte, as one undo step. The clip needn't be selected. The pick ends on a click or tap anywhere but the `timeline.transport` and `timeline.bottom` [areas](#areas), so an action bar there can offer its own Cancel with a null `clipId`. It also ends on Escape, on a selection, on any edit and when another pick starts, and as our action bar leaves, another timeline loads, a plugin's timeline takes over or the timeline is disposed.
 

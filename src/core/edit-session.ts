@@ -289,8 +289,8 @@ export class Edit {
 	private lumaContentRelations = new Map<string, string>();
 	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number }>();
 	private isBatchingEvents: boolean = false;
-	/** Aborted by dispose(), for the loads under way. The next load has one of its own. */
-	private life = new AbortController();
+	/** @internal Aborted by dispose(), for the loads and pastes under way. The next load has one of its own. */
+	public life = new AbortController();
 	/** What the last load to bring players of its own began with */
 	private latestLoad: EditDocument | null = null;
 	private lastResolved: ResolvedEdit | null = null;

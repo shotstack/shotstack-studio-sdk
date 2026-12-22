@@ -178,6 +178,81 @@ describe("actions", () => {
 		]);
 	});
 
+	it("tells a plugin why nothing changed: a refusal in the words of `can`, or what the run said", async () => {
+		let actions!: PluginActions;
+		edit.use(
+			plugin("count", own => {
+				actions = own;
+				own.add<number>("acme.count", {
+					can: n => (n > 10 ? "Too many" : undefined),
+					run: async n => {
+						if (n === 3) throw new Error("Lost count");
+						if (n === 2) return { status: "noop" };
+						return n ? { status: "success" } : { status: "noop", message: "Nothing to count" };
+					}
+				});
+			})
+		);
+
+		expect([
+			await actions.attempt("acme.count", 11),
+			await actions.attempt("acme.count", 0),
+			await actions.attempt("acme.count", 1),
+			await actions.attempt("acme.count", 2),
+			await actions.attempt("clip.focus", { clipId: "none" })
+		]).toEqual(["Too many", "Nothing to count", undefined, "Nothing changed", actions.can("clip.focus", { clipId: "none" })]);
+		await expect(actions.attempt("acme.count", 3)).rejects.toThrow("Lost count");
+		expect([await actions.attempt("acme.none"), await actions.run("acme.none")]).toEqual([actions.can("acme.none"), false]);
+		expect(actions.can("acme.none")).toBe('Unknown action "acme.none"');
+	});
+
+	it("drops a paste still reading the clipboard as the edit is disposed", async () => {
+		const paste = jest.spyOn(edit, "pasteClip");
+		edit.copyClip(0, 0);
+
+		const pasting = edit.actions.run("clip.paste", undefined);
+		edit.dispose();
+		await pasting;
+
+		expect(paste).not.toHaveBeenCalled();
+	});
+
+	it("pastes into an edit loaded again after it was disposed", async () => {
+		edit.dispose();
+		await edit.load();
+		const paste = jest.spyOn(edit, "pasteClip").mockResolvedValue();
+		edit.copyClip(0, 0);
+		await edit.actions.run("clip.paste", undefined);
+
+		expect(paste).toHaveBeenCalledTimes(1);
+	});
+
+	it("pastes into an edit loaded again while a paste from before it was disposed still reads", async () => {
+		const reads: Array<(text: string) => void> = [];
+		const readText = () =>
+			new Promise<string>(resolve => {
+				reads.push(resolve);
+			});
+		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
+		const paste = jest.spyOn(edit, "pasteClip").mockResolvedValue();
+		edit.copyClip(0, 0);
+		edit.playbackTime = 1;
+		const first = edit.actions.run("clip.paste", undefined);
+		await settle();
+
+		edit.dispose();
+		await edit.load();
+		edit.copyClip(0, 0);
+		edit.playbackTime = 2;
+		const second = edit.actions.run("clip.paste", undefined);
+		await settle();
+		reads.forEach(read => read(""));
+		await Promise.all([first, second]);
+		Reflect.deleteProperty(navigator, "clipboard");
+
+		expect(paste.mock.calls).toEqual([[2]]);
+	});
+
 	it("refuses a second action with the same name, undoing the plugin that tried", () => {
 		const run = jest.fn();
 		edit.use(plugin("first", actions => actions.add("acme.mark", { run })));

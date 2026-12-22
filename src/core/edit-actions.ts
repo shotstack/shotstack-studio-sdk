@@ -1,3 +1,5 @@
+import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
+import { CommandNoop, type CommandResult } from "@core/commands/types";
 import type { ClipMove, Edit, TimelineZoom } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { fromSerialized } from "@core/merge/types";
@@ -197,6 +199,23 @@ export function addEditActions(edit: Edit): void {
 		run: () => {
 			const clip = selected();
 			if (clip) edit.copyClip(clip.trackIndex, clip.clipIndex);
+		}
+	});
+	let reading: { signal?: AbortSignal; life: AbortSignal; paste: Promise<CommandResult | undefined> } | null = null;
+	add<{ signal?: AbortSignal } | void>("clip.paste", {
+		run: payload => {
+			// A key held down pastes once, though not into an edit loaded again since
+			if (reading && !reading.signal?.aborted && !reading.life.aborted) return reading.paste;
+			const signal = payload?.signal;
+			const life = edit.life.signal;
+			const paste = pasteFromClipboard(edit, () => signal?.aborted ?? false).then(pasted =>
+				pasted || life.aborted || signal?.aborted ? undefined : CommandNoop("Nothing to paste")
+			);
+			const mine = { signal, life, paste };
+			reading = mine;
+			return paste.finally(() => {
+				if (reading === mine) reading = null;
+			});
 		}
 	});
 	add<{ clipIds: readonly string[] }>("selection.set", { run: ({ clipIds }) => edit.selectClips(clipIds) });
