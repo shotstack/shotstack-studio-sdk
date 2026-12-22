@@ -47,7 +47,7 @@ import { stripInternalProperties } from "@core/shared/clip-utils";
 import { findEligibleSourceClips, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, getNestedValue, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
 import { autoLength, calculateTimelineEnd, mediaSrc, resolveAutoStart } from "@core/timing/resolver";
-import { type Milliseconds, type ResolutionContext, type Seconds, sec, isAliasReference } from "@core/timing/types";
+import { type Milliseconds, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
 import type { Size } from "@layouts/geometry";
 import { AssetLoader } from "@loaders/asset-loader";
@@ -1013,7 +1013,7 @@ export class Edit {
 			mergeFields: this.mergeFieldService,
 			mediaDurations: this.timingManager.mediaDurations,
 			previousClipEnd: resolveAutoStart(trackIndex, clipIndex, this.tracks),
-			cachedTimelineEnd: this.timingManager.getTimelineEnd()
+			timelineEnd: () => calculateTimelineEnd(this.tracks)
 		};
 
 		// Resolve just this one clip
@@ -2546,38 +2546,6 @@ export class Edit {
 				Object.assign(player.clipConfiguration, timingFields);
 				player.reconfigureAfterRestore();
 			},
-			buildResolutionContext: (trackIdx, clipIdx): ResolutionContext => {
-				// 1. Previous clip end (for start: "auto")
-				let previousClipEnd: Seconds = sec(0);
-				if (clipIdx > 0) {
-					const track = this.tracks[trackIdx];
-					if (track && track[clipIdx - 1]) {
-						previousClipEnd = track[clipIdx - 1].getEnd();
-					}
-				}
-
-				// 2. Timeline end excluding "end" clips (for length: "end")
-				const timelineEnd = calculateTimelineEnd(this.tracks);
-
-				// 3. Intrinsic duration if available (for length: "auto")
-				// Note: This may be null if asset metadata hasn't loaded yet
-				let intrinsicDuration: Seconds | null = null;
-				const player = this.getPlayerClip(trackIdx, clipIdx);
-				if (player) {
-					const intent = player.getTimingIntent();
-					// Only lookup intrinsic duration if the clip uses "auto" length
-					if (intent.length === "auto") {
-						// The player's resolved length IS the intrinsic duration after async load
-						intrinsicDuration = player.getLength();
-					}
-				}
-
-				return {
-					previousClipEnd,
-					timelineEnd,
-					intrinsicDuration
-				};
-			},
 			resolve: () => this.resolve(),
 			resolveClip: clipId => this.resolveClip(clipId),
 			getPlayerByClipId: clipId => this.playerByClipId.get(clipId) ?? null,
@@ -2691,10 +2659,6 @@ export class Edit {
 		const container = clip.getContainer();
 		container.parent?.removeChild(container);
 		this.unloadClipAssets(clip);
-
-		// Invalidate cache since timeline end may have changed
-		this.timingManager.invalidateTimelineEndCache();
-
 		clip.dispose();
 	}
 

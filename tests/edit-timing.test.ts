@@ -272,19 +272,16 @@ function getEditState(edit: Edit): {
 	tracks: unknown[][];
 	clips: unknown[];
 	endLengthClips: unknown[];
-	cachedTimelineEnd: number;
 } {
 	const anyEdit = edit as unknown as {
 		tracks: Array<Array<{ getTimingIntent: () => { length: unknown } }>>;
-		timingManager: { getTimelineEnd: () => number };
 	};
 	const allClips = anyEdit.tracks.flat();
 	const endLengthClips = allClips.filter(c => c.getTimingIntent().length === "end");
 	return {
 		tracks: anyEdit.tracks,
 		clips: allClips,
-		endLengthClips,
-		cachedTimelineEnd: anyEdit.timingManager.getTimelineEnd()
+		endLengthClips
 	};
 }
 

@@ -341,11 +341,8 @@ export interface SingleClipContext extends ResolveContext {
 	 */
 	previousClipEnd: Seconds;
 
-	/**
-	 * Cached timeline end for clips with length: "end".
-	 * Get from edit.cachedTimelineEnd for already-calculated value.
-	 */
-	cachedTimelineEnd?: Seconds;
+	/** Where the last clip that isn't an "end" one ends. An "end" length runs to it. */
+	timelineEnd: () => Seconds;
 
 	/**
 	 * Resolved alias values for alias reference resolution.
@@ -392,8 +389,8 @@ export function resolveClip(document: EditDocument, clipId: string, context: Sin
 	const resolvedClip = resolveClipWithAliases(processedClip, context.previousClipEnd, resolvedAliases, context.mediaDurations);
 
 	// 4. Handle "end" length (second pass for this single clip)
-	if (resolvedClip.pendingEndLength && context.cachedTimelineEnd !== undefined) {
-		resolvedClip.length = sec(Math.max(context.cachedTimelineEnd - resolvedClip.start, 0.1));
+	if (resolvedClip.pendingEndLength) {
+		resolvedClip.length = sec(Math.max(context.timelineEnd() - resolvedClip.start, 0.1));
 	}
 
 	// 5. Clean up and return

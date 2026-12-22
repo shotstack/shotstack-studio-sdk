@@ -3,7 +3,6 @@ import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
 import type { EditEventMap, EditEventName } from "@core/events/edit-events";
 import type { ClipGenerationState } from "@core/generation/asset-generator";
 import type { MergeFieldService } from "@core/merge";
-import type { ResolutionContext } from "@core/timing/types";
 import type { Clip, Destination, ResolvedClip, ResolvedEdit } from "@schemas";
 import type { Container } from "pixi.js";
 
@@ -103,16 +102,6 @@ export type CommandContext = {
 	documentRemoveClip(trackIdx: number, clipIdx: number): DocumentClipType | null;
 	/** Derive runtime Player state from document clip */
 	derivePlayerFromDocument(trackIdx: number, clipIdx: number): void;
-
-	/**
-	 * Build resolution context for a clip at the given position.
-	 * Extracts all dependencies upfront so resolution can be pure.
-	 *
-	 * @param trackIdx - Track index
-	 * @param clipIdx - Clip index on that track
-	 * @returns Context with previousClipEnd, timelineEnd, intrinsicDuration
-	 */
-	buildResolutionContext(trackIdx: number, clipIdx: number): ResolutionContext;
 
 	/**
 	 * Resolve the document to a ResolvedEdit and emit the Resolved event.

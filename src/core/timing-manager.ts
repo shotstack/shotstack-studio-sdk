@@ -5,7 +5,7 @@
 import type { Player } from "@canvas/players/player";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { autoLength, calculateTimelineEnd, mediaSrc, probeMediaDuration, resolveAutoStart, resolveEndLength } from "@core/timing/resolver";
-import { type Seconds, isAliasReference, sec } from "@core/timing/types";
+import { type Seconds, isAliasReference } from "@core/timing/types";
 import type { Asset } from "@schemas";
 
 import type { Edit } from "./edit-session";
@@ -13,8 +13,6 @@ import type { Edit } from "./edit-session";
 // ─── TimingManager ────────────────────────────────────────────────────────────
 
 export class TimingManager {
-	private cachedTimelineEnd: Seconds = sec(0);
-
 	/** Measured media durations by src, so every resolve gives an "auto" length its media's duration */
 	readonly mediaDurations = new Map<string, number>();
 
@@ -43,24 +41,6 @@ export class TimingManager {
 		if (!this.edit.getTracks().some(track => track.some(follows))) return;
 		this.edit.resolve();
 		this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });
-	}
-
-	// ─── Timeline End Cache ──────────────────────────────────────────────────
-
-	/**
-	 * Get the cached timeline end (excluding "end" clips).
-	 */
-	getTimelineEnd(): Seconds {
-		return this.cachedTimelineEnd;
-	}
-
-	/**
-	 * Invalidate the timeline end cache.
-	 * Call when clips are added/removed or timing changes.
-	 * @internal
-	 */
-	invalidateTimelineEndCache(): void {
-		this.cachedTimelineEnd = sec(0);
 	}
 
 	// ─── Full Resolution ─────────────────────────────────────────────────────
@@ -112,9 +92,7 @@ export class TimingManager {
 			}
 		}
 
-		// Calculate timeline end and cache it
 		const timelineEnd = calculateTimelineEnd(tracks);
-		this.cachedTimelineEnd = timelineEnd;
 
 		// Resolve "end" clips now that we have the final timeline end
 		// (accounts for any "auto" length changes from async resolution above)
@@ -170,10 +148,9 @@ export class TimingManager {
 		// Propagate alias changes (clips referencing other clips via alias)
 		this.propagateAliasChanges();
 
-		// Resolving the whole edit moves these without telling the cache, so each one's own length says whether it's right
-		this.cachedTimelineEnd = calculateTimelineEnd(tracks);
+		const timelineEnd = calculateTimelineEnd(tracks);
 		for (const clip of this.getEndLengthClips()) {
-			const newLength = resolveEndLength(clip.getStart(), this.cachedTimelineEnd);
+			const newLength = resolveEndLength(clip.getStart(), timelineEnd);
 			const currentLength = clip.getLength();
 
 			if (Math.abs(newLength - currentLength) > 0.001) {
