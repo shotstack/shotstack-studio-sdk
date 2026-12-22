@@ -6,7 +6,13 @@ import { type AreaTool, type AreaView, OUR_OWNERS } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginAreas, StudioPlugin } from "@core/plugins";
+import { assetButtons } from "@core/ui/asset-buttons-plugin";
+import { canvasSettings } from "@core/ui/canvas-settings-plugin";
+import { canvasZoom } from "@core/ui/canvas-zoom-plugin";
+import { clipToolbars } from "@core/ui/clip-toolbars-plugin";
 import type { LayoutTier } from "@core/ui/layout-tier";
+import { panelDock } from "@core/ui/panel-dock-plugin";
+import { propertiesPanel } from "@core/ui/properties-panel-plugin";
 import { UIController, type UIControllerOptions } from "@core/ui/ui-controller";
 import { Timeline } from "@timeline/timeline";
 import type { Container } from "pixi.js";
@@ -182,6 +188,27 @@ describe("our pieces", () => {
 			[false, true],
 			[true, false]
 		]);
+	});
+
+	it.each(
+		(["desktop", "touch-wide", "compact"] as const).flatMap(tier =>
+			[assetButtons, canvasSettings, canvasZoom, clipToolbars, propertiesPanel, panelDock].map((make): [string, LayoutTier, () => StudioPlugin] => [
+				make().name,
+				tier,
+				make
+			])
+		)
+	)("puts %s back where it was among the canvas's parts, used again on %s", (name, tier, make) => {
+		edit.areas.setLayout({ desktop: { properties: "right" } });
+		open({}, tier);
+		const order = () => [...root.children].map(({ className }) => className);
+		const before = order();
+		edit.removePlugin(name);
+		const without = order();
+		edit.use(make());
+
+		// Zoom sits in the strip on a touch screen
+		expect([without.length < before.length, order()]).toEqual([name !== "canvas-zoom" || tier === "desktop", before]);
 	});
 
 	it.each<[control: string, action: string, press: string | (() => void)]>([

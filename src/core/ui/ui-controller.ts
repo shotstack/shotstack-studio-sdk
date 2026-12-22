@@ -142,6 +142,8 @@ export class UIController {
 	private stopListening: Array<() => void> = [];
 	/** Views mounted in `canvas`, with the nodes each put in the container */
 	private readonly canvasViews = new Map<UIRegistration, Element[]>();
+	/** Those of their nodes that went in at the container's end */
+	private readonly appended = new WeakSet<Element>();
 	/** Nodes out of the container while their view is off the tier or removed from ours, each with the comment keeping its place */
 	private readonly parked = new Map<Element, Comment>();
 	/** `canvas` views told they are hidden, which hear `show` when they come back */
@@ -372,9 +374,9 @@ export class UIController {
 			// Held under a parent of their own, so one removed while out shows it has none
 			nodes.forEach(node => this.parked.has(node) && !node.parentNode && document.createDocumentFragment().append(node));
 		});
-		shown.forEach(view => {
+		shown.forEach((view, at) => {
 			const nodes = this.canvasViews.get(view);
-			if (!nodes) this.canvasViews.set(view, this.mountCanvasView(view, root));
+			if (!nodes) this.canvasViews.set(view, this.mountCanvasView(view, root, shown.slice(at + 1)));
 			else nodes.forEach(node => this.unpark(node));
 			if (this.hiddenViews.delete(view)) view.show?.(-1, -1);
 		});
@@ -388,11 +390,21 @@ export class UIController {
 		this.parked.delete(node);
 	}
 
-	/** Mounts the view and returns the nodes it put in the container */
-	private mountCanvasView(view: UIRegistration, root: HTMLElement): Element[] {
-		const before = new Set(root.children);
+	/** Mounts the view ahead of those that show after it, and returns the nodes it put in the container */
+	private mountCanvasView(view: UIRegistration, root: HTMLElement, after: readonly UIRegistration[]): Element[] {
+		const before = [...root.children];
 		view.mount(root);
-		return [...root.children].filter(node => !before.has(node));
+		const children = [...root.children];
+		const nodes = children.filter(node => !before.includes(node));
+		// Our bars go in ahead of the frame, and stay there
+		const end = children.indexOf(before[before.length - 1]!);
+		const appended = nodes.filter(node => children.indexOf(node) > end);
+		appended.forEach(node => this.appended.add(node));
+		const next = after.flatMap(other => this.canvasViews.get(other) ?? []).filter(node => this.appended.has(node));
+		// A parked node's place is its comment's
+		const places = next.map(node => this.parked.get(node) ?? node);
+		places.find(({ parentNode }) => parentNode === root)?.before(...appended);
+		return nodes;
 	}
 
 	/** Canvas views can keep to some tiers. */

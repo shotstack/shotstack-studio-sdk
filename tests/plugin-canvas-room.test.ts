@@ -3,7 +3,10 @@
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
-import type { PluginContext } from "@core/plugins";
+import type { PluginContext, StudioPlugin } from "@core/plugins";
+import { assetButtons } from "@core/ui/asset-buttons-plugin";
+import { canvasSettings } from "@core/ui/canvas-settings-plugin";
+import { canvasZoom } from "@core/ui/canvas-zoom-plugin";
 import { UIController } from "@core/ui/ui-controller";
 
 import { mountStudio } from "./helpers/studio-canvas";
@@ -243,6 +246,29 @@ describe("canvas room", () => {
 		edit.plugins.remove("acme-bare");
 
 		expect([out, [...host.children].indexOf(bar)]).toEqual([true, place]);
+	});
+
+	it.each<[string, string, () => StudioPlugin]>([
+		["asset-buttons", "assets", assetButtons],
+		["canvas-settings", "settings", canvasSettings],
+		["canvas-zoom", "zoom", canvasZoom]
+	])("puts `%s` back in its place, taken out and used again, and a kit's view in the same one", async (name, item, plugin) => {
+		await mount();
+		withUI();
+		const order = () => [...root().children].map(({ className }) => className);
+		const first = order();
+		edit.removePlugin(name);
+		const without = order();
+		edit.use(plugin());
+		const back = order();
+		const { element, item: theirs } = view();
+		element.className = "acme";
+		edit.use({ name: "acme-kit", setup: ({ unstable_areas: areas }) => areas.replace("canvas", `${name}:${item}`, theirs) });
+		const replaced = order();
+		edit.removePlugin("acme-kit");
+
+		const place = first.findIndex((shown, at) => shown !== without[at]);
+		expect([first.length - without.length, back, replaced, order()]).toEqual([1, first, without.toSpliced(place, 0, "acme"), first]);
 	});
 
 	it("marks the root only while room is claimed", async () => {
