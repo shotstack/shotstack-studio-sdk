@@ -299,11 +299,16 @@ export class Edit {
 
 	/**
 	 * Clip removal reaches the generator the way it reaches the reconciler: from resolved state,
-	 * once the mutation is committed. Bookkeeping only — emitting from here re-enters the command queue.
+	 * once the mutation is committed. While events are held a removal can still be refused, so it
+	 * waits with them. Bookkeeping only — emitting from here re-enters the command queue.
 	 */
-	private readonly onResolvedForGeneration = ({ edit }: { edit: ResolvedEdit }): void => {
+	private readonly onResolvedForGeneration = (): void => {
+		if (this.heldEvents) {
+			this.heldEvents.push(this.onResolvedForGeneration);
+			return;
+		}
 		const live = new Set<string>();
-		for (const track of edit.timeline.tracks) for (const clip of track.clips) live.add(clip.id);
+		for (const track of this.getResolvedEdit().timeline.tracks) for (const clip of track.clips) live.add(clip.id);
 		this.assetGenerator.abortMissing(live);
 	};
 
@@ -2333,6 +2338,8 @@ export class Edit {
 			() => {
 				// A matte gives its clip up as it turns into another kind
 				this.lumaContentRelations = mattes;
+				// A hook can start generating a clip whose add is then refused
+				this.onResolvedForGeneration();
 				// Disposing a clip prunes fonts outside the command's own undo
 				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
 				this.mergeFieldService.refreshBindings(this.document);

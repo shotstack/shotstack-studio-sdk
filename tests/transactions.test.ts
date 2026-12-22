@@ -661,4 +661,100 @@ describe("transactions", () => {
 			});
 		});
 	});
+
+	describe("while a clip's asset generates", () => {
+		const generated = "https://example.com/generated.jpg";
+		let made: Edit;
+		let clipId: string;
+		let request: { signal: AbortSignal; finish: (result: { url: string }) => void };
+		let generation: Promise<void>;
+		const deleted = (change: TransactionChange) => change.clips.some(({ id, after }) => id === clipId && !after);
+		const keep = { veto: (change: TransactionChange) => (deleted(change) ? "keep it" : undefined) };
+		const generating = () => [request.signal.aborted, made.getClipGenerationState(clipId)?.status];
+		const srcOf = () => (made.getClipById(clipId)?.asset as { src?: string } | undefined)?.src;
+
+		beforeEach(async () => {
+			made = new Edit({
+				timeline: {
+					tracks: [
+						{
+							clips: [
+								{ asset: { type: "image", prompt: "A harbour at {{ TIME }}" }, start: 0, length: 1 },
+								{ asset: image("https://example.com/a.jpg"), start: 1, length: 1 }
+							]
+						},
+						{ clips: [{ asset: image("https://example.com/b.jpg"), start: 0, length: 1 }] }
+					]
+				},
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+				merge: [{ find: "TIME", replace: "dusk" }]
+			});
+			await made.load();
+			clipId = made.getClipId(0, 0)!;
+			made.registerAssetGenerator(
+				({ signal }) =>
+					new Promise(finish => {
+						request = { signal, finish };
+					})
+			);
+			generation = made.generateClip(clipId);
+		});
+
+		afterEach(() => made.dispose());
+
+		it.each<[string, TransactionHooks, () => Promise<unknown>]>([
+			["a plugin refuses it", keep, () => made.actions.run("clip.delete", { clipId })],
+			["a plugin refuses its track's", keep, () => made.deleteTrack(0)],
+			[
+				"it would fail the clip schema",
+				{ append: change => (deleted(change) ? [{ id: made.getClipId(0, 0)!, updates: sideways }] : []) },
+				() => expect(made.deleteClipById(clipId)).rejects.toThrow("would fail the schema")
+			],
+			[
+				"a plugin refuses it, with a merge value set while it awaits",
+				keep,
+				() => {
+					const refused = made.deleteClipById(clipId);
+					made.updateMergeFieldValueLive("TIME", "dawn");
+					return refused;
+				}
+			]
+		])("goes on generating through a delete when %s", async (_, hooks, attempt) => {
+			made.use(watching("acme-rules", hooks));
+			await attempt();
+			const after = generating();
+			request.finish({ url: generated });
+			await generation;
+
+			expect([after, srcOf()]).toEqual([[false, "generating"], generated]);
+		});
+
+		it("stops generating once plugins accept its delete, before edit:changed", async () => {
+			made.use(watching("acme-rules", { veto: () => undefined }));
+			const heard: unknown[] = [];
+			made.events.on("edit:changed", () => heard.push(generating()));
+			await made.deleteClipById(clipId);
+
+			expect(heard).toEqual([[true, undefined]]);
+		});
+
+		it("stops generating a clip that a hook began on, once its add is refused", async () => {
+			let added: string | undefined;
+			made.use(
+				watching("acme-auto", {
+					append: change => {
+						added = change.clips.find(({ before }) => !before)?.id;
+						if (!added) return [];
+						made.generateClip(added);
+						return [{ id: clipId, updates: sideways }];
+					}
+				})
+			);
+
+			await expect(made.addClip(1, { asset: { type: "image", prompt: "A lighthouse" }, start: 1, length: 1 })).rejects.toThrow(
+				"would fail the schema"
+			);
+			expect([request.signal.aborted, made.getClipGenerationState(added!)]).toEqual([true, undefined]);
+		});
+	});
 });
