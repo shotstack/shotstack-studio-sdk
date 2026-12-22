@@ -11,7 +11,7 @@ import { Areas } from "@core/areas";
 import type { CanvasGesture } from "@canvas/canvas-gestures";
 import { Canvas } from "@canvas/shotstack-canvas";
 import { addEditActions } from "@core/edit-actions";
-import type { Edit } from "@core/edit-session";
+import { Edit } from "@core/edit-session";
 import { EditorStateStore } from "@core/editor-state";
 import { InternalEvent } from "@core/events/edit-events";
 import { Registry } from "@core/registry";
@@ -20,6 +20,9 @@ import * as pixi from "pixi.js";
 
 import installFakeWebGL from "./helpers/fake-webgl";
 import dispatchPointer from "./helpers/pointer-event";
+
+// The shape player nests its shape in a Graphics, which pixi reports as deprecated.
+pixi.deprecation.quiet = true;
 
 /** A clip on its own blend mode, so each one draws as a separate batch. */
 const makeClip = (index: number): { getContainer: () => pixi.Container } => {
@@ -256,6 +259,23 @@ describe("Canvas dispose", () => {
 
 			expect(fit).toHaveBeenCalledTimes(1);
 			expect(canvas.getZoom()).toBeCloseTo(fitZoom(600, 800));
+			canvas.dispose();
+		});
+
+		it("refits after it loads again with a refit waiting", async () => {
+			const canvas = await load();
+			size = { width: 600, height: 800 };
+			fire();
+			jest.useRealTimers();
+			await canvas.load();
+			canvas.application.stop();
+			jest.useFakeTimers();
+
+			size = { width: 800, height: 400 };
+			fire();
+			frame();
+
+			expect(canvas.getZoom()).toBeCloseTo(fitZoom(800, 400));
 			canvas.dispose();
 		});
 
@@ -879,6 +899,363 @@ describe("Canvas dispose", () => {
 
 			expect(started(emit)).toBe(1);
 			canvas.dispose();
+		});
+	});
+
+	describe("while it loads, and as it loads again", () => {
+		const shape = { asset: { type: "shape", shape: "rectangle", rectangle: { width: 400, height: 200 } }, start: 0, length: 2 };
+		let root: HTMLElement;
+		let edit: Edit;
+		let apps: pixi.Application[];
+		let listening: Map<EventTarget, Set<unknown>>;
+
+		const addRoot = (): HTMLElement => {
+			const made = document.createElement("div");
+			made.setAttribute("data-shotstack-studio", "");
+			made.getBoundingClientRect = () => ({ width: 800, height: 600 }) as DOMRect;
+			// A canvas leaves its root positioned
+			made.style.position = "relative";
+			document.body.prepend(made);
+			return made;
+		};
+		const watch = (target: EventTarget): void => {
+			const live = new Set<unknown>();
+			listening.set(target, live);
+			const { addEventListener, removeEventListener } = target;
+			jest.spyOn(target, "addEventListener").mockImplementation((...args) => {
+				live.add(args[1]);
+				addEventListener.apply(target, args);
+			});
+			jest.spyOn(target, "removeEventListener").mockImplementation((...args) => {
+				live.delete(args[1]);
+				removeEventListener.apply(target, args);
+			});
+		};
+		const sizes = (listeners: object): number[] => Object.values(listeners).map((set: Set<unknown>) => set.size);
+		/** What a canvas adds to the page, a root, the edit and the graphics card */
+		const held = (of = root) => {
+			const { events } = edit.getInternalEvents() as unknown as { events: object };
+			const registries = [edit.roomClaims, edit.canvasOverlays, edit.dropTargets] as unknown as { listeners: Set<unknown> }[];
+			return {
+				markup: of.outerHTML,
+				listeners: [of, document, window].map(target => listening.get(target)!.size),
+				events: sizes(events),
+				registries: sizes(registries.map(({ listeners }) => listeners)),
+				drops: edit.dropTargets.items().length,
+				tier: edit.editorState.get().tier,
+				canvas: edit.getCanvas() !== null,
+				renderers: apps.filter(({ renderer }) => renderer).length
+			};
+		};
+		const load = async (canvas: Canvas): Promise<void> => {
+			await canvas.load();
+			canvas.application.ticker?.stop();
+		};
+
+		beforeEach(() => {
+			document.body.innerHTML = "";
+			root = addRoot();
+			edit = new Edit({ timeline: { tracks: [{ clips: [shape] }] }, output: { format: "mp4", size: { width: 1280, height: 720 } } } as never);
+			edit.roomClaims.add({ side: "left", px: 50 });
+			listening = new Map();
+			[root, document, window].forEach(watch);
+			apps = [];
+			const { init } = pixi.Application.prototype;
+			jest.spyOn(pixi.Application.prototype, "init").mockImplementation(function start(this: pixi.Application, options) {
+				apps.push(this);
+				return init.call(this, options);
+			});
+		});
+
+		afterEach(() => {
+			edit.dispose();
+			[root, document, window].forEach(target => {
+				jest.mocked(target.addEventListener).mockRestore();
+				jest.mocked(target.removeEventListener).mockRestore();
+			});
+			jest.mocked(pixi.Application.prototype.init).mockRestore();
+		});
+
+		const stages: [string, (canvas: Canvas) => Promise<void>][] = [
+			["before its load", async canvas => canvas.dispose()],
+			[
+				"as its load begins",
+				async canvas => {
+					const loading = load(canvas);
+					canvas.dispose();
+					await loading;
+				}
+			],
+			[
+				"as its renderer starts",
+				async canvas => {
+					const loading = load(canvas);
+					await Promise.resolve();
+					await Promise.resolve();
+					canvas.dispose();
+					await loading;
+				}
+			],
+			[
+				"as it tells its tier",
+				async canvas => {
+					const stop = edit.editorState.on(({ tier }) => tier && canvas.dispose());
+					await load(canvas);
+					stop();
+				}
+			],
+			[
+				"as it tells its zoom",
+				async canvas => {
+					const stop = edit.editorState.on(({ canvasZoom }) => canvasZoom !== 1 && canvas.dispose());
+					await load(canvas);
+					stop();
+				}
+			],
+			[
+				"as it tells its first frame",
+				async canvas => {
+					const go = (): void => canvas.dispose();
+					edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, go);
+					await load(canvas);
+					edit.getInternalEvents().off(InternalEvent.CanvasFrameChanged, go);
+				}
+			],
+			[
+				"as the first of two overlays mounts",
+				async canvas => {
+					const mounted: string[] = [];
+					const drop = ["first", "second"].map(name =>
+						edit.canvasOverlays.add({ mount: () => [mounted.push(name), canvas.dispose()], dispose: () => mounted.push(`${name} goes`) })
+					);
+					await load(canvas);
+					drop.forEach(remove => remove());
+					expect(mounted).toEqual(["first", "first goes"]);
+				}
+			],
+			[
+				"once loaded",
+				async canvas => {
+					await load(canvas);
+					canvas.dispose();
+				}
+			],
+			[
+				"twice, as the user pans",
+				async canvas => {
+					await load(canvas);
+					root.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 1 }));
+					expect(root.className).toBe("ss-canvas-panning");
+					canvas.dispose();
+					canvas.dispose();
+				}
+			]
+		];
+
+		it.each(stages)("leaves nothing when disposed %s, and the next canvas loads", async (_, stage) => {
+			root.className = "";
+			const before = held();
+			const canvas = new Canvas(edit);
+			await stage(canvas);
+			const after = held();
+
+			const next = new Canvas(edit);
+			await load(next);
+			const shown = [root.querySelectorAll("canvas").length, next.getFrame()?.stage.left];
+			next.dispose();
+
+			expect(after).toEqual(before);
+			expect([canvas.getFrame(), canvas.getRootElement(), shown]).toEqual([null, null, [1, 50]]);
+			expect(held()).toEqual(before);
+		});
+
+		it.each<[string, (canvas: Canvas) => unknown]>([
+			["disposed", canvas => canvas.dispose()],
+			["loaded again", load]
+		])("resolves its load, and leaves nothing, when %s after any step of it", async (_, act) => {
+			const before = held();
+			const from = async (steps: number): Promise<number> => {
+				const canvas = new Canvas(edit);
+				let loaded = false;
+				const loading = load(canvas).then(() => {
+					loaded = true;
+				});
+				await Array.from({ length: steps }).reduce<Promise<unknown>>(last => last.then(() => {}), Promise.resolve());
+				const last = loaded;
+				const result = await Promise.allSettled([act(canvas), loading]);
+				canvas.dispose();
+				expect({ steps, result: result.map(({ status }) => status), held: held() }).toEqual({
+					steps,
+					result: ["fulfilled", "fulfilled"],
+					held: before
+				});
+				return last ? steps : from(steps + 1);
+			};
+
+			expect(await from(0)).toBeGreaterThan(9);
+		});
+
+		it("has no frame, and tells of none, until it loads", async () => {
+			const canvas = new Canvas(edit);
+			const told: boolean[] = [];
+			edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, () => told.push(canvas.getFrame() !== null));
+			const fit = (): void => edit.getInternalEvents().emit(InternalEvent.ViewportNeedsZoomToFit);
+
+			const loading = load(canvas);
+			fit();
+			const starting = [canvas.getFrame(), [...told]];
+			await loading;
+			const loaded = [canvas.getFrame()?.stage, new Set(told)];
+			told.length = 0;
+			const again = load(canvas);
+			fit();
+			const reloading = [canvas.getFrame(), [...told]];
+			await again;
+
+			expect([starting, loaded, reloading]).toEqual([
+				[null, []],
+				[{ left: 50, top: 0, right: 800, bottom: 600 }, new Set([true])],
+				[null, []]
+			]);
+			expect(canvas.getFrame()).not.toBeNull();
+			canvas.dispose();
+		});
+
+		it("lets go of the root it had as it loads in another, and mounts its overlays there", async () => {
+			const layers: pixi.Container[] = [];
+			edit.canvasOverlays.add({ mount: layer => layers.push(layer) });
+			const before = held();
+			const canvas = new Canvas(edit);
+			await load(canvas);
+			const old = root;
+			const view = canvas.application.canvas;
+			root = addRoot();
+			watch(root);
+
+			await load(canvas);
+
+			const left = held(old);
+			expect([left.markup, left.listeners[0], left.renderers, lostContexts.includes(view)]).toEqual([before.markup, 0, 1, true]);
+			expect([root.querySelectorAll("canvas").length, root.dataset["ssTier"]]).toEqual([1, "desktop"]);
+			expect(layers.map(({ destroyed }) => destroyed)).toEqual([true, false]);
+			canvas.dispose();
+			expect(held()).toEqual(before);
+		});
+
+		it("gives the edit back to the canvas that has its overlays when a newer one goes part way through its load", async () => {
+			const older = new Canvas(edit);
+			await load(older);
+			const state = edit.editorState.get();
+			root = addRoot();
+			root.getBoundingClientRect = () => ({ width: 400, height: 300 }) as DOMRect;
+			watch(root);
+			const newer = new Canvas(edit);
+			const zooms: number[] = [];
+			const go = (): void => {
+				zooms.push(edit.editorState.get().canvasZoom);
+				newer.dispose();
+			};
+			edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, go);
+			await load(newer);
+			edit.getInternalEvents().off(InternalEvent.CanvasFrameChanged, go);
+
+			expect(zooms[0]).toBeLessThan(state.canvasZoom);
+			expect([edit.getCanvas() === older, edit.editorState.get()]).toEqual([true, state]);
+			older.dispose();
+			expect(edit.getCanvas()).toBeNull();
+		});
+
+		it.each(["older", "newer"] as const)(
+			"leaves the edit with the other canvas's tier when the %s one goes as the newer one tells its tier",
+			async goes => {
+				const canvases = { older: new Canvas(edit), newer: new Canvas(edit) };
+				await load(canvases.older);
+				const tiers = { newer: edit.editorState.get().tier, older: "compact" };
+				root = addRoot();
+				watch(root);
+				const media = jest
+					.spyOn(window, "matchMedia")
+					.mockImplementation(() => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }) as never);
+				const stop = edit.editorState.on(({ tier }) => tier === tiers.older && canvases[goes].dispose());
+				await load(canvases.newer);
+				stop();
+				media.mockRestore();
+
+				expect(tiers.newer).not.toBe(tiers.older);
+				expect([edit.getCanvas() === canvases[goes === "older" ? "newer" : "older"], edit.editorState.get().tier]).toEqual([true, tiers[goes]]);
+				canvases.older.dispose();
+				canvases.newer.dispose();
+			}
+		);
+
+		it("lets go of a guide as it loads again", async () => {
+			const canvas = new Canvas(edit);
+			await load(canvas);
+			const lit = (): number => canvas.overlayContainer.getLocalBounds().width;
+			canvas.showAlignmentGuide("canvas", "x", 100);
+			const before = lit();
+			root = addRoot();
+			watch(root);
+
+			await load(canvas);
+
+			expect([before, lit(), canvas.overlayContainer.children.length]).toEqual([2, 0, 1]);
+			canvas.dispose();
+		});
+
+		it("gives an old root back to the canvas still in it", async () => {
+			const stays = new Canvas(edit);
+			await load(stays);
+			const moves = new Canvas(edit);
+			await load(moves);
+			const old = root;
+			root = addRoot();
+			watch(root);
+			await load(moves);
+
+			edit.roomClaims.add({ side: "left", px: 10 });
+			const marked = old.style.getPropertyValue("--ss-stage-claim-left");
+			stays.dispose();
+
+			expect([marked, old.hasAttribute("data-ss-claimed")]).toEqual(["60px", false]);
+			moves.dispose();
+		});
+
+		it("draws once however its loads overlap, and both resolve", async () => {
+			const before = held();
+			const canvas = new Canvas(edit);
+
+			await Promise.all([load(canvas), load(canvas)]);
+
+			expect([root.querySelectorAll("canvas").length, held().renderers]).toEqual([1, 1]);
+			canvas.dispose();
+			expect(held()).toEqual(before);
+		});
+
+		it("keeps its application through its first load, for a host that made an exporter before it", async () => {
+			const canvas = new Canvas(edit);
+			const { application } = canvas;
+			await load(canvas);
+			expect(canvas.application).toBe(application);
+			canvas.dispose();
+		});
+
+		it("does nothing when moved or zoomed once disposed, and its edit then goes without a warning", async () => {
+			const canvas = new Canvas(edit);
+			await load(canvas);
+			await edit.load();
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+			canvas.dispose();
+
+			expect(() => {
+				canvas.centerEdit();
+				canvas.zoomToFit();
+				canvas.setZoom(2);
+				canvas.resize();
+				edit.dispose();
+			}).not.toThrow();
+			expect(warn.mock.calls).toEqual([]);
+			warn.mockRestore();
 		});
 	});
 });

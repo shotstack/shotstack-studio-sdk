@@ -74,15 +74,21 @@ function waitForDuckLevels(edit: Pick<Edit, "getDuckLevels">, signal?: AbortSign
 
 export class ExportCoordinator {
 	private readonly edit: Edit;
-	private readonly app: pixi.Application;
 	private videoProcessor = new VideoFrameProcessor();
 	private audioProcessor = new AudioProcessor();
 	private progressUI = new ExportProgressUI();
 
-	constructor(edit: Edit, canvas: Canvas) {
+	constructor(
+		edit: Edit,
+		private readonly canvas: Canvas
+	) {
 		this.edit = edit;
-		this.app = canvas.application;
 		document.addEventListener("keydown", this.handleKeyDown);
+	}
+
+	/** The one the canvas draws with, which changes as the canvas loads again */
+	private get app(): pixi.Application {
+		return this.canvas.application;
 	}
 
 	async exportBlob(options: ExportBlobOptions = {}): Promise<Blob> {

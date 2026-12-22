@@ -2681,22 +2681,8 @@ export class Edit {
 	}
 
 	private disposeClip(clip: Player): void {
-		try {
-			const viewportContainer = this.canvas?.getViewportContainer();
-			if (viewportContainer) {
-				for (const child of viewportContainer.children) {
-					if (child instanceof pixi.Container && child.label?.toString().startsWith("shotstack-track-")) {
-						if (child.children.includes(clip.getContainer())) {
-							child.removeChild(clip.getContainer());
-							break;
-						}
-					}
-				}
-			}
-		} catch (error) {
-			console.warn(`Attempting to unmount an unmounted clip: ${error}`);
-		}
-
+		const container = clip.getContainer();
+		container.parent?.removeChild(container);
 		this.unloadClipAssets(clip);
 
 		// Invalidate cache since timeline end may have changed
@@ -2904,7 +2890,7 @@ export class Edit {
 	}
 
 	/** @internal */
-	public setCanvas(canvas: Canvas): void {
+	public setCanvas(canvas: Canvas | null): void {
 		this.canvas = canvas;
 	}
 

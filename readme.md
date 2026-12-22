@@ -306,6 +306,8 @@ const zoom = canvas.getZoom();
 canvas.dispose();
 ```
 
+You can call `dispose()` while `load()` is still running. That load then resolves with nothing left on the page, and a new `Canvas` can load in its place. Calling `load()` again moves the canvas out of the container it had and into the current one.
+
 `zoomToFit(padding?)` defaults to 40 px around the edit, or 16 px when the primary pointer is touch.
 
 On a touch screen the canvas refits itself when the screen rotates or folds, and keeps the user's zoom when only the height changes. With a mouse, call `resize()` yourself.

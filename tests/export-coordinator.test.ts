@@ -359,6 +359,18 @@ describe("ExportCoordinator.exportBlob", () => {
 		exporter.dispose();
 	});
 
+	it("draws with the application its canvas has once it loads again", async () => {
+		const { edit, app, renderer } = createHarness();
+		const canvas = { application: {} };
+		const exporter = new ExportCoordinator(edit as unknown as Edit, canvas as unknown as Canvas);
+		canvas.application = app;
+
+		await exporter.exportBlob();
+
+		expect(renderer.render).toHaveBeenCalled();
+		exporter.dispose();
+	});
+
 	it("refuses a second export while one is running", async () => {
 		const { exporter } = createHarness();
 		const first = exporter.exportBlob();
