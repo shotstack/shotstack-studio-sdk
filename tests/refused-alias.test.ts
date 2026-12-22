@@ -27,6 +27,14 @@ const UNKNOWN = /^Alias reference "alias:\/\/nope" not found/;
 const DUPLICATE = /^Duplicate alias "one"/;
 const CIRCULAR = /Circular alias reference/;
 
+/** Throws the reason an action gives for refusing up front, which leaves nothing to put back */
+const run = async (edit: Edit, action: string, payload: { path?: string; [key: string]: unknown }, index = 1): Promise<unknown> => {
+	const given = { clipId: edit.getClipId(0, index)!, ...payload };
+	const reason = edit.actions.can(action, given);
+	if (typeof reason === "string") throw new Error(reason);
+	return edit.actions.run(action, given);
+};
+
 /** The last column is what steps before the refused one have told by then. A watching plugin holds back all but the duration's. */
 const changes: [string, RegExp, (edit: Edit) => Promise<unknown>, string[]?][] = [
 	["updateClip, for an unknown start", UNKNOWN, edit => edit.updateClip(0, 1, NOPE)],
@@ -43,6 +51,23 @@ const changes: [string, RegExp, (edit: Edit) => Promise<unknown>, string[]?][] =
 		"merge.bind",
 		/^Internal error: Alias "nope" not resolved/,
 		async edit => edit.actions.run("merge.bind", { clipId: edit.getClipId(0, 1)!, path: "start", find: "START", replace: "alias://nope" })
+	],
+	["updateClipTiming", UNKNOWN, edit => edit.updateClipTiming(0, 1, { start: "alias://nope" } as never)],
+	["clip.timing", /^start can.t be alias:/, edit => run(edit, "clip.timing", { start: "alias://nope" })],
+	[
+		"clip.template, for an unknown start",
+		/^Set start with clip.timing/,
+		edit => run(edit, "clip.template", { path: "start", template: "alias://nope" })
+	],
+	[
+		"clip.template, for an alias another clip has",
+		/^Set alias with clip.set/,
+		edit => run(edit, "clip.template", { path: "alias", template: "one" })
+	],
+	[
+		"clip.template, for an alias it gives up while in use",
+		/^Set alias with clip.set/,
+		edit => run(edit, "clip.template", { path: "alias", template: "end" }, 2)
 	],
 	["addClip", UNKNOWN, edit => edit.addClip(0, NOPE)],
 	["addClip, two tracks on", UNKNOWN, edit => edit.addClip(2, NOPE)],

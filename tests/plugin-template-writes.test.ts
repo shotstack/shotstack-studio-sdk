@@ -3,10 +3,11 @@
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
+import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
 import { sec } from "@core/timing/types";
 import { UIController } from "@core/ui/ui-controller";
-import { EditSchema, type Clip } from "@schemas";
+import { EditSchema, type Clip, type ResolvedClip } from "@schemas";
 import * as pixi from "pixi.js";
 
 import { mountStudio } from "./helpers/studio-canvas";
@@ -262,6 +263,14 @@ describe("our own bars", () => {
 		new Promise(resolve => {
 			setTimeout(resolve, 700);
 		});
+	/** Whether a popup itself is open. A toolbar that shows holds the fields of its closed ones too. */
+	const isOpen = (popup: string) => document.querySelector(`.visible ${popup}.visible`) !== null;
+	/** Each time the edit tells of a selected clip from here on */
+	const selects = (): unknown[] => {
+		const told: unknown[] = [];
+		edit.events.on(EditEvent.ClipSelected, event => told.push(event));
+		return told;
+	};
 	const words = () =>
 		clips().flatMap(({ asset }) => {
 			const { text, prompt } = asset as { text?: string; prompt?: string };
@@ -335,6 +344,106 @@ describe("our own bars", () => {
 		await pause();
 
 		expect([words(), said.flatMap(({ mock }) => mock.calls)]).toEqual([expected, []]);
+	});
+
+	const texts = (ids: string[]) =>
+		ids.map(id => {
+			const { text, prompt } = (edit.getClipById(id)?.asset ?? {}) as { text?: string; prompt?: string };
+			return text ?? prompt;
+		});
+	it.each(BARS)("land %s on the clip selected once an earlier one is deleted", async (_, asset, mode, field) => {
+		const ids = await open(mode, asset, asset, asset);
+		await select(2, mode);
+		await edit.deleteClip(0, 1);
+		type(field, "Yo");
+		await pause();
+
+		expect(texts(ids)).toEqual([undefined, "Yo", "Hi"]);
+	});
+
+	const deletes = () => edit.deleteClip(0, 1);
+	const track = () => edit.addTrack(0, { clips: [{ asset: TEXT, start: 0, length: 1 }] });
+	const undoes = () => edit.undo();
+	it.each<[string, () => unknown, () => unknown]>([
+		["after one deleted earlier comes back", deletes, undoes],
+		[
+			"after an earlier one goes and comes back",
+			() => {},
+			async () => {
+				await deletes();
+				await undoes();
+			}
+		],
+		["after a track goes in above its own", () => {}, track],
+		["after a track above its own goes", track, undoes]
+	])("land text on the clip selected, typed %s", async (_, before, act) => {
+		const ids = await open("asset", TEXT, TEXT, TEXT);
+		await before();
+		edit.selectClips([ids[1]]);
+		await act();
+		type("[data-text-edit-area]", "Yo");
+		await pause();
+
+		expect(texts(ids)).toEqual(["Hi", "Yo", "Hi"]);
+	});
+
+	it.each<[string, () => unknown]>([
+		[
+			"a plugin",
+			() =>
+				edit.use({
+					name: "acme-keep",
+					setup: made => made.unstable_onTransaction({ veto: ({ clips: changes }) => (changes.some(({ after }) => !after) ? "Kept" : undefined) })
+				})
+		],
+		[
+			"an alias circle",
+			async () => {
+				await edit.updateClip(0, 2, { start: "auto", alias: "last" } as unknown as Partial<ResolvedClip>);
+				await edit.updateClip(0, 0, { length: "alias://last", alias: "one" } as unknown as Partial<ResolvedClip>);
+			}
+		]
+	])("stay, with the text being typed, when %s refuses to delete their clip", async (_, refuse) => {
+		const ids = await open("asset", TEXT, TEXT);
+		await refuse();
+		visible('[data-action="text-edit-toggle"]').click();
+		const field = visible<HTMLTextAreaElement>("[data-text-edit-popup].visible [data-text-edit-area]");
+		field.focus();
+		type("[data-text-edit-area]", "Yo");
+		const told = selects();
+		await edit.deleteClip(0, 1).catch(() => {});
+		const shown = [isOpen("[data-text-edit-popup]"), document.activeElement === field, field.value, told.length];
+		await pause();
+
+		expect([shown, texts(ids)]).toEqual([
+			[true, true, "Yo", 0],
+			["Yo", "Hi"]
+		]);
+	});
+
+	it("keep the Opacity popup open as a generation gives their clip a new player", async () => {
+		const [id] = await open("asset", { type: "image", prompt: "Hi" } as Clip["asset"]);
+		context.unstable_registerGenerator({ generate: async () => ({ url: "https://example.com/a.png" }) });
+		visible('[data-action="opacity"]').click();
+		const before = edit.getPlayerByClipId(id);
+		const told = selects();
+		await edit.generateClip(id);
+
+		expect(clips()[1].asset).toMatchObject({ src: "https://example.com/a.png" });
+		expect(edit.getPlayerByClipId(id)).not.toBe(before);
+		expect([isOpen('[data-popup="opacity"]'), told]).toEqual([true, []]);
+	});
+
+	it("keep text half typed as an earlier clip is deleted, and land the whole", async () => {
+		const ids = await open("asset", TEXT, TEXT, TEXT);
+		await select(2, "asset");
+		type("[data-text-edit-area]", "Y");
+		await deletes();
+		const shown = visible<HTMLTextAreaElement>("[data-text-edit-area]").value;
+		type("[data-text-edit-area]", "Yo");
+		await pause();
+
+		expect([shown, texts(ids)]).toEqual(["Y", [undefined, "Yo", "Hi"]]);
 	});
 
 	it("say why the edit refused text, which stays in its field", async () => {

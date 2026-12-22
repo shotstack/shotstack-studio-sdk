@@ -255,7 +255,7 @@ describe("editor state", () => {
 			document.body.innerHTML = "";
 		});
 
-		it("shows the picked tool again once a double-tapped clip moves", async () => {
+		it("keeps the tool a double tap holds as its clip moves, until the clip is selected again", async () => {
 			const shown = () => document.querySelector<HTMLElement>(".ss-properties-tool[aria-current]")?.dataset["tool"];
 			edit.selectClip(0, 0);
 			await edit.actions.run("properties.tool", { tool: "clip-toolbars:timing" });
@@ -263,8 +263,10 @@ describe("editor state", () => {
 			const held = shown();
 
 			await edit.moveClipById(clipId, 0, sec(1));
+			const moved = shown();
+			edit.selectClip(0, 0);
 
-			expect([held, shown()]).toEqual(["clip-toolbars:fit", "clip-toolbars:timing"]);
+			expect([held, moved, shown()]).toEqual(["clip-toolbars:fit", "clip-toolbars:fit", "clip-toolbars:timing"]);
 		});
 	});
 

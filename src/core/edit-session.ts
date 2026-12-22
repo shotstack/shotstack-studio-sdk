@@ -623,6 +623,7 @@ export class Edit {
 			this.commandIndex = prevIndex;
 			this.updateCanvasForSize();
 			this.resolve();
+			this.selectionManager.followEdit();
 			this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 			throw error;
 		} finally {
@@ -2044,6 +2045,7 @@ export class Edit {
 		const { document } = this;
 		const overtaken = (): boolean => this.document !== document;
 		const kept = document.clone();
+		const held = this.editorState.get();
 		let result = CommandSuccess();
 		try {
 			if (!applied) result = await (events ? this.holdingEvents(events, execute) : execute());
@@ -2053,6 +2055,7 @@ export class Edit {
 			// Into the same document, as one of its own would pass for another edit.
 			Object.assign(document, kept);
 			this.resolve();
+			this.selectionManager.followEdit(held);
 			throw error;
 		}
 		// The change was to an edit that is gone, and its hooks, events and history would land in the one loaded over it
@@ -2098,6 +2101,12 @@ export class Edit {
 		if (this.document !== document) return null;
 		finish();
 		return result;
+	}
+
+	/** While events are held, plugins can still refuse the change: what views follow waits with them */
+	private onceKept(tell: () => void): void {
+		if (this.heldEvents) this.heldEvents.push(tell);
+		else tell();
 	}
 
 	private async holdingEvents<T>(events: Array<() => void>, run: () => T | Promise<T>): Promise<T> {
@@ -2184,6 +2193,7 @@ export class Edit {
 				}
 				this.mergeFieldService.refreshBindings(this.document);
 				this.playerReconciler.redrawResized();
+				this.selectionManager.followEdit();
 			}
 		);
 	}
@@ -2207,6 +2217,7 @@ export class Edit {
 	 */
 	protected emitEditChanged(source: string): void {
 		if (this.isBatchingEvents) return;
+		this.selectionManager.followEdit();
 		this.internalEvents.emit(EditEvent.EditChanged, { source, timestamp: Date.now() });
 	}
 
@@ -2451,7 +2462,7 @@ export class Edit {
 			createPlayerFromAssetType: clipConfiguration => this.createPlayerFromAssetType(clipConfiguration),
 			queueDisposeClip: player => this.queueDisposeClip(player),
 			disposeClips: () => this.disposeClips(),
-			clearClipError: (trackIdx, clipIdx) => this.clearClipErrorAndShift(trackIdx, clipIdx),
+			clearClipError: (trackIdx, clipIdx) => this.onceKept(() => this.clearClipErrorAndShift(trackIdx, clipIdx)),
 			undeleteClip: (trackIdx, clip) => {
 				let insertIdx = 0;
 				if (trackIdx >= 0 && trackIdx < this.tracks.length) {
@@ -2528,17 +2539,11 @@ export class Edit {
 				}
 			},
 			updateDuration: () => this.updateTotalDuration(),
-			emitEvent: (name, ...args) => {
-				const emit = () => (this.internalEvents.emit as EventEmitter<EditEventMap>["emit"])(name, ...args);
-				if (this.heldEvents) this.heldEvents.push(emit);
-				else emit();
-			},
+			emitEvent: (name, ...args) => this.onceKept(() => (this.internalEvents.emit as EventEmitter<EditEventMap>["emit"])(name, ...args)),
 			findClipIndices: player => this.selectionManager.findClipIndices(player),
 			getClipAt: (trackIndex, clipIndex) => this.getPlayerClip(trackIndex, clipIndex),
 			getSelectedClip: () => this.selectionManager.getSelectedClip(),
-			setSelectedClip: clip => {
-				this.selectionManager.setSelectedClip(clip);
-			},
+			setSelectedClip: clip => this.onceKept(() => this.selectionManager.setSelectedClip(clip)),
 			movePlayerToTrackContainer: (player, fromTrackIdx, toTrackIdx) => this.movePlayerToTrackContainer(player, fromTrackIdx, toTrackIdx),
 			getEditState: () => this.getResolvedEdit(),
 			propagateTimingChanges: (trackIndex, startFromClipIndex) => this.propagateTimingChanges(trackIndex, startFromClipIndex),

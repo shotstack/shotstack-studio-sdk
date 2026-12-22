@@ -343,7 +343,7 @@ describe("our own bars and panel", () => {
 		expect(clicked).toEqual([{ trackIndex: 0, clipIndex: 0 }, null]);
 	});
 
-	it("delete the selected clip from the panel after its track's deletion is undone", async () => {
+	it("delete nothing from the panel once the selected clip's track is deleted, as undo brings it back unselected", async () => {
 		await mount();
 		ui = UIController.create(edit, canvas);
 		edit.areas.setLayout({ desktop: { properties: "right" } });
@@ -358,7 +358,7 @@ describe("our own bars and panel", () => {
 		button.click();
 		await tick();
 
-		expect([without, restored, edit.getClipById(clipId)]).toEqual(["true", ["false", true], null]);
+		expect([without, restored, edit.getClipById(clipId) !== null]).toEqual(["true", ["true", true], true]);
 	});
 
 	it("delete the clip selected last from the panel", async () => {

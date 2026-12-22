@@ -158,3 +158,6 @@ export type CommandContext = {
 		getClipGenerationState(clipId: string): ClipGenerationState | undefined;
 	};
 };
+
+/** The context for a step of a command that selects a clip itself: between two clips the selection would end its held tool. */
+export const withoutSelects = (context: CommandContext): CommandContext => ({ ...context, setSelectedClip: () => {} });

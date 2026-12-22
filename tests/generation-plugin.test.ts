@@ -11,6 +11,8 @@ import type { LayoutTier } from "@core/ui/layout-tier";
 import { PROMPT_TOOL } from "@core/ui/tool-views";
 import { UIController } from "@core/ui/ui-controller";
 import type { Clip } from "@schemas";
+import { Timeline } from "@timeline/timeline";
+import { TIMELINE_PADDING } from "@timeline/timeline.types";
 import * as pixi from "pixi.js";
 
 import standInCanvas from "./helpers/stand-in-canvas";
@@ -166,6 +168,46 @@ describe("the generation plugin", () => {
 		edit.use(generation(edit));
 
 		expect([edit.editorState.get().picked, edit.editorState.get().heldTool]).toEqual([picked, null]);
+	});
+
+	describe("with a second clip still to generate, switched to the clip mode", () => {
+		const mode = () => [edit.editorState.get().picked.mode, edit.editorState.get().heldTool, edit.getSelectedClipInfo()?.clipIndex];
+		beforeEach(async () => {
+			await mount();
+			await edit.addClip(0, { asset: { type: "image", prompt: "A lighthouse" }, start: 2, length: 2 });
+			edit.selectClip(0, 1);
+			edit.actions.run("properties.tool", { tool: null, selection: true });
+			edit.actions.run("toolbar.mode", { mode: "clip" });
+		});
+
+		it.each([
+			["", () => {}],
+			[", the plugin put in after it was selected", () => restore("generation")]
+		])("stays there as the clip before it is deleted, and as that is undone%s", async (_, act) => {
+			act();
+			await edit.deleteClip(0, 0);
+			const moved = mode();
+			await edit.undo();
+
+			expect([moved, mode()]).toEqual([
+				["clip", null, 0],
+				["clip", null, 1]
+			]);
+		});
+
+		it.each([
+			["", () => edit.deleteClip(0, 0), 0],
+			[", the plugin put in since", () => restore("generation"), 1]
+		])("opens on its prompt when it's selected again where it is%s", async (_, act, index) => {
+			await act();
+			const before = mode();
+			edit.selectClip(0, index);
+
+			expect([before, mode()]).toEqual([
+				["clip", null, index],
+				["generate", PROMPT_TOOL, index]
+			]);
+		});
 	});
 
 	it("taken out, leaves such a clip on its own bar, with no generate segment or mode", async () => {
@@ -588,9 +630,9 @@ describe("the generation plugin", () => {
 		};
 
 		it.each([
-			["desktop", "in the clip mode", () => edit.actions.run("toolbar.mode", { mode: "clip" }), ["prompt: own", "tool: own"]],
+			["desktop", "in the clip mode", () => edit.actions.run("toolbar.mode", { mode: "clip" }), ["tool: own"]],
 			["touch-wide", "on Prompt", () => {}, ["prompt: own"]],
-			["touch-wide", "on a plugin's tool", () => edit.actions.run("properties.tool", { tool: "acme-tool:own" }), ["prompt: own"]]
+			["touch-wide", "on a plugin's tool", () => edit.actions.run("properties.tool", { tool: "acme-tool:own" }), ["tool: own"]]
 		] as const)("on %s %s, draws no other clip, nor as that is undone", async (tier, _, pick, drawn) => {
 			await start(tier);
 			pick();
@@ -598,8 +640,7 @@ describe("the generation plugin", () => {
 			pick();
 			const undone = await givenBy(() => edit.undo());
 
-			// A tool the panel shows can be given the clip's own place before Prompt takes over
-			expect([moved, undone].map(all => all.filter(view => tier === "desktop" || view !== "tool: own"))).toEqual([drawn, drawn]);
+			expect([moved, undone]).toEqual([drawn, drawn]);
 		});
 
 		it.each(["desktop", "touch-wide"] as const)("on %s, draws no other clip as its offer ends or returns with the move", async tier => {
@@ -611,6 +652,105 @@ describe("the generation plugin", () => {
 			const returned = await givenBy(() => edit.moveClipById(own, 0, sec(0)));
 
 			expect([ended, returned]).toEqual([["tool: own"], ["tool: own"]]);
+		});
+	});
+
+	describe("on a docked panel", () => {
+		const TIMING = "clip-toolbars:timing";
+		const tool = () => document.querySelector<HTMLElement>(".ss-properties-tool[aria-current]")?.dataset["tool"];
+		let own: string;
+		let timeline: Timeline | undefined;
+
+		/** The clip still to generate selected, after Timing was picked on its neighbour */
+		const start = async (matte?: Clip): Promise<void> => {
+			await mount();
+			const neighbour = { ...NEIGHBOUR, start: 4 };
+			await edit.addTrack(1, { clips: [neighbour] });
+			await edit.addClip(0, neighbour);
+			if (matte) await edit.addClip(0, matte);
+			own = edit.getClipId(0, 0)!;
+			edit.editorState.set({ tier: "touch-wide" });
+			edit.selectClips([edit.getClipId(0, edit.getEdit().timeline.tracks[0]!.clips.length - 1)!]);
+			edit.actions.run("properties.tool", { tool: TIMING });
+			edit.selectClips([own]);
+		};
+		/** Drags the clip along the timeline by its block */
+		const drag = async (seconds: number): Promise<void> => {
+			timeline = new Timeline(edit, document.body.appendChild(document.createElement("div")), { actionBar: "never" });
+			await timeline.load();
+			timeline.setZoom(100);
+			// jsdom lays nothing out, and a drag aims at no row past the tracks' height
+			Object.defineProperty(timeline.element.querySelector(".ss-timeline-tracks"), "clientHeight", { value: 200 });
+			const at = (target: EventTarget, name: string, clientX: number) => {
+				const event = new MouseEvent(name, { bubbles: true, cancelable: true, clientX, clientY: 30, buttons: 1 });
+				Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: "mouse" }, isPrimary: { value: true } });
+				target.dispatchEvent(event);
+			};
+			at(timeline.element.querySelector(`[data-clip-id="${own}"]`)!, "pointerdown", 20);
+			at(document, "pointermove", 40);
+			const end = 20 + TIMELINE_PADDING + seconds * 100;
+			at(document, "pointermove", end);
+			at(document, "pointerup", end);
+			await new Promise(resolve => {
+				setTimeout(resolve);
+			});
+		};
+		afterEach(() => {
+			timeline?.dispose();
+			timeline = undefined;
+		});
+
+		it.each<[string, () => Promise<unknown>, [number, number, number]]>([
+			["past its neighbour", () => edit.moveClipById(own, 0, sec(6)), [0, 1, 6]],
+			["short of its neighbour", () => edit.moveClipById(own, 0, sec(1)), [0, 0, 1]],
+			["to another track", () => edit.moveClipById(own, 1, sec(6)), [1, 1, 6]],
+			["to another track, at its index", () => edit.moveClipById(own, 1, sec(1)), [1, 0, 1]],
+			["along the timeline, past its neighbour", () => drag(6), [0, 1, 6]],
+			["along the timeline, short of its neighbour", () => drag(1), [0, 0, 1]]
+		])("stays on Prompt, or on the tool picked for the clip, as the clip is moved %s", async (_, move, [trackIndex, clipIndex, at]) => {
+			await start();
+			const before = tool();
+			await move();
+			const moved = [tool(), edit.getClipPositionById(own), edit.getClipById(own)!.start];
+			await edit.undo();
+			const undone = tool();
+			edit.actions.run("properties.tool", { tool: TIMING });
+			await edit.redo();
+			const picked = tool();
+			await edit.undo();
+
+			expect([before, moved, undone]).toEqual([PROMPT_TOOL, [PROMPT_TOOL, { trackIndex, clipIndex }, at], PROMPT_TOOL]);
+			expect([picked, tool()]).toEqual([TIMING, TIMING]);
+		});
+
+		it.each<[string, () => Promise<unknown>]>([
+			["moved", async () => edit.actions.run("clip.place", { clipId: own, start: 5 })],
+			["trimmed", async () => edit.actions.run("clip.trim", { clipId: own, edge: "start" })]
+		])("stays on Prompt, or on the tool picked for the clip, as the clip is %s with its matte", async (_, act) => {
+			await start({ asset: { type: "luma", src: "https://example.com/matte.png" }, start: 0, length: 2 });
+			edit.seek(1);
+			const { length } = edit.getEdit().timeline.tracks[0]!.clips;
+			await act();
+			const acted = [tool(), edit.editorState.get().selection, edit.canUndo];
+			await edit.undo();
+			const undone = tool();
+			edit.actions.run("properties.tool", { tool: TIMING });
+			await edit.redo();
+			const picked = tool();
+			await edit.undo();
+
+			expect([length, acted, undone]).toEqual([3, [PROMPT_TOOL, [own], true], PROMPT_TOOL]);
+			expect([picked, tool()]).toEqual([TIMING, TIMING]);
+		});
+
+		it("goes back to Prompt when a click selects the clip again", async () => {
+			await start();
+			edit.actions.run("properties.tool", { tool: TIMING });
+			await edit.moveClipById(own, 0, sec(5));
+			const moved = tool();
+			edit.selectClips([own]);
+
+			expect([moved, tool()]).toEqual([TIMING, PROMPT_TOOL]);
 		});
 	});
 

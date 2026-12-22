@@ -111,8 +111,7 @@ it("a load that fails with the clips already gone brings them back", async () =>
 
 	await expect(edit.loadEdit(changed(clips => clips.pop()))).rejects.toThrow("fails");
 
-	// The selection is left on the player that went, as any load that replaces the players leaves it
-	expect({ ...state(), selected: before.selected }).toStrictEqual(before);
+	expect(state()).toStrictEqual(before);
 	expect(
 		edit
 			.getTracks()

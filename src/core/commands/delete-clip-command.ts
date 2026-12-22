@@ -58,16 +58,6 @@ export class DeleteClipCommand implements EditCommand {
 			pruneDuckReferences(document, new Set([clipAlias]), this.convertedReferences, skipIndices);
 		}
 
-		// Clear any error associated with this clip before deletion
-		context.clearClipError(this.trackIdx, this.clipIdx);
-
-		// Clear selection if deleted clip was selected
-		const selectedClip = context.getSelectedClip();
-		if (selectedClip && this.deletedClipId && selectedClip.clipId === this.deletedClipId) {
-			context.setSelectedClip(null);
-			context.emitEvent(EditEvent.SelectionCleared);
-		}
-
 		// Document mutation
 		context.documentRemoveClip(this.trackIdx, this.clipIdx);
 
@@ -85,6 +75,13 @@ export class DeleteClipCommand implements EditCommand {
 
 		// Resolve triggers reconciler → disposes orphaned Player
 		context.resolve();
+
+		// Clear any error associated with the clip, and the selection if it was selected. Resolving can refuse the delete.
+		context.clearClipError(this.trackIdx, this.clipIdx);
+		if (this.deletedClipId && context.getSelectedClip()?.clipId === this.deletedClipId) {
+			context.setSelectedClip(null);
+			context.emitEvent(EditEvent.SelectionCleared);
+		}
 
 		context.updateDuration();
 

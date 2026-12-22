@@ -13,6 +13,8 @@ import { stripInternalProperties } from "@core/shared/clip-utils";
 import type { Seconds } from "@core/timing/types";
 
 import type { Edit } from "./edit-session";
+import type { EditorState } from "./editor-state";
+import { same } from "./transactions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -33,8 +35,14 @@ export class SelectionManager {
 	/** The clip selected last leads: the toolbars and handles show it. */
 	private selected: Player[] = [];
 	private copiedClip: CopiedClip | null = null;
+	/** Where the leading clip was as last told. A command that moves it tells of it itself. */
+	private place: { trackIndex: number; clipIndex: number } | null = null;
 
-	constructor(private readonly edit: Edit) {}
+	constructor(private readonly edit: Edit) {
+		edit.getInternalEvents().on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => {
+			this.place = { trackIndex, clipIndex };
+		});
+	}
 
 	// ─── Selection ────────────────────────────────────────────────────────────
 
@@ -54,6 +62,10 @@ export class SelectionManager {
 			return;
 		}
 		this.select(players);
+		this.tell(indices);
+	}
+
+	private tell(indices: { trackIndex: number; clipIndex: number }): void {
 		const clip = this.edit.getDocumentClip(indices.trackIndex, indices.clipIndex);
 		if (clip) {
 			this.edit.getInternalEvents().emit(EditEvent.ClipSelected, {
@@ -61,6 +73,26 @@ export class SelectionManager {
 				...indices
 			});
 		}
+	}
+
+	/**
+	 * Keeps the selection on its clips through a change to the edit, which can move the one that leads, give it a new player or take it
+	 * out. A refused change can have selected others, so it gives what was selected before it. A new player in the same place isn't
+	 * told of: views find the clip by its id, and the toolbars close their popups when told.
+	 */
+	followEdit({ selection: clipIds, heldTool }: Pick<EditorState, "selection" | "heldTool"> = this.edit.editorState.get()): void {
+		const told = this.getSelectedClip();
+		if (!told && clipIds.length === 0) return;
+		this.selected = clipIds.flatMap(clipId => this.edit.getPlayerByClipId(clipId) ?? []);
+		const lead = this.getSelectedClip();
+		const indices = lead && lead.clipId === clipIds[clipIds.length - 1] && this.findClipIndices(lead);
+		if (!indices) {
+			this.clearSelection();
+			return;
+		}
+		const { editorState } = this.edit;
+		editorState.set({ selection: this.selected.flatMap(({ clipId }) => clipId ?? []), heldTool: editorState.get().heldTool ?? heldTool });
+		if (!same(indices, this.place)) this.tell(indices);
 	}
 
 	/**
@@ -113,16 +145,23 @@ export class SelectionManager {
 	}
 
 	/**
-	 * Set the selected player directly (for internal use by commands).
+	 * Selects the clip a command moved, or none. A clip that leads already keeps its held tool, and the one selected clip, moved within
+	 * its place, isn't told of.
 	 */
 	setSelectedClip(clip: Player | null): void {
-		this.select(clip ? [clip] : []);
+		const { selection, heldTool } = this.edit.editorState.get();
+		// A later step of the command can have given the clip a new player
+		const player = clip?.clipId ? this.edit.getPlayerByClipId(clip.clipId) : null;
+		const leads = player !== null && player.clipId === selection[selection.length - 1];
+		this.select(player ? [player] : [], leads ? heldTool : null);
+		const indices = player && this.findClipIndices(player);
+		if (indices && !(leads && selection.length === 1 && same(indices, this.place))) this.tell(indices);
 	}
 
-	private select(players: Player[]): void {
+	/** A held tool ends with each select or clear, of the same clip too, and in this write so a hold made on hearing of it stands */
+	private select(players: Player[], heldTool: string | null = null): void {
 		this.selected = players;
-		// A held tool ends with each select or clear, of the same clip too, and in this write so a hold made on hearing of it stands
-		this.edit.editorState.set({ selection: players.flatMap(player => player.clipId ?? []), heldTool: null });
+		this.edit.editorState.set({ selection: players.flatMap(player => player.clipId ?? []), heldTool });
 	}
 
 	// ─── Clipboard ────────────────────────────────────────────────────────────

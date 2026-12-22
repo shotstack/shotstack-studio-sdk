@@ -114,16 +114,7 @@ export class MoveClipCommand implements EditCommand {
 			}
 		});
 
-		// Re-select the moved clip at its new position
-		const updatedPlayer = this.clipId ? context.getPlayerByClipId(this.clipId) : player;
-		if (updatedPlayer) {
-			context.setSelectedClip(updatedPlayer);
-			context.emitEvent(EditEvent.ClipSelected, {
-				clip: stripInternalProperties(currentDocClip),
-				trackIndex: this.effectiveToTrackIndex,
-				clipIndex: this.newClipIndex
-			});
-		}
+		context.setSelectedClip(player);
 
 		return CommandSuccess();
 	}
@@ -185,16 +176,7 @@ export class MoveClipCommand implements EditCommand {
 			});
 		}
 
-		// Re-select the clip at its restored position
-		const updatedPlayer = context.getPlayerByClipId(this.clipId);
-		if (updatedPlayer && restoredDocClip) {
-			context.setSelectedClip(updatedPlayer);
-			context.emitEvent(EditEvent.ClipSelected, {
-				clip: stripInternalProperties(restoredDocClip),
-				trackIndex: restoredTrackIndex,
-				clipIndex: restoredClipIndex
-			});
-		}
+		context.setSelectedClip(context.getPlayerByClipId(this.clipId));
 
 		// Reset effective track index for potential re-execute
 		this.effectiveToTrackIndex = this.toTrackIndex;

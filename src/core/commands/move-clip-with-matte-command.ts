@@ -1,9 +1,7 @@
-import { EditEvent } from "@core/events/edit-events";
-import { stripInternalProperties } from "@core/shared/clip-utils";
 import { type Seconds, sec } from "@core/timing/types";
 
 import { MoveClipCommand } from "./move-clip-command";
-import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
+import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop, withoutSelects } from "./types";
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 // Never below zero, so rounding dust around it can't leave a negative start or a negative zero
@@ -51,7 +49,7 @@ export class MoveClipWithMatteCommand implements EditCommand {
 					return matteMoved;
 				}
 			}
-			if (this.matteIds.length > 0) this.selectClip(context);
+			this.selectClip(context);
 		} catch (executeError) {
 			try {
 				await this.undo(context);
@@ -69,7 +67,7 @@ export class MoveClipWithMatteCommand implements EditCommand {
 	async undo(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("MoveClipWithMatteCommand.undo: context is required");
 
-		for (const step of [...this.steps].reverse()) await step.undo?.(context);
+		for (const step of [...this.steps].reverse()) await step.undo?.(withoutSelects(context));
 		this.steps = [];
 		this.selectClip(context);
 		return CommandSuccess();
@@ -80,23 +78,14 @@ export class MoveClipWithMatteCommand implements EditCommand {
 		if (!found) return CommandNoop("Clips not found");
 
 		const step = new MoveClipCommand(found.trackIndex, found.clipIndex, trackIndex, start);
-		const result = await step.execute(context);
+		const result = await step.execute(withoutSelects(context));
 		if (result.status === "success") this.steps.push(step);
 		return result;
 	}
 
-	/** Each step selects the clip it moved, and the one that ran last isn't always the one the user selected */
 	private selectClip(context: CommandContext): void {
-		const found = context.getDocument()?.getClipById(this.selectedId);
 		const player = context.getPlayerByClipId(this.selectedId);
-		if (!found || !player) return;
-
-		context.setSelectedClip(player);
-		context.emitEvent(EditEvent.ClipSelected, {
-			clip: stripInternalProperties(found.clip),
-			trackIndex: found.trackIndex,
-			clipIndex: found.clipIndex
-		});
+		if (player) context.setSelectedClip(player);
 	}
 
 	dispose(): void {

@@ -14,6 +14,8 @@ export function generation(edit: Edit): StudioPlugin {
 			const { unstable_areas: areas, unstable_actions: actions, unstable_state: state, signal } = context;
 			let { selection } = state.get();
 			let clipId = selection.at(-1) ?? null;
+			/** Where the selected clip was as last told of */
+			let place = clipId && edit.getClipPositionById(clipId);
 			// What undoes the changes that take Prompt and the generate mode out, while the clip can't be generated
 			const hides: Array<() => void> = [];
 
@@ -45,7 +47,11 @@ export function generation(edit: Edit): StudioPlugin {
 			});
 			context.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => {
 				clipId = context.unstable_getClipId(trackIndex, clipIndex);
+				const before = place;
+				place = { trackIndex, clipIndex };
 				offer();
+				// The edit moved it, which is no select. Another clip has opened by here, as the selection changed.
+				if (before && !same(place, before)) return;
 				// The same clip selected again changes no selection, but ends the held tool as every select does. One held by this point was picked for this select.
 				if (state.get().heldTool === null) open();
 			});
