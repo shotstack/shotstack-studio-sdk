@@ -50,7 +50,6 @@ export type CommandContext = {
 	getTracks(): Player[][];
 	getTrack(trackIndex: number): Player[] | null;
 	getContainer(): Container;
-	addPlayer(trackIdx: number, player: Player): Promise<void>;
 	addPlayerToContainer(trackIdx: number, player: Player): void;
 	createPlayerFromAssetType(clipConfiguration: ClipType): Player;
 	queueDisposeClip(player: Player): void;

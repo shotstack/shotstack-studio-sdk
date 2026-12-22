@@ -63,7 +63,6 @@ import {
 	type Edit as EditConfig,
 	type ResolvedClip,
 	type ResolvedEdit,
-	type Soundtrack,
 	type Track
 } from "@schemas";
 import type { RulerFormat } from "@timeline/components/ruler/ruler-component";
@@ -179,6 +178,8 @@ export class Edit {
 
 	// ─── Primary State ────────────────────────────────────────────────────────
 	private tracks: Player[][];
+	/** Plays under every track, to the edit's end. No track holds it, so an index never finds it. */
+	private soundtrack: Player | null = null;
 	public totalDuration: number;
 	public isPlaying: boolean;
 	private playWallAnchorMs = 0;
@@ -189,7 +190,7 @@ export class Edit {
 
 	// ─── Derived State ────────────────────────────────────────────────────────
 	private get clips(): Player[] {
-		return this.tracks.flat();
+		return this.soundtrack ? [...this.tracks.flat(), this.soundtrack] : this.tracks.flat();
 	}
 
 	// ─── Services ─────────────────────────────────────────────────────────────
@@ -270,6 +271,10 @@ export class Edit {
 	private lumaContentRelations = new Map<string, string>();
 	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number }>();
 	private isBatchingEvents: boolean = false;
+	/** Aborted by dispose(), for the loads under way. The next load has one of its own. */
+	private life = new AbortController();
+	/** What the last load to bring players of its own began with */
+	private latestLoad: EditDocument | null = null;
 	private lastResolved: ResolvedEdit | null = null;
 
 	/**
@@ -377,15 +382,18 @@ export class Edit {
 	 * Load the edit session.
 	 */
 	public async load(): Promise<void> {
+		const { signal } = this.life;
 		this.blurClip();
-		await this.initializeFromDocument();
+		await this.initializeFromDocument("load", signal);
 	}
 
 	/**
-	 * Initialize runtime from the document.
+	 * Initialize runtime from the document. `signal` is of the life the load began in: what it has told of by here can end one.
 	 */
-	private async initializeFromDocument(source: string = "load"): Promise<void> {
-		const rawEdit = this.document.toJSON();
+	private async initializeFromDocument(source: string, signal: AbortSignal): Promise<void> {
+		const { document } = this;
+		this.latestLoad = document;
+		const rawEdit = document.toJSON();
 
 		// 1. Invalidate resolved cache
 		this.lastResolved = null;
@@ -415,6 +423,8 @@ export class Edit {
 				return fontFace;
 			})
 		);
+
+		if (signal.aborted) return;
 
 		// 5. Resolve the document
 		const resolvedEdit = this.getResolvedEdit();
@@ -447,10 +457,8 @@ export class Edit {
 		// Players built their dips at step 7, before timing resolved, and a Custom or unmeasurable dip never gets a level to rebuild on.
 		this.internalEvents.emit(InternalEvent.DuckLevelsChanged, {});
 
-		// 11. Load soundtrack if present
-		if (parsedEdit.timeline.soundtrack) {
-			await this.loadSoundtrack(parsedEdit.timeline.soundtrack);
-		}
+		// 11. Load soundtrack if present. A load that has taken over brings its own, unless it only changes clips.
+		if (this.latestLoad === document && !signal.aborted) await this.loadSoundtrack();
 
 		this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 		this.emitEditChanged(source);
@@ -509,6 +517,8 @@ export class Edit {
 
 	/** Call it last: disposing the UI can still save text the user has just typed. */
 	public dispose(): void {
+		this.life.abort();
+		this.life = new AbortController();
 		// Before a plugin's generator goes, which would fail the generations under way
 		this.assetGenerator.abortAll();
 		this.plugins.dispose();
@@ -575,15 +585,21 @@ export class Edit {
 			mergeFields: new MergeFieldService({ get: () => incoming.getMergeFields(), set: () => {} })
 		});
 
+		const { signal } = this.life;
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
 		this.blurClip();
+		// Either can lead a listener to dispose the edit, and load another
+		if (signal.aborted) return;
 
 		const prevDocument = this.document;
 		const prevSize = this.size;
 		const prevBackgroundColor = this.backgroundColor;
 		const prevHistory = this.commandHistory;
 		const prevIndex = this.commandIndex;
+		const prevLoad = this.latestLoad;
+		const prevSoundtrack = this.soundtrack;
+		const prevMattes = new Map(this.lumaContentRelations);
 
 		try {
 			this.lastResolved = null;
@@ -613,16 +629,22 @@ export class Edit {
 			this.clearClips();
 			this.assetGenerator.abortAll();
 
-			await this.initializeFromDocument("loadEdit");
+			await this.initializeFromDocument("loadEdit", signal);
 		} catch (error) {
+			if (signal.aborted) throw error;
 			// Restored so the session remains usable for a retry
 			this.document = prevDocument;
 			this.size = prevSize;
 			this.backgroundColor = prevBackgroundColor;
 			if (this.commandHistory !== prevHistory) this.commandHistory = prevHistory.slice(0, prevIndex + 1);
 			this.commandIndex = prevIndex;
+			this.latestLoad = prevLoad;
+			this.lumaContentRelations = prevMattes;
 			this.updateCanvasForSize();
 			this.resolve();
+			// It goes with the clips, and a load under way that found this one begun has left its own to it. The refusal doesn't wait for it to download.
+			if (this.soundtrack !== prevSoundtrack || !this.soundtrack)
+				this.loadSoundtrack().catch(err => console.warn("The soundtrack couldn't be loaded again:", err));
 			this.selectionManager.followEdit();
 			this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 			throw error;
@@ -631,8 +653,15 @@ export class Edit {
 		}
 	}
 
-	private async loadSoundtrack(soundtrack: Soundtrack): Promise<void> {
-		const clip: ResolvedClip = {
+	/** Puts the document's soundtrack in place of the one that plays */
+	private async loadSoundtrack(): Promise<void> {
+		if (this.soundtrack) this.disposeClip(this.soundtrack);
+		this.soundtrack = null;
+
+		const soundtrack = this.document.getSoundtrack();
+		if (!soundtrack) return;
+
+		this.soundtrack = this.createPlayerFromAssetType({
 			id: generateUuid(),
 			asset: {
 				type: "audio",
@@ -643,12 +672,10 @@ export class Edit {
 			fit: "crop",
 			start: sec(0),
 			length: sec(this.totalDuration)
-		};
-
-		const player = this.createPlayerFromAssetType(clip);
-		player.layer = this.tracks.length + 1;
-		await this.addPlayer(this.tracks.length, player);
+		});
+		await this.soundtrack.load();
 	}
+
 	/**
 	 * Serialise the current edit to plain JSON.
 	 */
@@ -1635,7 +1662,7 @@ export class Edit {
 
 	public getTrack(trackIdx: number): Track | null {
 		// Return from Player array for position-based ordering (matches Player behavior)
-		const trackClips = this.clips.filter((clip: Player) => clip.layer === trackIdx + 1);
+		const trackClips = this.tracks.flat().filter((clip: Player) => clip.layer === trackIdx + 1);
 		if (trackClips.length === 0) return null;
 
 		return {
@@ -2086,19 +2113,20 @@ export class Edit {
 	}
 
 	/**
-	 * What part of a change gives once `finish` has run, or null when another edit was loaded as it waited, whatever it then ran into.
+	 * What part of a change gives once `finish` has run, or null when another edit was loaded, or this one disposed, as it waited, whatever it then ran into.
 	 * `finish` runs here, as a load can land before the caller hears that the edit was still the same.
 	 */
 	private async inThisEdit<T>(run: () => T | Promise<T>, finish: () => void): Promise<T | null> {
-		const { document } = this;
+		const { document, life } = this;
+		const gone = (): boolean => this.document !== document || life.signal.aborted;
 		let result: T;
 		try {
 			result = await run();
 		} catch (error) {
-			if (this.document === document) throw error;
-			return null;
+			if (gone()) return null;
+			throw error;
 		}
-		if (this.document !== document) return null;
+		if (gone()) return null;
 		finish();
 		return result;
 	}
@@ -2455,7 +2483,6 @@ export class Edit {
 				return null;
 			},
 			getContainer: () => this.getViewportContainer(),
-			addPlayer: (trackIdx, player) => this.addPlayer(trackIdx, player),
 			addPlayerToContainer: (trackIdx, player) => {
 				this.addPlayerToContainer(trackIdx, player);
 			},
@@ -2779,6 +2806,7 @@ export class Edit {
 		}
 
 		this.tracks = [];
+		this.soundtrack = null;
 		this.playerByClipId.clear();
 		this.clipsToDispose.clear();
 		this.clipErrors.clear();
@@ -2804,6 +2832,8 @@ export class Edit {
 
 		// Emit event if duration changed
 		if (previousDuration !== this.totalDuration) {
+			this.soundtrack?.setResolvedTiming({ start: sec(0), length: sec(this.totalDuration) });
+			this.soundtrack?.reconfigureAfterRestore();
 			this.internalEvents.emit(EditEvent.DurationChanged, { duration: this.totalDuration });
 		}
 	}
@@ -2854,22 +2884,6 @@ export class Edit {
 	 */
 	public createPlayerFromAssetType(clipConfiguration: ResolvedClip): Player {
 		return PlayerFactory.create(this, clipConfiguration);
-	}
-
-	private async addPlayer(trackIdx: number, clipToAdd: Player): Promise<void> {
-		while (this.tracks.length <= trackIdx) {
-			this.tracks.push([]);
-		}
-
-		this.tracks[trackIdx].push(clipToAdd);
-
-		// Document sync is handled by AddClipCommand - don't duplicate here
-
-		this.internalEvents.emit(InternalEvent.PlayerAddedToTrack, { player: clipToAdd, trackIndex: trackIdx });
-
-		await clipToAdd.load();
-
-		this.updateTotalDuration();
 	}
 
 	/** @internal */
@@ -3571,5 +3585,10 @@ export class Edit {
 	/** @internal Get the tracks array for subclass and reconciler access */
 	public getTracks(): Player[][] {
 		return this.tracks;
+	}
+
+	/** @internal Every clip's player, and the soundtrack's */
+	public getPlayers(): Player[] {
+		return this.clips;
 	}
 }

@@ -1002,7 +1002,7 @@ describe("Edit loadEdit()", () => {
 	});
 
 	describe("soundtrack", () => {
-		it("loads soundtrack as AudioPlayer on last track", async () => {
+		it("loads soundtrack as AudioPlayer", async () => {
 			// Use 2 tracks to force structural change and full reload
 			const editConfig: EditConfig = {
 				timeline: {

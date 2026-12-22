@@ -173,7 +173,9 @@ export class ExportCoordinator {
 			report(0.15, "Mixing audio...");
 			// Players rebuild their ducked volume as measured levels land, and the mix reads those volumes.
 			if (!cfg.muted) await waitForDuckLevels(this.edit, signal);
-			const mixedAudio = cfg.muted ? null : await untilAborted(this.audioProcessor.renderMix(this.edit.getTracks(), this.edit.totalDuration), signal);
+			const mixedAudio = cfg.muted
+				? null
+				: await untilAborted(this.audioProcessor.renderMix([this.edit.getPlayers()], this.edit.totalDuration), signal);
 			throwIfStopped();
 			let audioSource: AudioBufferSource | null = null;
 			if (mixedAudio) {
@@ -219,7 +221,7 @@ export class ExportCoordinator {
 		await waitForLoads(this.edit, signal);
 
 		const issues = findEditIssues(this.edit, cfg.bitrate);
-		const audio = !cfg.muted && this.audioProcessor.hasAudio(this.edit.getTracks());
+		const audio = !cfg.muted && this.audioProcessor.hasAudio([this.edit.getPlayers()]);
 		const browserIssue = await untilAborted(findBrowserIssue(cfg.size, cfg.bitrate, audio), signal);
 		if (browserIssue) issues.push(browserIssue);
 		issues.push(...(await untilAborted(this.videoProcessor.initialize(this.edit.getTracks().flat(), signal), signal)));

@@ -390,6 +390,20 @@ describe("an edit loaded while a command waits on media", () => {
 		}
 	);
 
+	it.each(["undo", "redo"] as const)("says nothing of the %s an edit is disposed under", async call => {
+		const edit = new Edit(edits(FOUR));
+		await edit.load();
+		await nudge(edit);
+		if (call === "redo") await edit.undo();
+		const heard: string[] = [];
+		[EditEvent.EditUndo, EditEvent.EditRedo, EditEvent.EditChanged].forEach(name => edit.events.on(name, () => heard.push(name)));
+
+		const called = edit[call]();
+		edit.dispose();
+
+		expect([(await called).status, heard, edit.canUndo, edit.canRedo]).toEqual(["noop", [], false, false]);
+	});
+
 	const loads: [string, unknown[]][] = [
 		["the same clips", FOUR],
 		["other clips", [...FOUR, clip(4)]]

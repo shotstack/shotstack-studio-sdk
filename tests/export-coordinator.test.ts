@@ -92,6 +92,8 @@ function createHarness() {
 		getDuckLevels: () => edit.duckLevels,
 		getLoadingClipIds: jest.fn(() => [] as string[]),
 		getTracks: () => edit.tracks,
+		soundtrack: [] as Array<{ clipId: null }>,
+		getPlayers: () => [...edit.tracks.flat(), ...edit.soundtrack],
 		getClipError: jest.fn<{ error: string; assetType: string } | null, [number, number]>(() => null),
 		executeEditCommand: jest.fn(),
 		getViewportContainer: () => viewport,
@@ -394,6 +396,17 @@ describe("ExportCoordinator.exportBlob", () => {
 });
 
 describe("output settings", () => {
+	it("checks for and mixes the soundtrack, which is on no track", async () => {
+		const { exporter, edit } = createHarness();
+		edit.soundtrack = [{ clipId: null }];
+
+		await exporter.exportBlob();
+
+		expect(mockHasAudio).toHaveBeenCalledWith([edit.soundtrack]);
+		expect(mockRenderMix).toHaveBeenCalledWith([edit.soundtrack], 1);
+		exporter.dispose();
+	});
+
 	it("mixes no audio and adds no audio track for a muted output", async () => {
 		const { exporter, edit } = createHarness();
 		edit.getEdit.mockReturnValue({ output: { fps: 2, mute: true } });
