@@ -1072,6 +1072,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	private applySnap(time: Seconds): Seconds | null {
+		if (!this.edit.editorState.get().snapping) return null;
 		const pps = this.stateManager.getViewport().pixelsPerSecond;
 
 		return findNearestSnapPoint({

@@ -729,6 +729,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `timeline.tracks` | | |
 | `timeline.pickMask` | `{ clipId }`, null to end a pick | |
 | `clip.menu` | `{ clipId, x, y }`, where to open it in client pixels | |
+| `timeline.snap` | `{ on }` | |
 
 `clip.paste` exists while `Controls` is loaded. `timeline.zoom` zooms the timeline loaded last, and refuses while none is, or while a plugin fills its `timeline` area. `"fit"` shows the whole edit from its start. `timeline.tracks` lends the tracks of a folded timeline more height, or takes it back, and refuses while `folded` in the [editor state](#editor-state) is false. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The delete buttons in the toolbars, the clip menu and the properties panel send `clip.delete` too, and show its reason when it refuses. The canvas handles and the X and Y fields ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
@@ -771,6 +772,7 @@ const follow: StudioPlugin = {
 - `orientation` is the screen's, `"portrait"` or `"landscape"`, from the canvas, and `"landscape"` without one. While a field has focus it changes only with the width, so a keyboard that shrinks the viewport doesn't turn it. A host that draws its own panels can place them by it and `tier`.
 - `actionBar` is where the timeline shows its touch action bar: `"toolbar"`, in the transport's row, `"bottom"`, in a row under the tracks, or `"hidden"`. `folded` is true while the timeline is too short for its header row and hides it, and `tracksOpen` while it lends its tracks height through `timeline.tracks`. They are `"hidden"` and `false` while no timeline is loaded, while a plugin fills the `timeline` area, and while there is no action bar.
 - `maskPick` is the id of the clip whose mask target the user is choosing, from `timeline.pickMask` until the pick ends, and null otherwise. Our action bar shows a prompt and Cancel meanwhile, whoever started the pick.
+- `snapping` is true until `timeline.snap` turns it off. It is the timeline's only: with it off, a clip moved or trimmed there lands where the pointer leaves it, clear of the clips beside it, while the canvas keeps its own guides. It outlasts a load. We show no button for it.
 
 ### Keyframes
 
@@ -1200,6 +1202,8 @@ Three more calls read one clip. Each gives a copy, or null for a clip that isn't
 - `unstable_getTemplateClip(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
 
 `unstable_timelineClipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where a bar, a menu or an element of yours covers the block, unless that element has `pointer-events: none`, and while a plugin fills the `timeline` area. During a drag it gives the clip under the pointer, never the one dragged.
+
+`unstable_setRulerFormat(format)` labels the timeline's ruler from `format(seconds, fps)`, such as ``(seconds, fps) => `${Math.round(seconds * fps)}f` `` for frames, until the plugin goes. The format set last wins. It runs once for each label when the zoom, the length, the frame rate or the format changes, up to 1,801 times for a ten-minute edit at full zoom, so keep it cheap. Labels are text, at least 75 pixels apart. A format that throws or returns anything but a string is logged once and dropped, and the ruler goes back to the format before it. The transport's time and the time shown during a drag stay in seconds.
 
 ### Generating assets
 

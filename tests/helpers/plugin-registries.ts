@@ -15,6 +15,7 @@ export default function pluginRegistries() {
 		clipRows: new Registry(),
 		trackDecorations: new Registry(),
 		dropTargets: new Registry(),
+		rulerFormats: new Registry(),
 		zoomTargets: new Registry(),
 		plugins: { share: () => () => {}, on: () => () => {}, fills: () => false }
 	};

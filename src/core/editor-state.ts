@@ -42,6 +42,8 @@ export interface EditorState {
 	readonly tracksOpen: boolean;
 	/** The clip whose mask target the user is choosing on the timeline, from `timeline.pickMask` until the pick ends. */
 	readonly maskPick: string | null;
+	/** Whether a clip moved or trimmed on the timeline snaps to the playhead and to other clips' edges, true until `timeline.snap` turns it off. The canvas has guides of its own. */
+	readonly snapping: boolean;
 }
 
 /** @internal */
@@ -62,7 +64,8 @@ export class EditorStateStore {
 		actionBar: "hidden",
 		folded: false,
 		tracksOpen: false,
-		maskPick: null
+		maskPick: null,
+		snapping: true
 	});
 	private readonly listeners = new Set<(state: EditorState) => void>();
 

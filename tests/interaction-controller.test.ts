@@ -157,6 +157,7 @@ function createMockEdit() {
 
 	const edit = {
 		actions: new Actions(),
+		editorState: new EditorStateStore(),
 		executeEditCommand: jest.fn((cmd: unknown) => {
 			executedCommands.push(cmd);
 		}),

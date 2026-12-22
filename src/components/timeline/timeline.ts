@@ -383,9 +383,7 @@ export class Timeline {
 		// Update CSS variable for clip/playhead positioning
 		this.element.style.setProperty("--ss-timeline-pixels-per-second", String(viewport.pixelsPerSecond));
 
-		// Update ruler and draw
-		this.ruler?.updateRuler(viewport.pixelsPerSecond, this.stateManager.getExtendedDuration());
-		this.ruler?.draw();
+		this.drawRuler();
 
 		// Update tracks and draw
 		this.trackList?.updateTracks(tracks, this.stateManager.getTimelineWidth(), viewport.pixelsPerSecond);
@@ -398,6 +396,14 @@ export class Timeline {
 		this.drawSpan();
 		this.followPlayhead();
 	}
+
+	/** Rebuilds the ruler only where something its labels read has changed */
+	private readonly drawRuler = (): void => {
+		const formats = this.edit.rulerFormats.items();
+		const fps = formats.length ? this.edit.getOutputFps() : 0;
+		this.ruler?.updateRuler(this.stateManager.getViewport().pixelsPerSecond, this.stateManager.getExtendedDuration(), formats, fps);
+		this.ruler?.draw();
+	};
 
 	/** Clean up and unmount the timeline */
 	public dispose(): void {
@@ -472,6 +478,7 @@ export class Timeline {
 		this.stopRegistries = [this.edit.clipRenderers, this.edit.clipDecorations, this.edit.clipRows, this.edit.trackDecorations].map(registry =>
 			registry.on(redrawClips)
 		);
+		this.stopRegistries.push(this.edit.rulerFormats.on(this.drawRuler));
 
 		// Listen for timeline data changes (single render when idle)
 		this.edit.events.on(EditEvent.TimelineUpdated, this.handleTimelineUpdated);
@@ -515,7 +522,7 @@ export class Timeline {
 		this.edit.events.on(EditEvent.ClipAdded, this.noteClip);
 		this.edit.events.on(EditEvent.ClipRestored, this.noteClip);
 		this.edit.events.on(EditEvent.ClipDeleted, this.noteDeletion);
-		this.edit.events.on(EditEvent.EditChanged, this.forgetStep);
+		this.edit.events.on(EditEvent.EditChanged, this.onEditChanged);
 		this.edit.events.on(EditEvent.EditUndo, this.revealStep);
 		this.edit.events.on(EditEvent.EditRedo, this.revealStep);
 	}
@@ -526,7 +533,7 @@ export class Timeline {
 		this.edit.events.off(EditEvent.ClipAdded, this.noteClip);
 		this.edit.events.off(EditEvent.ClipRestored, this.noteClip);
 		this.edit.events.off(EditEvent.ClipDeleted, this.noteDeletion);
-		this.edit.events.off(EditEvent.EditChanged, this.forgetStep);
+		this.edit.events.off(EditEvent.EditChanged, this.onEditChanged);
 		this.edit.events.off(EditEvent.EditUndo, this.revealStep);
 		this.edit.events.off(EditEvent.EditRedo, this.revealStep);
 		this.step = null;
@@ -577,8 +584,10 @@ export class Timeline {
 		this.openStep().deleted = true;
 	};
 
-	private readonly forgetStep = (): void => {
+	private readonly onEditChanged = (): void => {
 		this.step = null;
+		// The ruler's labels can read the frame rate, and a load that drops the rate sends no other event
+		this.drawRuler();
 	};
 
 	/** On a touch layout an undo or redo has no pointer to show what it did, so it selects that clip and scrolls to it */

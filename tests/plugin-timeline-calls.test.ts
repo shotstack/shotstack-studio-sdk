@@ -485,3 +485,233 @@ describe("clip.menu", () => {
 		expect([stayed, menu(), edit.getEdit()]).toEqual([true, null, before]);
 	});
 });
+
+describe("unstable_setRulerFormat", () => {
+	const labels = (on = timeline) => [...on.element.querySelectorAll(".ss-ruler-marker-label")].map(label => label.textContent);
+	const format = (name: string, make: (seconds: number, fps: number) => unknown): void =>
+		edit.use({ name, setup: given => given.unstable_setRulerFormat(make as () => string) });
+	const frames = (seconds: number, fps: number) => `${seconds * fps}f`;
+
+	it("the ruler labels with a plugin's format, and in seconds again once it goes", async () => {
+		await mount([[image(0)]]);
+		const second = await newTimeline();
+		const ours = labels();
+		format("acme-frames", frames);
+		const theirs = [labels().slice(0, 3), labels(second).slice(0, 3)];
+		edit.removePlugin("acme-frames");
+
+		expect([ours.slice(0, 3), theirs, labels(), labels(second)]).toEqual([
+			["0s", "2s", "4s"],
+			[
+				["0f", "50f", "100f"],
+				["0f", "50f", "100f"]
+			],
+			ours,
+			ours
+		]);
+	});
+
+	it("uses the format set last, then the one before it", async () => {
+		await mount([[image(0)]]);
+		format("acme-frames", frames);
+		format("acme-beats", seconds => `beat ${seconds * 2}`);
+		const last = labels()[1];
+		edit.removePlugin("acme-beats");
+
+		expect([last, labels()[1]]).toEqual(["beat 4", "50f"]);
+	});
+
+	it.each([
+		[
+			"throws",
+			(): unknown => {
+				throw new Error("No tempo");
+			}
+		],
+		["gives nothing", () => undefined],
+		["gives an element", () => document.createElement("b")],
+		["gives a promise", async () => "late"]
+	])("a format that %s at one mark labels none, says so once, and leaves the format before it", async (_name, bad) => {
+		await mount([[image(0)]]);
+		const ours = labels();
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		const calls = jest.fn((seconds: number) => (seconds < 4 ? "fine" : bad()));
+		format("acme-broken", calls);
+		const seen = labels();
+		context.unstable_actions.run("timeline.zoom", 100);
+		context.unstable_actions.run("timeline.zoom", 50);
+		edit.removePlugin("acme-broken");
+		format("acme-frames", frames);
+		format("acme-broken", calls);
+
+		expect([seen, labels().slice(0, 2), error.mock.calls.map(([name]) => name), calls.mock.calls.length]).toEqual([
+			ours,
+			["0f", "50f"],
+			["[acme-broken]", "[acme-broken]"],
+			6
+		]);
+	});
+
+	it("shows markup in a label as text", async () => {
+		await mount([[image(0)]]);
+		format("acme-markup", () => "<b>1</b>");
+
+		expect([labels()[0], timeline.element.querySelector(".ss-ruler-marker-label b")]).toEqual(["<b>1</b>", null]);
+	});
+
+	it("asks once for each label as the ruler changes, and not as it scrolls or the playhead moves", async () => {
+		await mount([[image(0)]]);
+		const calls = jest.fn(frames);
+		format("acme-frames", calls);
+		const asked = [calls.mock.calls.length === labels().length];
+		calls.mockClear();
+		part(".ss-timeline-tracks").scrollLeft = 120;
+		part(".ss-timeline-tracks").dispatchEvent(new Event("scroll"));
+		edit.seek(1);
+		edit.selectClip(0, 0);
+		timeline.draw();
+		const idle = calls.mock.calls.length;
+		context.unstable_actions.run("timeline.zoom", 100);
+		asked.push(calls.mock.calls.length === labels().length);
+
+		expect([asked, idle]).toEqual([[true, true], 0]);
+	});
+
+	it("labels again as a load drops the frame rate", async () => {
+		await mount([[image(0)]]);
+		format("acme-frames", frames);
+		await edit.setOutputFps(50);
+		const { fps, ...output } = edit.getEdit().output;
+		const seen = [fps, labels()[1]];
+		await edit.loadEdit({ ...edit.getEdit(), output });
+
+		expect([...seen, edit.getOutputFps(), labels()[1]]).toEqual([50, "100f", 25, "50f"]);
+	});
+
+	it("isn't drawn again for a drag's previews, nor for the edit they end in", async () => {
+		await mount([[image(0)]]);
+		const calls = jest.fn(frames);
+		format("acme-frames", calls);
+		calls.mockClear();
+		const [marker] = timeline.element.querySelectorAll(".ss-ruler-marker");
+		const heard = jest.fn();
+		context.on("edit:changed", heard);
+		const drag = context.unstable_beginTransaction();
+		[0.1, 0.2, 0.3].forEach(x => drag.update(id(0, 0), { offset: { x } }));
+		await drag.commit();
+
+		expect([heard.mock.calls.length, calls.mock.calls.length, marker.isConnected]).toEqual([1, 0, true]);
+	});
+
+	it("labels again as the frame rate changes, by the rate or by the resolution that sets it", async () => {
+		await mount([[image(0)]]);
+		format("acme-frames", frames);
+		const seen = [labels()[1]];
+		await edit.setOutputResolution("preview");
+		seen.push(labels()[1]);
+		await edit.setOutputSize(1280, 720);
+		seen.push(labels()[1]);
+		await edit.setOutputFps(50);
+		seen.push(labels()[1]);
+		await edit.undo();
+		seen.push(labels()[1]);
+
+		expect(seen).toEqual(["50f", "24f", "50f", "100f", "50f"]);
+	});
+});
+
+describe("timeline.snap", () => {
+	const snap = (on: boolean): void => {
+		context.unstable_actions.run("timeline.snap", { on }).catch(() => {});
+	};
+	const lines = () => [...timeline.element.querySelectorAll<HTMLElement>(".ss-snap-line")].filter(line => line.style.display !== "none").length;
+	const timing = (index: number) => {
+		const clip = edit.getEdit().timeline.tracks[0].clips[index];
+		return [clip.start, clip.length].map(time => Math.round(Number(time) * 1000) / 1000);
+	};
+	/** The clip that starts at 5 seconds, where the browser would draw it */
+	const second = (): HTMLElement => {
+		Object.defineProperty(part(".ss-timeline-tracks"), "clientHeight", { value: 200, configurable: true });
+		const clip = block(id(0, 1));
+		clip.getBoundingClientRect = () => ({ left: 266, top: 0 }) as DOMRect;
+		return clip;
+	};
+	/** At 50 pixels a second, where a snap reaches 10 */
+	const drag = async (target: Element, by: number): Promise<void> => {
+		pointer(target, "pointerdown", 400, 30);
+		pointer(document, "pointermove", 400 + by, 30);
+		pointer(document, "pointerup", 400 + by, 30);
+		await settle();
+	};
+
+	it("with snapping off, a drag lands between snap points", async () => {
+		await mount([[image(0), image(5)]]);
+		await drag(second(), -145);
+		const on = timing(1);
+		await edit.undo();
+		snap(false);
+		await drag(second(), -145);
+
+		expect([on, timing(1)]).toEqual([
+			[2, 2],
+			[2.1, 2]
+		]);
+	});
+
+	it.each([
+		["left", [2, 5], [2.1, 4.9]],
+		["right", [5, 2.5], [5, 2.6]]
+	])("with snapping off, a trim of the %s edge lands between them too", async (edge, on, off) => {
+		await mount([[image(0), image(5), image(7.5)]]);
+		const handle = () => second().querySelector(`.ss-clip-resize-handle.${edge}`)!;
+		const by = edge === "left" ? -145 : 30;
+		await drag(handle(), by);
+		const snapped = timing(1);
+		await edit.undo();
+		snap(false);
+		await drag(handle(), by);
+
+		expect([snapped, timing(1)]).toEqual([on, off]);
+	});
+
+	it("turned off during a drag, the next move is free and its line goes", async () => {
+		await mount([[image(0), image(5)]]);
+		pointer(second(), "pointerdown", 400, 30);
+		pointer(document, "pointermove", 255, 30);
+		const seen = [lines()];
+		snap(false);
+		pointer(document, "pointermove", 254, 30);
+		seen.push(lines());
+		pointer(document, "pointerup", 254, 30);
+		await settle();
+
+		expect([seen, timing(1)]).toEqual([
+			[1, 0],
+			[2.08, 2]
+		]);
+	});
+
+	it("refuses anything but on or off, and stays as it is", async () => {
+		await mount([[image(0)]]);
+		const { can, run } = context.unstable_actions;
+		const payloads = [undefined, {}, { on: "no" }];
+		const refused = payloads.map(payload => can("timeline.snap", payload));
+		const ran = await Promise.all(payloads.map(payload => run("timeline.snap", payload)));
+
+		expect([refused, ran]).toEqual([payloads.map(() => "Give on as true or false"), payloads.map(() => false)]);
+		expect(context.unstable_state.get().snapping).toBe(true);
+	});
+
+	it("is on until turned off, stays off across a load, and is never in the edit or its history", async () => {
+		await mount([[image(0)]]);
+		const before = [edit.getEdit(), edit.canUndo];
+		const { snapping: first } = context.unstable_state.get();
+		snap(false);
+		const after = [edit.getEdit(), edit.canUndo];
+		await edit.loadEdit({ ...edit.getEdit(), timeline: { tracks: [{ clips: [image(1)] }] } });
+		const kept = context.unstable_state.get().snapping;
+		const other = await newEdit([[image(0)]]);
+
+		expect([first, after, kept, other.editorState.get().snapping]).toEqual([true, before, false, true]);
+	});
+});

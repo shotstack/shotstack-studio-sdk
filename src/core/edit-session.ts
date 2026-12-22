@@ -66,6 +66,7 @@ import {
 	type Soundtrack,
 	type Track
 } from "@schemas";
+import type { RulerFormat } from "@timeline/components/ruler/ruler-component";
 import { calculateOverlap } from "@timeline/interaction/interaction-calculations";
 import type { MaskPicker } from "@timeline/interaction/interaction-controller";
 import * as pixi from "pixi.js";
@@ -237,6 +238,8 @@ export class Edit {
 	public readonly dropTargets = new Registry<DropTarget>();
 	/** @internal Plugins' room beside the stage, held here so a claim made before the canvas exists still counts */
 	public readonly roomClaims = new Registry<RoomClaim>();
+	/** @internal A ruler takes the one added last, or the one before where that gives undefined */
+	public readonly rulerFormats = new Registry<RulerFormat>();
 	/** @internal Each loaded timeline's zoom, Tracks, mask picks and clip blocks. `timeline.zoom`, `timeline.tracks` and `timeline.pickMask` run the one loaded last, which is also the one to show the timeline areas. */
 	public readonly zoomTargets = new Registry<TimelineTarget>();
 	private heldEvents: Array<() => void> | null = null;

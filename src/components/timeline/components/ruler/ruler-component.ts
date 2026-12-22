@@ -2,6 +2,9 @@ import { type Seconds, sec } from "@core/timing/types";
 
 import { isTouchPointer, viewXToTime } from "../../interaction/interaction-calculations";
 
+/** A mark's label, or undefined to leave the ruler to the format before this one */
+export type RulerFormat = (seconds: number, fps: number) => string | undefined;
+
 interface RulerOptions {
 	onSeek?: (time: Seconds) => void;
 	onWheel?: (e: WheelEvent) => void;
@@ -15,6 +18,8 @@ export class RulerComponent {
 	private readonly options: RulerOptions;
 	private currentPixelsPerSecond = 50;
 	private currentDuration: Seconds = sec(60);
+	private formats: readonly RulerFormat[] = [];
+	private fps = 0;
 	private needsRender = true;
 	private scrollX = 0;
 	private span: HTMLElement | null = null;
@@ -83,8 +88,12 @@ export class RulerComponent {
 		// Clear existing markers
 		this.contentElement.replaceChildren(...(this.span ? [this.span] : []));
 
+		const times: number[] = [];
+		for (let t = 0; t <= duration; t += interval) times.push(t);
+		const labels = this.labels(times);
+
 		// Generate markers
-		for (let t = 0; t <= duration; t += interval) {
+		times.forEach((t, at) => {
 			const marker = document.createElement("div");
 			marker.className = "ss-ruler-marker";
 			marker.style.left = `${t * pps}px`;
@@ -95,7 +104,7 @@ export class RulerComponent {
 
 			const label = document.createElement("div");
 			label.className = "ss-ruler-marker-label";
-			label.textContent = this.formatTime(t);
+			label.textContent = labels[at];
 			marker.appendChild(label);
 
 			this.contentElement.appendChild(marker);
@@ -115,15 +124,28 @@ export class RulerComponent {
 					this.contentElement.appendChild(minorMarker);
 				}
 			}
-		}
+		});
+	}
+
+	/** All from one format, so one that fails partway leaves no label among another's */
+	private labels(times: readonly number[]): string[] {
+		const made = this.formats.reduceRight<string[] | null>((found, format) => {
+			if (found) return found;
+			const labels = times.map(time => format(time, this.fps));
+			return labels.every(label => label !== undefined) ? labels : null;
+		}, null);
+		return made ?? times.map(this.formatTime);
 	}
 
 	/** Update ruler parameters and mark for re-render */
-	public updateRuler(pixelsPerSecond: number, duration: Seconds): void {
-		if (pixelsPerSecond === this.currentPixelsPerSecond && duration === this.currentDuration) {
+	public updateRuler(pixelsPerSecond: number, duration: Seconds, formats: readonly RulerFormat[], fps: number): void {
+		const sameFormats = formats.length === this.formats.length && formats.every((format, at) => format === this.formats[at]);
+		if (pixelsPerSecond === this.currentPixelsPerSecond && duration === this.currentDuration && sameFormats && fps === this.fps) {
 			return;
 		}
 
+		this.formats = formats;
+		this.fps = fps;
 		this.currentPixelsPerSecond = pixelsPerSecond;
 		this.currentDuration = duration;
 		this.needsRender = true;

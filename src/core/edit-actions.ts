@@ -230,6 +230,10 @@ export function addEditActions(edit: Edit): void {
 		},
 		run: ({ clipId }) => edit.zoomTargets.items().at(-1)?.masks()?.pickMask(clipId)
 	});
+	add<{ on: boolean }>("timeline.snap", {
+		can: snap => (typeof snap?.on === "boolean" ? undefined : "Give on as true or false"),
+		run: ({ on }) => edit.editorState.set({ snapping: on })
+	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
 	add<{ clip: Clip; trackIndex?: number; start?: number }>("clip.add", {

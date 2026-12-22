@@ -327,6 +327,8 @@ export interface PluginContext {
 	unstable_clipAt(x: number, y: number): string | null;
 	/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
 	unstable_timelineClipAt(x: number, y: number): string | null;
+	/** Labels the timeline's ruler, where it shows seconds. Runs for each label as the ruler is drawn, so keep it cheap. The format set last wins. */
+	unstable_setRulerFormat(format: (seconds: number, fps: number) => string): void;
 	unstable_getCanvasElement(): HTMLCanvasElement | null;
 	/** `frame` is the output on screen, and `stage` the container less the room claimed beside it. Null until the canvas loads. */
 	unstable_getFrame(): { frame: Rect; stage: Rect } | null;
@@ -748,6 +750,14 @@ export class PluginHost extends Listeners {
 				const hit = document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
 				const found = hit && edit.zoomTargets.items().map(timeline => timeline.clipAt(hit));
 				return found?.find(clipId => clipId !== null) ?? null;
+			},
+			unstable_setRulerFormat: format => {
+				const label = untilThrows((seconds: number, fps: number): string => {
+					const made: unknown = format(seconds, fps);
+					if (typeof made !== "string") throw new TypeError("A ruler format must return a string");
+					return made;
+				});
+				whileInstalled(() => edit.rulerFormats.add(label));
 			},
 			unstable_getCanvasElement: () => edit.getCanvasElement(),
 			unstable_getFrame: () => edit.getCanvas()?.getFrame() ?? null,
