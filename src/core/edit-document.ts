@@ -684,6 +684,8 @@ export class EditDocument {
 	 * Create a deep clone of this document
 	 */
 	clone(): EditDocument {
-		return new EditDocument(this.data);
+		const copy = new EditDocument(this.data);
+		this.clipBindings.forEach((bindings, clipId) => copy.setClipBindingsForClip(clipId, bindings));
+		return copy;
 	}
 }

@@ -46,7 +46,7 @@ import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asse
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import { findEligibleSourceClips, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, getNestedValue, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
-import { calculateTimelineEnd, resolveAutoStart } from "@core/timing/resolver";
+import { autoLength, calculateTimelineEnd, mediaSrc, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type ResolutionContext, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
 import type { Size } from "@layouts/geometry";
@@ -145,6 +145,9 @@ export interface TimelineTarget extends Action<TimelineZoom> {
 export interface EditOptions {
 	html5Prerender?: "on-load" | "on-play";
 }
+
+/** Why a change to an edit that has gone comes to nothing */
+const OVERTAKEN = "Another edit was loaded";
 
 // Strict, so a misspelt option fails like an invalid template instead of being ignored.
 const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
@@ -1664,15 +1667,17 @@ export class Edit {
 			if (!command.undo) return CommandNoop("Command cannot be undone");
 
 			const context = this.createCommandContext();
-			// Always await - harmless on sync results, works across realms
-			const result = await Promise.resolve(command.undo(context));
-			this.mergeFieldService.refreshBindings(this.document);
-			// Only decrement after successful completion
-			this.commandIndex -= 1;
+			const result = await this.inThisEdit(
+				() => command.undo!(context),
+				() => {
+					this.mergeFieldService.refreshBindings(this.document);
+					this.commandIndex -= 1;
 
-			this.internalEvents.emit(EditEvent.EditUndo, { command: command.name });
-			this.emitEditChanged(`undo:${command.name}`);
-			return result;
+					this.internalEvents.emit(EditEvent.EditUndo, { command: command.name });
+					this.emitEditChanged(`undo:${command.name}`);
+				}
+			);
+			return result ?? CommandNoop(OVERTAKEN);
 		});
 	}
 
@@ -1689,15 +1694,17 @@ export class Edit {
 			const nextIndex = this.commandIndex + 1;
 			const command = this.commandHistory[nextIndex];
 			const context = this.createCommandContext();
-			// Always await - harmless on sync results, works across realms
-			const result = await Promise.resolve(command.execute(context));
-			this.mergeFieldService.refreshBindings(this.document);
-			// Only increment after successful completion
-			this.commandIndex = nextIndex;
+			const result = await this.inThisEdit(
+				() => command.execute(context),
+				() => {
+					this.mergeFieldService.refreshBindings(this.document);
+					this.commandIndex = nextIndex;
 
-			this.internalEvents.emit(EditEvent.EditRedo, { command: command.name });
-			this.emitEditChanged(`redo:${command.name}`);
-			return result;
+					this.internalEvents.emit(EditEvent.EditRedo, { command: command.name });
+					this.emitEditChanged(`redo:${command.name}`);
+				}
+			);
+			return result ?? CommandNoop(OVERTAKEN);
 		});
 	}
 	/** True when there is a command to undo (the history pointer is not before the first command). */
@@ -1970,11 +1977,14 @@ export class Edit {
 				open = false;
 				// Dragged back to where it began, a value is its placeholder again, and the field can have changed meanwhile
 				this.mergeFieldService.refreshBindings(this.document);
+				const { document } = this;
 				// Read now: a busy queue runs the commit later, after writes this change must not take in
 				const states = startStates();
 				const finals = readState(this.document, new Set(states.keys())).clips;
 				// Views showed the previews, and no other event tells them the clips went back
-				const snappedBack = (): void => this.emitEditChanged("rollback:setUpdatedClip");
+				const snappedBack = (): void => {
+					if (this.document === document) this.emitEditChanged("rollback:setUpdatedClip");
+				};
 				return this.commandQueue
 					.enqueue(async () => {
 						const steps = [...states].flatMap(([clipId, was]) => {
@@ -2029,7 +2039,22 @@ export class Edit {
 		}
 		const events: Array<() => void> | null = before ? [] : null;
 		const execute = () => command.execute(this.createCommandContext());
-		const result = applied ? CommandSuccess() : await (events ? this.holdingEvents(events, execute) : execute());
+		const { document } = this;
+		const overtaken = (): boolean => this.document !== document;
+		const kept = document.clone();
+		let result = CommandSuccess();
+		try {
+			if (!applied) result = await (events ? this.holdingEvents(events, execute) : execute());
+		} catch (error) {
+			if (overtaken()) return CommandNoop(OVERTAKEN);
+			// A command writes the document before the resolver can refuse it, and one of several steps can have players by then.
+			// Into the same document, as one of its own would pass for another edit.
+			Object.assign(document, kept);
+			this.resolve();
+			throw error;
+		}
+		// The change was to an edit that is gone, and its hooks, events and history would land in the one loaded over it
+		if (overtaken()) return CommandNoop(OVERTAKEN);
 		if (result.status !== "success") {
 			events?.forEach(emit => emit());
 			return result;
@@ -2041,17 +2066,35 @@ export class Edit {
 			applied?.forEach((_, clipId) => this.assertClip(clipId));
 			if (before && events) refusal = await this.holdingEvents(events, () => this.runHooks(hooks, before, appended));
 		} catch (error) {
-			await this.rollBack(command, appended, before);
+			if (!overtaken()) await this.rollBack(command, appended, before);
+			if (overtaken()) return CommandNoop(OVERTAKEN);
 			throw error;
 		}
-		if (refusal) {
-			await this.rollBack(command, appended, before);
-			return CommandNoop(refusal);
-		}
+		if (refusal && !overtaken()) await this.rollBack(command, appended, before);
+		if (overtaken()) return CommandNoop(OVERTAKEN);
+		if (refusal) return CommandNoop(refusal);
 
 		if (history) this.pushCommandToHistory(appended.length > 0 ? new CompositeCommand([command, ...appended]) : command);
 		events?.forEach(emit => emit());
 		if (history) this.emitEditChanged(applied ? `commit:${command.name}` : command.name);
+		return result;
+	}
+
+	/**
+	 * What part of a change gives once `finish` has run, or null when another edit was loaded as it waited, whatever it then ran into.
+	 * `finish` runs here, as a load can land before the caller hears that the edit was still the same.
+	 */
+	private async inThisEdit<T>(run: () => T | Promise<T>, finish: () => void): Promise<T | null> {
+		const { document } = this;
+		let result: T;
+		try {
+			result = await run();
+		} catch (error) {
+			if (this.document === document) throw error;
+			return null;
+		}
+		if (this.document !== document) return null;
+		finish();
 		return result;
 	}
 
@@ -2088,17 +2131,25 @@ export class Edit {
 	 * Returns the plugins whose updates changed something.
 	 */
 	private async applyAppends(appends: ReadonlyArray<{ plugin: string; update: ClipUpdate }>, appended: EditCommand[]): Promise<Set<string>> {
+		const { document } = this;
 		const plugins = new Set<string>();
 		for (const { plugin, update } of appends) {
 			const found = this.document.getClipById(update.id);
 			if (!found) throw new Error(`Plugin "${plugin}" appended an update to clip "${update.id}", which isn't in the edit`);
 			const current = structuredClone(found.clip) as ResolvedClip;
-			const next = deepMerge(structuredClone(current), update.updates as Partial<ResolvedClip>) as ResolvedClip;
+			// Copied here, as an update that can't be has to throw before its step is listed
+			const next = structuredClone(deepMerge(structuredClone(current), update.updates as Partial<ResolvedClip>)) as ResolvedClip;
 			const step = new SetUpdatedClipCommand(current, next, { trackIndex: found.trackIndex, clipIndex: found.clipIndex });
-			if (!same(current, next) && (await step.execute(this.createCommandContext())).status === "success") {
+			if (!same(current, next)) {
+				// Listed first, as the resolver can refuse what it has written
 				appended.push(step);
-				plugins.add(plugin);
-				this.assertClip(update.id, ` after an update from plugin "${plugin}"`);
+				const { status } = await step.execute(this.createCommandContext());
+				// The rest are for the edit before the one that is loaded
+				if (this.document !== document) return new Set();
+				if (status === "success") {
+					plugins.add(plugin);
+					this.assertClip(update.id, ` after an update from plugin "${plugin}"`);
+				} else appended.pop();
 			}
 		}
 		return plugins;
@@ -2114,20 +2165,25 @@ export class Edit {
 	}
 
 	private async rollBack(command: EditCommand, appended: readonly EditCommand[], before: EditState | null): Promise<void> {
-		await this.holdingEvents([], async () => {
-			const context = this.createCommandContext();
-			for (const step of [...appended].reverse()) await step.undo?.(context);
-			await command.undo?.(context);
-		});
-		// Disposing a clip prunes fonts outside the command's own undo
-		if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
-		// Undoing a merge field on a property keeps a field it added, and puts back a removed one's value as text
-		if (before && !same(before.merge ?? [], this.document.getMergeFields() ?? [])) {
-			this.document.setMergeFields(before.merge);
-			this.resolve();
-		}
-		this.mergeFieldService.refreshBindings(this.document);
-		this.playerReconciler.redrawResized();
+		await this.inThisEdit(
+			() =>
+				this.holdingEvents([], async () => {
+					const context = this.createCommandContext();
+					for (const step of [...appended].reverse()) await step.undo?.(context);
+					await command.undo?.(context);
+				}),
+			() => {
+				// Disposing a clip prunes fonts outside the command's own undo
+				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
+				// Undoing a merge field on a property keeps a field it added, and puts back a removed one's value as text
+				if (before && !same(before.merge ?? [], this.document.getMergeFields() ?? [])) {
+					this.document.setMergeFields(before.merge);
+					this.resolve();
+				}
+				this.mergeFieldService.refreshBindings(this.document);
+				this.playerReconciler.redrawResized();
+			}
+		);
 	}
 
 	private inHook<T>(run: () => T): T {
@@ -2370,6 +2426,12 @@ export class Edit {
 
 	/** @internal */
 	protected createCommandContext(): CommandContext {
+		const { document } = this;
+		// A command that waited can find another edit here, which its later steps would change by place
+		const sameDocument = (): EditDocument => {
+			if (this.document !== document) throw new Error(OVERTAKEN);
+			return document;
+		};
 		return {
 			getClips: () => this.clips,
 			getTracks: () => this.tracks,
@@ -2494,9 +2556,9 @@ export class Edit {
 			setOutputDestinations: destinations => this.outputSettings.setDestinations(destinations),
 			getTimelineBackground: () => this.getTimelineBackground(),
 			setTimelineBackground: color => this.setTimelineBackgroundInternal(color),
-			getDocument: () => this.document,
+			getDocument: sameDocument,
 			getDocumentTrack: trackIdx => this.document?.getTrack(trackIdx) ?? null,
-			getDocumentClip: (trackIdx, clipIdx) => this.document?.getClip(trackIdx, clipIdx) ?? null,
+			getDocumentClip: (trackIdx, clipIdx) => sameDocument().getClip(trackIdx, clipIdx),
 			documentUpdateClip: (trackIdx, clipIdx, updates) => {
 				if (!this.document) {
 					throw new Error("Document not initialized - cannot update clip");
@@ -2746,28 +2808,20 @@ export class Edit {
 
 	/** @internal */
 	public async resolveClipAutoLength(clip: Player): Promise<void> {
-		const intent = clip.getTimingIntent();
-		if (intent.length !== "auto") return;
+		if (clip.getTimingIntent().length !== "auto") return;
 
-		// Find clip indices first (needed if start is also auto)
+		const src = mediaSrc(clip.clipConfiguration.asset);
+		await this.timingManager.measureAutoLength(clip.clipConfiguration.asset);
+		// Over that wait the clip can go, be trimmed, be given a length, or be given another file, which is measured for itself
 		const indices = this.findClipIndices(clip);
+		const intent = clip.getTimingIntent();
+		if (!indices || intent.length !== "auto" || mediaSrc(clip.clipConfiguration.asset) !== src) return;
 
-		// Resolve auto start if needed, otherwise use current start
-		let resolvedStart = clip.getStart();
-		if (intent.start === "auto" && indices) {
-			resolvedStart = resolveAutoStart(indices.trackIndex, indices.clipIndex, this.tracks);
-		}
-
-		const newLength = await this.timingManager.measureAutoLength(clip.clipConfiguration.asset);
-		clip.setResolvedTiming({
-			start: resolvedStart,
-			length: newLength
-		});
+		const start = intent.start === "auto" ? resolveAutoStart(indices.trackIndex, indices.clipIndex, this.tracks) : clip.getStart();
+		const length = autoLength(clip.clipConfiguration.asset, this.timingManager.mediaDurations);
+		clip.setResolvedTiming({ start, length });
 		clip.reconfigureAfterRestore();
-
-		if (indices) {
-			this.propagateTimingChanges(indices.trackIndex, indices.clipIndex);
-		}
+		this.propagateTimingChanges(indices.trackIndex, indices.clipIndex);
 	}
 
 	/**

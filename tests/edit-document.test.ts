@@ -743,6 +743,18 @@ describe("EditDocument", () => {
 			// Clone should be unaffected
 			expect(cloned.getClip(0, 0)?.start).toBe(0);
 		});
+
+		it("clone keeps the merge fields bound to each clip, and its own copy of them", () => {
+			const doc = new EditDocument(createEditWithTracks());
+			const clipId = doc.getClipId(0, 0)!;
+			const binding = { placeholder: "{{ START }}", resolvedValue: "0" };
+			doc.setClipBinding(clipId, "start", binding);
+
+			const cloned = doc.clone();
+			doc.removeClipBinding(clipId, "start");
+
+			expect(cloned.getClipBinding(clipId, "start")).toEqual(binding);
+		});
 	});
 
 	// ─── Edge Cases ───────────────────────────────────────────────────────────

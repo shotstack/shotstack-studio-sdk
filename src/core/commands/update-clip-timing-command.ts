@@ -81,10 +81,7 @@ export class UpdateClipTimingCommand implements EditCommand {
 
 		// Handle "auto" length async resolution
 		if (updates.length === "auto") {
-			context.resolveClipAutoLength(player).then(() => {
-				context.updateDuration();
-				context.propagateTimingChanges(this.trackIndex, this.clipIndex);
-			});
+			context.resolveClipAutoLength(player);
 		}
 
 		context.updateDuration();
@@ -134,10 +131,7 @@ export class UpdateClipTimingCommand implements EditCommand {
 
 		// Handle "auto" length async resolution
 		if (this.originalLength === "auto") {
-			context.resolveClipAutoLength(player).then(() => {
-				context.updateDuration();
-				context.propagateTimingChanges(this.trackIndex, this.clipIndex);
-			});
+			context.resolveClipAutoLength(player);
 		}
 
 		context.updateDuration();
