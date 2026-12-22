@@ -145,13 +145,6 @@ export class EffectPanel extends UIComponent<EffectState> {
 		return this.buildEffectValue() || undefined;
 	}
 
-	/**
-	 * Get current state.
-	 */
-	getState(): EffectState {
-		return { ...this.state };
-	}
-
 	// ─── Private Methods ─────────────────────────────────────────────────────
 
 	private stepSpeed(direction: number): void {

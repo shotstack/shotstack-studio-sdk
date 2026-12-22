@@ -122,25 +122,6 @@ export class VirtualFontList {
 	}
 
 	/**
-	 * Set the currently selected font.
-	 */
-	setSelected(filename?: string): void {
-		this.selectedFilename = filename;
-		this.render();
-	}
-
-	/**
-	 * Scroll to make a font visible.
-	 */
-	scrollToFont(filename: string): void {
-		const index = this.filteredFonts.findIndex(f => f.filename === filename);
-		if (index >= 0) {
-			const targetScroll = index * ITEM_HEIGHT - this.viewportHeight / 2 + ITEM_HEIGHT / 2;
-			this.viewport.scrollTop = Math.max(0, targetScroll);
-		}
-	}
-
-	/**
 	 * Get the number of fonts in the current filtered view.
 	 */
 	get fontCount(): number {

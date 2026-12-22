@@ -129,11 +129,6 @@ export class MergeFieldLabel extends UIComponent<void> {
 		}
 	}
 
-	/** Get the label text for this property. */
-	getLabel(): string {
-		return this.labelConfig.label;
-	}
-
 	/** Get the property path this label controls. */
 	getPropertyPath(): string {
 		return this.labelConfig.propertyPath;

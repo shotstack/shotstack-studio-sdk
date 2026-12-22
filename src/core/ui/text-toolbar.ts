@@ -10,7 +10,6 @@ import { TransitionPanel } from "./composites/TransitionPanel";
 
 export class TextToolbar extends BaseToolbar {
 	// Text edit
-	private textEditBtn: HTMLButtonElement | null = null;
 	private textEditPopup: HTMLDivElement | null = null;
 	private textEditArea: HTMLTextAreaElement | null = null;
 	private unsubCanvasDoubleClick: (() => void) | null = null;
@@ -20,7 +19,6 @@ export class TextToolbar extends BaseToolbar {
 	private sizePopup: HTMLDivElement | null = null;
 
 	// Font family
-	private fontBtn: HTMLButtonElement | null = null;
 	private fontPopup: HTMLDivElement | null = null;
 	private fontPreview: HTMLSpanElement | null = null;
 
@@ -28,13 +26,11 @@ export class TextToolbar extends BaseToolbar {
 	private boldBtn: HTMLButtonElement | null = null;
 
 	// Font color
-	private fontColorBtn: HTMLButtonElement | null = null;
 	private fontColorPopup: HTMLDivElement | null = null;
 	private fontColorInput: HTMLInputElement | null = null;
 	private colorDisplay: HTMLButtonElement | null = null;
 
 	// Spacing (line height + vertical anchor)
-	private spacingBtn: HTMLButtonElement | null = null;
 	private spacingPopup: HTMLDivElement | null = null;
 	private spacingPanel: SpacingPanel | null = null;
 	private anchorTopBtn: HTMLButtonElement | null = null;
@@ -42,29 +38,24 @@ export class TextToolbar extends BaseToolbar {
 	private anchorBottomBtn: HTMLButtonElement | null = null;
 
 	// Horizontal alignment
-	private alignBtn: HTMLButtonElement | null = null;
 	private alignIcon: SVGElement | null = null;
 
 	// Background
-	private backgroundBtn: HTMLButtonElement | null = null;
 	private backgroundPopup: HTMLDivElement | null = null;
 	private bgColorInput: HTMLInputElement | null = null;
 	private bgOpacitySlider: HTMLInputElement | null = null;
 	private bgOpacityValue: HTMLSpanElement | null = null;
 
 	// Stroke
-	private strokeBtn: HTMLButtonElement | null = null;
 	private strokePopup: HTMLDivElement | null = null;
 	private strokeWidthSlider: HTMLInputElement | null = null;
 	private strokeWidthValue: HTMLSpanElement | null = null;
 	private strokeColorInput: HTMLInputElement | null = null;
 
 	// Composite panels (replace ~400 lines of duplicated transition/effect code)
-	private transitionBtn: HTMLButtonElement | null = null;
 	private transitionPopup: HTMLDivElement | null = null;
 	private transitionPanel: TransitionPanel | null = null;
 
-	private effectBtn: HTMLButtonElement | null = null;
 	private effectPopup: HTMLDivElement | null = null;
 	private effectPanel: EffectPanel | null = null;
 
@@ -284,7 +275,6 @@ export class TextToolbar extends BaseToolbar {
 		if (!this.container) return;
 
 		// Text edit
-		this.textEditBtn = this.container.querySelector("[data-action='text-edit-toggle']");
 		this.textEditPopup = this.container.querySelector("[data-text-edit-popup]");
 		this.textEditArea = this.container.querySelector("[data-text-edit-area]");
 
@@ -293,7 +283,6 @@ export class TextToolbar extends BaseToolbar {
 		this.sizePopup = this.container.querySelector("[data-size-popup]");
 
 		// Font family
-		this.fontBtn = this.container.querySelector("[data-action='font-toggle']");
 		this.fontPopup = this.container.querySelector("[data-font-popup]");
 		this.fontPreview = this.container.querySelector("[data-font-preview]");
 
@@ -301,42 +290,35 @@ export class TextToolbar extends BaseToolbar {
 		this.boldBtn = this.container.querySelector("[data-action='bold']");
 
 		// Font color
-		this.fontColorBtn = this.container.querySelector("[data-action='font-color-toggle']");
 		this.fontColorPopup = this.container.querySelector("[data-font-color-popup]");
 		this.fontColorInput = this.container.querySelector("[data-font-color]");
 		this.colorDisplay = this.container.querySelector("[data-color-display]");
 
 		// Spacing
-		this.spacingBtn = this.container.querySelector("[data-action='spacing-toggle']");
 		this.spacingPopup = this.container.querySelector("[data-spacing-popup]");
 		this.anchorTopBtn = this.container.querySelector("[data-action='anchor-top']");
 		this.anchorMiddleBtn = this.container.querySelector("[data-action='anchor-middle']");
 		this.anchorBottomBtn = this.container.querySelector("[data-action='anchor-bottom']");
 
 		// Alignment
-		this.alignBtn = this.container.querySelector("[data-action='align-cycle']");
 		this.alignIcon = this.container.querySelector("[data-align-icon]");
 
 		// Background
-		this.backgroundBtn = this.container.querySelector("[data-action='background-toggle']");
 		this.backgroundPopup = this.container.querySelector("[data-background-popup]");
 		this.bgColorInput = this.container.querySelector("[data-bg-color]");
 		this.bgOpacitySlider = this.container.querySelector("[data-bg-opacity]");
 		this.bgOpacityValue = this.container.querySelector("[data-bg-opacity-value]");
 
 		// Stroke
-		this.strokeBtn = this.container.querySelector("[data-action='stroke-toggle']");
 		this.strokePopup = this.container.querySelector("[data-stroke-popup]");
 		this.strokeWidthSlider = this.container.querySelector("[data-stroke-width]");
 		this.strokeWidthValue = this.container.querySelector("[data-stroke-width-value]");
 		this.strokeColorInput = this.container.querySelector("[data-stroke-color]");
 
 		// Transition (popup container for composite)
-		this.transitionBtn = this.container.querySelector("[data-action='transition-toggle']");
 		this.transitionPopup = this.container.querySelector("[data-transition-popup]");
 
 		// Effect (popup container for composite)
-		this.effectBtn = this.container.querySelector("[data-action='effect-toggle']");
 		this.effectPopup = this.container.querySelector("[data-effect-popup]");
 	}
 
@@ -815,43 +797,34 @@ export class TextToolbar extends BaseToolbar {
 		super.dispose();
 
 		// Null all element references
-		this.textEditBtn = null;
 		this.textEditPopup = null;
 		this.textEditArea = null;
 		this.sizeInput = null;
 		this.sizePopup = null;
-		this.fontBtn = null;
 		this.fontPopup = null;
 		this.fontPreview = null;
 		this.boldBtn = null;
-		this.fontColorBtn = null;
 		this.fontColorPopup = null;
 		this.fontColorInput = null;
 		this.colorDisplay = null;
-		this.spacingBtn = null;
 		this.spacingPopup = null;
 		this.spacingPanel = null;
 		this.anchorTopBtn = null;
 		this.anchorMiddleBtn = null;
 		this.anchorBottomBtn = null;
-		this.alignBtn = null;
 		this.alignIcon = null;
-		this.backgroundBtn = null;
 		this.backgroundPopup = null;
 		this.bgColorInput = null;
 		this.bgOpacitySlider = null;
 		this.bgOpacityValue = null;
-		this.strokeBtn = null;
 		this.strokePopup = null;
 		this.strokeWidthSlider = null;
 		this.strokeWidthValue = null;
 		this.strokeColorInput = null;
 
 		// Composite panel references
-		this.transitionBtn = null;
 		this.transitionPopup = null;
 		this.transitionPanel = null;
-		this.effectBtn = null;
 		this.effectPopup = null;
 		this.effectPanel = null;
 	}

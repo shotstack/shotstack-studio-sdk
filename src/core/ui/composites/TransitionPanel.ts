@@ -170,13 +170,6 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 		return result;
 	}
 
-	/**
-	 * Get current state.
-	 */
-	getState(): TransitionState {
-		return { ...this.state };
-	}
-
 	// ─── Private Methods ─────────────────────────────────────────────────────
 
 	private setCurrentEffect(effect: string): void {

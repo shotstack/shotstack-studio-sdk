@@ -51,7 +51,6 @@ export interface StylePanelOptions {
  * @example
  * ```typescript
  * const stylePanel = new StylePanel({ hideTabs: ["border"] });
- * stylePanel.onFillChange(state => this.applyFill(state));
  * stylePanel.onStrokeChange(state => this.applyStroke(state));
  * stylePanel.mount(popupContainer);
  * ```
@@ -70,7 +69,6 @@ export class StylePanel extends UIComponent<StyleState> {
 	};
 
 	// Callbacks for each section
-	private fillChangeCallback: ((state: StyleState["fill"]) => void) | null = null;
 	private borderChangeCallback: ((state: StyleState["border"]) => void) | null = null;
 	private strokeChangeCallback: ((state: StyleState["stroke"]) => void) | null = null;
 	private paddingChangeCallback: ((state: StyleState["padding"]) => void) | null = null;
@@ -623,10 +621,6 @@ export class StylePanel extends UIComponent<StyleState> {
 
 	// ─── Callbacks ────────────────────────────────────────────────────────────
 
-	onFillChange(callback: (state: StyleState["fill"]) => void): void {
-		this.fillChangeCallback = callback;
-	}
-
 	onBorderChange(callback: (state: StyleState["border"]) => void): void {
 		this.borderChangeCallback = callback;
 	}
@@ -684,13 +678,6 @@ export class StylePanel extends UIComponent<StyleState> {
 	 */
 	getFillColorPickerMount(): HTMLDivElement | null {
 		return this.fillColorPicker;
-	}
-
-	/**
-	 * Set fill state (called by parent when ColorPicker changes).
-	 */
-	setFillState(state: Partial<StyleState["fill"]>): void {
-		this.state.fill = { ...this.state.fill, ...state };
 	}
 
 	/**

@@ -118,22 +118,4 @@ export class ScrollableList extends UIComponent<string> {
 		const item = this.viewport.querySelector(`[data-value="${CSS.escape(this.selectedValue)}"]`);
 		item?.scrollIntoView({ block: "center" });
 	}
-
-	/**
-	 * Get the data attributes of the currently selected item.
-	 */
-	getSelectedData(): Record<string, string> | undefined {
-		if (!this.viewport || this.selectedValue === undefined) return undefined;
-
-		const item = this.viewport.querySelector<HTMLElement>(`[data-value="${CSS.escape(this.selectedValue)}"]`);
-		if (!item) return undefined;
-
-		const data: Record<string, string> = {};
-		for (const key of Object.keys(item.dataset)) {
-			if (key !== "value") {
-				data[key] = item.dataset[key]!;
-			}
-		}
-		return data;
-	}
 }

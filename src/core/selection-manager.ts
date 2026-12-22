@@ -89,14 +89,6 @@ export class SelectionManager {
 	}
 
 	/**
-	 * Check if a specific player is selected.
-	 */
-	isPlayerSelected(player: Player): boolean {
-		if (this.edit.isInExportMode()) return false;
-		return this.selectedClip === player;
-	}
-
-	/**
 	 * Get information about the selected clip.
 	 */
 	getSelectedClipInfo(): SelectedClipInfo | null {

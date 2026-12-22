@@ -106,19 +106,6 @@ export class FontPreviewLoader {
 	}
 
 	/**
-	 * Remove a load callback.
-	 */
-	offLoad(fontName: string, callback: () => void): void {
-		const callbacks = this.callbacks.get(fontName);
-		if (callbacks) {
-			callbacks.delete(callback);
-			if (callbacks.size === 0) {
-				this.callbacks.delete(fontName);
-			}
-		}
-	}
-
-	/**
 	 * Preload a font immediately (bypasses intersection observer).
 	 * Useful for loading the currently selected font.
 	 */
@@ -211,15 +198,6 @@ export class FontPreviewLoader {
 			}
 			this.callbacks.delete(fontName);
 		}
-	}
-
-	/**
-	 * Clean up resources.
-	 */
-	destroy(): void {
-		this.observer?.disconnect();
-		this.loadingQueue = [];
-		this.callbacks.clear();
 	}
 }
 

@@ -646,8 +646,7 @@ describe("Edit Clip Operations", () => {
 				options: { voice: "{{ VOICE }}" }
 			});
 			expect(mergedEdit.getResolvedClip(0, 0)?.asset).toMatchObject({ options: { voice: "Joanna" } });
-			// The exportable asset rebuilds from the resolved clip, so it needs the binding at its new path.
-			expect(mergedEdit.getOriginalAsset(0, 0)).toMatchObject({ options: { voice: "{{ VOICE }}" } });
+			expect(mergedEdit.getDocument()?.getClipBinding(clip.id, "asset.options.voice")?.placeholder).toBe("{{ VOICE }}");
 			mergedEdit.dispose();
 		});
 
@@ -677,7 +676,7 @@ describe("Edit Clip Operations", () => {
 			expect(mergedEdit.getResolvedClip(0, 0)?.asset).toMatchObject({
 				options: { inputSrc: "https://cdn.example.com/in.jpg" }
 			});
-			expect(mergedEdit.getOriginalAsset(0, 0)).toMatchObject({ options: { inputSrc: "{{ IMAGE }}" } });
+			expect(mergedEdit.getDocument()?.getClipBinding(clip.id, "asset.options.inputSrc")?.placeholder).toBe("{{ IMAGE }}");
 			mergedEdit.dispose();
 		});
 

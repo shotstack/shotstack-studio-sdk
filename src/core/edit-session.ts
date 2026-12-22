@@ -740,13 +740,15 @@ export class Edit {
 	 * @internal Get the resolved edit state.
 	 */
 	public getResolvedEdit(): ResolvedEdit {
-		if (!this.lastResolved) {
-			this.lastResolved = resolveDocument(this.document, {
-				mergeFields: this.mergeFieldService,
-				mediaDurations: this.timingManager.mediaDurations
-			});
-		}
+		this.lastResolved ??= this.computeResolved();
 		return this.lastResolved;
+	}
+
+	private computeResolved(): ResolvedEdit {
+		return resolveDocument(this.document, {
+			mergeFields: this.mergeFieldService,
+			mediaDurations: this.timingManager.mediaDurations
+		});
 	}
 
 	/** @internal */
@@ -804,10 +806,7 @@ export class Edit {
 	/** @internal Resolve the document to a ResolvedEdit and emit the Resolved event.
 	 */
 	public resolve(): ResolvedEdit {
-		this.lastResolved = resolveDocument(this.document, {
-			mergeFields: this.mergeFieldService,
-			mediaDurations: this.timingManager.mediaDurations
-		});
+		this.lastResolved = this.computeResolved();
 
 		// Emit event for components to react
 		this.internalEvents.emit(InternalEvent.Resolved, { edit: this.lastResolved });
@@ -1160,35 +1159,6 @@ export class Edit {
 	}
 
 	/**
-	 * Get the exportable asset for a clip, preserving merge field templates.
-	 * @internal
-	 */
-	public getOriginalAsset(trackIndex: number, clipIndex: number): unknown | undefined {
-		const player = this.getPlayerClip(trackIndex, clipIndex);
-		if (!player) return undefined;
-
-		const clip = player.getExportableClip();
-		if (!clip) return undefined;
-
-		// Restore merge field placeholders from document bindings
-		const { clipId } = player;
-		if (clipId && this.document) {
-			const bindings = this.document.getClipBindings(clipId);
-			if (bindings) {
-				for (const [path, { placeholder }] of bindings) {
-					// Only restore if path is within asset
-					if (path.startsWith("asset.")) {
-						const assetPath = path.slice(6); // Remove "asset." prefix
-						setNestedValue(clip.asset as Record<string, unknown>, assetPath, placeholder);
-					}
-				}
-			}
-		}
-
-		return clip.asset;
-	}
-
-	/**
 	 * Whether the clip at `(trackIdx, clipIdx)` can be deleted.
 	 */
 	public canDeleteClip(trackIdx: number, clipIdx: number): boolean {
@@ -1291,14 +1261,7 @@ export class Edit {
 
 		const playhead = sec(time);
 		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
-		return this.commandQueue.enqueue(async () => {
-			const plan = this.planTrimToPlayhead(clipId, edge, playhead);
-			if ("refused" in plan) return CommandNoop(plan.refused);
-
-			const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
-			this.handleCommandResult(plan.command, result);
-			return result;
-		});
+		return this.commandQueue.enqueue(() => this.runPlan(this.planTrimToPlayhead(clipId, edge, playhead)));
 	}
 
 	/**
@@ -1337,6 +1300,14 @@ export class Edit {
 		return { command: new TrimClipStartCommand(targets, playhead, sec(start + player.getLength() - playhead), clipId) };
 	}
 
+	private async runPlan(plan: { command: EditCommand } | { refused: string }): Promise<CommandResult> {
+		if ("refused" in plan) return CommandNoop(plan.refused);
+
+		const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
+		this.handleCommandResult(plan.command, result);
+		return result;
+	}
+
 	private hasLinkedTiming(clipId: string): boolean {
 		const clip = this.document.getClipById(clipId)?.clip;
 		return (
@@ -1366,14 +1337,7 @@ export class Edit {
 		if (!clipId) return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
 
 		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
-		return this.commandQueue.enqueue(async () => {
-			const plan = this.planClipMove(clipId, move);
-			if ("refused" in plan) return CommandNoop(plan.refused);
-
-			const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
-			this.handleCommandResult(plan.command, result);
-			return result;
-		});
+		return this.commandQueue.enqueue(() => this.runPlan(this.planClipMove(clipId, move)));
 	}
 
 	private planClipMove(clipId: string, { kind, direction }: ClipMove): { command: EditCommand } | { refused: string } {
@@ -2113,7 +2077,7 @@ export class Edit {
 			updateDuration: () => this.updateTotalDuration(),
 			emitEvent: (name, ...args) => (this.internalEvents.emit as EventEmitter<EditEventMap>["emit"])(name, ...args),
 			findClipIndices: player => this.selectionManager.findClipIndices(player),
-			getClipAt: (trackIndex, clipIndex) => this.getClipAt(trackIndex, clipIndex),
+			getClipAt: (trackIndex, clipIndex) => this.getPlayerClip(trackIndex, clipIndex),
 			getSelectedClip: () => this.selectionManager.getSelectedClip(),
 			setSelectedClip: clip => {
 				this.selectionManager.setSelectedClip(clip);
@@ -2168,7 +2132,7 @@ export class Edit {
 					throw new Error(`derivePlayerFromDocument: No document clip at ${trackIdx}/${clipIdx} - state desync`);
 				}
 
-				const player = this.getClipAt(trackIdx, clipIdx);
+				const player = this.getPlayerClip(trackIdx, clipIdx);
 				if (!player) {
 					throw new Error(`derivePlayerFromDocument: No player at ${trackIdx}/${clipIdx} - state desync`);
 				}
@@ -2197,7 +2161,7 @@ export class Edit {
 				// 3. Intrinsic duration if available (for length: "auto")
 				// Note: This may be null if asset metadata hasn't loaded yet
 				let intrinsicDuration: Seconds | null = null;
-				const player = this.getClipAt(trackIdx, clipIdx);
+				const player = this.getPlayerClip(trackIdx, clipIdx);
 				if (player) {
 					const intent = player.getTimingIntent();
 					// Only lookup intrinsic duration if the clip uses "auto" length
@@ -2537,21 +2501,8 @@ export class Edit {
 	}
 
 	/** @internal */
-	public getClipAt(trackIndex: number, clipIndex: number): Player | null {
-		if (trackIndex >= 0 && trackIndex < this.tracks.length && clipIndex >= 0 && clipIndex < this.tracks[trackIndex].length) {
-			return this.tracks[trackIndex][clipIndex];
-		}
-		return null;
-	}
-
-	/** @internal */
 	public selectPlayer(player: Player): void {
 		this.selectionManager.selectPlayer(player);
-	}
-
-	/** @internal */
-	public isPlayerSelected(player: Player): boolean {
-		return this.selectionManager.isPlayerSelected(player);
 	}
 
 	/** @internal The selected player even when its track is gone, which `getSelectedClipInfo` reports as no selection. */

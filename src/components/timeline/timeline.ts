@@ -440,7 +440,7 @@ export class Timeline {
 	}
 
 	private reveal(trackIndex: number, clipIndex: number): void {
-		const player = this.edit.getClipAt(trackIndex, clipIndex);
+		const player = this.edit.getPlayerClip(trackIndex, clipIndex);
 		const list = this.trackList;
 		if (!player || !list) return;
 

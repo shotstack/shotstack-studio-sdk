@@ -146,17 +146,4 @@ export abstract class UIComponent<T = void> implements Mountable, Disposable {
 			this.container.style.display = "none";
 		}
 	}
-
-	/**
-	 * Toggle visibility.
-	 * @internal
-	 */
-	toggle(visible?: boolean): void {
-		const shouldShow = visible ?? this.container?.style.display === "none";
-		if (shouldShow) {
-			this.show();
-		} else {
-			this.hide();
-		}
-	}
 }

@@ -10,7 +10,7 @@
  * capturing wheel handler (shotstack-canvas.ts `onWheel`).
  */
 
-import { GOOGLE_FONTS_BY_FILENAME, GOOGLE_FONTS_BY_NAME, type FontInfo, type GoogleFontCategory } from "../fonts/google-fonts";
+import { GOOGLE_FONTS_BY_NAME, type FontInfo, type GoogleFontCategory } from "../fonts/google-fonts";
 
 import { getFontPreviewLoader } from "./font-preview-loader";
 import { VirtualFontList } from "./virtual-font-list";
@@ -69,7 +69,6 @@ export interface FontPickerOptions {
 export class FontPicker {
 	private element: HTMLElement;
 	private searchInput: HTMLInputElement;
-	private categoryTabs: HTMLElement;
 	private recentSection: HTMLElement;
 	private customSection: HTMLElement;
 	private customDivider: HTMLElement;
@@ -95,7 +94,6 @@ export class FontPicker {
 		this.loadRecentFonts();
 		this.element = this.createElement();
 		this.searchInput = this.element.querySelector(".ss-font-picker-search-input") as HTMLInputElement;
-		this.categoryTabs = this.element.querySelector(".ss-font-picker-categories") as HTMLElement;
 		this.recentSection = this.element.querySelector(".ss-font-picker-recent") as HTMLElement;
 		this.customSection = this.element.querySelector(".ss-font-picker-custom") as HTMLElement;
 		this.customDivider = this.element.querySelector(".ss-font-picker-custom-divider") as HTMLElement;
@@ -126,18 +124,6 @@ export class FontPicker {
 	 */
 	getElement(): HTMLElement {
 		return this.element;
-	}
-
-	/**
-	 * Set the currently selected font.
-	 */
-	setSelected(filename?: string): void {
-		this.selectedFilename = filename;
-		this.virtualList.setSelected(filename);
-
-		if (filename) {
-			this.virtualList.scrollToFont(filename);
-		}
 	}
 
 	/**
@@ -529,27 +515,4 @@ export class FontPicker {
 		this.virtualList.destroy();
 		this.element.remove();
 	}
-}
-
-/**
- * Get the display name for a font filename.
- * Used to show human-readable name in the toolbar.
- */
-export function getFontDisplayName(filename: string): string {
-	const font = GOOGLE_FONTS_BY_FILENAME.get(filename);
-	return font?.displayName ?? filename;
-}
-
-/**
- * Get a FontInfo by its filename.
- */
-export function getFontByFilename(filename: string): FontInfo | undefined {
-	return GOOGLE_FONTS_BY_FILENAME.get(filename);
-}
-
-/**
- * Get a FontInfo by its display name.
- */
-export function getFontByName(name: string): FontInfo | undefined {
-	return GOOGLE_FONTS_BY_NAME.get(name);
 }

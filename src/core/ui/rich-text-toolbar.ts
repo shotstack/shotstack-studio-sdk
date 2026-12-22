@@ -53,7 +53,6 @@ export class RichTextToolbar extends BaseToolbar {
 	private autocompleteFilter: string = "";
 	private autocompleteStartPos: number = 0;
 	private selectedAutocompleteIndex: number = 0;
-	private backgroundPopup: HTMLDivElement | null = null;
 	private backgroundColorPicker: BackgroundColorPicker | null = null;
 
 	private fontColorPopup: HTMLDivElement | null = null;
@@ -1959,7 +1958,6 @@ export class RichTextToolbar extends BaseToolbar {
 
 		this.backgroundColorPicker?.dispose();
 		this.backgroundColorPicker = null;
-		this.backgroundPopup = null;
 
 		// Dispose composite panels (auto-cleans events via EventManager)
 		this.transitionPanel?.dispose();
