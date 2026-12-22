@@ -42,9 +42,21 @@
 	container: ss-toolbar / inline-size;
 }
 
-/* Above the ruler and playhead so the action bar's status chip shows, below the resize divider that overlaps the toolbar's top edge */
-.ss-timeline-toolbar:has(.ss-action-bar[data-placement="toolbar"]) {
+/* The rows above the ruler and those fixed below the tracks */
+.ss-timeline-header,
+.ss-timeline-bottom {
+	flex-shrink: 0;
+}
+
+/* Above the ruler and playhead so the action bar's status chip shows, below the resize divider that overlaps the header's top edge */
+.ss-timeline-header:has(.ss-action-bar[data-placement="toolbar"]) {
+	position: relative;
 	z-index: 9;
+}
+
+/* Each view in `timeline.transport` lays out as an item of the section it joins */
+.ss-toolbar-section[data-ss-area] > div {
+	display: contents;
 }
 
 .ss-toolbar-section {
@@ -1006,7 +1018,7 @@
 	}
 
 	/* A fold frees the toolbar's height for the ruler and tracks, and the action bar carries its transport. Only height changes: the scroller keeps its width. */
-	[data-ss-folded] .ss-timeline-toolbar {
+	[data-ss-folded] .ss-timeline-header {
 		display: none;
 	}
 

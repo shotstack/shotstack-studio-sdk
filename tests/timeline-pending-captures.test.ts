@@ -6,7 +6,7 @@ import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import type { PendingCaptures, PlaybackReadiness } from "@core/pending-captures";
 import { sec } from "@core/timing/types";
-import pluginRegistries from "./helpers/plugin-registries";
+import pluginRegistries, { withPluginHost } from "./helpers/plugin-registries";
 
 async function mountTimeline() {
 	const events = new EventEmitter();
@@ -33,7 +33,7 @@ async function mountTimeline() {
 	};
 	const container = document.createElement("div");
 	document.body.appendChild(container);
-	const timeline = new Timeline(edit as never, container);
+	const timeline = new Timeline(withPluginHost(edit) as never, container);
 	timeline.registerClipRenderer("html5", { render: () => {} });
 	await timeline.load();
 	jest.useFakeTimers();

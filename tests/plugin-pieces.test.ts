@@ -8,6 +8,7 @@ import { EditEvent } from "@core/events/edit-events";
 import type { PluginAreas, StudioPlugin } from "@core/plugins";
 import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController, type UIControllerOptions } from "@core/ui/ui-controller";
+import { Timeline } from "@timeline/timeline";
 import type { Container } from "pixi.js";
 
 import standInCanvas from "./helpers/stand-in-canvas";
@@ -42,11 +43,13 @@ const PIECES: [name: string, shows: (root: HTMLElement, edit: Edit) => boolean][
 			return root.querySelector(".ss-properties") !== null;
 		}
 	],
-	["panel-dock", root => root.querySelector(".ss-panel") !== null]
+	["panel-dock", root => root.querySelector(".ss-panel") !== null],
+	["transport", root => root.querySelector(".ss-timeline-toolbar") !== null]
 ];
 
 let edit: Edit;
 let ui: UIController | undefined;
+let timeline: Timeline | undefined;
 let canvas: Canvas | undefined;
 
 /** Marks the page while it is installed */
@@ -62,11 +65,13 @@ const stubbed = () => document.querySelector(".acme-stub") !== null;
 const kit = (name: string): StudioPlugin => ({ name: "acme-kit", setup: ({ unstable_replace }) => unstable_replace(name, stub(`acme-${name}`)) });
 
 afterEach(() => {
+	timeline?.dispose();
 	ui?.dispose();
 	canvas?.dispose();
 	edit.dispose();
 	jest.restoreAllMocks();
 	ui = undefined;
+	timeline = undefined;
 	canvas = undefined;
 	document.body.innerHTML = "";
 });
@@ -100,6 +105,12 @@ describe("our pieces", () => {
 	const open = (options: UIControllerOptions = { mergeFields: true }, tier: LayoutTier = "desktop"): void => {
 		edit.editorState.set({ tier });
 		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => ({ tier: edit.editorState.get().tier }) }), options);
+	};
+	/** With a timeline too, as an app opens both. Its load is done by the time it returns. */
+	const openAll = (): void => {
+		open();
+		timeline = new Timeline(edit, root.appendChild(document.createElement("div")));
+		timeline.load();
 	};
 	// The edit writes the selection before it tells anyone
 	const select = (clipIndex = IMAGE): void => {
@@ -140,7 +151,7 @@ describe("our pieces", () => {
 	const shownBars = () => [...root.querySelectorAll(":scope > .visible")].map(({ className }) => className);
 
 	it.each(PIECES)("removes, replaces and restores %s", (name, shows) => {
-		open();
+		openAll();
 		const installed = shows(root, edit);
 		edit.use(kit(name));
 		const replaced = [shows(root, edit), stubbed()];
@@ -153,7 +164,7 @@ describe("our pieces", () => {
 
 	it.each(PIECES)("a plugin installed first under %s holds ours back until it leaves", (name, shows) => {
 		edit.use(kit(name));
-		open();
+		openAll();
 		const held = [shows(root, edit), stubbed()];
 		edit.removePlugin("acme-kit");
 
@@ -731,7 +742,7 @@ describe("our pieces", () => {
 			/** Our items, each with its area as the tiers that show the area's items have it, for a clip that has every one */
 			const ours = () => {
 				const made = jest.spyOn(edit.areas, "change");
-				open({ mergeFields: true });
+				openAll();
 				select(TO_GENERATE);
 				return made.mock.calls.flatMap(([owner, area, { kind, ...rest }]) =>
 					kind === "add" && owner !== "acme-kit" && "item" in rest
@@ -740,6 +751,7 @@ describe("our pieces", () => {
 				);
 			};
 			const plain = ours();
+			timeline?.dispose();
 			ui?.dispose();
 			edit.dispose();
 			edit = newEdit();
@@ -756,12 +768,16 @@ describe("our pieces", () => {
 				return !tiers.includes(true) || shown.some((items, tier) => tiers[tier] && !changed(items, item));
 			});
 
-			expect([plain.length > 20, unchanged.map(({ area, item }) => `${area} ${item.id}`)]).toEqual([true, []]);
+			expect([
+				plain.some(({ item }) => item.id === "transport:bar"),
+				plain.length > 20,
+				unchanged.map(({ area, item }) => `${area} ${item.id}`)
+			]).toEqual([true, true, []]);
 		});
 
-		it("finds our plugins ranked in the order `create()` installs them", () => {
-			const use = jest.spyOn(edit, "use");
-			open({ mergeFields: true });
+		it("finds our plugins ranked in the order `create()` and then a timeline install them", () => {
+			const use = jest.spyOn(edit.plugins, "use");
+			openAll();
 
 			expect(["ui", ...use.mock.calls.map(([{ name }]) => name)]).toEqual(OUR_OWNERS);
 		});

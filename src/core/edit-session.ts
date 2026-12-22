@@ -227,7 +227,7 @@ export class Edit {
 	public readonly dropTargets = new Registry<DropTarget>();
 	/** @internal Plugins' room beside the stage, held here so a claim made before the canvas exists still counts */
 	public readonly roomClaims = new Registry<RoomClaim>();
-	/** @internal Each loaded timeline's zoom. `timeline.zoom` runs the one loaded last. */
+	/** @internal Each loaded timeline's zoom. `timeline.zoom` runs the one loaded last, which is also the one to show the timeline areas. */
 	public readonly zoomTargets = new Registry<Action<TimelineZoom>>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;

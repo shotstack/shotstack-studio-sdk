@@ -105,6 +105,7 @@ describe("timeline pinch", () => {
 		const zoomed = edit.editorState.get().timelineZoom;
 
 		const remounted = new Timeline(edit as never, document.createElement("div"));
+		await remounted.load();
 
 		expect([zoomed, edit.editorState.get().timelineZoom]).toEqual([200, 50]);
 		remounted.dispose();

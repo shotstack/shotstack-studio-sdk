@@ -1,19 +1,21 @@
+import type { Action } from "@core/actions";
 import type { ViewItem } from "@core/areas";
 import { CreateTrackMoveAndDetachLumaCommand } from "@core/commands/create-track-move-and-detach-luma-command";
-import type { Edit } from "@core/edit-session";
+import type { Edit, TimelineZoom } from "@core/edit-session";
 import { type ClipLocation, EditEvent, InternalEvent } from "@core/events/edit-events";
 import { computeAiAssetNumber, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
-import { type LayoutTier, LayoutTierObserver } from "@core/ui/layout-tier";
+import { type LayoutTier, LayoutTierObserver, MAX_PASSES } from "@core/ui/layout-tier";
 import { injectShotstackStyles } from "@styles/inject";
 import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 
+import { AreaRows } from "./area-rows";
 import { ActionBar, type ActionBarPlacement, type TracksToggle, fitsToolbar } from "./components/action-bar/action-bar";
 import { ClipContextMenu } from "./components/clip/clip-context-menu";
 import { PlayheadComponent } from "./components/playhead/playhead-component";
 import { RulerComponent } from "./components/ruler/ruler-component";
-import { ToolbarComponent } from "./components/toolbar/toolbar-component";
+import { transport } from "./components/toolbar/transport-plugin";
 import { TrackListComponent } from "./components/track/track-list";
 import { timeToViewX } from "./interaction/interaction-calculations";
 import { InteractionController } from "./interaction/interaction-controller";
@@ -24,6 +26,7 @@ import { createTimelineResizeHandle, type TimelineResizeHandle } from "./timelin
 import { TimelineStateManager } from "./timeline-state";
 
 const DEFAULT_SNAP_THRESHOLD = 10;
+const AREAS: ReadonlySet<string> = new Set(["timeline", "timeline.header", "timeline.transport", "timeline.bottom", "timeline.footer"]);
 /** A fling's scroll events keep coming after its finger lifts, so a hold lasts until they have stopped this long */
 const HOLD_SETTLE_MS = 150;
 /** Phones start a pan once a finger has moved about this far, so a smaller move is still a tap and shows no direction */
@@ -31,6 +34,8 @@ const SCRUB_SLOP_PX = 10;
 /** A compact timeline shorter than this has no room for its toolbar, ruler, bar and a 52px row */
 const FOLD_HEIGHT = 212;
 const TRACKS_HEIGHT = 250;
+/** What a header view marks the element with that holds `timeline.transport` */
+const TRANSPORT_SLOT = '[data-ss-area="timeline.transport"]';
 /** Ours, as the `timeline` area's own item. Its view mounts nothing, which is also what a plugin that removes ours leaves. */
 const OURS: ViewItem = { id: "timeline", view: { mount: () => undefined, dispose: () => undefined } };
 
@@ -77,7 +82,6 @@ export class Timeline {
 	private mediaThumbnailRenderer: MediaThumbnailRenderer;
 
 	// Components (stored separately from children for typed access)
-	private toolbar: ToolbarComponent | null = null;
 	private rulerTracksWrapper: HTMLElement | null = null;
 	private ruler: RulerComponent | null = null;
 	private trackList: TrackListComponent | null = null;
@@ -93,10 +97,29 @@ export class Timeline {
 	private shown: ViewItem["view"] | null | undefined;
 	private viewHost: HTMLElement | null = null;
 	private stopFilling: (() => void) | null = null;
-	private footerViews: ViewItem["view"][] = [];
+	private zoomTarget: Action<TimelineZoom> | null = null;
+	private filling = false;
+	private stale = false;
+	/** The tier turned, and our tracks have still to follow it */
+	private turned = false;
+	private headerElement: HTMLElement | null = null;
+	private bottomElement: HTMLElement | null = null;
+	private readonly headerRows = new AreaRows();
+	private readonly transportRows = new AreaRows();
+	private readonly bottomRows = new AreaRows();
+	private readonly footerRows = new AreaRows();
+	/** Lets our plugins go. Null once disposed. */
+	private release: (() => void) | null;
 	private removeZoom: (() => void) | null = null;
 	private actionBar: ActionBar | null = null;
-	private unsubscribeTier: (() => void) | null = null;
+	/** Ours in `timeline.transport` or `timeline.bottom`, by the placement */
+	private readonly barItem: ViewItem = {
+		id: "action-bar",
+		view: {
+			mount: container => this.actionBar && container.append(this.actionBar.element),
+			dispose: () => this.actionBar?.element.remove()
+		}
+	};
 	private toolbarObserver: ResizeObserver | null = null;
 	private scrollerObserver: ResizeObserver | null = null;
 	private landscape: MediaQueryList | null = null;
@@ -155,6 +178,7 @@ export class Timeline {
 			height: 300, // placeholder, updated in load()
 			pixelsPerSecond: DEFAULT_PIXELS_PER_SECOND
 		});
+		this.tellZoom();
 
 		// Initialize media thumbnail generation (video and image)
 		this.thumbnailGenerator = new ThumbnailGenerator();
@@ -195,11 +219,19 @@ export class Timeline {
 			const x = e.clientX - rect.left + scrollX;
 			this.playheadGhost.style.left = `${x}px`;
 		};
+		// Here, so a host can take them out before the timeline loads
+		this.release = this.edit.plugins.share(transport());
+	}
+
+	/** The timeline loaded last shows the areas. The one before has them back once it goes. */
+	private get showsAreas(): boolean {
+		return this.edit.zoomTargets.items().at(-1) === this.zoomTarget;
 	}
 
 	/** Initialize and mount the timeline */
 	public async load(): Promise<void> {
 		if (this.isLoaded) return;
+		this.release ??= this.edit.plugins.share(transport());
 
 		// Inject styles
 		injectShotstackStyles();
@@ -217,14 +249,7 @@ export class Timeline {
 		const height = rect.height || 300;
 		this.stateManager.setViewport({ width, height });
 
-		const stopAreas = this.edit.areas.on(area => (area === "timeline" || area === "timeline.footer") && this.fill());
-		const stopTier = this.layoutTier.subscribe(() => this.fill());
-		this.stopFilling = () => {
-			stopAreas();
-			stopTier();
-		};
-		this.fill();
-		this.removeZoom = this.edit.zoomTargets.add({
+		this.zoomTarget = {
 			can: zoom => {
 				if (this.shown !== null) return "A plugin's timeline is shown";
 				if (zoom !== "in" && zoom !== "out" && zoom !== "fit" && !Number.isFinite(zoom)) return 'The zoom is "in", "out", "fit" or pixels per second';
@@ -238,20 +263,67 @@ export class Timeline {
 				this.setZoom((viewport.width - (viewport.stationary ? 0 : 2 * viewport.origin)) / this.edit.totalDuration);
 				return this.scrollTo(sec(0));
 			}
-		});
-
+		};
+		// A timeline loaded before this one lets its views go here, before they mount in this one
+		this.removeZoom = this.edit.zoomTargets.add(this.zoomTarget);
+		const stops = [
+			this.edit.zoomTargets.on(() => this.fill()),
+			this.edit.areas.on(area => AREAS.has(area) && this.fill()),
+			this.layoutTier.subscribe(() => {
+				this.turned = true;
+				this.fill();
+			})
+		];
+		this.stopFilling = () => stops.forEach(stop => stop());
+		this.fill();
 		this.isLoaded = true;
 	}
 
+	/** A view can change what shows as it mounts or leaves, and that change waits for the pass to end */
 	private fill(): void {
-		this.fillTimeline();
-		this.fillFooter();
+		if (!this.layoutTier) return;
+		if (this.filling) {
+			this.stale = true;
+			return;
+		}
+		this.filling = true;
+		this.tellZoom();
+		let closed = false;
+		let passes = 0;
+		try {
+			do {
+				this.stale = false;
+				passes += 1;
+				this.fillTimeline();
+				if (this.shown === null) {
+					if (this.turned) this.followTier();
+					closed = this.fillRows() || closed;
+				} else if (this.showsAreas) this.edit.editorState.set({ actionBar: "hidden", folded: false });
+			} while (this.stale && passes < MAX_PASSES);
+		} finally {
+			this.filling = false;
+		}
+		if (this.stale) console.error("A view changes the timeline's areas each time it mounts, so they stay as they are");
+		if (closed) this.announceHeight();
+	}
+
+	/** The state has the zoom of the timeline that `timeline.zoom` runs, or while none is loaded, of the one made or zoomed last */
+	private tellZoom(): void {
+		if (this.showsAreas || this.edit.zoomTargets.items().length === 0)
+			this.edit.editorState.set({ timelineZoom: this.stateManager.getViewport().pixelsPerSecond });
+	}
+
+	private followTier(): void {
+		this.turned = false;
+		this.trackList?.setTouchRows(this.layoutTier?.tier !== "desktop");
+		this.placeOrigin();
+		this.requestRender();
 	}
 
 	/** Ours, or what a plugin put in the `timeline` area for this tier */
 	private fillTimeline(): void {
 		const [item] = this.edit.areas.items<ViewItem>("timeline", [OURS], this.layoutTier?.tier);
-		const next = item === OURS ? null : (item?.view ?? OURS.view);
+		const next = item === OURS || !this.showsAreas ? null : (item?.view ?? OURS.view);
 		if (next === this.shown) return;
 		if (this.shown === null) {
 			this.stopRenderLoop();
@@ -273,16 +345,30 @@ export class Timeline {
 		}
 	}
 
-	/** What plugins put in the `timeline.footer` area for this tier, in rows below our last track */
-	private fillFooter(): void {
-		const footer = this.shown === null ? this.trackList?.footerElement : undefined;
-		const views = footer ? this.edit.areas.items<ViewItem>("timeline.footer", [], this.layoutTier?.tier).map(({ view }) => view) : [];
-		if (footer?.childElementCount === views.length && views.every((view, at) => view === this.footerViews[at])) return;
-		this.footerViews.forEach(view => view.dispose());
-		this.footerViews = views;
-		if (!footer) return;
-		footer.replaceChildren();
-		views.forEach(view => view.mount(footer.appendChild(document.createElement("div"))));
+	/** The areas around our tracks. Our bar's place depends on the header's views, so they come first. Returns whether Tracks closed. */
+	private fillRows(): boolean {
+		const views = (area: string, own: ViewItem[] = []) =>
+			this.showsAreas ? this.edit.areas.items<ViewItem>(area, own, this.layoutTier?.tier).map(({ view }) => view) : [];
+		const slot = () => this.headerElement?.querySelector<HTMLElement>(TRANSPORT_SLOT) ?? null;
+		const others = (): [AreaRows, HTMLElement | null, ViewItem["view"][]][] => {
+			const { actionBar } = this.edit.editorState.get();
+			const own = (at: ActionBarPlacement) => (actionBar === at ? [this.barItem] : []);
+			return [
+				[this.transportRows, slot(), views("timeline.transport", own("toolbar"))],
+				[this.bottomRows, this.bottomElement, views("timeline.bottom", own("bottom"))],
+				[this.footerRows, this.trackList?.footerElement ?? null, views("timeline.footer")]
+			];
+		};
+		const header = views("timeline.header");
+		// Views leave every area before any joins one, as a view in two areas is mounted once
+		others().forEach(([rows, host, next]) => rows.keep(host, next));
+		this.headerRows.keep(this.headerElement, header);
+		this.headerRows.place(header);
+		const closed = this.placeActionBar(slot());
+		const next = others();
+		next.forEach(([rows, host, shown]) => rows.keep(host, shown));
+		next.forEach(([rows, , shown]) => rows.place(shown));
+		return closed;
 	}
 
 	/** Render/draw component to DOM (called each frame after update). @internal */
@@ -294,12 +380,6 @@ export class Timeline {
 
 		// Update CSS variable for clip/playhead positioning
 		this.element.style.setProperty("--ss-timeline-pixels-per-second", String(viewport.pixelsPerSecond));
-
-		// Update toolbar
-		this.toolbar?.updatePlayState(playback.isPlaying);
-		this.toolbar?.updateTimeDisplay(playback.time, playback.duration);
-		this.toolbar?.setPendingCaptures(this.edit.getPendingCaptures());
-		this.toolbar?.draw();
 
 		// Update ruler and draw
 		this.ruler?.updateRuler(viewport.pixelsPerSecond, this.stateManager.getExtendedDuration());
@@ -321,11 +401,8 @@ export class Timeline {
 	public dispose(): void {
 		this.stopFilling?.();
 		this.stopFilling = null;
-		this.removeZoom?.();
-		this.removeZoom = null;
 		this.shown?.dispose();
 		this.shown = undefined;
-		this.fillFooter();
 		this.viewHost?.remove();
 		this.viewHost = null;
 
@@ -348,6 +425,12 @@ export class Timeline {
 
 		// Clean up custom renderers
 		this.clipRenderers.clear();
+
+		// With this one's views gone, a timeline loaded before it can mount them
+		this.removeZoom?.();
+		this.removeZoom = null;
+		this.release?.();
+		this.release = null;
 
 		// Remove DOM
 		this.element.remove();
@@ -735,30 +818,22 @@ export class Timeline {
 				onResizeEnd: height => {
 					this.edit.getInternalEvents().emit(EditEvent.TimelineResized, { height });
 				},
-				getReservedHeight: () => this.bottomRowHeight()
+				getReservedHeight: () => this.bottomElement?.getBoundingClientRect().height ?? 0
 			});
 			this.element.appendChild(this.resizeHandle.element);
 		}
 
 		const viewport = this.stateManager.getViewport();
 
-		// Build toolbar
-		this.toolbar = new ToolbarComponent(
-			{
-				onPlay: () => this.edit.play(),
-				onPause: () => this.edit.pause(),
-				onSkipBack: () => this.edit.seek(sec(Math.max(0, this.edit.playbackTime - 1))),
-				onSkipForward: () => this.edit.seek(sec(this.edit.playbackTime + 1)),
-				onZoomChange: pps => this.setZoom(pps)
-			},
-			viewport.pixelsPerSecond
-		);
-		this.element.appendChild(this.toolbar.element);
+		this.headerElement = this.element.appendChild(document.createElement("div"));
+		this.headerElement.className = "ss-timeline-header";
 
 		// Create wrapper for ruler + tracks + playhead (so playhead can span both)
 		this.rulerTracksWrapper = document.createElement("div");
 		this.rulerTracksWrapper.className = "ss-ruler-tracks-wrapper";
 		this.element.appendChild(this.rulerTracksWrapper);
+		this.bottomElement = this.element.appendChild(document.createElement("div"));
+		this.bottomElement.className = "ss-timeline-bottom";
 
 		// Build ruler
 		this.ruler = new RulerComponent({
@@ -911,49 +986,41 @@ export class Timeline {
 			if (this.stateManager.getViewport().stationary) this.placeOrigin();
 		});
 		this.scrollerObserver.observe(this.trackList.element);
-		this.unsubscribeTier =
-			this.layoutTier?.subscribe(tier => {
-				this.trackList?.setTouchRows(tier !== "desktop");
-				this.placeOrigin();
-				this.requestRender();
-				if (this.options.actionBar !== "never") this.placeActionBar();
-			}) ?? null;
-		if (this.options.actionBar !== "never") this.placeActionBar();
 	}
 
-	/** Idempotent. The bar and its observer are built on first use, so a layout that never shows the bar never pays for them. */
-	private placeActionBar(): void {
-		const toolbarWidth = this.toolbar?.element.getBoundingClientRect().width ?? 0;
-		const placement = actionBarPlacement(this.layoutTier?.tier, this.options.actionBar, toolbarWidth);
-		if (placement === "hidden") {
-			delete this.element.dataset["ssActionBar"];
-			this.actionBar?.setPlacement(placement);
-			this.placeFold();
-			return;
-		}
-		if (!this.actionBar) {
+	/** Works out the fold and where our bar goes, and shows both on the bar. `slot` is what would hold it in the header. Returns whether Tracks closed. */
+	private placeActionBar(slot: HTMLElement | null): boolean {
+		const { showsAreas } = this;
+		const shows = showsAreas && this.options.actionBar !== "never";
+		const tier = this.layoutTier?.tier;
+		const closed = this.placeFold(shows && tier === "compact");
+		// Measured once the fold is settled, as a folded header has no width. With nothing to hold the bar there is no room.
+		const width = slot ? (this.headerElement?.getBoundingClientRect().width ?? 0) : 0;
+		const placement = shows ? actionBarPlacement(tier, this.options.actionBar, width) : "hidden";
+		if (placement !== "hidden" && !this.actionBar) {
 			this.actionBar = new ActionBar(this.edit, this.toggleTracks, this.interactionController ?? undefined);
-			// The tier observer fires only at its own thresholds, and whether the bar fits the toolbar changes between them
-			this.toolbarObserver = new ResizeObserver(() => this.placeActionBar());
-			if (this.toolbar) this.toolbarObserver.observe(this.toolbar.element);
+			// The tier observer fires only at its own thresholds, and whether the bar fits the header changes between them
+			this.toolbarObserver = new ResizeObserver(() => this.fill());
+			if (this.headerElement) this.toolbarObserver.observe(this.headerElement);
 			// The container's height changes within a tier, and the fold follows it
 			this.toolbarObserver.observe(this.container);
 			this.landscape = window.matchMedia("(orientation: landscape)");
 			this.landscape.addEventListener("change", this.onOrientation);
 		}
-		const { element } = this.actionBar;
-		this.actionBar.setPlacement(placement);
 		// The bar has Split and Delete, the clip menu's only items, so the stylesheet hides the menu button while it shows
-		this.element.dataset["ssActionBar"] = placement;
-		const host = placement === "bottom" ? this.element : this.toolbar?.leftSection;
-		// Re-attaching a bar that is already in place would drop its focus and cancel a tap in progress
-		if (host && element.parentElement !== host) host.insertBefore(element, placement === "bottom" ? null : host.firstChild);
-		this.placeFold();
+		if (placement === "hidden") delete this.element.dataset["ssActionBar"];
+		else this.element.dataset["ssActionBar"] = placement;
+		this.actionBar?.setPlacement(placement);
+		this.actionBar?.setFolded(this.folded);
+		let toggle: TracksToggle = "hidden";
+		if (this.folded) toggle = this.tracks ? "hide" : "show";
+		this.actionBar?.setTracksToggle(toggle);
+		if (showsAreas) this.edit.editorState.set({ actionBar: placement, folded: this.folded });
+		return closed;
 	}
 
-	/** Compact and too short for its toolbar, ruler, bar and a row: the toolbar folds away and the bar takes over the transport */
-	private placeFold(): void {
-		const compact = this.layoutTier?.tier === "compact";
+	/** Compact and too short for its header, ruler, bar and a row: the header folds away and the bar takes over the transport. Returns whether Tracks closed. */
+	private placeFold(compact: boolean): boolean {
 		if (this.tracks && this.container.style.height !== this.tracks.wrote) this.tracks = null;
 		const closed = !compact && this.closeTracks();
 		const { height } = this.container.getBoundingClientRect();
@@ -963,13 +1030,9 @@ export class Timeline {
 			this.folded = folded;
 			if (folded) this.element.dataset["ssFolded"] = "";
 			else delete this.element.dataset["ssFolded"];
-			this.actionBar?.setFolded(folded);
 			this.draw();
 		}
-		let toggle: TracksToggle = "hidden";
-		if (folded) toggle = this.tracks ? "hide" : "show";
-		this.actionBar?.setTracksToggle(toggle);
-		if (closed) this.announceHeight();
+		return closed;
 	}
 
 	/** A fold leaves the tracks little or no room, so its ruler marks where the selected clip sits, and keeps marking it while Tracks lends them height */
@@ -1002,7 +1065,7 @@ export class Timeline {
 			this.container.style.height = `${height}px`;
 			this.tracks = { restore, wrote: this.container.style.height };
 		}
-		this.placeFold();
+		this.fill();
 		if (changed) this.announceHeight();
 	};
 
@@ -1024,18 +1087,13 @@ export class Timeline {
 	/** The height written for one orientation would hold the timeline at that size in the other */
 	private readonly onOrientation = (): void => {
 		const closed = this.closeTracks();
-		this.placeFold();
+		this.fill();
 		if (closed) this.announceHeight();
 	};
 
-	private bottomRowHeight(): number {
-		const bar = this.actionBar?.element;
-		return bar?.parentElement === this.element ? bar.getBoundingClientRect().height : 0;
-	}
-
 	private disposeComponents(): void {
-		this.unsubscribeTier?.();
-		this.unsubscribeTier = null;
+		// Those in the header's own element go ahead of it
+		[this.transportRows, this.headerRows, this.bottomRows, this.footerRows].forEach(rows => rows.keep(null));
 		this.toolbarObserver?.disconnect();
 		this.toolbarObserver = null;
 		this.scrollerObserver?.disconnect();
@@ -1054,6 +1112,11 @@ export class Timeline {
 		this.actionBar?.dispose();
 		this.actionBar = null;
 		delete this.element.dataset["ssActionBar"];
+		if (this.showsAreas) this.edit.editorState.set({ actionBar: "hidden", folded: false });
+		this.headerElement?.remove();
+		this.headerElement = null;
+		this.bottomElement?.remove();
+		this.bottomElement = null;
 
 		this.resizeHandle?.destroy();
 		this.resizeHandle = null;
@@ -1067,9 +1130,6 @@ export class Timeline {
 
 		this.clipContextMenu?.dispose();
 		this.clipContextMenu = null;
-
-		this.toolbar?.dispose();
-		this.toolbar = null;
 
 		this.ruler?.dispose();
 		this.ruler = null;
@@ -1094,8 +1154,8 @@ export class Timeline {
 	/** @internal */
 	public setZoom(pixelsPerSecond: number): void {
 		this.stateManager.setPixelsPerSecond(pixelsPerSecond);
+		this.tellZoom();
 		const zoom = this.stateManager.getViewport().pixelsPerSecond;
-		this.toolbar?.setZoom(zoom);
 		this.playhead?.setPixelsPerSecond(zoom);
 		this.requestRender();
 	}

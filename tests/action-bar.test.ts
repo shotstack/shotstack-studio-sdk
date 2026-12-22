@@ -16,7 +16,7 @@ import { addEditActions, DELETE_DISABLED_REASON } from "@core/edit-actions";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";
-import pluginRegistries from "./helpers/plugin-registries";
+import pluginRegistries, { withPluginHost } from "./helpers/plugin-registries";
 
 jest.mock("@core/clipboard/paste-from-clipboard", () => ({ pasteFromClipboard: jest.fn() }));
 const mockPaste = jest.mocked(pasteFromClipboard);
@@ -73,7 +73,7 @@ function createEdit() {
 		pause: jest.fn()
 	};
 	addEditActions(edit as never);
-	return edit;
+	return withPluginHost(edit);
 }
 
 const changed = (edit: ReturnType<typeof createEdit>) => edit.events.emit(EditEvent.EditChanged, { source: "test", timestamp: 0 });
@@ -1139,7 +1139,7 @@ describe("Timeline action bar", () => {
 
 		// jsdom lays nothing out, so the toolbar is as wide as the container is told to be
 		jest.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function toolbarRect(this: Element) {
-			return (this.classList.contains("ss-timeline-toolbar") ? { width, height: 64 } : { width: 0, height: 0 }) as DOMRect;
+			return (this.classList.contains("ss-timeline-header") ? { width, height: 64 } : { width: 0, height: 0 }) as DOMRect;
 		});
 
 		window.matchMedia = jest.fn(
@@ -1203,9 +1203,8 @@ describe("Timeline action bar", () => {
 		const bars = timeline.element.querySelectorAll(".ss-action-bar");
 		if (bars.length === 0) return "none";
 		const [bar] = Array.from(bars);
-		if (bars.length === 1 && bar.parentElement === timeline.element && timeline.element.lastElementChild === bar) return "bottom";
-		if (bars.length === 1 && bar.parentElement === timeline.element.querySelector(".ss-timeline-toolbar .ss-toolbar-section:first-child"))
-			return "toolbar";
+		if (bars.length === 1 && timeline.element.lastElementChild?.contains(bar)) return "bottom";
+		if (bars.length === 1 && timeline.element.querySelector(".ss-timeline-toolbar .ss-toolbar-section:first-child")?.contains(bar)) return "toolbar";
 		throw new Error(`Unexpected action bar position among ${bars.length}`);
 	}
 
@@ -1327,7 +1326,7 @@ describe("Timeline action bar", () => {
 
 		it("disconnects its toolbar observer on dispose", async () => {
 			const { timeline } = await mount("touch-wide");
-			const toolbar = timeline.element.querySelector(".ss-timeline-toolbar");
+			const toolbar = timeline.element.querySelector(".ss-timeline-header");
 			const observer = observers.find(({ observe }) => observe.mock.calls.some(([target]) => target === toolbar))!;
 			expect(observer).toBeDefined();
 			expect(observer.disconnect).not.toHaveBeenCalled();
@@ -1341,7 +1340,7 @@ describe("Timeline action bar", () => {
 			await mount("desktop");
 
 			expect(observers.flatMap(({ observe }) => observe.mock.calls.map(([target]) => (target as Element).className))).not.toContain(
-				"ss-timeline-toolbar"
+				"ss-timeline-header"
 			);
 		});
 	});
@@ -1754,7 +1753,7 @@ describe("Timeline action bar", () => {
 
 		it("leaves room for a track above the bottom row", async () => {
 			const { timeline, container } = await mount("compact");
-			timeline.element.querySelector<HTMLElement>(".ss-action-bar")!.getBoundingClientRect = () => ({ height: 64 }) as DOMRect;
+			timeline.element.querySelector<HTMLElement>(".ss-timeline-bottom")!.getBoundingClientRect = () => ({ height: 64 }) as DOMRect;
 
 			expect(drag(container, timeline.element.querySelector(".ss-timeline-divider")!, 2000)).toBe("214px");
 		});

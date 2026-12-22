@@ -11,11 +11,9 @@ export function formatTime(seconds: number): string {
 }
 
 export interface ToolbarOptions {
-	onPlay: () => void;
-	onPause: () => void;
-	onSkipBack: () => void;
-	onSkipForward: () => void;
-	onZoomChange: (pixelsPerSecond: number) => void;
+	onToggle: () => void;
+	onSkip: (step: 1 | -1) => void;
+	onZoom: (zoom: "in" | "out" | number) => void;
 }
 
 /** Timeline toolbar with playback controls and zoom */
@@ -23,7 +21,6 @@ export class ToolbarComponent {
 	public readonly element: HTMLElement;
 	/** The section left of the playback controls, where the capture status shows */
 	public readonly leftSection: HTMLElement = document.createElement("div");
-	private readonly options: ToolbarOptions;
 	private timeDisplayElement: HTMLElement | null = null;
 	private playButton: HTMLButtonElement | null = null;
 	private zoomSlider: HTMLInputElement | null = null;
@@ -35,11 +32,10 @@ export class ToolbarComponent {
 	private currentTime: Seconds = sec(0);
 	private duration: Seconds = sec(0);
 
-	constructor(options: ToolbarOptions, initialZoom: number = 50) {
+	constructor(private readonly options: ToolbarOptions) {
 		this.element = document.createElement("div");
 		this.element.className = "ss-timeline-toolbar";
-		this.options = options;
-		this.buildElement(initialZoom);
+		this.buildElement();
 	}
 
 	public draw(): void {
@@ -60,7 +56,7 @@ export class ToolbarComponent {
 		this.element.remove();
 	}
 
-	private buildElement(initialZoom: number): void {
+	private buildElement(): void {
 		const { leftSection } = this;
 		leftSection.className = "ss-toolbar-section";
 		this.statusElement = document.createElement("span");
@@ -75,19 +71,11 @@ export class ToolbarComponent {
 		centerSection.className = "ss-toolbar-section ss-playback-controls";
 
 		// Skip back button
-		const skipBackBtn = this.createButton("skip-back", this.getSkipBackIcon(), () => {
-			this.options.onSkipBack();
-		});
+		const skipBackBtn = this.createButton("skip-back", this.getSkipBackIcon(), () => this.options.onSkip(-1));
 		centerSection.appendChild(skipBackBtn);
 
 		// Play/pause button (larger circular)
-		this.playButton = this.createButton("play", this.getPlayIcon(), () => {
-			if (this.isPlaying) {
-				this.options.onPause();
-			} else {
-				this.options.onPlay();
-			}
-		});
+		this.playButton = this.createButton("play", this.getPlayIcon(), this.options.onToggle);
 		this.playButton.classList.add("ss-play-btn");
 		// The button's icon is rewritten on every draw, so the ring sits beside the button, not inside it.
 		const playWrap = document.createElement("span");
@@ -105,9 +93,7 @@ export class ToolbarComponent {
 		centerSection.appendChild(playWrap);
 
 		// Skip forward button
-		const skipForwardBtn = this.createButton("skip-forward", this.getSkipForwardIcon(), () => {
-			this.options.onSkipForward();
-		});
+		const skipForwardBtn = this.createButton("skip-forward", this.getSkipForwardIcon(), () => this.options.onSkip(1));
 		centerSection.appendChild(skipForwardBtn);
 
 		// Time display
@@ -122,12 +108,7 @@ export class ToolbarComponent {
 		const rightSection = document.createElement("div");
 		rightSection.className = "ss-toolbar-section";
 
-		const zoomOutBtn = this.createButton("zoom-out", this.getZoomOutIcon(), () => {
-			const current = parseInt(this.zoomSlider?.value || "50", 10);
-			const newZoom = Math.max(10, current / 1.2);
-			this.setZoom(newZoom);
-			this.options.onZoomChange(newZoom);
-		});
+		const zoomOutBtn = this.createButton("zoom-out", this.getZoomOutIcon(), () => this.options.onZoom("out"));
 		rightSection.appendChild(zoomOutBtn);
 
 		this.zoomSlider = document.createElement("input");
@@ -135,19 +116,10 @@ export class ToolbarComponent {
 		this.zoomSlider.className = "ss-zoom-slider";
 		this.zoomSlider.min = "10";
 		this.zoomSlider.max = "200";
-		this.zoomSlider.value = String(initialZoom);
-		this.zoomSlider.addEventListener("input", () => {
-			const value = parseInt(this.zoomSlider?.value || "50", 10);
-			this.options.onZoomChange(value);
-		});
+		this.zoomSlider.addEventListener("input", () => this.options.onZoom(Number(this.zoomSlider?.value)));
 		rightSection.appendChild(this.zoomSlider);
 
-		const zoomInBtn = this.createButton("zoom-in", this.getZoomInIcon(), () => {
-			const current = parseInt(this.zoomSlider?.value || "50", 10);
-			const newZoom = Math.min(200, current * 1.2);
-			this.setZoom(newZoom);
-			this.options.onZoomChange(newZoom);
-		});
+		const zoomInBtn = this.createButton("zoom-in", this.getZoomInIcon(), () => this.options.onZoom("in"));
 		rightSection.appendChild(zoomInBtn);
 
 		this.element.appendChild(rightSection);

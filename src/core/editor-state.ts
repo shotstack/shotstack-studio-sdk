@@ -34,6 +34,10 @@ export interface EditorState {
 	readonly tier: LayoutTier | null;
 	/** The screen's, landscape without a canvas. While a field has focus it changes only with the width, so a keyboard doesn't turn it. */
 	readonly orientation: "portrait" | "landscape";
+	/** Where the timeline shows its touch action bar: in the transport's row, in a row of its own under the tracks, or nowhere. `hidden` without a timeline of ours. */
+	readonly actionBar: "toolbar" | "bottom" | "hidden";
+	/** Whether the timeline is too short for its header row, which it hides. False without a timeline of ours. */
+	readonly folded: boolean;
 }
 
 /** @internal */
@@ -50,7 +54,9 @@ export class EditorStateStore {
 		canvasTool: null,
 		panel: null,
 		tier: null,
-		orientation: "landscape"
+		orientation: "landscape",
+		actionBar: "hidden",
+		folded: false
 	});
 	private readonly listeners = new Set<(state: EditorState) => void>();
 

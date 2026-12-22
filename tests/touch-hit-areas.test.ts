@@ -827,15 +827,15 @@ describe("action bar", () => {
 	});
 
 	it("lifts the toolbar over the ruler only while the bar sits in it, and keeps the resize divider above", () => {
-		const lifted = '.ss-timeline-toolbar:has(.ss-action-bar[data-placement="toolbar"])';
+		const lifted = '.ss-timeline-header:has(.ss-action-bar[data-placement="toolbar"])';
 		const raise = Number(declared(all, lifted)["z-index"]);
 
-		expect(declared(all, ".ss-timeline-toolbar")["z-index"]).toBeUndefined();
+		expect(declared(all, ".ss-timeline-header")["z-index"]).toBeUndefined();
 		expect(raise).toBeGreaterThan(0);
 		expect(raise).toBeLessThan(Number(declared(all, ".ss-timeline-divider")["z-index"]));
-		expect(all.filter(rule => /^\.ss-timeline-toolbar\b/.test(rule.selector) && "z-index" in rule.declarations).map(rule => rule.selector)).toEqual([
-			lifted
-		]);
+		expect(
+			all.filter(rule => /^\.ss-timeline-(toolbar|header)\b/.test(rule.selector) && "z-index" in rule.declarations).map(rule => rule.selector)
+		).toEqual([lifted]);
 	});
 
 	it("scrolls the bottom row before a button drops under 44px, outside the status chip so the chip isn't clipped", () => {
@@ -958,7 +958,7 @@ describe("folded timeline", () => {
 	it("styles a fold only where the primary pointer is coarse, and hides nothing but the toolbar", () => {
 		expect(foldChrome(primaryCoarse).map(rule => rule.selector)).toEqual(
 			expect.arrayContaining([
-				"[data-ss-folded] .ss-timeline-toolbar",
+				"[data-ss-folded] .ss-timeline-header",
 				".ss-action-time",
 				".ss-ruler-span",
 				tracks,
@@ -967,7 +967,7 @@ describe("folded timeline", () => {
 			])
 		);
 		expect(foldChrome(all)).toEqual(foldChrome(primaryCoarse));
-		expect(declared(primaryCoarse, "[data-ss-folded] .ss-timeline-toolbar")).toEqual({ display: "none" });
+		expect(declared(primaryCoarse, "[data-ss-folded] .ss-timeline-header")).toEqual({ display: "none" });
 	});
 
 	it("sizes the Tracks toggle to its chevron and label, not to the row's spare width", () => {

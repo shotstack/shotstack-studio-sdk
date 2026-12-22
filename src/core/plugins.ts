@@ -394,6 +394,8 @@ export class PluginHost extends Listeners {
 	private readonly installed = new Map<string, Installed>();
 	/** By the plugin each stands in for: the kit that installed it, and the plugin it holds out */
 	private readonly standIns = new Map<string, { kit: string; ours?: StudioPlugin<unknown> }>();
+	/** By name, each of our plugins that our UI installed, with how many parts of the UI need it */
+	private readonly shared = new Map<string, { users: number }>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
 
@@ -436,7 +438,25 @@ export class PluginHost extends Listeners {
 		return this.installed.has(name);
 	}
 
+	/** Installs one of ours for a part of the UI, unless another part has. The call returned lets it go, and the last to let go removes it. One the host installed or removed is the host's, and a disposed edit takes none. */
+	share(plugin: StudioPlugin<unknown>): () => void {
+		const { name } = plugin;
+		const shared = this.shared.get(name) ?? { users: 0 };
+		if (!shared.users) {
+			if (this.disposed || this.installed.has(name) || this.standIns.get(name)?.ours) return () => {};
+			this.shared.set(name, shared);
+			this.use(plugin);
+		}
+		shared.users += 1;
+		return () => {
+			if (this.shared.get(name) !== shared) return;
+			shared.users -= 1;
+			if (!shared.users) this.remove(name);
+		};
+	}
+
 	remove(name: string): void {
+		this.shared.delete(name);
 		const entry = this.installed.get(name);
 		if (!entry) {
 			const standIn = this.standIns.get(name);
@@ -755,7 +775,10 @@ export class PluginHost extends Listeners {
 						console.error(`[${other}]`, error);
 					}
 				};
+				const shared = this.shared.get(other);
 				this.remove(other);
+				// Held out, ours still leaves with the last part of the UI that needs it
+				if (shared) this.shared.set(other, shared);
 				let api: Api;
 				try {
 					api = this.use(plugin);

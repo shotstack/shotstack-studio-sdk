@@ -4,8 +4,17 @@ import type { LayoutTier } from "./ui/layout-tier";
 import type { ButtonClickPayload } from "./ui/ui-controller";
 
 export type ButtonArea = "canvas.assets" | "canvas.buttons" | "timeline.actions" | "timeline.menu";
-/** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. `canvas` holds what sits over the stage: ours are `canvas-settings:settings`, `canvas-zoom:zoom`, `asset-buttons:assets`, `clip-toolbars:bars`, `properties-panel:panel` and `panel-dock:dock`. */
-export type ViewArea = `toolbar.${string}` | "timeline" | "timeline.footer" | "canvas" | "canvas.strip" | "properties.settings";
+/** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. `canvas` holds what sits over the stage: ours are `canvas-settings:settings`, `canvas-zoom:zoom`, `asset-buttons:assets`, `clip-toolbars:bars`, `properties-panel:panel` and `panel-dock:dock`. `timeline.header` holds what sits above the ruler: ours is `transport:bar`. `timeline.transport` shows in the element a header view marks for it. */
+export type ViewArea =
+	| `toolbar.${string}`
+	| "timeline"
+	| "timeline.header"
+	| "timeline.transport"
+	| "timeline.bottom"
+	| "timeline.footer"
+	| "canvas"
+	| "canvas.strip"
+	| "properties.settings";
 /** `modes` holds the switch on the selected clip's toolbar. While a mode is picked, its view shows in place of our toolbar. `sections` holds buttons on that toolbar whose menus hold their views, and `canvas.settings` those on the canvas toolbar. Where the layout docks a properties panel, modes and sections are among its tools, the modes first. */
 export type ToolArea = "properties.tools" | "modes" | "sections" | "canvas.settings";
 export type FieldArea = "fields";
@@ -107,7 +116,17 @@ export interface PanelItem extends ViewItem {
 
 /** @internal */
 export const isViewArea = (area: string): area is ViewArea =>
-	area.startsWith("toolbar.") || ["timeline", "timeline.footer", "canvas", "canvas.strip", "properties.settings"].includes(area);
+	area.startsWith("toolbar.") ||
+	[
+		"timeline",
+		"timeline.header",
+		"timeline.transport",
+		"timeline.bottom",
+		"timeline.footer",
+		"canvas",
+		"canvas.strip",
+		"properties.settings"
+	].includes(area);
 
 /** @internal */
 export type AreaChange =
@@ -135,7 +154,7 @@ export const clickPayload = (position: number, clip: { trackIndex: number; clipI
 	selectedClip: clip && { trackIndex: clip.trackIndex, clipIndex: clip.clipIndex }
 });
 
-/** @internal The UI and our plugins, in the order `UIController.create()` installs them */
+/** @internal The UI and our plugins, in the order `UIController.create()` and then a timeline install them */
 export const OUR_OWNERS: readonly string[] = [
 	"ui",
 	"merge-fields",
@@ -147,7 +166,8 @@ export const OUR_OWNERS: readonly string[] = [
 	"canvas-zoom",
 	"clip-toolbars",
 	"properties-panel",
-	"panel-dock"
+	"panel-dock",
+	"transport"
 ];
 
 /** @internal Each area starts from its host's own items and takes the plugins' changes in the order they were made, except those made as a plugin sets up, which take its rank, so removing a plugin drops only its own. */

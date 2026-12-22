@@ -5,7 +5,7 @@ import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
 import { Timeline, type TimelineOptions } from "@timeline/timeline";
-import pluginRegistries from "./helpers/plugin-registries";
+import pluginRegistries, { withPluginHost } from "./helpers/plugin-registries";
 
 type Tier = "compact" | "touch-wide" | "desktop";
 
@@ -53,7 +53,7 @@ function createEdit(duration: number) {
 			events.emit(EditEvent.PlaybackPause);
 		})
 	};
-	return edit;
+	return withPluginHost(edit);
 }
 
 function pointerEvent(type: string, clientX: number): Event {
