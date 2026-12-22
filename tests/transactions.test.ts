@@ -395,7 +395,7 @@ describe("transactions", () => {
 				const seen = watchMerge();
 				fixMerge();
 
-				await merged.applyMergeField(clipId, "scale", "SCALE", "2", "1");
+				await merged.applyMergeField(clipId, "scale", "SCALE", "2");
 
 				expect([seen, merged.getEdit().merge]).toEqual([[{ before: [opacity], after: [opacity, { find: "SCALE", replace: "2" }] }], [opacity]]);
 			});

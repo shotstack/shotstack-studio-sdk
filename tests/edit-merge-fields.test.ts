@@ -12,7 +12,7 @@ import { Edit } from "@core/edit-session";
 import { PlayerType } from "@canvas/players/player";
 import { EditEvent } from "@core/events/edit-events";
 import type { EventEmitter } from "@core/events/event-emitter";
-import type { Clip, ResolvedClip } from "@schemas";
+import { EditSchema, type Clip, type EditConfig, type ResolvedClip } from "@schemas";
 
 import mergeFieldsOf from "./helpers/merge-fields";
 
@@ -1259,7 +1259,7 @@ describe("Edit Merge Fields", () => {
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
 			const newValue = "https://new.example.com/image.jpg";
-			edit.applyMergeField(clipId, "asset.src", "SEQUENCE_TEST", newValue, "https://original.example.com/image.jpg");
+			edit.applyMergeField(clipId, "asset.src", "SEQUENCE_TEST", newValue);
 
 			// Verify applied
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("SEQUENCE_TEST");
@@ -1292,6 +1292,54 @@ describe("Edit Merge Fields", () => {
 			expect([kept, removed, has()]).toEqual([true, true, true]);
 		});
 
+		it.each<[string, object, string, string]>([
+			["a property it didn't set", {}, "opacity", "0.5"],
+			["a number", { opacity: 0.7 }, "opacity", "0.5"],
+			["one value of a group it didn't set", {}, "offset.x", "0.1"],
+			["one value of a group it set", { offset: { y: 0.2 } }, "offset.x", "0.1"],
+			["a style two groups down", {}, "asset.font.color", "#ff0000"],
+			["an automatic start", { start: "auto" }, "start", "3"],
+			["an automatic length", { length: "auto" }, "length", "3"],
+			["a length to the end", { length: "end" }, "length", "3"],
+			["text that reads as a number", { asset: { type: "text", text: "5" } }, "asset.text", "Hello"],
+			["keyframes", { scale: [{ from: 1, to: 2, start: 0, length: 1 }] }, "scale", "2"],
+			["another field's placeholder", { opacity: "{{ OLD }}" }, "opacity", "0.8"]
+		])("undoing a bind puts back %s, and redo binds it again", async (_, more, path, value) => {
+			await edit.loadEdit({
+				timeline: { tracks: [{ clips: [{ asset: { type: "text", text: "One" }, start: 0, length: 1, ...more }] }] },
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+				merge: [{ find: "OLD", replace: 0.5 }]
+			} as EditConfig);
+			const before = edit.getEdit();
+
+			await edit.applyMergeField(getClipIdOrFail(edit, 0, 0), path, "NEW", value);
+			const bound = edit.getEdit();
+			await edit.undo();
+			const undone = edit.getEdit();
+			await edit.redo();
+
+			expect(undone).toStrictEqual(before);
+			expect(EditSchema.safeParse(undone).success).toBe(true);
+			expect(edit.getEdit()).toStrictEqual(bound);
+		});
+
+		it.each<[string, () => void, string]>([
+			["as it was", () => {}, "auto"],
+			["changed since", () => edit.updateMergeFieldValueLive("OLD", "2"), "2"]
+		])("undoing a bind leaves the field it replaced with its own value, %s", async (_, change, value) => {
+			await edit.loadEdit({
+				timeline: { tracks: [{ clips: [{ asset: { type: "text", text: "One" }, start: 0, length: "{{ OLD }}" }] }] },
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+				merge: [{ find: "OLD", replace: "auto" }]
+			} as unknown as EditConfig);
+
+			await edit.applyMergeField(getClipIdOrFail(edit, 0, 0), "length", "NEW", "4");
+			change();
+			await edit.undo();
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OLD", replace: value }]);
+		});
+
 		it("multiple merge field operations can be undone in sequence", async () => {
 			const clip = createTextClip(0, 3, "Original");
 			await edit.addClip(0, clip);
@@ -1299,7 +1347,7 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
 			// Apply first merge field
-			edit.applyMergeField(clipId, "asset.text", "FIELD_1", "Value 1", "Original");
+			edit.applyMergeField(clipId, "asset.text", "FIELD_1", "Value 1");
 
 			// Apply second merge field (replaces first)
 			edit.applyMergeField(clipId, "asset.text", "FIELD_2", "Value 2");
@@ -1835,7 +1883,7 @@ describe("Edit Merge Fields", () => {
 			const originalSrc = "https://example.com/image.jpg";
 
 			// Apply merge field (creates undo entry)
-			await edit.applyMergeField(clipId, "asset.src", "MY_URL", "https://cdn.example.com/new.jpg", originalSrc);
+			await edit.applyMergeField(clipId, "asset.src", "MY_URL", "https://cdn.example.com/new.jpg");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("MY_URL");
 
 			// Live update (no undo entry)

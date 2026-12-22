@@ -2,8 +2,11 @@ import { type MergeFieldBinding, holdsBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge/types";
 import { getNestedValue, setNestedValue } from "@core/shared/utils";
+import type { Clip } from "@schemas";
 
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "./types";
+
+const isGroup = (value: unknown): boolean => typeof value === "object" && value !== null;
 
 /**
  * Command to apply or remove a merge field on a clip property.
@@ -14,10 +17,10 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 export class SetMergeFieldCommand implements EditCommand {
 	readonly name = "setMergeField";
 
-	private storedPreviousValue: string;
 	private storedNewValue: string;
 	private storedPreviousBinding: MergeFieldBinding | undefined;
-	private storedPreviousContent: unknown;
+	/** What the clip held where the placeholder went: at the property, or at the first group above it the clip lacked */
+	private replaced?: { path: string; value: unknown };
 	private removedField: MergeField | undefined;
 	private addedField = false;
 
@@ -26,10 +29,8 @@ export class SetMergeFieldCommand implements EditCommand {
 		private propertyPath: string,
 		private fieldName: string | null,
 		private previousFieldName: string | null,
-		previousValue: string,
 		newValue: string
 	) {
-		this.storedPreviousValue = previousValue;
 		this.storedNewValue = newValue;
 	}
 
@@ -54,6 +55,20 @@ export class SetMergeFieldCommand implements EditCommand {
 		}
 	}
 
+	private holding(clip: Clip): { path: string; value: unknown } {
+		const keys = this.propertyPath.split(".");
+		const paths = keys.map((_, at) => keys.slice(0, at + 1).join("."));
+		const path = paths.find(group => !isGroup(getNestedValue(clip, group))) ?? this.propertyPath;
+		return { path, value: structuredClone(getNestedValue(clip, path)) };
+	}
+
+	private putBack(clip: Clip, { path, value }: { path: string; value: unknown }): void {
+		setNestedValue(clip, path, structuredClone(value));
+		if (value !== undefined) return;
+		const at = path.lastIndexOf(".");
+		Reflect.deleteProperty(at < 0 ? clip : (getNestedValue(clip, path.slice(0, at)) as object), path.slice(at + 1));
+	}
+
 	async execute(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("SetMergeFieldCommand.execute: context is required");
 
@@ -61,7 +76,8 @@ export class SetMergeFieldCommand implements EditCommand {
 
 		// Save previous binding for undo (from document - source of truth)
 		this.storedPreviousBinding = context.getClipBinding(this.clipId, this.propertyPath);
-		this.storedPreviousContent = getNestedValue(context.getDocument()?.getClipById(this.clipId)?.clip, this.propertyPath);
+		const found = context.getDocument()?.getClipById(this.clipId);
+		this.replaced = found ? this.holding(found.clip) : undefined;
 
 		// 1. Update bindings (document = source of truth)
 		if (this.fieldName) {
@@ -119,17 +135,16 @@ export class SetMergeFieldCommand implements EditCommand {
 		if (this.addedField && this.fieldName) mergeFields.remove(this.fieldName);
 		if (this.removedField) {
 			mergeFields.register(this.removedField);
-		} else if (this.previousFieldName && this.fieldName) {
-			mergeFields.register({ name: this.previousFieldName, defaultValue: this.storedPreviousValue });
 		}
 
 		// 3. Restore document with previous value
-		// If there was a previous binding, store the placeholder, or the value dragged over it; otherwise store resolved value
-		if (this.storedPreviousBinding) {
-			const followed = holdsBinding(this.storedPreviousContent, this.storedPreviousBinding);
-			this.updateDocumentClip(context, followed ? this.storedPreviousBinding.placeholder : this.storedPreviousContent, true);
-		} else {
-			this.updateDocumentClip(context, this.storedPreviousValue, false);
+		// The placeholder goes back where the property still followed its field, whose value can have changed since
+		const binding = this.storedPreviousBinding;
+		if (binding && holdsBinding(this.replaced?.value, binding)) {
+			this.updateDocumentClip(context, binding.placeholder, true);
+		} else if (this.replaced) {
+			const found = context.getDocument()?.getClipById(this.clipId);
+			if (found) this.putBack(found.clip, this.replaced);
 		}
 
 		// 4. Resolve → Reconciler handles player updates

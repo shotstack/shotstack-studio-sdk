@@ -3269,15 +3269,8 @@ export class Edit {
 	 * Apply a merge field to a clip property.
 	 * @internal
 	 */
-	public applyMergeField(clipId: string, propertyPath: string, fieldName: string, value: string, originalValue?: string): Promise<CommandResult> {
-		const resolvedClip = this.getResolvedClipById(clipId);
-		const currentValue = resolvedClip ? getNestedValue(resolvedClip, propertyPath) : null;
-		const previousValue = originalValue ?? (currentValue != null ? String(currentValue) : "");
-
-		const previousFieldName = this.getMergeFieldForProperty(clipId, propertyPath);
-
-		const command = new SetMergeFieldCommand(clipId, propertyPath, fieldName, previousFieldName, previousValue, value);
-		return this.executeCommand(command);
+	public applyMergeField(clipId: string, propertyPath: string, fieldName: string, value: string): Promise<CommandResult> {
+		return this.executeCommand(new SetMergeFieldCommand(clipId, propertyPath, fieldName, null, value));
 	}
 
 	/**
@@ -3288,7 +3281,7 @@ export class Edit {
 		const currentFieldName = this.getMergeFieldForProperty(clipId, propertyPath);
 		if (!currentFieldName) return Promise.resolve(CommandNoop("No merge field on this property"));
 
-		const command = new SetMergeFieldCommand(clipId, propertyPath, null, currentFieldName, restoreValue, restoreValue);
+		const command = new SetMergeFieldCommand(clipId, propertyPath, null, currentFieldName, restoreValue);
 		return this.executeCommand(command);
 	}
 
