@@ -580,7 +580,7 @@ describe("a drag that a listener reaches as a change is made under it", () => {
 	it("is a slider's, which its field ends as another clip is selected", async () => {
 		await load([START, clip(1)], [clip(9)]);
 		const host = document.createElement("div");
-		const fields = new TransformFields(edit, contextOf(edit));
+		const fields = new TransformFields(contextOf(edit));
 		fields.mount(host);
 		fields.show(id(0));
 		edit.events.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => fields.show(id(clipIndex, trackIndex)));

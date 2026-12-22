@@ -2,7 +2,6 @@
  * @jest-environment jsdom
  */
 /* eslint-disable import/first */
-import type { Edit } from "../src/core/edit-session";
 import { DragStateManager } from "../src/core/ui/drag-state-manager";
 
 type FakeTransaction = { update: jest.Mock; commit: jest.Mock; cancel: jest.Mock };
@@ -17,6 +16,9 @@ class FakeEdit {
 	});
 }
 
+const dragsOn = ({ beginTransaction }: FakeEdit, redraw: () => void) =>
+	new DragStateManager({ unstable_beginTransaction: beginTransaction as never, signal: new AbortController().signal }, redraw);
+
 const commits = (edit: FakeEdit) => edit.transactions.map(({ commit }) => commit.mock.calls.length);
 
 describe("DragStateManager", () => {
@@ -27,7 +29,7 @@ describe("DragStateManager", () => {
 	beforeEach(() => {
 		edit = new FakeEdit();
 		redraw.mockClear();
-		manager = new DragStateManager(edit as unknown as Edit, redraw);
+		manager = dragsOn(edit, redraw);
 	});
 
 	it("should create and retrieve drag sessions per control", () => {

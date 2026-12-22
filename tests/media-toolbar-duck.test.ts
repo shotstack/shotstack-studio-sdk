@@ -1,7 +1,6 @@
 /**
  * @jest-environment jsdom
  */
-import type { Edit } from "@core/edit-session";
 import { deepMerge } from "@core/shared/utils";
 import { MediaToolbar } from "@core/ui/media-toolbar";
 
@@ -118,7 +117,7 @@ function drag(slider: HTMLInputElement, values: string[]): void {
 
 function mount(tracks: TestClip[][], selected: [number, number] = [MUSIC, 0]) {
 	const mocked = createEdit(tracks);
-	const toolbar = new MediaToolbar(mocked.edit as unknown as Edit, contextOf(mocked.edit));
+	const toolbar = new MediaToolbar(contextOf(mocked.edit));
 	const parent = document.createElement("div");
 	document.body.appendChild(parent);
 	toolbar.mount(parent);

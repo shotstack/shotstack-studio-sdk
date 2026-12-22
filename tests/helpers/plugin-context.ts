@@ -14,7 +14,9 @@ const stoppable = (events: { on: Listen; off: Listen }) => ({
 /** Throws once a piece makes a call the stand-in lacks */
 const strict = (standIn: object): object =>
 	new Proxy(standIn, {
-		get: (calls, name) => {
+		get: (calls, asked) => {
+			// The same clip, which the edit gives us uncopied
+			const name = asked === "getDocumentClipById" && !(asked in calls) ? "getClipById" : asked;
 			if (name === "events" && name in calls) return stoppable(calls.events as Parameters<typeof stoppable>[0]);
 			if (name in calls) return Reflect.get(calls, name, calls);
 			return () => {

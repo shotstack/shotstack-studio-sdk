@@ -18,7 +18,6 @@
 /* eslint-disable max-classes-per-file */
 import type { ResolvedClip, ImageAsset, VideoAsset, AudioAsset } from "@schemas";
 import { sec } from "@timing/types";
-import type { Edit } from "@core/edit-session";
 
 // Polyfill structuredClone for jsdom
 if (typeof structuredClone === "undefined") {
@@ -132,7 +131,7 @@ function mountToolbar(mockEdit: ReturnType<typeof createMockEditSession>): {
 	toolbar: MediaToolbar;
 	parent: HTMLDivElement;
 } {
-	const toolbar = new MediaToolbar(mockEdit as unknown as Edit, contextOf(mockEdit));
+	const toolbar = new MediaToolbar(contextOf(mockEdit));
 	const parent = document.createElement("div");
 	document.body.appendChild(parent);
 	toolbar.mount(parent);

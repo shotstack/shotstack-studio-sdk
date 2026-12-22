@@ -128,11 +128,9 @@ export class MediaToolbar extends BaseToolbar {
 	private speedAnimated = false;
 
 	// ─── State ───────────────────────────────────────────────────────────────────
-	private dragManager = new DragStateManager(this.edit, () => this.syncIfVisible());
-	private stopKeyframes: (() => void) | null = null;
+	private dragManager = new DragStateManager(this.context, () => this.syncIfVisible());
+	private stopListening: Array<() => void> = [];
 	private opacityDragTime: number | null = null;
-	private playbackPauseListener: (() => void) | null = null;
-	private editChangedListener: ((event: { source: string }) => void) | null = null;
 	private audioFadeEffect: "" | "fadeIn" | "fadeOut" | "fadeInFadeOut" = "";
 
 	// AbortController for cleanup of event listeners
@@ -424,7 +422,7 @@ export class MediaToolbar extends BaseToolbar {
 
 		const duckMount = this.container?.querySelector("[data-duck-panel-mount]");
 		if (duckMount) {
-			this.duckPanel = new DuckPanel(this.edit, this.context);
+			this.duckPanel = new DuckPanel(this.context);
 			this.duckPanel.mount(duckMount as HTMLElement);
 		}
 	}
@@ -622,21 +620,18 @@ export class MediaToolbar extends BaseToolbar {
 			);
 		});
 
-		// Edit.seek() pauses, so this also covers playhead scrubbing — keep the visibility
-		// check so a hidden toolbar does not resync on every pointermove.
-		if (!this.playbackPauseListener) {
-			this.playbackPauseListener = () => this.syncIfVisible();
-			this.edit.events.on(EditEvent.PlaybackPause, this.playbackPauseListener);
-		}
-		if (!this.editChangedListener) {
-			this.editChangedListener = () => {
+		if (this.stopListening.length) return;
+		this.stopListening = [
+			// Edit.seek() pauses, so this also covers playhead scrubbing — keep the visibility
+			// check so a hidden toolbar does not resync on every pointermove.
+			this.context.on(EditEvent.PlaybackPause, () => this.syncIfVisible()),
+			this.context.on(EditEvent.EditChanged, () => {
 				this.syncIfVisible();
 				this.syncPanelDuckList();
-			};
-			this.edit.events.on(EditEvent.EditChanged, this.editChangedListener);
-		}
-		// A first keyframe never reaches the edit, and a plugin can add one
-		this.stopKeyframes ??= this.edit.keyframes.on(() => this.syncIfVisible());
+			}),
+			// A first keyframe never reaches the edit, and a plugin can add one
+			this.context.unstable_keyframes.on(() => this.syncIfVisible())
+		];
 	}
 
 	private syncIfVisible(): void {
@@ -787,7 +782,7 @@ export class MediaToolbar extends BaseToolbar {
 
 	/** Null for an animation the slider can't write back as opacity, such as one with a value past 1 */
 	private opacityPoints(clipId: string): Keyframe[] | null {
-		const points = this.edit.keyframes.get(clipId, "opacity");
+		const points = this.context.unstable_keyframes.get(clipId, "opacity");
 		return points?.every(({ value }) => value >= 0 && value <= 1) ? points : null;
 	}
 
@@ -822,7 +817,7 @@ export class MediaToolbar extends BaseToolbar {
 		else if (localTime === null) disabledReason = "Move the playhead over the clip to edit opacity keyframes";
 		else {
 			const action = currentPoint ? "keyframe.remove" : "keyframe.add";
-			disabledReason = this.edit.actions.can(action, { clipId, path: "opacity", time: localTime }) ?? "";
+			disabledReason = this.context.unstable_actions.can(action, { clipId, path: "opacity", time: localTime }) ?? "";
 		}
 
 		this.opacitySlider?.setEnabled(!locked && editable && (!animated || localTime !== null));
@@ -1226,16 +1221,8 @@ export class MediaToolbar extends BaseToolbar {
 
 		// Clear any in-progress drag sessions
 		this.dragManager.clear();
-		if (this.playbackPauseListener) {
-			this.edit.events.off(EditEvent.PlaybackPause, this.playbackPauseListener);
-			this.playbackPauseListener = null;
-		}
-		if (this.editChangedListener) {
-			this.edit.events.off(EditEvent.EditChanged, this.editChangedListener);
-			this.editChangedListener = null;
-		}
-		this.stopKeyframes?.();
-		this.stopKeyframes = null;
+		this.stopListening.forEach(stop => stop());
+		this.stopListening = [];
 		this.opacityDragTime = null;
 
 		// Dispose composite components

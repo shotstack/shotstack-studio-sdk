@@ -23,7 +23,7 @@ export class ClipToolbar extends BaseToolbar {
 	private startControl: TimingControl | null = null;
 	private lengthControl: TimingControl | null = null;
 	private transformFields: TransformFields | null = null;
-	private editChangedListener: ((event: { source: string }) => void) | null = null;
+	private stopEdits: (() => void) | null = null;
 
 	override mount(parent: HTMLElement): void {
 		injectShotstackStyles();
@@ -50,14 +50,13 @@ export class ClipToolbar extends BaseToolbar {
 	}
 
 	private setupEventListeners(): void {
-		this.editChangedListener = ({ source }) => {
+		this.stopEdits = this.context.on(EditEvent.EditChanged, ({ source }) => {
 			if (this.selectedTrackIdx >= 0 && this.selectedClipIdx >= 0) {
 				this.syncState();
 				// The panel keeps a field focused through its Undo and Redo, and text left in it would land after them as a new edit
 				if (this.inPanel && /^(undo|redo):/.test(source)) this.transformFields?.dropTyped();
 			}
-		};
-		this.edit.events.on(EditEvent.EditChanged, this.editChangedListener);
+		});
 	}
 
 	private mountComponents(): void {
@@ -80,7 +79,7 @@ export class ClipToolbar extends BaseToolbar {
 
 		const transformMount = this.container?.querySelector("[data-transform-mount]");
 		if (transformMount) {
-			this.transformFields = new TransformFields(this.edit, this.context);
+			this.transformFields = new TransformFields(this.context);
 			this.transformFields.mount(transformMount as HTMLElement);
 		}
 	}
@@ -122,10 +121,8 @@ export class ClipToolbar extends BaseToolbar {
 	}
 
 	override dispose(): void {
-		if (this.editChangedListener) {
-			this.edit.events.off(EditEvent.EditChanged, this.editChangedListener);
-			this.editChangedListener = null;
-		}
+		this.stopEdits?.();
+		this.stopEdits = null;
 
 		this.startControl?.dispose();
 		this.lengthControl?.dispose();

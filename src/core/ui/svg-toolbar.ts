@@ -43,7 +43,7 @@ export class SvgToolbar extends BaseToolbar {
 
 	// ─── State ───────────────────────────────────────────────────────────────────
 	// Single DragStateManager for all controls: "fill", "corner", "opacity"
-	private dragManager = new DragStateManager(this.edit, () => this.syncState());
+	private dragManager = new DragStateManager(this.context, () => this.syncState());
 	private abortController: AbortController | null = null;
 	private radiusPreviewSrc: string | null = null;
 

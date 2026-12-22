@@ -95,7 +95,7 @@ class ClipToolbars {
 		const selected = selectedClip(context);
 		if (selected) this.onClipSelected(selected);
 
-		toolItems(edit, context).forEach(({ view, ...tool }) => areas.add("properties.tools", { ...tool, ...this.decorated(view) }));
+		toolItems(context).forEach(tool => areas.add("properties.tools", { ...tool, ...this.decorated(tool) }));
 		areas.add("canvas", {
 			id: "bars",
 			mount: root => this.mount(root),
@@ -113,14 +113,14 @@ class ClipToolbars {
 	private mount(root: HTMLElement): void {
 		this.toolbars = new Map(
 			BARS.flatMap(([types, Bar]) => {
-				const toolbar = new Bar(this.edit, this.context);
+				const toolbar = new Bar(this.context);
 				toolbar.mount(root);
 				return types.map((type): [string, BaseToolbar] => [type, toolbar]);
 			})
 		);
-		this.clipToolbar = new ClipToolbar(this.edit, this.context);
+		this.clipToolbar = new ClipToolbar(this.context);
 		this.clipToolbar.mount(root);
-		this.modeToolbar = new ModeToolbar(this.edit, this.context);
+		this.modeToolbar = new ModeToolbar(this.context);
 		this.modeToolbar.mount(root);
 		this.toolbarRoot = root;
 		this.start();

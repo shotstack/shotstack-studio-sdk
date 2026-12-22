@@ -292,6 +292,8 @@ describe("properties sheet", () => {
 			getResolvedClipById: clip,
 			getEdit: () => ({ timeline: { tracks: [{ clips: [] }, { clips: sources }] } }),
 			getClipById: (id: string) => sources.find(source => source.id === id) ?? clip(id),
+			// These clips hold what the sheet shows, which their schema doesn't take
+			getDocumentClipById: () => null,
 			getClipId: (_track: number, clipIndex: number) => `clip-${clipIndex}`,
 			getClipPositionById: (clipId: string) => ({ trackIndex: 0, clipIndex: Number(clipId.replace("clip-", "")) }),
 			getClipGenerationState: () => generation,
@@ -330,7 +332,6 @@ describe("properties sheet", () => {
 			deleteClipById: deleteClip
 		};
 		addEditActions(edit as never);
-		// These clips hold what the sheet shows, which their schema doesn't take
 		edit.actions.wrap("clip.template", action => ({ ...action, can: () => undefined }));
 		host = new PluginHost(edit as never);
 		const create = () =>

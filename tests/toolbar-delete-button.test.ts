@@ -19,7 +19,6 @@
  */
 
 import { Actions } from "@core/actions";
-import type { Edit } from "@core/edit-session";
 
 // Polyfill structuredClone for jsdom
 if (typeof structuredClone === "undefined") {
@@ -85,7 +84,7 @@ function mountToolbar(mockEdit: ReturnType<typeof createMockEdit>): {
 	parent: HTMLDivElement;
 	getDeleteBtn: () => HTMLButtonElement;
 } {
-	const toolbar = new MediaToolbar(mockEdit as unknown as Edit, contextOf(mockEdit));
+	const toolbar = new MediaToolbar(contextOf(mockEdit));
 	const parent = document.createElement("div");
 	document.body.appendChild(parent);
 	toolbar.mount(parent);

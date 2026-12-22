@@ -14,7 +14,6 @@ jest.mock("@styles/inject", () => ({
 	injectShotstackStyles: jest.fn()
 }));
 
-import type { Edit } from "@core/edit-session";
 import { RichTextToolbar } from "@core/ui/rich-text-toolbar";
 import contextOf from "./helpers/plugin-context";
 
@@ -60,7 +59,7 @@ describe("RichTextToolbar text transform", () => {
 		});
 		const container = document.createElement("div");
 		document.body.appendChild(container);
-		const toolbar = new RichTextToolbar(edit as unknown as Edit, contextOf(edit));
+		const toolbar = new RichTextToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -88,7 +87,7 @@ describe("RichTextToolbar text transform", () => {
 		});
 		const container = document.createElement("div");
 		document.body.appendChild(container);
-		const toolbar = new RichTextToolbar(edit as unknown as Edit, contextOf(edit));
+		const toolbar = new RichTextToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -120,7 +119,7 @@ describe("RichTextToolbar stroke", () => {
 		});
 		container = document.createElement("div");
 		document.body.appendChild(container);
-		toolbar = new RichTextToolbar(edit as unknown as Edit, contextOf(edit));
+		toolbar = new RichTextToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 		const control = (name: string): HTMLInputElement => container.querySelector(`[data-stroke-${name}]`) as HTMLInputElement;

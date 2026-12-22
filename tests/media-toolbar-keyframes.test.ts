@@ -183,9 +183,10 @@ describe("opacity keyframes", () => {
 	});
 
 	it("pauses playback before editing an opacity animation", async () => {
+		const pause = jest.spyOn(Edit.prototype, "pause");
 		await selectClip({ opacity: opacityTweens }, 2);
 		edit.isPlaying = true;
-		const pause = jest.spyOn(edit, "pause");
+		pause.mockClear();
 		keyframe().click();
 
 		expect(pause).toHaveBeenCalledTimes(1);
@@ -213,8 +214,9 @@ describe("opacity keyframes", () => {
 	});
 
 	it("navigates to adjacent opacity keys", async () => {
+		const seek = jest.spyOn(Edit.prototype, "seek");
 		await selectClip({ opacity: opacityTweens }, 2);
-		const seek = jest.spyOn(edit, "seek");
+		seek.mockClear();
 		find<HTMLButtonElement>("[data-opacity-keyframe-previous]").click();
 		find<HTMLButtonElement>("[data-opacity-keyframe-next]").click();
 

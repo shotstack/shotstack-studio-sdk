@@ -37,7 +37,7 @@ describe("editing a timing field after an undo", () => {
 
 		container = document.createElement("div");
 		document.body.appendChild(container);
-		toolbar = new ClipToolbar(edit, contextOf(edit));
+		toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 		input = container.querySelector("[data-start-mount] .ss-timing-value") as HTMLInputElement;

@@ -1,8 +1,7 @@
 import type { AreaTool } from "@core/areas";
-import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { keepPlaceholders } from "@core/merge";
-import type { PluginContext } from "@core/plugins";
+import type { PluginContext, PluginEdit } from "@core/plugins";
 import type { Clip, ResolvedClip } from "@schemas";
 
 import { clipAt } from "./clip-reads";
@@ -103,7 +102,7 @@ export function withMoved<T extends object>(controls: T, group: unknown, moved?:
  */
 export abstract class BaseToolbar {
 	protected container: HTMLDivElement | null = null;
-	protected edit: Edit;
+	protected readonly edit: PluginEdit;
 	protected selectedTrackIdx = -1;
 	protected selectedClipIdx = -1;
 	protected clickOutsideHandler: ((e: MouseEvent) => void) | null = null;
@@ -111,7 +110,7 @@ export abstract class BaseToolbar {
 	private deleteBtn: HTMLButtonElement | null = null;
 	/** Plugins' sections, by the item that brings each */
 	private readonly sectionMenus = new Map<object, { dropdown: HTMLElement; menu: HTMLElement }>();
-	private clipCountListener: (() => void) | null = null;
+	private stopCounting: Array<() => void> = [];
 	private unsubPanelEdits: (() => void) | null = null;
 	private pendingTextEdit: {
 		clipId: string;
@@ -121,11 +120,8 @@ export abstract class BaseToolbar {
 		timer: ReturnType<typeof setTimeout>;
 	} | null = null;
 
-	constructor(
-		edit: Edit,
-		protected readonly context: PluginContext
-	) {
-		this.edit = edit;
+	constructor(protected readonly context: PluginContext) {
+		this.edit = context.edit;
 	}
 
 	/**
@@ -159,7 +155,7 @@ export abstract class BaseToolbar {
 			e.stopPropagation();
 			const deleting = this.deleting();
 			if (!deleting) return;
-			this.edit.actions.run("clip.delete", deleting).catch(err => {
+			this.context.unstable_actions.run("clip.delete", deleting).catch(err => {
 				console.warn("[shotstack-studio:base-toolbar] deleteClip failed", err);
 			});
 		});
@@ -174,11 +170,10 @@ export abstract class BaseToolbar {
 	 * Subscribe to clip-inventory events exactly once per toolbar instance.
 	 */
 	private ensureClipCountSubscription(): void {
-		if (this.clipCountListener) return;
-		this.clipCountListener = () => this.refreshDeleteState();
-		this.edit.events.on(EditEvent.ClipAdded, this.clipCountListener);
-		this.edit.events.on(EditEvent.ClipDeleted, this.clipCountListener);
-		this.edit.events.on(EditEvent.ClipRestored, this.clipCountListener);
+		if (this.stopCounting.length) return;
+		this.stopCounting = ([EditEvent.ClipAdded, EditEvent.ClipDeleted, EditEvent.ClipRestored] as const).map(name =>
+			this.context.on(name, () => this.refreshDeleteState())
+		);
 	}
 
 	private deleting(): { clipId: string } | null {
@@ -193,7 +188,7 @@ export abstract class BaseToolbar {
 	protected refreshDeleteState(): void {
 		if (!this.deleteBtn) return;
 		const deleting = this.deleting();
-		const reason = deleting ? this.edit.actions.can("clip.delete", deleting) : "No clip is selected";
+		const reason = deleting ? this.context.unstable_actions.can("clip.delete", deleting) : "No clip is selected";
 		this.deleteBtn.disabled = typeof reason === "string";
 		this.deleteBtn.title = typeof reason === "string" ? reason : "Delete (Del)";
 	}
@@ -360,12 +355,8 @@ export abstract class BaseToolbar {
 			this.clickOutsideHandler = null;
 		}
 
-		if (this.clipCountListener) {
-			this.edit.events.off(EditEvent.ClipAdded, this.clipCountListener);
-			this.edit.events.off(EditEvent.ClipDeleted, this.clipCountListener);
-			this.edit.events.off(EditEvent.ClipRestored, this.clipCountListener);
-			this.clipCountListener = null;
-		}
+		this.stopCounting.forEach(stop => stop());
+		this.stopCounting = [];
 		this.deleteBtn = null;
 		this.sectionMenus.clear();
 		this.unsubPanelEdits?.();
@@ -405,7 +396,7 @@ export abstract class BaseToolbar {
 	 * On an undo or redo any bar drops text still waiting to apply, which would land after it as a new edit and clear the redo.
 	 */
 	protected followEditsInPanel(refresh: (historyStep: boolean) => void): void {
-		this.unsubPanelEdits = this.edit.getInternalEvents().on(EditEvent.EditChanged, ({ source }) => {
+		this.unsubPanelEdits = this.context.on(EditEvent.EditChanged, ({ source }) => {
 			const historyStep = /^(undo|redo):/.test(source);
 			const dropped = historyStep && this.pendingTextEdit !== null;
 			if (historyStep) this.cancelTextEdit();

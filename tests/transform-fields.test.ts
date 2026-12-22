@@ -76,7 +76,7 @@ describe("TransformFields", () => {
 
 	function mount(initial: Parameters<typeof createEdit>[0] = {}) {
 		const made = createEdit(initial);
-		fields = new TransformFields(made.edit as never, contextOf(made.edit));
+		fields = new TransformFields(contextOf(made.edit));
 		fields.mount(host);
 		fields.show("clip");
 		return made;

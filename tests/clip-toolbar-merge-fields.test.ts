@@ -556,7 +556,7 @@ describe("TimingControl scrub and steppers", () => {
 			getClipPositionById: jest.fn(() => ({ trackIndex: 0, clipIndex: 0 }))
 		};
 		addEditActions(edit as never);
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -608,7 +608,7 @@ describe("ClipToolbar merge field integration", () => {
 	it("locks a start that clip.set refuses", () => {
 		mockGetMergeFieldForProperty.mockImplementation((_clipId: string, path: string) => (path === "start" ? "START_TIME" : null));
 		const edit = createMockEdit();
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 
 		toolbar.show(0, 0);
@@ -633,7 +633,7 @@ describe("ClipToolbar merge field integration", () => {
 		});
 
 		const edit = createMockEdit();
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -655,7 +655,7 @@ describe("ClipToolbar merge field integration", () => {
 		});
 
 		const edit = createMockEdit();
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -678,7 +678,7 @@ describe("ClipToolbar merge field integration", () => {
 		});
 
 		const edit = createMockEdit();
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -705,7 +705,7 @@ describe("ClipToolbar merge field integration", () => {
 			getResolvedClipById: jest.fn(() => ({ start: 10, length: 20 }))
 		});
 
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -727,7 +727,7 @@ describe("ClipToolbar merge field integration", () => {
 		});
 
 		const edit = createMockEdit();
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -756,7 +756,7 @@ describe("ClipToolbar merge field integration", () => {
 			getResolvedClipById: jest.fn(() => ({ start: 15, length: 8 }))
 		});
 
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -783,7 +783,7 @@ describe("ClipToolbar merge field integration", () => {
 
 	function mountScale(overrides: Record<string, unknown> = {}) {
 		const edit = createMockEdit(overrides);
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 		return { edit, toolbar };
@@ -819,7 +819,7 @@ describe("ClipToolbar timing updates", () => {
 			getClipPositionById: jest.fn(() => ({ trackIndex: 0, clipIndex: 0 }))
 		};
 		addEditActions(edit as never);
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 
@@ -876,7 +876,7 @@ describe("ClipToolbar transform fields", () => {
 	it("shows X, Y, Scale and Rotation in the clip mode and follows an undo", () => {
 		const state = { offset: { x: 0.1 }, scale: 1 };
 		const edit = createEdit(state);
-		const toolbar = new ClipToolbar(edit as never, contextOf(edit));
+		const toolbar = new ClipToolbar(contextOf(edit));
 		toolbar.mount(container);
 		toolbar.show(0, 0);
 

@@ -209,16 +209,13 @@ export class GenerateToolbar extends BaseToolbar {
 		this.generationUnsubscribers.push(
 			this.context.unstable_generation.on(clipId => {
 				if (clipId === undefined || clipId === this.getSelectedClipId()) this.syncState();
+			}),
+			this.context.on(EditEvent.EditChanged, ({ source }) => {
+				// Text still waiting would land after an undo or redo as a new edit, which clears the redo
+				if (/^(undo|redo):/.test(source)) this.cancelTextEdit();
+				this.syncState();
 			})
 		);
-
-		const onEditChanged = ({ source }: { source: string }): void => {
-			// Text still waiting would land after an undo or redo as a new edit, which clears the redo
-			if (/^(undo|redo):/.test(source)) this.cancelTextEdit();
-			this.syncState();
-		};
-		this.edit.events.on(EditEvent.EditChanged, onEditChanged);
-		this.generationUnsubscribers.push(() => this.edit.events.off(EditEvent.EditChanged, onEditChanged));
 	}
 
 	/** Sends the prompt in the field ahead of a generation, which would read the old one. Returns false when the action refused it, which leaves out a transaction hook's veto. */

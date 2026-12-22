@@ -28,11 +28,6 @@ export function changeAt(edit: Edit, clipId: string, path: string, value: unknow
 	return { [field]: update };
 }
 
-/** @internal A refused move by nothing means a plugin holds the clip where it is */
-export function moveLockReason(edit: Edit, clipId: string): string | undefined {
-	return edit.actions.can("clip.move", { clipId, x: 0, y: 0 });
-}
-
 /** @internal Why the clip's property can't be set, as a locked field shows it */
 export function lockReason(actions: Pick<PluginActions, "can">, clipId: string, path: string): string | null {
 	return actions.can("clip.set", { clipId, path }) ?? null;

@@ -409,7 +409,7 @@ describe("actions", () => {
 			edit.selectClip(0, 0);
 			const before = offset();
 			const host = document.body.appendChild(document.createElement("div"));
-			const fields = new TransformFields(edit, contextOf(edit));
+			const fields = new TransformFields(contextOf(edit));
 			fields.mount(host);
 
 			handles.startDrag({ globalX: 0, globalY: 0 });
@@ -476,7 +476,7 @@ describe("actions", () => {
 
 			/** The selected clip's toolbar and an open clip menu, each with its delete button */
 			const deleteButtons = () => {
-				const toolbar = new MediaToolbar(edit, contextOf(edit));
+				const toolbar = new MediaToolbar(contextOf(edit));
 				toolbar.mount(host);
 				toolbar.show(0, 0);
 				edit.use(clipMenu());

@@ -63,7 +63,7 @@ export class RichTextToolbar extends BaseToolbar {
 	/**
 	 * Per-control drag state manager.
 	 */
-	protected dragManager = new DragStateManager(this.edit, () => this.syncState());
+	protected dragManager = new DragStateManager(this.context, () => this.syncState());
 
 	private lastSyncedClipId: string | null = null;
 

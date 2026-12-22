@@ -1,5 +1,4 @@
-import { type AreaItem, appliesTo, type ToolItem, type ViewItem } from "@core/areas";
-import type { Edit } from "@core/edit-session";
+import { type AreaItem, type AreaTool, type AreaView, appliesTo } from "@core/areas";
 import type { PluginContext } from "@core/plugins";
 
 import { type BaseToolbar, TOOLBAR_ICONS } from "./base-toolbar";
@@ -68,7 +67,9 @@ const TOOL_ROWS: Record<string, ClipTool[]> = {
 	svg: ["style", "animate", "position", "timing"]
 };
 
-type Bar = new (edit: Edit, context: PluginContext) => BaseToolbar;
+type View = Omit<AreaView, "id">;
+
+type Bar = new (context: PluginContext) => BaseToolbar;
 
 type Bars = ReadonlyArray<[types: string[], Bar: Bar]>;
 
@@ -100,13 +101,13 @@ function barsFor(tool: PropertiesTool, type: string): Bar[] {
 }
 
 /** One tool's controls, from the bars of the selected clip's type, each built the first time it shows */
-export function toolView(edit: Edit, context: PluginContext, tool: PropertiesTool): ToolItem["view"] {
+export function toolView(context: PluginContext, tool: PropertiesTool): View {
 	let parent: HTMLElement | null = null;
 	const bars = new Map<Bar, BaseToolbar>();
 	// The clip and type each bar shows: showing a rich-text bar again fills its field and rebuilds its font list
 	const shown = new Map<BaseToolbar, string>();
 	const build = (Bar: Bar): BaseToolbar => {
-		const bar = new Bar(edit, context);
+		const bar = new Bar(context);
 		bar.mount(parent!);
 		// A bar mounts first in its parent, and the tool's bars follow the order barsFor gives
 		parent!.append(bar.getContainer()!);
@@ -160,10 +161,10 @@ export function toolView(edit: Edit, context: PluginContext, tool: PropertiesToo
 export const TOOL_AREAS = ["properties.tools", "modes", "sections"] as const;
 
 /** The clip's own properties panel tools, each a view of its own */
-export function toolItems(edit: Edit, context: PluginContext): ToolItem[] {
+export function toolItems(context: PluginContext): AreaTool[] {
 	return (Object.keys(TOOLS) as ClipTool[]).map(id => {
 		const [label, icon] = TOOLS[id];
-		const item: ToolItem = { id, label, icon, docked: true, view: toolView(edit, context, id) };
+		const item: AreaTool = { id, label, icon, docked: true, ...toolView(context, id) };
 		const rows = Object.keys(TOOL_ROWS);
 		// Position and timing are the row of a type without one of its own, which a plugin's clip renderer can bring
 		if (id === "position" || id === "timing") item.except = rows.filter(type => !TOOL_ROWS[type]?.includes(id));
@@ -180,13 +181,13 @@ export function ownModes(brought: readonly AreaItem[], tier: LayoutTier | null, 
 
 /** Tools', modes' and sections' views, each mounted in a wrapper of ours the first time it shows */
 export class ToolViews {
-	private readonly wrappers = new Map<ViewItem["view"], HTMLElement>();
+	private readonly wrappers = new Map<View, HTMLElement>();
 
 	/** `brought` reads every view plugins bring to the areas shown */
-	constructor(private readonly brought: () => ReadonlyArray<ViewItem["view"]>) {}
+	constructor(private readonly brought: () => readonly View[]) {}
 
 	/** Shows each view in its parent and hides the rest */
-	show(shown: ReadonlyMap<ViewItem["view"], HTMLElement>, trackIndex: number, clipIndex: number): void {
+	show(shown: ReadonlyMap<View, HTMLElement>, trackIndex: number, clipIndex: number): void {
 		// First, as one view can stand in for two tools, and hiding it for one would hide it for the other
 		for (const [view, wrapper] of this.wrappers) {
 			wrapper.hidden = !shown.has(view);
@@ -222,7 +223,7 @@ export class ToolViews {
 		[...this.wrappers.keys()].forEach(view => this.release(view));
 	}
 
-	private release(view: ViewItem["view"]): void {
+	private release(view: View): void {
 		const wrapper = this.wrappers.get(view);
 		if (!wrapper) return;
 		this.wrappers.delete(view);

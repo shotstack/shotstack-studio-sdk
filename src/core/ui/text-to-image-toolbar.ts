@@ -54,7 +54,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	private promptTextarea: HTMLTextAreaElement | null = null;
 
 	// ─── State ───────────────────────────────────────────────────────────────────
-	private dragManager = new DragStateManager(this.edit, () => this.syncState());
+	private dragManager = new DragStateManager(this.context, () => this.syncState());
 	private abortController: AbortController | null = null;
 
 	// ─── DOM Query Helpers ────────────────────────────────────────────────────────

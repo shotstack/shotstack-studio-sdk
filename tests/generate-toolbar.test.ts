@@ -4,8 +4,6 @@
 /* eslint-disable import/first */
 /* eslint-disable max-classes-per-file -- the two stub classes are jest.mock factories, not real types */
 
-import type { Edit } from "@core/edit-session";
-
 if (typeof structuredClone === "undefined") {
 	global.structuredClone = (obj: unknown) => JSON.parse(JSON.stringify(obj));
 }
@@ -94,7 +92,7 @@ const option = (
 function mountToolbar(edit: MockEdit): { toolbar: GenerateToolbar; container: HTMLDivElement } {
 	const container = document.createElement("div");
 	document.body.appendChild(container);
-	const toolbar = new GenerateToolbar(edit as unknown as Edit, contextOf(edit));
+	const toolbar = new GenerateToolbar(contextOf(edit));
 	toolbar.mount(container);
 	toolbar.show(0, 0);
 	return { toolbar, container };
@@ -377,7 +375,7 @@ describe("GenerateToolbar", () => {
 		const parent = document.createElement("div");
 		parent.className = parentClass;
 		document.body.appendChild(parent);
-		const toolbar = new GenerateToolbar(edit as unknown as Edit, contextOf(edit));
+		const toolbar = new GenerateToolbar(contextOf(edit));
 		toolbar.mount(parent);
 		toolbar.show(0, 0);
 

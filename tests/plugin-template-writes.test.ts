@@ -677,9 +677,60 @@ describe("our own bars", () => {
 		});
 	});
 
+	const DOCKED: PluginLayouts = { desktop: { properties: "right" } };
+
+	const SLIDERS: [bar: string, plugin: string, mode: string, asset: Clip["asset"], slider: string, docked: PluginLayouts | null][] = [
+		["the clip bar", "clip-toolbars", "clip", TEXT, "[type=range]", null],
+		["the rich text bar", "clip-toolbars", "asset", { type: "rich-text", text: "Hi" }, "[data-padding-top-slider]", null],
+		[
+			"the media bar",
+			"clip-toolbars",
+			"asset",
+			{ type: "image", src: "https://example.com/a.png" },
+			"[data-opacity-slider-mount] [type=range]",
+			null
+		],
+		["the svg bar", "clip-toolbars", "asset", { type: "svg", src: '<svg xmlns="http://www.w3.org/2000/svg"/>' }, "[type=range]", null],
+		["the docked panel", "clip-toolbars", "clip", TEXT, "[type=range]", DOCKED],
+		["the text-to-image bar", "generation", "asset", { type: "text-to-image", prompt: "Hi" }, "[type=range]", null],
+		["the text-to-speech bar", "generation", "asset", { type: "text-to-speech", text: "Hi", voice: "Amy" }, "[type=range]", null]
+	];
+	const ENDS: [string, (plugin: string) => void][] = [
+		["its plugin goes", plugin => edit.removePlugin(plugin)],
+		["the UI goes", () => ui?.dispose()],
+		[
+			"the UI goes after the canvas",
+			() => {
+				canvas.dispose();
+				ui?.dispose();
+			}
+		]
+	];
+
+	describe.each(ENDS)("keep a drag still open as %s, in one step to undo, in", (_, end) => {
+		it.each(SLIDERS)("%s", async (_bar, plugin, mode, asset, range, docked) => {
+			await open(mode, asset);
+			if (docked) context.unstable_setLayout(docked);
+			if (docked) await run("properties.tool", { tool: "clip-toolbars:position" });
+			const clip = () => JSON.stringify(clips()[1]);
+			const before = clip();
+			const slider = document.querySelector<HTMLInputElement>(`${docked ? ".ss-properties" : ".visible"} ${range}`)!;
+			slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+			slider.value = "50";
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
+			const dragged = clip();
+			end(plugin);
+			await pause();
+			const kept = clip();
+			await edit.undo();
+
+			expect([dragged === before, kept, clip()]).toEqual([false, dragged, before]);
+		});
+	});
+
 	it.each([
 		["our toolbar", "[data-shotstack-studio] > .visible", {}],
-		["the docked panel", ".ss-properties .visible", { desktop: { properties: "right" } } as PluginLayouts]
+		["the docked panel", ".ss-properties .visible", DOCKED]
 	])("follow in %s as a load changes the selected clip's type in its place", async (_, bars, layout) => {
 		await open("asset", TEXT);
 		context.unstable_setLayout(layout);

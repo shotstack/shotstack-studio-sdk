@@ -1,6 +1,6 @@
-import { lockReason, moveLockReason } from "@core/edit-actions";
-import type { Edit, Transaction } from "@core/edit-session";
-import type { PluginContext } from "@core/plugins";
+import { lockReason } from "@core/edit-actions";
+import type { Transaction } from "@core/edit-session";
+import type { PluginContext, PluginEdit } from "@core/plugins";
 import type { Clip, ResolvedClip } from "@schemas";
 
 import { parseDecimal, ValueField, type ValueFieldConfig } from "../primitives/ValueField";
@@ -8,13 +8,15 @@ import { parseDecimal, ValueField, type ValueFieldConfig } from "../primitives/V
 /** The clip schema allows offsets up to this many output widths or heights either way. */
 const OFFSET_LIMIT = 10;
 
+type Size = ReturnType<PluginEdit["getOutputSize"]>;
+
 interface Row {
 	field: ValueField;
 	/** The property this row edits */
 	path: string;
 	keyframed: (clip: ResolvedClip) => string | null;
-	read: (clip: ResolvedClip, size: Edit["size"]) => number;
-	write: (doc: Clip, value: number, size: Edit["size"]) => Partial<ResolvedClip>;
+	read: (clip: ResolvedClip, size: Size) => number;
+	write: (doc: Clip, value: number, size: Size) => Partial<ResolvedClip>;
 }
 
 const asNumber = (value: unknown, fallback: number): number => (typeof value === "number" ? value : fallback);
@@ -38,11 +40,12 @@ export class TransformFields {
 	private session: Session | null = null;
 	private rows: Row[];
 
-	constructor(
-		private edit: Edit,
-		private readonly context: PluginContext
-	) {
-		const positionLocked = (): string | null => (this.clipId ? moveLockReason(edit, this.clipId) : undefined) ?? null;
+	constructor(private readonly context: PluginContext) {
+		// Heard ahead of the transactions begun later, which cancel as the plugin goes
+		context.signal.addEventListener("abort", () => this.endDrags());
+		// A refused move by nothing means a plugin holds the clip where it is
+		const positionLocked = (): string | null =>
+			(this.clipId ? context.unstable_actions.can("clip.move", { clipId: this.clipId, x: 0, y: 0 }) : undefined) ?? null;
 
 		this.rows = [
 			this.row(
@@ -107,7 +110,7 @@ export class TransformFields {
 		const clip = this.context.unstable_getResolvedClip(clipId);
 		if (!clip) return;
 		this.rows.forEach(row => {
-			row.field.setValue(row.read(clip, this.edit.getOutputSize()));
+			row.field.setValue(row.read(clip, this.context.edit.getOutputSize()));
 			row.field.setDisabled(row.keyframed(clip) ?? lockReason(this.context.unstable_actions, clipId, row.path));
 		});
 	}
@@ -149,12 +152,12 @@ export class TransformFields {
 	}
 
 	private begin(row: Row): Session | null {
-		return this.clipId ? { row, clipId: this.clipId, transaction: this.edit.beginTransaction() } : null;
+		return this.clipId ? { row, clipId: this.clipId, transaction: this.context.unstable_beginTransaction() } : null;
 	}
 
 	private apply({ clipId, transaction }: Session, row: Row, value: number): void {
 		const doc = this.context.edit.getClipById(clipId);
-		if (doc) transaction.update(clipId, row.write(doc, value, this.edit.getOutputSize()));
+		if (doc) transaction.update(clipId, row.write(doc, value, this.context.edit.getOutputSize()));
 	}
 
 	private endDrags(): void {
@@ -163,7 +166,7 @@ export class TransformFields {
 
 	private sync(row: Row): void {
 		const clip = this.clipId ? this.context.unstable_getResolvedClip(this.clipId) : null;
-		if (clip) row.field.setValue(row.read(clip, this.edit.getOutputSize()));
+		if (clip) row.field.setValue(row.read(clip, this.context.edit.getOutputSize()));
 	}
 
 	private preview(row: Row, value: number): void {

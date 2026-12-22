@@ -682,7 +682,7 @@ describe("MediaToolbar", () => {
 	beforeEach(async () => {
 		mockEdit = createMockEdit();
 		const { MediaToolbar } = await import("../src/core/ui/media-toolbar");
-		toolbar = new MediaToolbar(mockEdit as never, contextOf(mockEdit));
+		toolbar = new MediaToolbar(contextOf(mockEdit));
 		container = createTestContainer();
 	});
 
@@ -886,7 +886,7 @@ describe("RichTextToolbar", () => {
 	beforeEach(async () => {
 		mockEdit = createMockEdit();
 		const { RichTextToolbar } = await import("../src/core/ui/rich-text-toolbar");
-		toolbar = new RichTextToolbar(mockEdit as never, contextOf(mockEdit));
+		toolbar = new RichTextToolbar(contextOf(mockEdit));
 		container = createTestContainer();
 	});
 
@@ -1114,7 +1114,12 @@ describe("RichTextToolbar", () => {
 	});
 
 	it("opens nothing for a cancelled animation duration gesture, and commits a drag once at its release", () => {
-		const { clipConfiguration } = setupMockClip(mockEdit, "rich-text", { animation: { preset: "fadeIn", duration: 1 } });
+		const { clipConfiguration } = setupMockClip(mockEdit, "rich-text");
+		Object.assign(clipConfiguration, {
+			asset: { type: "rich-text", text: "Hello", animation: { preset: "fadeIn", duration: 1 } },
+			start: 0,
+			length: 5
+		});
 		const transaction = {
 			update: jest.fn((_clipId: string, updates: object) => Object.assign(clipConfiguration, updates)),
 			commit: jest.fn(async () => ({ status: "success" })),
@@ -1161,7 +1166,7 @@ describe("TextToolbar", () => {
 	beforeEach(async () => {
 		mockEdit = createMockEdit();
 		const { TextToolbar } = await import("../src/core/ui/text-toolbar");
-		toolbar = new TextToolbar(mockEdit as never, contextOf(mockEdit));
+		toolbar = new TextToolbar(contextOf(mockEdit));
 		container = createTestContainer();
 	});
 
@@ -1320,7 +1325,7 @@ describe("ClipToolbar", () => {
 	beforeEach(async () => {
 		mockEdit = createMockEdit();
 		const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-		toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+		toolbar = new ClipToolbar(contextOf(mockEdit));
 		container = createTestContainer();
 	});
 
@@ -1409,7 +1414,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 		it("displays 'end' mode when length intent is 'end'", async () => {
 			const mockEdit = createMockEdit();
 			const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-			const toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new ClipToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			// Document stores "end" as length intent
@@ -1437,7 +1442,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 		it("displays 'auto' mode when start intent is 'auto'", async () => {
 			const mockEdit = createMockEdit();
 			const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-			const toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new ClipToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			// Document stores "auto" as start intent
@@ -1475,7 +1480,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 		it("converts numeric start from Seconds to Milliseconds using toMs()", async () => {
 			const mockEdit = createMockEdit();
 			const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-			const toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new ClipToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			// Document stores numeric timing values (in Seconds)
@@ -1505,7 +1510,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 		it("converts numeric length from Seconds to Milliseconds using toMs()", async () => {
 			const mockEdit = createMockEdit();
 			const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-			const toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new ClipToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			// Document stores numeric timing values (in Seconds)
@@ -1546,7 +1551,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 		it("subscribes to EditChanged event on mount", async () => {
 			const mockEdit = createMockEdit();
 			const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-			const toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new ClipToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			toolbar.mount(container);
@@ -1561,7 +1566,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 		it("refreshes timing display when EditChanged event fires", async () => {
 			const mockEdit = createMockEdit();
 			const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-			const toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new ClipToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			// Initial timing values from document
@@ -1602,7 +1607,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 		it("does not refresh when no clip is selected", async () => {
 			const mockEdit = createMockEdit();
 			const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-			const toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new ClipToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			const mockPlayer = {
@@ -1631,7 +1636,7 @@ describe("ClipToolbar Timing (Regression)", () => {
 		it("unsubscribes from EditChanged event on dispose", async () => {
 			const mockEdit = createMockEdit();
 			const { ClipToolbar } = await import("../src/core/ui/clip-toolbar");
-			const toolbar = new ClipToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new ClipToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			toolbar.mount(container);
@@ -1656,7 +1661,7 @@ describe("getSelectedClipId (BaseToolbar)", () => {
 		setupMockClip(mockEdit, "rich-text");
 
 		const { RichTextToolbar } = await import("../src/core/ui/rich-text-toolbar");
-		const toolbar = new RichTextToolbar(mockEdit as never, contextOf(mockEdit));
+		const toolbar = new RichTextToolbar(contextOf(mockEdit));
 		const container = createTestContainer();
 		toolbar.mount(container);
 		toolbar.show(1, 2);
@@ -1674,7 +1679,7 @@ describe("getSelectedClipId (BaseToolbar)", () => {
 		(mockEdit.getClipId as jest.Mock).mockReturnValue(null);
 
 		const { RichTextToolbar } = await import("../src/core/ui/rich-text-toolbar");
-		const toolbar = new RichTextToolbar(mockEdit as never, contextOf(mockEdit));
+		const toolbar = new RichTextToolbar(contextOf(mockEdit));
 		const container = createTestContainer();
 		toolbar.mount(container);
 
@@ -1728,7 +1733,7 @@ describe("Mode Toggle (Regression)", () => {
 		it("mode toggle buttons are discoverable via document.querySelectorAll after mount", async () => {
 			const mockEdit = createMockEdit();
 			const { MediaToolbar } = await import("../src/core/ui/media-toolbar");
-			const toolbar = new MediaToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new MediaToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			toolbar.mount(container);
@@ -1744,7 +1749,7 @@ describe("Mode Toggle (Regression)", () => {
 		it("carries a generate segment, hidden until the controller marks the clip generative", async () => {
 			const mockEdit = createMockEdit();
 			const { MediaToolbar } = await import("../src/core/ui/media-toolbar");
-			const toolbar = new MediaToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new MediaToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			toolbar.mount(container);
@@ -1887,7 +1892,7 @@ describe("Mode Toggle (Regression)", () => {
 		it("mode toggle buttons have data-mode attribute for click handling", async () => {
 			const mockEdit = createMockEdit();
 			const { MediaToolbar } = await import("../src/core/ui/media-toolbar");
-			const toolbar = new MediaToolbar(mockEdit as never, contextOf(mockEdit));
+			const toolbar = new MediaToolbar(contextOf(mockEdit));
 			const container = createTestContainer();
 
 			toolbar.mount(container);

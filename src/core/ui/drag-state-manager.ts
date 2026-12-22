@@ -1,4 +1,5 @@
-import type { Edit, Transaction } from "@core/edit-session";
+import type { Transaction } from "@core/edit-session";
+import type { PluginContext } from "@core/plugins";
 import type { ResolvedClip } from "@schemas";
 
 import { isEditable } from "./layout-tier";
@@ -21,15 +22,18 @@ export class DragStateManager {
 
 	/** `redraw` runs once a commit has changed nothing, as the control still shows the value dragged to. */
 	constructor(
-		private readonly edit: Edit,
+		private readonly context: Pick<PluginContext, "unstable_beginTransaction" | "signal">,
 		private readonly redraw: () => void
-	) {}
+	) {
+		// Heard ahead of the transactions begun later, which cancel as the plugin goes
+		context.signal.addEventListener("abort", () => this.clear());
+	}
 
 	/** A session the control still has open is committed first. Does nothing without a clip. */
 	start(controlId: string, clipId: string | null): void {
 		if (!clipId) return;
 		this.end(controlId);
-		this.sessions.set(controlId, { clipId, transaction: this.edit.beginTransaction() });
+		this.sessions.set(controlId, { clipId, transaction: this.context.unstable_beginTransaction() });
 	}
 
 	/** Previews the updates on the session's clip. False when the control has no session or a plugin refuses them. */

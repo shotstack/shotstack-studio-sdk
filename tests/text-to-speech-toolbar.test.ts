@@ -3,7 +3,6 @@
  */
 /* eslint-disable import/first -- toolbar imports must follow the Pixi and edit-session mocks in this jsdom test. */
 
-import type { Edit } from "@core/edit-session";
 import type { ResolvedClip } from "@schemas";
 
 if (typeof structuredClone === "undefined") {
@@ -54,7 +53,7 @@ describe("TextToSpeechToolbar", () => {
 			length: 5
 		} as unknown as ResolvedClip;
 		const edit = createMockEdit(clip);
-		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit, contextOf(edit));
+		const toolbar = new TextToSpeechToolbar(contextOf(edit));
 		const parent = document.createElement("div");
 		document.body.appendChild(parent);
 		toolbar.mount(parent);
@@ -84,7 +83,7 @@ describe("TextToSpeechToolbar", () => {
 			length: 5
 		} as unknown as ResolvedClip;
 		const edit = createMockEdit(clip);
-		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit, contextOf(edit));
+		const toolbar = new TextToSpeechToolbar(contextOf(edit));
 		const parent = document.createElement("div");
 		document.body.appendChild(parent);
 		toolbar.mount(parent);
@@ -103,7 +102,7 @@ describe("TextToSpeechToolbar", () => {
 		const clip = { asset: { type: "text-to-speech", text: "Hello", voice: "Matthew", volume: 1 }, start: 0, length: 5 } as unknown as ResolvedClip;
 		const edit = createMockEdit(clip);
 		edit.transaction.commit.mockResolvedValue({ status: "noop" });
-		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit, contextOf(edit));
+		const toolbar = new TextToSpeechToolbar(contextOf(edit));
 		toolbar.mount(document.body);
 		toolbar.show(0, 0);
 		const range = document.querySelector<HTMLInputElement>("[data-volume-slider]")!;

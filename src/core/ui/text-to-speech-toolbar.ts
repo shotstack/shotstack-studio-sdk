@@ -131,7 +131,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	private currentVoice = "Matthew";
 	private currentVolume = 100;
 	private audioFadeEffect: "" | "fadeIn" | "fadeOut" | "fadeInFadeOut" = "";
-	private dragManager = new DragStateManager(this.edit, () => this.syncState());
+	private dragManager = new DragStateManager(this.context, () => this.syncState());
 
 	// Composite components
 	private voiceList: ScrollableList | null = null;
