@@ -4,7 +4,6 @@ import { lockReason } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext, StudioPlugin } from "@core/plugins";
-import { same } from "@core/transactions";
 
 import { type BaseToolbar, iconButton } from "./base-toolbar";
 import { followLayout } from "./canvas-chrome";
@@ -15,6 +14,7 @@ import { ModeToolbar } from "./mode-toolbar";
 import { BARS, ownModes, TOOL_AREAS, toolItems, ToolViews } from "./tool-views";
 
 type View = ViewItem["view"];
+type Place = { trackIndex: number; clipIndex: number };
 
 function modeButton({ id, label, icon }: ToolItem): HTMLElement {
 	const button = iconButton("ss-toolbar-mode-btn", label, icon);
@@ -58,8 +58,8 @@ class ClipToolbars {
 	private currentAssetType: string | null = null;
 	private currentTrackIndex = -1;
 	private currentClipIndex = -1;
-	/** The selection those are of */
-	private shownFor: readonly string[] = [];
+	/** The clip those are of. Others can be selected with it, and come and go. */
+	private shownFor: string | undefined;
 	/** Views that mounted when first shown, each with the area that brought it and the nodes it put in the container */
 	private readonly pluginViews = new Map<View, { area: string; nodes: Element[] }>();
 
@@ -76,7 +76,14 @@ class ClipToolbars {
 		// Ahead of our items, so on removal these stop first: a redraw as the items leave would hide a bar whose typed text is still to apply
 		context.on(EditEvent.ClipSelected, this.onClipSelected);
 		context.on(EditEvent.SelectionCleared, this.onSelectionCleared);
-		context.on(EditEvent.EditChanged, () => this.lockFields());
+		context.on(EditEvent.EditChanged, () => {
+			const place = selectedClip(context);
+			// A load or a generation can give the clip an asset of another type, and so another toolbar. A new selection waits for its own event.
+			if (place && edit.editorState.get().selection.at(-1) === this.shownFor && this.typeAt(place) !== this.currentAssetType) {
+				this.place(place);
+				this.redraw();
+			} else this.lockFields();
+		});
 		// Keep the generate segment's in-flight marker current.
 		for (const name of [EditEvent.ClipGenerationStarted, EditEvent.ClipGenerationCompleted, EditEvent.ClipGenerationFailed] as const) {
 			context.on(name, () => this.syncModes());
@@ -191,7 +198,7 @@ class ClipToolbars {
 		this.context.unstable_state.on(({ picked, selection }) => {
 			if (picked.mode === mode) return;
 			({ mode } = picked);
-			if (!same(selection, this.shownFor)) return;
+			if (selection.at(-1) !== this.shownFor) return;
 			this.follow();
 			this.redraw();
 		});
@@ -203,13 +210,17 @@ class ClipToolbars {
 		if (place) this.place(place);
 	}
 
+	private typeAt({ trackIndex, clipIndex }: Place): string | null {
+		return clipAt(this.context, trackIndex, clipIndex)?.asset?.type ?? null;
+	}
+
 	/** What a hold keeps showing goes along, or the text typed in it would reach the clip that takes the old place */
-	private place({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
+	private place({ trackIndex, clipIndex }: Place): void {
 		const moved = this.held && (trackIndex !== this.currentTrackIndex || clipIndex !== this.currentClipIndex);
-		this.currentAssetType = clipAt(this.context, trackIndex, clipIndex)?.asset?.type ?? null;
+		this.currentAssetType = this.typeAt({ trackIndex, clipIndex });
 		this.currentTrackIndex = trackIndex;
 		this.currentClipIndex = clipIndex;
-		this.shownFor = this.edit.editorState.get().selection;
+		this.shownFor = this.edit.editorState.get().selection.at(-1);
 		if (!moved) return;
 		this.shownBars.forEach(bar => (isToolbar(bar) && bar.moveTo ? bar.moveTo(trackIndex, clipIndex) : bar.show?.(trackIndex, clipIndex)));
 		this.views.move(trackIndex, clipIndex);
@@ -275,7 +286,7 @@ class ClipToolbars {
 
 	/** Another selection ends the hold. The bars drop their clip before the field blurs, so what it commits can't land on the clip that takes its place. */
 	private endHold(): void {
-		if (!this.held || same(this.edit.editorState.get().selection, this.shownFor)) return;
+		if (!this.held || this.edit.editorState.get().selection.at(-1) === this.shownFor) return;
 		this.hideAllToolbars();
 		this.blurBars();
 		this.takeLayout();
@@ -293,7 +304,7 @@ class ClipToolbars {
 	private readonly onAreaChanged = (area: string): void => {
 		const holdsTools = area === "properties.tools" || area === "modes" || area === "sections";
 		// As with a pick, a change that comes with the selection waits for that selection's event
-		const waits = holdsTools && !same(this.edit.editorState.get().selection, this.shownFor);
+		const waits = holdsTools && this.edit.editorState.get().selection.at(-1) !== this.shownFor;
 		if (holdsTools && !waits) this.follow();
 		if (area === "modes" && !waits) this.syncModes();
 		if (holdsTools) this.views.keep();
@@ -554,7 +565,7 @@ class ClipToolbars {
 		this.currentAssetType = null;
 		this.currentTrackIndex = -1;
 		this.currentClipIndex = -1;
-		this.shownFor = [];
+		this.shownFor = undefined;
 
 		// Hide all toolbars
 		this.hideAllToolbars();

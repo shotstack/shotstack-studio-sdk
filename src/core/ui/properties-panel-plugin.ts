@@ -32,8 +32,9 @@ export function propertiesPanel(): StudioPlugin {
 			let layout: PropertiesLayout | null = null;
 			let width = 0;
 			let stops: (() => void)[] | null = null;
-			// The selection the panel shows
-			let shownFor: readonly string[] = [];
+			// The clip the panel shows, as others can be selected with it, and its type
+			let shownFor: string | undefined;
+			let shownType: string | undefined;
 			let tapEcho: AbortController | null = null;
 			const info = selectedClip(context);
 			let selected = info && { trackIndex: info.trackIndex, clipIndex: info.clipIndex };
@@ -107,7 +108,8 @@ export function propertiesPanel(): StudioPlugin {
 			};
 			/** The current tool's view shows in the panel. Where none docks, `tool` is null. */
 			const draw = (): void => {
-				shownFor = editorState.get().selection;
+				shownFor = editorState.get().selection.at(-1);
+				shownType = asset()?.type;
 				const drawn = layout;
 				const shown = layout ? row() : { tools: [], modes: [] };
 				const tool = layout && currentTool(shown);
@@ -144,7 +146,7 @@ export function propertiesPanel(): StudioPlugin {
 			const render = (moved = false): void => {
 				if (!stops) return;
 				const turned = !layout !== !context.unstable_getLayout().properties;
-				const holds = isEditable(document.activeElement) && same(editorState.get().selection, shownFor);
+				const holds = isEditable(document.activeElement) && editorState.get().selection.at(-1) === shownFor;
 				// One held out has nothing to show, and drawing it disposes the views that left
 				if (!turned || (holds && !layout)) {
 					draw();
@@ -170,9 +172,8 @@ export function propertiesPanel(): StudioPlugin {
 			 * One that comes with a new selection waits for that selection's event, which shows the lot.
 			 */
 			const follow = (): void => {
-				const { selection } = editorState.get();
-				if (!same(selection, shownFor)) return;
-				const clipId = selection.at(-1);
+				const clipId = editorState.get().selection.at(-1);
+				if (clipId !== shownFor) return;
 				select((clipId && context.edit.getClipPositionById(clipId)) || selected);
 			};
 
@@ -213,6 +214,8 @@ export function propertiesPanel(): StudioPlugin {
 
 			context.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => select({ trackIndex, clipIndex }));
 			context.on(EditEvent.SelectionCleared, () => select(null));
+			// A load or a generation can give the clip an asset of another type, and so other tools
+			context.on(EditEvent.EditChanged, () => asset()?.type !== shownType && follow());
 			for (const name of [EditEvent.ClipGenerationStarted, EditEvent.ClipGenerationCompleted, EditEvent.ClipGenerationFailed] as const) {
 				context.on(name, syncGenerating);
 			}

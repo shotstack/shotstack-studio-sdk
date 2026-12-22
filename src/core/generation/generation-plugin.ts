@@ -20,9 +20,11 @@ export function generation(edit: Edit): StudioPlugin {
 			// What undoes the changes that take Prompt and the generate mode out, while the clip can't be generated
 			const hides: Array<() => void> = [];
 
+			let offeredFor: string | undefined;
 			const asset = () => (clipId ? context.unstable_getResolvedClip(clipId)?.asset : undefined);
 			const offer = (): void => {
 				const clip = asset();
+				offeredFor = clip?.type;
 				const offered = isAiAsset(clip) || (generator.hasGenerator() && canCarryPrompt(clip));
 				if (offered === (hides.length === 0)) return;
 				if (offered) hides.splice(0).forEach(undo => undo());
@@ -58,6 +60,8 @@ export function generation(edit: Edit): StudioPlugin {
 			});
 			// Its clip can have been given a prompt since it was selected
 			generator.on(offer);
+			// A load can give the clip an asset of another type. A prompt cleared or typed in the same type waits, so Prompt stays under the hand that edits it.
+			context.on(EditEvent.EditChanged, () => asset()?.type !== offeredFor && offer());
 
 			// The bars leave first: a redraw as the mode or the tool goes would refill a field whose text is still to apply
 			GENERATION_BARS.forEach(([types, Bar]) =>

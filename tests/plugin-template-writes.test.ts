@@ -5,6 +5,7 @@ import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Action } from "@core/actions";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import type { PluginLayouts } from "@core/layouts";
 import type { PluginContext } from "@core/plugins";
 import { sec } from "@core/timing/types";
 import { UIController } from "@core/ui/ui-controller";
@@ -652,5 +653,118 @@ describe("our own bars", () => {
 
 			expect([during, field("start").value, clips()[1].start]).toEqual([["2.1s", false], "2.0s", 2]);
 		});
+	});
+
+	it.each([
+		["our toolbar", "[data-shotstack-studio] > .visible", {}],
+		["the docked panel", ".ss-properties .visible", { desktop: { properties: "right" } } as PluginLayouts]
+	])("follow in %s as a load changes the selected clip's type in its place", async (_, bars, layout) => {
+		await open("asset", TEXT);
+		context.unstable_setLayout(layout);
+		const shown = () => document.querySelector(bars)?.className;
+		const load = async (asset: Clip["asset"]) => {
+			const next = edit.getEdit({ includeIds: true });
+			next.timeline.tracks[0].clips[1].asset = asset;
+			await edit.loadEdit(next);
+			return shown();
+		};
+		const told = selects();
+
+		expect([shown(), await load({ type: "rich-text", text: "Hi" }), told]).toEqual(["ss-toolbar ss-text-toolbar visible", "ss-toolbar visible", []]);
+	});
+
+	it("follow in our toolbar and the docked panel as a generation gives the clip an asset of another type", async () => {
+		const [clipId] = await open("asset", { type: "text-to-speech", text: "Hi", voice: "Amy" } as Clip["asset"]);
+		context.unstable_registerGenerator({ generate: async () => ({ url: "https://example.com/a.mp3" }) });
+		const bar = () => document.querySelector("[data-shotstack-studio] > .visible")?.className;
+		const row = () => [...document.querySelectorAll<HTMLElement>(".ss-properties-tool")].map(({ dataset }) => dataset["tool"]);
+		const before = bar();
+		await edit.generateClip(clipId);
+		const after = bar();
+		await edit.undo();
+		context.unstable_setLayout({ desktop: { properties: "right" } });
+		const prompts = row();
+		await edit.generateClip(clipId);
+
+		expect([before, after, prompts.includes("clip-toolbars:duck"), row().includes("clip-toolbars:duck")]).toEqual([
+			"ss-tts-toolbar visible",
+			"ss-media-toolbar visible",
+			false,
+			true
+		]);
+	});
+
+	describe("with a second clip selected behind the one they show", () => {
+		const bar = () => document.querySelector("[data-shotstack-studio] > .visible")?.className;
+		const both = async (): Promise<void> => {
+			const ids = await open("asset", TEXT, TEXT);
+			edit.selectClips([ids[1], ids[0]]);
+		};
+		const load = async (at: number): Promise<void> => {
+			const next = edit.getEdit({ includeIds: true });
+			next.timeline.tracks[0].clips[at].asset = { type: "rich-text", text: "Hi" };
+			await edit.loadEdit(next);
+		};
+
+		it("stay as they are, with the popup open, as the second clip's type changes", async () => {
+			await both();
+			visible('[data-action="text-edit-toggle"]').click();
+			await load(2);
+
+			expect([bar(), isOpen("[data-text-edit-popup]"), edit.editorState.get().selection.length]).toEqual([
+				"ss-toolbar ss-text-toolbar visible",
+				true,
+				2
+			]);
+		});
+
+		it.each<[string, () => Promise<unknown>, string]>([
+			["a mode picked", () => run("toolbar.mode", { mode: "clip" }), "ss-clip-toolbar visible"],
+			["a change of type", () => load(1), "ss-toolbar visible"]
+		])("follow %s once the second clip is deleted", async (_, act, shown) => {
+			await both();
+			await edit.deleteClip(0, 2);
+			await act();
+
+			expect([edit.editorState.get().selection.length, bar()]).toEqual([1, shown]);
+		});
+
+		it("follow a tool picked in the docked panel once the second clip is deleted", async () => {
+			await both();
+			context.unstable_setLayout({ desktop: { properties: "right" } });
+			const tools = () => [...document.querySelectorAll<HTMLElement>(".ss-properties-tool")];
+			const current = () => tools().find(tool => tool.hasAttribute("aria-current"))?.dataset["tool"];
+			await edit.deleteClip(0, 2);
+			const before = current();
+			tools().at(-1)!.click();
+
+			expect([before, current()]).toEqual(["clip-toolbars:edit", "clip-toolbars:timing"]);
+		});
+	});
+
+	it("offer the prompt of a clip that a load leaves still to generate", async () => {
+		await open("asset", TEXT);
+		const offered = () =>
+			[...document.querySelectorAll<HTMLElement>(".visible .ss-toolbar-mode-btn:not([hidden])")].map(({ dataset }) => dataset["mode"]);
+		const before = offered();
+		const next = edit.getEdit({ includeIds: true });
+		next.timeline.tracks[0].clips[1].asset = IMAGE;
+		await edit.loadEdit(next);
+
+		expect([before, offered()]).toEqual([
+			["asset", "clip"],
+			["asset", "clip", "generate"]
+		]);
+	});
+
+	it("keep a popup open through a load that keeps the clip's type", async () => {
+		await open("asset", TEXT);
+		visible('[data-action="text-edit-toggle"]').click();
+		const before = isOpen("[data-text-edit-popup]");
+		const next = edit.getEdit({ includeIds: true });
+		next.timeline.tracks[0].clips[1].asset = { type: "text", text: "Bye" };
+		await edit.loadEdit(next);
+
+		expect([before, isOpen("[data-text-edit-popup]"), words()]).toEqual([true, true, ["Bye"]]);
 	});
 });
