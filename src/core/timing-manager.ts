@@ -170,22 +170,18 @@ export class TimingManager {
 		// Propagate alias changes (clips referencing other clips via alias)
 		this.propagateAliasChanges();
 
-		const newTimelineEnd = calculateTimelineEnd(tracks);
-		if (newTimelineEnd !== this.cachedTimelineEnd) {
-			this.cachedTimelineEnd = newTimelineEnd;
+		// Resolving the whole edit moves these without telling the cache, so each one's own length says whether it's right
+		this.cachedTimelineEnd = calculateTimelineEnd(tracks);
+		for (const clip of this.getEndLengthClips()) {
+			const newLength = resolveEndLength(clip.getStart(), this.cachedTimelineEnd);
+			const currentLength = clip.getLength();
 
-			const endLengthClips = this.getEndLengthClips();
-			for (const clip of endLengthClips) {
-				const newLength = resolveEndLength(clip.getStart(), newTimelineEnd);
-				const currentLength = clip.getLength();
-
-				if (Math.abs(newLength - currentLength) > 0.001) {
-					clip.setResolvedTiming({
-						start: clip.getStart(),
-						length: newLength
-					});
-					clip.reconfigureAfterRestore();
-				}
+			if (Math.abs(newLength - currentLength) > 0.001) {
+				clip.setResolvedTiming({
+					start: clip.getStart(),
+					length: newLength
+				});
+				clip.reconfigureAfterRestore();
 			}
 		}
 

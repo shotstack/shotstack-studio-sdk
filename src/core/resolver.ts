@@ -19,7 +19,7 @@ import type { EditDocument } from "./edit-document";
 import type { MergeFieldService } from "./merge/merge-field-service";
 import type { Clip, ResolvedClip, ResolvedEdit, ResolvedTrack } from "./schemas";
 import { generateUuid } from "./shared/utils";
-import { autoLength } from "./timing/resolver";
+import { PENDING_END_LENGTH, autoLength } from "./timing/resolver";
 import { type Seconds, sec, isAliasReference, parseAliasName } from "./timing/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -278,7 +278,7 @@ function resolveClipWithAliases(
 
 	if (clip.length === "end") {
 		// Mark for second pass - needs timeline end calculation
-		length = sec(1); // Temporary placeholder
+		length = PENDING_END_LENGTH;
 		pendingEndLength = true;
 	} else if (clip.length === "auto") {
 		length = autoLength(clip.asset, mediaDurations);

@@ -1008,15 +1008,11 @@ export class Edit {
 			return false;
 		}
 
-		// Get previous clip's end time (for "auto" start resolution)
-		const previousPlayer = clipIndex > 0 ? track[clipIndex - 1] : null;
-		const previousClipEnd = previousPlayer ? previousPlayer.getEnd() : sec(0);
-
 		// Build single-clip context
 		const context: SingleClipContext = {
 			mergeFields: this.mergeFieldService,
 			mediaDurations: this.timingManager.mediaDurations,
-			previousClipEnd,
+			previousClipEnd: resolveAutoStart(trackIndex, clipIndex, this.tracks),
 			cachedTimelineEnd: this.timingManager.getTimelineEnd()
 		};
 

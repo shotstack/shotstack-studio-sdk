@@ -382,16 +382,16 @@ describe("Timing Resolver Functions", () => {
 			expect(result).toBe(8);
 		});
 
-		it("never returns negative value", () => {
+		it("is never shorter than 0.1s", () => {
 			const result = resolveEndLength(sec(15), sec(10));
 
-			expect(result).toBe(0);
+			expect(result).toBe(0.1);
 		});
 
-		it("returns 0 when clip starts at timeline end", () => {
+		it("is 0.1s when clip starts at timeline end", () => {
 			const result = resolveEndLength(sec(10), sec(10));
 
-			expect(result).toBe(0);
+			expect(result).toBe(0.1);
 		});
 
 		it("handles clip starting at 0", () => {

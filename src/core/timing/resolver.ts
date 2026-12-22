@@ -13,6 +13,9 @@ const DEFAULT_AUTO_LENGTH_FALLBACK = sec(1);
 
 const DEFAULT_AUTO_LENGTH_SEC = sec(3);
 
+/** How long an "end" clip counts for as the next clip on its track is placed. Its own end follows theirs, so it can't place them. */
+export const PENDING_END_LENGTH = sec(1);
+
 export function resolveTimingIntent(intent: TimingIntent, context: Readonly<ResolutionContext>): ResolvedTiming {
 	// Alias references must be resolved before calling this function
 	if (isAliasReference(intent.start)) {
@@ -74,11 +77,11 @@ export function resolveAutoStart(trackIndex: number, clipIndex: number, tracks: 
 	}
 
 	const previousClip = tracks[trackIndex][clipIndex - 1];
-	return previousClip.getEnd();
+	return previousClip.getTimingIntent().length === "end" ? sec(previousClip.getStart() + PENDING_END_LENGTH) : previousClip.getEnd();
 }
 
 export function resolveEndLength(clipStart: Seconds, timelineEnd: Seconds): Seconds {
-	return sec(Math.max(0, timelineEnd - clipStart));
+	return sec(Math.max(0.1, timelineEnd - clipStart));
 }
 
 export function calculateTimelineEnd(tracks: Player[][]): Seconds {
