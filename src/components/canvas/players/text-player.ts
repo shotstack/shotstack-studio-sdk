@@ -17,6 +17,7 @@ export class TextPlayer extends Player {
 	private background: pixi.Graphics | null = null;
 	private text: pixi.Text | null = null;
 	private textEditor: TextEditor | null = null;
+	private changes = 0;
 
 	constructor(edit: Edit, clipConfiguration: ResolvedClip) {
 		super(edit, clipConfiguration, PlayerType.Text);
@@ -26,10 +27,15 @@ export class TextPlayer extends Player {
 		await super.load();
 
 		const textAsset = this.clipConfiguration.asset as TextAsset;
+		const { changes } = this;
 
 		// Load the font before rendering
 		const fontFamily = textAsset.font?.family ?? "Open Sans";
-		await this.loadFont(fontFamily);
+		await this.loadFont(fontFamily).catch(error => {
+			// A later change may have picked a font that loads
+			if (changes === this.changes) throw error;
+		});
+		if (this.contentContainer.destroyed) return;
 
 		this.background = new pixi.Graphics();
 		this.drawBackground();
@@ -56,6 +62,9 @@ export class TextPlayer extends Player {
 
 		// Initialize text editor
 		this.textEditor = new TextEditor(this, this.text, this.clipConfiguration);
+
+		// `reconfigure` finds no text to change before the clip has loaded
+		if (changes !== this.changes) await this.reconfigure();
 	}
 
 	public override update(deltaTime: number, elapsed: number): void {
@@ -68,11 +77,16 @@ export class TextPlayer extends Player {
 	}
 
 	private async reconfigure(): Promise<void> {
+		this.changes += 1;
+		const change = this.changes;
 		const textAsset = this.clipConfiguration.asset as TextAsset;
 
 		// Load font if changed
 		const fontFamily = textAsset.font?.family ?? "Open Sans";
-		await this.loadFont(fontFamily);
+		// A font whose file fails draws as the browser's fallback
+		await this.loadFont(fontFamily).catch(error => console.warn("Failed to load font:", error));
+		// An earlier font's file can land after a later change has drawn
+		if (change !== this.changes) return;
 
 		// Update background
 		this.drawBackground();
@@ -100,6 +114,7 @@ export class TextPlayer extends Player {
 
 	public override dispose(): void {
 		super.dispose();
+		this.changes += 1;
 
 		this.background?.destroy();
 		this.background = null;
@@ -135,14 +150,8 @@ export class TextPlayer extends Player {
 		return true;
 	}
 
-	protected override onDimensionsChanged(): void {
-		this.drawBackground();
-
-		if (this.text) {
-			const textAsset = this.clipConfiguration.asset as TextAsset;
-			this.text.style.wordWrapWidth = this.getSize().width;
-			this.positionText(textAsset);
-		}
+	protected override onDimensionsChanged(): Promise<void> {
+		return this.reconfigure();
 	}
 
 	protected override applyFixedDimensions(): void {

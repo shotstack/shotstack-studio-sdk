@@ -38,6 +38,7 @@ export class RichCaptionPlayer extends Player {
 	private currentRender: Promise<void> | null = null; // serialises the async paint so captures await a finished frame
 	private texture: pixi.Texture | null = null;
 	private sprite: pixi.Sprite | null = null;
+	private message: pixi.Text | null = null; // stands in for captions that can't be drawn
 
 	private words: WordTiming[] = [];
 	private loadComplete: boolean = false;
@@ -45,7 +46,8 @@ export class RichCaptionPlayer extends Player {
 
 	private readonly fontRegistrationCache = new Map<string, Promise<boolean>>();
 	private lastRegisteredFontKey: string = "";
-	private pendingLayoutId: number = 0;
+	private changes = 0;
+	private loading = 0; // the change that began the latest load
 	private resolvedPauseThreshold: number = 500;
 
 	constructor(edit: Edit, clipConfiguration: ResolvedClip) {
@@ -78,7 +80,15 @@ export class RichCaptionPlayer extends Player {
 		return words;
 	}
 
+	/** Stops a load under way, and numbers the next. A load lasts through any other change, and draws it at its end. */
+	private stopLoading(): number {
+		this.changes += 1;
+		this.loading = this.changes;
+		return this.loading;
+	}
+
 	public override async load(): Promise<void> {
+		const load = this.stopLoading();
 		await super.load();
 
 		const richCaptionAsset = this.clipConfiguration.asset as RichCaptionAsset;
@@ -98,6 +108,7 @@ export class RichCaptionPlayer extends Player {
 					this.needsResolution = true;
 				} else {
 					words = await this.fetchAndParseSubtitle(richCaptionAsset.src);
+					if (load !== this.loading) return;
 					this.resolvedPauseThreshold = 5;
 				}
 			} else {
@@ -122,8 +133,9 @@ export class RichCaptionPlayer extends Player {
 				console.warn(`RichCaptionPlayer: ${words.length} words exceeds soft limit of ${SOFT_WORD_LIMIT}. Performance may degrade.`);
 			}
 
-			await this.buildRenderPipeline(richCaptionAsset, words);
+			await this.buildRenderPipeline(richCaptionAsset, words, load);
 		} catch (error) {
+			if (load !== this.loading) return;
 			console.error("RichCaptionPlayer load failed:", error);
 			this.cleanupResources();
 			this.createFallbackGraphic("Failed to load caption");
@@ -154,18 +166,18 @@ export class RichCaptionPlayer extends Player {
 	public override async reloadAsset(): Promise<void> {
 		const asset = this.clipConfiguration.asset as RichCaptionAsset;
 
-		// When src is an alias reference, reset to placeholder if previously resolved
+		// When src is an alias reference, reset to placeholder unless one is shown or loading
 		if (!asset.src || isAliasReference(asset.src)) {
-			if (this.loadComplete && !this.isPlaceholder) {
-				this.resolvedPauseThreshold = 500;
-				this.words = RichCaptionPlayer.createPlaceholderWords(this.getLength() * 1000);
-				this.isPlaceholder = true;
-				this.needsResolution = true;
-				await this.reconfigure();
-			}
+			if (this.isPlaceholder) return;
+			this.resolvedPauseThreshold = 500;
+			this.isPlaceholder = true;
+			this.needsResolution = true;
+			if (this.loadComplete) await this.reconfigure();
+			else await this.buildRenderPipeline(asset, RichCaptionPlayer.createPlaceholderWords(this.getLength() * 1000), this.stopLoading());
 			return;
 		}
 
+		const load = this.stopLoading();
 		this.loadComplete = false;
 
 		if (this.texture) {
@@ -185,7 +197,11 @@ export class RichCaptionPlayer extends Player {
 		this.isPlaceholder = false;
 		this.needsResolution = false;
 
-		const words = await this.fetchAndParseSubtitle(asset.src);
+		const words = await this.fetchAndParseSubtitle(asset.src).catch(error => {
+			if (load === this.loading) throw error;
+			return [];
+		});
+		if (load !== this.loading) return;
 		this.resolvedPauseThreshold = 5;
 
 		if (words.length === 0) {
@@ -193,7 +209,7 @@ export class RichCaptionPlayer extends Player {
 			return;
 		}
 
-		await this.buildRenderPipeline(asset, words);
+		await this.buildRenderPipeline(asset, words, load);
 	}
 
 	public override reconfigureAfterRestore(): void {
@@ -202,7 +218,9 @@ export class RichCaptionPlayer extends Player {
 	}
 
 	private async reconfigure(): Promise<void> {
-		if (!this.loadComplete || !this.layoutEngine || !this.canvas || !this.painter) {
+		this.changes += 1;
+		const change = this.changes;
+		if (!this.loadComplete || !this.layoutEngine || !this.canvas || !this.painter || this.words.length === 0) {
 			return;
 		}
 
@@ -217,6 +235,8 @@ export class RichCaptionPlayer extends Player {
 			const fontKey = `${asset.font?.family ?? "Roboto"}|${asset.font?.weight ?? 400}`;
 			if (fontKey !== this.lastRegisteredFontKey) {
 				await this.registerFonts(asset);
+				// An earlier font's file can land after a later change has drawn
+				if (change !== this.changes) return;
 				this.lastRegisteredFontKey = fontKey;
 			}
 
@@ -226,12 +246,15 @@ export class RichCaptionPlayer extends Player {
 				console.error("Caption reconfigure validation failed:", canvasValidation.error?.issues);
 				return;
 			}
-			this.validatedAsset = canvasValidation.data;
 
 			const { width, height } = this.getSize();
-			const layoutConfig = buildCaptionLayoutConfig(this.validatedAsset, width, height);
-			this.captionLayout = await this.layoutEngine.layoutCaption(this.words, layoutConfig);
+			const layoutConfig = buildCaptionLayoutConfig(canvasValidation.data, width, height);
+			const layout = await this.layoutEngine.layoutCaption(this.words, layoutConfig);
+			// A size laid out before comes back sooner than a new one
+			if (change !== this.changes) return;
 
+			this.validatedAsset = canvasValidation.data;
+			this.captionLayout = layout;
 			this.generatorConfig = createDefaultGeneratorConfig(width, height, 1);
 
 			this.renderFrameSync(this.getPlaybackTime() * 1000);
@@ -240,7 +263,7 @@ export class RichCaptionPlayer extends Player {
 		}
 	}
 
-	private async buildRenderPipeline(asset: RichCaptionAsset, words: WordTiming[]): Promise<void> {
+	private async buildRenderPipeline(asset: RichCaptionAsset, words: WordTiming[], load: number): Promise<void> {
 		const canvasPayload = this.buildCanvasPayload(asset, words);
 		const canvasValidation = CanvasRichCaptionAssetSchema.safeParse(canvasPayload);
 		if (!canvasValidation.success) {
@@ -251,8 +274,14 @@ export class RichCaptionPlayer extends Player {
 		this.validatedAsset = canvasValidation.data;
 		this.words = words;
 
-		this.fontRegistry = await FontRegistry.getSharedInstance();
+		const fontRegistry = await FontRegistry.getSharedInstance();
+		if (load !== this.loading) {
+			fontRegistry.release();
+			return;
+		}
+		this.fontRegistry = fontRegistry;
 		await this.registerFonts(asset);
+		if (load !== this.loading) return;
 		this.lastRegisteredFontKey = `${asset.font?.family ?? "Roboto"}|${asset.font?.weight ?? 400}`;
 
 		this.layoutEngine = new CaptionLayoutEngine(this.fontRegistry);
@@ -260,8 +289,10 @@ export class RichCaptionPlayer extends Player {
 		const { width, height } = this.getSize();
 		const layoutConfig = buildCaptionLayoutConfig(this.validatedAsset, width, height);
 
-		this.captionLayout = await this.layoutEngine.layoutCaption(words, layoutConfig);
+		const layout = await this.layoutEngine.layoutCaption(words, layoutConfig);
+		if (load !== this.loading) return;
 
+		this.captionLayout = layout;
 		this.generatorConfig = createDefaultGeneratorConfig(width, height, 1);
 
 		this.canvas = document.createElement("canvas");
@@ -272,6 +303,9 @@ export class RichCaptionPlayer extends Player {
 		this.renderFrameSync(0);
 		this.configureKeyframes();
 		this.loadComplete = true;
+
+		// `reconfigure` skips a change made before the clip has loaded
+		if (load !== this.changes) await this.reconfigure();
 	}
 
 	/**
@@ -303,6 +337,7 @@ export class RichCaptionPlayer extends Player {
 			return;
 		}
 
+		const { canvas } = this;
 		try {
 			const { ops } = generateRichCaptionFrame(this.validatedAsset, this.captionLayout, timeMs, this.layoutEngine, this.generatorConfig);
 
@@ -311,13 +346,17 @@ export class RichCaptionPlayer extends Player {
 				return;
 			}
 
-			const ctx = this.canvas.getContext("2d");
-			if (ctx) ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+			// Rich text's ops size their canvas, but a caption's don't. Setting the size clears it too.
+			canvas.width = this.generatorConfig.frameWidth;
+			canvas.height = this.generatorConfig.frameHeight;
 
 			await this.painter.render(ops);
+			// Another file, or `dispose()`, took the canvas away
+			if (canvas !== this.canvas) return;
 
 			if (!this.texture) {
 				this.texture = pixi.Texture.from(this.canvas);
+				this.texture.dynamic = true; // its sprite follows the canvas to a new size
 			} else {
 				this.texture.source.update();
 			}
@@ -328,6 +367,8 @@ export class RichCaptionPlayer extends Player {
 			}
 
 			this.sprite.visible = true;
+			this.message?.destroy();
+			this.message = null;
 		} catch (err) {
 			console.error("Failed to render rich caption frame:", err);
 		}
@@ -575,6 +616,8 @@ export class RichCaptionPlayer extends Player {
 		fallbackText.y = height / 2;
 
 		this.contentContainer.addChild(fallbackText);
+		this.message?.destroy();
+		this.message = fallbackText;
 	}
 
 	private cleanupResources(): void {
@@ -597,6 +640,7 @@ export class RichCaptionPlayer extends Player {
 
 	public override dispose(): void {
 		super.dispose();
+		this.stopLoading();
 		this.loadComplete = false;
 
 		if (this.texture) {
@@ -637,69 +681,8 @@ export class RichCaptionPlayer extends Player {
 		return { x: scale, y: scale };
 	}
 
-	protected override async onDimensionsChanged(): Promise<void> {
-		if (this.words.length === 0) return;
-
-		await this.rebuildForCurrentSize();
-	}
-
-	private async rebuildForCurrentSize(): Promise<void> {
-		const currentTimeMs = this.getPlaybackTime() * 1000;
-
-		if (this.texture) {
-			this.texture.destroy();
-			this.texture = null;
-		}
-		if (this.sprite) {
-			this.contentContainer.removeChild(this.sprite);
-			this.sprite.destroy();
-			this.sprite = null;
-		}
-		if (this.contentContainer.mask) {
-			const { mask } = this.contentContainer;
-			this.contentContainer.mask = null;
-			if (mask instanceof pixi.Graphics) {
-				mask.destroy();
-			}
-		}
-
-		this.captionLayout = null;
-		this.validatedAsset = null;
-		this.generatorConfig = null;
-		this.canvas = null;
-		this.painter = null;
-
-		const { width, height } = this.getSize();
-		const asset = this.clipConfiguration.asset as RichCaptionAsset;
-
-		const canvasPayload = this.buildCanvasPayload(asset, this.words);
-		const canvasValidation = CanvasRichCaptionAssetSchema.safeParse(canvasPayload);
-		if (!canvasValidation.success) {
-			return;
-		}
-		this.validatedAsset = canvasValidation.data;
-
-		this.generatorConfig = createDefaultGeneratorConfig(width, height, 1);
-
-		this.canvas = document.createElement("canvas");
-		this.canvas.width = width;
-		this.canvas.height = height;
-		this.painter = createWebPainter(this.canvas);
-
-		if (!this.layoutEngine) return;
-
-		const layoutConfig = buildCaptionLayoutConfig(this.validatedAsset, width, height);
-
-		this.pendingLayoutId += 1;
-		const layoutId = this.pendingLayoutId;
-
-		const layout = await this.layoutEngine.layoutCaption(this.words, layoutConfig);
-
-		if (layoutId !== this.pendingLayoutId) return;
-
-		this.captionLayout = layout;
-
-		this.renderFrameSync(currentTimeMs);
+	protected override onDimensionsChanged(): Promise<void> {
+		return this.reconfigure();
 	}
 
 	public override supportsEdgeResize(): boolean {

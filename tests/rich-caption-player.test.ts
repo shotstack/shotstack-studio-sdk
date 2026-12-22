@@ -6,6 +6,7 @@ import type { Edit } from "@core/edit-session";
 import { sec } from "@core/timing/types";
 import type { Size } from "@layouts/geometry";
 import type { RichCaptionAsset, ResolvedClip } from "@schemas";
+import type * as Pixi from "pixi.js";
 
 let mockRegisterFromBytes: jest.Mock;
 let mockLayoutCaption: jest.Mock;
@@ -20,6 +21,7 @@ let mockRelease: jest.Mock;
 const mockFetch = jest.fn();
 
 jest.mock("pixi.js", () => {
+	const { Sprite, Texture } = jest.requireActual<typeof Pixi>("pixi.js");
 	const createMockContainer = (): Record<string, unknown> => {
 		const children: unknown[] = [];
 		return {
@@ -57,19 +59,8 @@ jest.mock("pixi.js", () => {
 		// eslint-disable-next-line global-require, @typescript-eslint/no-require-imports
 		...require("./helpers/pixi-mock-filters").pixiFilterStubs,
 		Container: jest.fn().mockImplementation(createMockContainer),
-		Texture: {
-			from: jest.fn().mockImplementation(() => ({
-				destroy: jest.fn(),
-				update: jest.fn()
-			})),
-			WHITE: {}
-		},
-		Sprite: jest.fn().mockImplementation((texture: unknown) => ({
-			texture,
-			anchor: { set: jest.fn() },
-			position: { set: jest.fn() },
-			destroy: jest.fn()
-		})),
+		Texture: { from: jest.fn(Texture.from), WHITE: {} },
+		Sprite: jest.fn().mockImplementation((texture: Pixi.Texture) => new Sprite(texture)),
 		Graphics: jest.fn().mockImplementation(() => ({
 			fillStyle: {},
 			rect: jest.fn().mockReturnThis(),
@@ -164,7 +155,13 @@ jest.mock("@shotstack/shotstack-canvas", () => {
 		visibleWordCount: 1,
 		activeWordIndex: 0
 	});
-	mockCreateWebPainter = jest.fn().mockReturnValue({ render: mockPainterRender });
+	// The real painter sizes its canvas on a BeginFrame op, and a caption's ops have none
+	mockCreateWebPainter = jest.fn().mockImplementation((canvas: HTMLCanvasElement) => ({
+		render: (ops: Array<{ op: string } & Size>) => {
+			ops.filter(({ op }) => op === "BeginFrame").forEach(({ width, height }) => Object.assign(canvas, { width, height }));
+			return mockPainterRender(ops);
+		}
+	}));
 	mockParseSubtitleToWords = jest.fn().mockReturnValue([
 		{ text: "Hello", start: 0, end: 400 },
 		{ text: "World", start: 500, end: 900 }
@@ -186,11 +183,7 @@ jest.mock("@shotstack/shotstack-canvas", () => {
 			clearCache: jest.fn()
 		})),
 		generateRichCaptionFrame: (...args: unknown[]) => mockGenerateRichCaptionFrame(...args),
-		createDefaultGeneratorConfig: jest.fn().mockReturnValue({
-			frameWidth: 1920,
-			frameHeight: 1080,
-			pixelRatio: 1
-		}),
+		createDefaultGeneratorConfig: (frameWidth: number, frameHeight: number, pixelRatio: number) => ({ frameWidth, frameHeight, pixelRatio }),
 		createWebPainter: (...args: unknown[]) => mockCreateWebPainter(...args),
 		parseSubtitleToWords: (...args: unknown[]) => mockParseSubtitleToWords(...args),
 		resolveCaptionFonts: jest.fn(() => ({ fonts: [], resolvedFamily: "Roboto", matched: false })),
@@ -297,6 +290,12 @@ function createAsset(overrides: Partial<RichCaptionAsset> = {}): RichCaptionAsse
 		maxLines: 2,
 		...overrides
 	} as unknown as RichCaptionAsset;
+}
+
+/** The size of the clip's canvas, then of its picture of that canvas */
+function sizes(player: RichCaptionPlayer): number[] {
+	const { canvas, sprite } = player as unknown as { canvas: HTMLCanvasElement; sprite: Pixi.Sprite };
+	return [canvas.width, canvas.height, sprite.bounds.width, sprite.bounds.height];
 }
 
 describe("RichCaptionPlayer", () => {
@@ -943,8 +942,9 @@ describe("RichCaptionPlayer", () => {
 			expect(payload.width).toBe(400);
 			expect(payload.height).toBe(100);
 
-			// Should have created a new canvas/painter and re-laid-out
-			expect(mockCreateWebPainter).toHaveBeenCalledTimes(1);
+			// Should have re-laid-out, on the same canvas at its new size
+			expect(mockCreateWebPainter).not.toHaveBeenCalled();
+			expect(sizes(player)).toEqual([400, 100, 400, 100]);
 			expect(mockLayoutCaption).toHaveBeenCalledTimes(1);
 		});
 
@@ -965,7 +965,7 @@ describe("RichCaptionPlayer", () => {
 			// Sprite should remain untouched — no anchor/scale/position changes
 			expect(spriteAfter).toBe(spriteBefore);
 			if (spriteAfter) {
-				expect(spriteAfter.anchor.set).not.toHaveBeenCalled();
+				expect(spriteAfter.anchor.x).toBe(0);
 			}
 		});
 	});
@@ -1117,6 +1117,274 @@ describe("RichCaptionPlayer", () => {
 		});
 	});
 
+	describe("ending on the last change made", () => {
+		const EARLIER = "https://cdn.test/earlier.srt";
+		const LATER = "https://cdn.test/later.srt";
+		const settle = () =>
+			new Promise(resolve => {
+				setTimeout(resolve, 0);
+			});
+		const withFont = (family: string, size = 48) => createAsset({ font: { family, size, color: "#ffffff" } } as Partial<RichCaptionAsset>);
+		const withFile = (src: string) => createAsset({ src, words: undefined } as Partial<RichCaptionAsset>);
+		const drawn = () => mockGenerateRichCaptionFrame.mock.lastCall[0];
+		/** Whether the clip shows the canvas it draws on */
+		const shows = (player: RichCaptionPlayer) => {
+			const { canvas, sprite } = player as unknown as { canvas: HTMLCanvasElement; sprite: Pixi.Sprite };
+			return sprite.texture.source.resource === canvas;
+		};
+		const playerWith = (asset: RichCaptionAsset) =>
+			new RichCaptionPlayer(
+				createMockEdit({ getFontUrlByFamilyAndWeight: (name: string) => `https://cdn.test/${name.toLowerCase()}.ttf` }),
+				createClip(asset)
+			);
+
+		/** As an edit changes the clip, `reconfigureAfterRestore` after the new asset or size */
+		const change = (player: RichCaptionPlayer, clip: Partial<ResolvedClip>) => {
+			Object.assign(player.clipConfiguration, clip);
+			player.reconfigureAfterRestore();
+		};
+		const swapFile = async (player: RichCaptionPlayer, src: string) => {
+			Object.assign(player.clipConfiguration, { asset: withFile(src) });
+			await player.reloadAsset();
+			player.reconfigureAfterRestore();
+		};
+
+		/** Holds back what the mock's nth call from here gives */
+		const hold = (mock: jest.Mock, nth = 1) => {
+			const given = mock(EARLIER);
+			let land!: (value?: unknown) => void;
+			if (nth > 1) mock.mockReturnValueOnce(given);
+			mock.mockReturnValueOnce(
+				new Promise(resolve => {
+					land = (value = given) => resolve(value);
+				})
+			);
+			return land;
+		};
+		const waits: Array<[string, () => (value?: unknown) => void]> = [
+			["subtitle file", () => hold(mockFetch)],
+			["font registry", () => hold(mockGetSharedInstance)],
+			["font", () => hold(mockFetch, 2)],
+			["layout", () => hold(mockLayoutCaption)]
+		];
+		let logged: jest.SpyInstance;
+		const errors = () => logged.mock.calls;
+		let words: unknown;
+
+		beforeEach(() => {
+			logged = jest.spyOn(console, "error").mockImplementation();
+			// A file's one word is its own address
+			words = mockParseSubtitleToWords();
+			mockParseSubtitleToWords.mockImplementation((text: string) => (text ? [{ text, start: 0, end: 400 }] : []));
+			mockFetch.mockImplementation(async (src: string) => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(64), text: async () => src }));
+		});
+
+		afterEach(() => {
+			logged.mockRestore();
+			mockParseSubtitleToWords.mockReturnValue(words);
+		});
+
+		it("when an earlier font's file lands after it", async () => {
+			const player = playerWith(withFont("Roboto"));
+			await player.load();
+			const land = hold(mockFetch);
+			change(player, { asset: withFont("Slow") });
+			change(player, { asset: withFont("Fast") });
+			await settle();
+			land();
+			await settle();
+
+			expect(drawn().font.family).toBe("Fast");
+		});
+
+		it("when an earlier size's layout lands after it", async () => {
+			const player = playerWith(withFont("Roboto"));
+			await player.load();
+			const land = hold(mockLayoutCaption);
+			mockLayoutCaption.mockResolvedValueOnce({ size: 48 });
+			change(player, { asset: withFont("Roboto", 60) });
+			change(player, { asset: withFont("Roboto", 48) });
+			await settle();
+			land({ size: 60 });
+			await settle();
+
+			expect(mockGenerateRichCaptionFrame.mock.lastCall[1]).toEqual({ size: 48 });
+		});
+
+		it("when a resize ends while its font loads, drawing nothing in that font before it lands", async () => {
+			const player = playerWith(withFont("Roboto"));
+			await player.load();
+			const land = hold(mockFetch);
+			change(player, { asset: withFont("Slow") });
+			Object.assign(player.clipConfiguration, { width: 800 });
+			player.notifyDimensionsChanged();
+			await settle();
+			const early = drawn().font.family;
+			land();
+			await settle();
+
+			expect([early, drawn().font.family, drawn().width, shows(player)]).toEqual(["Roboto", "Slow", 800, true]);
+			expect(sizes(player)).toEqual([800, 1080, 800, 1080]);
+		});
+
+		it("before its resize is over, so that a capture waits for it", async () => {
+			const player = playerWith(withFont("Roboto"));
+			await player.load();
+			const land = hold(mockFetch);
+			change(player, { asset: withFont("Slow") });
+			Object.assign(player.clipConfiguration, { width: 800 });
+			const resized = player.notifyDimensionsChanged();
+			settle().then(() => land());
+			await resized;
+
+			expect(drawn().font.family).toBe("Slow");
+		});
+
+		it("in size, when it is given one and when that is undone", async () => {
+			const player = playerWith(withFont("Roboto"));
+			await player.load();
+			change(player, { width: 500, height: 200 });
+			await settle();
+			const given = sizes(player);
+			change(player, { width: 1920, height: 1080 });
+			await settle();
+
+			expect([given, sizes(player)]).toEqual([
+				[500, 200, 500, 200],
+				[1920, 1080, 1920, 1080]
+			]);
+		});
+
+		it.each([
+			["font registry", () => hold(mockGetSharedInstance)],
+			["font", () => hold(mockFetch)],
+			["layout", () => hold(mockLayoutCaption)]
+		])("in size and length, when the first load waits for its %s", async (_, wait) => {
+			const land = wait();
+			const player = playerWith({ ...withFont("Slow"), src: "alias://VIDEO" });
+			const loaded = player.load();
+			await settle();
+			player.setResolvedTiming({ start: sec(0), length: sec(60) });
+			change(player, { width: 800 });
+			land();
+			await loaded;
+			await settle();
+
+			expect([drawn().width, drawn().words.at(-1).end >= 60_000, shows(player)]).toEqual([800, true, true]);
+			expect(sizes(player)).toEqual([800, 1080, 800, 1080]);
+		});
+
+		it.each(waits)("in subtitle file, when an earlier one waits for its %s", async (_, wait) => {
+			const land = wait();
+			const player = playerWith(withFile(EARLIER));
+			const loaded = player.load();
+			await settle();
+			const swapped = swapFile(player, LATER);
+			await settle();
+			land();
+			await Promise.all([loaded, swapped]);
+			await settle();
+
+			expect([drawn().words[0].text, shows(player)]).toEqual([LATER, true]);
+		});
+
+		it.each([
+			["the first one fails", true, { ok: false, status: 404 }],
+			["an earlier change of file fails", false, { ok: false, status: 404 }],
+			["an earlier change of file lands", false, undefined]
+		])("in subtitle file, when %s after it", async (_, first, response) => {
+			const player = playerWith(withFile(first ? EARLIER : "https://cdn.test/first.srt"));
+			if (!first) await player.load();
+			const land = hold(mockFetch);
+			const earlier = (first ? player.load() : swapFile(player, EARLIER)).then(
+				() => "quiet",
+				() => "failed"
+			);
+			await settle();
+			await swapFile(player, LATER);
+			land(response);
+
+			expect([await earlier, drawn().words[0].text, shows(player), errors()]).toEqual(["quiet", LATER, true, []]);
+		});
+
+		it("when the clip is linked to a video while its subtitle file loads", async () => {
+			const land = hold(mockFetch);
+			const player = playerWith(withFile(EARLIER));
+			const loaded = player.load();
+			await settle();
+			await swapFile(player, "alias://VIDEO");
+			const early = mockGenerateRichCaptionFrame.mock.lastCall?.[0].words[0].text;
+			land();
+			await loaded;
+			await settle();
+
+			expect([early, drawn().words[0].text, shows(player), player.needsResolution]).toEqual(["Your", "Your", true, true]);
+		});
+
+		it.each([
+			["a failed load", { ok: false, status: 404 }, LATER, LATER],
+			["a file with no words", { ok: true, text: async () => "" }, "alias://VIDEO", "Your"]
+		])("in place of the messages of %s and an empty file", async (_, response, src, word) => {
+			mockFetch.mockResolvedValueOnce(response).mockResolvedValueOnce({ ok: true, text: async () => "" });
+			const player = playerWith(withFile(EARLIER));
+			await player.load();
+			await swapFile(player, "https://cdn.test/empty.srt");
+			await swapFile(player, src);
+			await settle();
+			const { Text } = jest.requireMock<{ Text: jest.Mock }>("pixi.js");
+
+			expect(drawn().words[0].text).toBe(word);
+			expect(Text.mock.results.map(({ value }) => value.destroy.mock.calls.length)).toEqual([1, 1]);
+		});
+
+		it("when a resize or a drawn frame comes while a later subtitle file loads", async () => {
+			const player = playerWith(withFile(EARLIER));
+			await player.load();
+			const paint = hold(mockPainterRender);
+			player.update(0, 0);
+			const land = hold(mockFetch);
+			const swapped = swapFile(player, LATER);
+			Object.assign(player.clipConfiguration, { width: 800 });
+			player.notifyDimensionsChanged();
+			await settle();
+			paint();
+			await settle();
+			land({ ok: true, text: async () => LATER });
+			await swapped;
+			await settle();
+
+			expect([drawn().words[0].text, drawn().width, shows(player), errors()]).toEqual([LATER, 800, true, []]);
+		});
+
+		it.each(waits)("and draws nothing once deleted while waiting for its %s", async (name, wait) => {
+			const land = wait();
+			const player = playerWith(withFile(EARLIER));
+			const loaded = player.load();
+			await settle();
+			player.dispose();
+			land();
+			await loaded;
+			await settle();
+
+			// The clip gives back the shared font registry it asked for
+			expect(mockRelease).toHaveBeenCalledTimes(name === "subtitle file" ? 0 : 1);
+			expect([mockGenerateRichCaptionFrame.mock.calls, errors()]).toEqual([[], []]);
+		});
+
+		it("and logs nothing once deleted while a changed font loads", async () => {
+			const player = playerWith(withFont("Roboto"));
+			await player.load();
+			const land = hold(mockFetch);
+			change(player, { asset: withFont("Slow") });
+			await settle();
+			player.dispose();
+			land();
+			await settle();
+
+			expect(errors()).toEqual([]);
+		});
+	});
+
 	describe("PERF-3: Pending Layout Guard", () => {
 		it("cancels stale layout when dimensions change rapidly", async () => {
 			const edit = createMockEdit();
@@ -1124,7 +1392,7 @@ describe("RichCaptionPlayer", () => {
 			await player.load();
 
 			// @ts-expect-error accessing private property
-			const initialLayoutId = player.pendingLayoutId;
+			const { changes } = player;
 
 			// Trigger two rapid dimension changes
 			// @ts-expect-error accessing protected method
@@ -1133,7 +1401,7 @@ describe("RichCaptionPlayer", () => {
 			player.onDimensionsChanged();
 
 			// @ts-expect-error accessing private property
-			expect(player.pendingLayoutId).toBe(initialLayoutId + 2);
+			expect(player.changes).toBe(changes + 2);
 		});
 	});
 
@@ -1482,8 +1750,8 @@ describe("RichCaptionPlayer", () => {
 		});
 	});
 
-	describe("rebuildForCurrentSize edge cases", () => {
-		it("discards stale layout when dimensions change rapidly (pendingLayoutId race)", async () => {
+	describe("resize edge cases", () => {
+		it("discards stale layout when dimensions change rapidly", async () => {
 			const edit = createMockEdit();
 			const player = new RichCaptionPlayer(edit, createClip(createAsset()));
 			await player.load();
@@ -1560,6 +1828,8 @@ describe("RichCaptionPlayer", () => {
 			const edit = createMockEdit();
 			const player = new RichCaptionPlayer(edit, createClip(createAsset()));
 			await player.load();
+			// @ts-expect-error accessing private property
+			const { captionLayout } = player;
 
 			// Make canvas validation fail on next call (during resize)
 			CanvasRichCaptionAssetSchema.safeParse.mockReturnValueOnce({ success: false });
@@ -1576,7 +1846,7 @@ describe("RichCaptionPlayer", () => {
 			// Layout should NOT be called since validation failed early
 			expect(mockLayoutCaption).not.toHaveBeenCalled();
 			// @ts-expect-error accessing private property
-			expect(player.captionLayout).toBeNull();
+			expect(player.captionLayout).toBe(captionLayout);
 		});
 
 		it("skips rebuild when words array is empty", async () => {

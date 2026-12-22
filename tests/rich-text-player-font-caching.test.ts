@@ -4,6 +4,7 @@
 
 import type { Edit } from "@core/edit-session";
 import type { RichTextAsset, ResolvedClip } from "@schemas";
+import type * as Pixi from "pixi.js";
 
 let mockRegisterFontFromFile: jest.Mock<Promise<void>, [string, { family: string; weight: string }]>;
 let mockValidate: jest.Mock<{ value: unknown }, [unknown]>;
@@ -13,9 +14,10 @@ let mockOpenTypeParse: jest.Mock<{ tables: Record<string, unknown> }, [ArrayBuff
 const mockFetch = jest.fn();
 
 jest.mock("pixi.js", () => {
+	const { Sprite, Texture } = jest.requireActual<typeof Pixi>("pixi.js");
 	const createMockContainer = (): Record<string, unknown> => {
 		const children: unknown[] = [];
-		return {
+		const container: Record<string, unknown> = {
 			children,
 			sortableChildren: true,
 			cursor: "default",
@@ -41,30 +43,22 @@ jest.mock("pixi.js", () => {
 				}
 				return child;
 			}),
-			destroy: jest.fn(),
+			destroy: jest.fn(() => {
+				container["destroyed"] = true;
+			}),
 			on: jest.fn(),
 			setMask: jest.fn(),
 			getBounds: jest.fn(() => ({ x: 0, y: 0, width: 640, height: 360 }))
 		};
+		return container;
 	};
 
 	return {
 		// eslint-disable-next-line global-require, @typescript-eslint/no-require-imports
 		...require("./helpers/pixi-mock-filters").pixiFilterStubs,
 		Container: jest.fn().mockImplementation(createMockContainer),
-		Texture: {
-			from: jest.fn().mockImplementation(() => ({
-				destroy: jest.fn(),
-				source: { update: jest.fn() }
-			})),
-			WHITE: {}
-		},
-		Sprite: jest.fn().mockImplementation((texture: unknown) => ({
-			texture,
-			anchor: { set: jest.fn() },
-			position: { set: jest.fn() },
-			destroy: jest.fn()
-		})),
+		Texture: { from: jest.fn(Texture.from), WHITE: {} },
+		Sprite: jest.fn().mockImplementation((texture: Pixi.Texture) => new Sprite(texture)),
 		Graphics: jest.fn().mockImplementation(() => ({
 			fillStyle: {},
 			rect: jest.fn().mockReturnThis(),
@@ -128,12 +122,12 @@ jest.mock("opentype.js", () => ({
 
 jest.mock("@shotstack/shotstack-canvas", () => ({
 	createTextEngine: jest.fn().mockImplementation(async () => {
-		const renderer = {
-			render: jest.fn().mockResolvedValue(undefined)
-		};
-		mockCreateRenderer = jest.fn().mockReturnValue(renderer);
+		// Every frame of the real engine starts with a BeginFrame op, and its renderer sizes the canvas on it
+		mockCreateRenderer = jest.fn().mockImplementation((canvas: HTMLCanvasElement) => ({
+			render: jest.fn(async ([first]) => first?.op === "BeginFrame" && Object.assign(canvas, { width: first.width, height: first.height }))
+		}));
 		mockValidate = jest.fn().mockImplementation((asset: unknown) => ({ value: asset }));
-		mockRenderFrame = jest.fn().mockResolvedValue([]);
+		mockRenderFrame = jest.fn().mockImplementation(async ({ width, height }) => [{ op: "BeginFrame", width, height }]);
 		mockRegisterFontFromFile = jest.fn().mockResolvedValue(undefined);
 
 		return {
@@ -318,6 +312,198 @@ describe("RichTextPlayer font caching", () => {
 		expect(mockFetch).toHaveBeenCalledTimes(2);
 	});
 
+	describe("ending on the last change made", () => {
+		const fonts = { "Slow|400": "https://cdn.test/Slow.ttf", "Fast|400": "https://cdn.test/Fast.ttf" };
+		const bytes = { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(64) };
+		const settle = () =>
+			new Promise(resolve => {
+				setTimeout(resolve, 0);
+			});
+		const drawn = () => (mockRenderFrame.mock.lastCall![0] as RichTextAsset).font?.family;
+		let slow: Deferred<unknown>;
+
+		/** As an edit changes the clip, `reconfigureAfterRestore` after the new asset or size */
+		const change = (player: RichTextPlayer, clip: Partial<ResolvedClip>) => {
+			Object.assign(player.clipConfiguration, clip);
+			player.reconfigureAfterRestore();
+			return settle();
+		};
+		const pick = (player: RichTextPlayer, family: string) => change(player, { asset: createAsset(400, family) });
+		const type = (player: RichTextPlayer, text: string) => change(player, { asset: { ...createAsset(), text } });
+		const engineMock = () => jest.requireMock<{ createTextEngine: jest.Mock }>("@shotstack/shotstack-canvas").createTextEngine;
+
+		beforeEach(() => {
+			slow = createDeferred<unknown>();
+			mockFetch.mockImplementation((src: string) => (src === fonts["Slow|400"] ? slow.promise : Promise.resolve(bytes)));
+			// Only the slow font has no weight axis
+			mockOpenTypeParse.mockReturnValueOnce({ tables: { fvar: { axes: [{ tag: "wght" }] } } }).mockReturnValue({ tables: {} });
+		});
+
+		it("when an earlier font's file lands after it, with what its own font can do", async () => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset(400, "Fast")));
+			await player.load();
+			pick(player, "Slow");
+			pick(player, "Fast");
+			await settle();
+			slow.resolve(bytes);
+			await settle();
+
+			expect([drawn(), player.supportsBold()]).toEqual(["Fast", true]);
+		});
+
+		it("when the first font is still loading, and finishes the load", async () => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset(400, "Slow")));
+			const loaded = player.load();
+			await settle();
+			pick(player, "Fast");
+			await settle();
+			slow.resolve(bytes);
+			await loaded;
+			mockRenderFrame.mockClear();
+			await player.prepareStaticRender();
+
+			expect([drawn(), player.supportsBold()]).toEqual(["Fast", true]);
+		});
+
+		it.each<[string, Partial<ResolvedClip>]>([
+			["font", { asset: createAsset(400, "Fast") }],
+			["size", { width: 800 }]
+		])("in %s, when the text engine is still starting", async (_, clip) => {
+			const engine = await engineMock()();
+			const starting = createDeferred<unknown>();
+			engineMock().mockReturnValueOnce(starting.promise);
+			slow.resolve(bytes);
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset(400, "Slow")));
+			const loaded = player.load();
+			await settle();
+			await change(player, clip);
+			starting.resolve(engine);
+			await loaded;
+			await settle();
+
+			expect(mockRenderFrame.mock.lastCall![0]).toMatchObject(clip.asset ?? clip);
+		});
+
+		it("when a resize ends while its font loads, drawing nothing in that font before it lands", async () => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset(400, "Fast")));
+			await player.load();
+			pick(player, "Slow");
+			Object.assign(player.clipConfiguration, { width: 800 });
+			player.notifyDimensionsChanged();
+			await settle();
+			const early = drawn();
+			slow.resolve(bytes);
+			await settle();
+
+			expect([early, drawn(), (mockRenderFrame.mock.lastCall![0] as { width: number }).width]).toEqual(["Fast", "Slow", 800]);
+		});
+
+		it("before its resize is over, so that a capture waits for it", async () => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset(400, "Fast")));
+			await player.load();
+			pick(player, "Slow");
+			Object.assign(player.clipConfiguration, { width: 800 });
+			const resized = player.notifyDimensionsChanged();
+			settle().then(() => slow.resolve(bytes));
+			await resized;
+
+			expect(drawn()).toBe("Slow");
+		});
+
+		it.each([
+			["", () => {}],
+			[", and a seek comes", (player: RichTextPlayer) => player.update(0, 101)]
+		])("when a frame of an earlier change is still drawing at the same time%s", async (_, meanwhile) => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset()));
+			await player.load();
+			const frame = createDeferred<unknown[]>();
+			mockRenderFrame.mockResolvedValue(["Hi"]).mockReturnValueOnce(frame.promise);
+			await type(player, "H");
+			await type(player, "Hi");
+			meanwhile(player);
+			await settle();
+			frame.resolve(["H"]);
+			await settle();
+
+			const { render } = mockCreateRenderer.mock.results[0].value;
+			expect(render.mock.calls.slice(-2)).toEqual([[["H"]], [["Hi"]]]);
+		});
+
+		it("in shape, when a frame of an earlier size is still drawing", async () => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset()));
+			await player.load();
+			const [frame, next] = [createDeferred<unknown[]>(), createDeferred<unknown[]>()];
+			mockRenderFrame.mockReturnValueOnce(frame.promise).mockReturnValueOnce(next.promise);
+			await type(player, "Hi");
+			await change(player, { width: 800 });
+			frame.resolve([{ op: "BeginFrame", width: 640, height: 360 }]);
+			await settle();
+			const { sprite } = player as unknown as { sprite: Pixi.Sprite };
+			// The screen draws between the two frames, and pixi keeps the bounds it read
+			const early = sprite.bounds.width;
+			next.resolve([{ op: "BeginFrame", width: 800, height: 360 }]);
+			await settle();
+
+			expect([early, sprite.bounds.width, sprite.texture.width]).toEqual([640, 800, 800]);
+		});
+
+		it("in a frame capture, which waits for a change made while it draws", async () => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset()));
+			await player.load();
+			const [frame, next] = [createDeferred<unknown[]>(), createDeferred<unknown[]>()];
+			mockRenderFrame.mockReturnValueOnce(frame.promise).mockReturnValueOnce(next.promise);
+			const captured = jest.fn();
+			const capture = player.prepareStaticRender().then(captured);
+			await type(player, "Hi");
+			frame.resolve([]);
+			await settle();
+			const early = captured.mock.calls.length;
+			next.resolve([]);
+			await capture;
+
+			expect(early).toBe(0);
+		});
+
+		it("and tells nobody what its font can do once deleted while it loads", async () => {
+			const edit = createMockEdit(fonts);
+			const player = new RichTextPlayer(edit, createClip(createAsset(400, "Fast")));
+			await player.load();
+			await pick(player, "Slow");
+			const told = jest.spyOn(edit.getInternalEvents(), "emit").mockClear();
+			player.dispose();
+			slow.resolve(bytes);
+			await settle();
+
+			expect(told).not.toHaveBeenCalled();
+		});
+
+		it.each(["starting its engine", "laying out a frame", "painting a frame"])("and draws nothing once deleted while %s", async wait => {
+			const logged = jest.spyOn(console, "error").mockImplementation();
+			const { Texture } = jest.requireMock<{ Texture: { from: jest.Mock } }>("pixi.js");
+			const held = createDeferred<unknown>();
+			const engine = await engineMock()();
+			const render = jest.fn().mockResolvedValue(undefined);
+			mockCreateRenderer.mockReturnValue({ render });
+			engineMock().mockReturnValueOnce(wait === "starting its engine" ? held.promise : Promise.resolve(engine));
+			if (wait === "laying out a frame") mockRenderFrame.mockReturnValueOnce(held.promise as Promise<unknown[]>);
+			if (wait === "painting a frame") render.mockReturnValueOnce(held.promise);
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset()));
+			const loaded = player.load();
+			await settle();
+			Texture.from.mockClear();
+			player.dispose();
+			held.resolve(engine);
+			await loaded;
+			await settle();
+			// jsdom logs an Error for each canvas it can't draw on
+			const errors = logged.mock.calls.filter(([message]) => typeof message === "string");
+			logged.mockRestore();
+
+			const { loadComplete } = player as unknown as { loadComplete: boolean };
+			expect([engine.destroy.mock.calls.length, Texture.from.mock.calls.length, loadComplete, errors]).toEqual([1, 0, false, []]);
+		});
+	});
+
 	it("resolves a timeline font by filename without reading an edit snapshot", async () => {
 		const fontUrl = "https://cdn.test/SourceSans.ttf";
 		const edit = createMockEdit({ "no metadata match": fontUrl });
@@ -442,7 +628,8 @@ describe("RichTextPlayer font caching", () => {
 	it("re-uploads the texture source on every repaint so seek/playback shows the current frame", async () => {
 		const { player } = await createReadyPlayer();
 		const renderFrame = (player as unknown as { renderFrame: (t: number) => Promise<void> }).renderFrame.bind(player);
-		const { texture } = player as unknown as { texture: { source: { update: jest.Mock } } };
+		const { texture } = player as unknown as { texture: Pixi.Texture };
+		jest.spyOn(texture.source, "update");
 
 		// load() created the texture on its frame-0 render; repaints must flag its source dirty.
 		// pixi.Texture.from(canvas) is source-cached, so without this the GPU keeps the first
