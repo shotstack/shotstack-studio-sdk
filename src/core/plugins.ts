@@ -231,7 +231,7 @@ export interface PluginContext {
 	unstable_plugin<Api = unknown>(name: string): Api;
 	/** Resolves once every asset has loaded, those that start loading while it waits included */
 	unstable_whenSettled(): Promise<void>;
-	/** In client pixels. Null while the clip doesn't show at the playhead. */
+	/** In client pixels. Null while the clip draws nothing at the playhead. */
 	unstable_getClipRect(clipId: string): DOMRect | null;
 	/** The clip a press at a client point on the canvas would land on */
 	unstable_clipAt(x: number, y: number): string | null;

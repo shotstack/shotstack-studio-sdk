@@ -2872,9 +2872,9 @@ export class Edit {
 
 	/**
 	 * The clip's on-screen rectangle in CSS pixels, relative to the top-left
-	 * of the canvas element. Returns null when the clip is not visible at the
-	 * current playhead (its container isn't drawn then) — seek to the clip's
-	 * start first. Lets an external overlay anchor UI (e.g. a coach-mark) to a
+	 * of the canvas element. Returns null when the clip draws nothing at the
+	 * current playhead, such as outside its time or before it loads, or only
+	 * makes sound. Lets an external overlay anchor UI (e.g. a coach-mark) to a
 	 * clip; the caller adds `getCanvasElement().getBoundingClientRect()` to
 	 * convert to viewport coordinates. Clips animate and move with zoom, so
 	 * recompute per animation frame.
@@ -2885,7 +2885,7 @@ export class Edit {
 		if (!player || !player.isActive() || !this.canvas) return null;
 		// The stage's units are CSS pixels at any renderer resolution
 		const { x: left, y: top, width, height } = player.getContainer().getBounds();
-		return { left, top, width, height };
+		return width || height ? { left, top, width, height } : null;
 	}
 
 	/** @internal The clip on top at a client point on the canvas, or null where none shows */

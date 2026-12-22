@@ -22,4 +22,14 @@ describe("clip viewport rect", () => {
 			{ left: 120, top: 80, width: 400, height: 225 }
 		]);
 	});
+
+	it("gives none while the clip draws nothing", () => {
+		const rects = [
+			{ x: 0, y: 0, width: 0, height: 0 },
+			{ x: 120, y: 80, width: 0, height: 0 },
+			{ x: 120, y: 80, width: 400, height: 0 }
+		].map(bounds => editShowing(bounds, 1).getClipViewportRect(0, 0));
+
+		expect(rects).toEqual([null, null, { left: 120, top: 80, width: 400, height: 0 }]);
+	});
 });
