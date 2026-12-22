@@ -853,7 +853,7 @@ export class RichTextToolbar extends BaseToolbar {
 		const area = this.textEditArea;
 		if (!area) return;
 		const before = area.value.slice(0, area.selectionStart);
-		for (const { trigger, suggest } of this.edit.areas.items<AreaCompletion>("completions", [])) {
+		for (const { trigger, suggest } of this.context.unstable_areas.items<AreaCompletion>("completions")) {
 			const match = trigger.exec(before);
 			const items = match ? suggest(match[1] ?? "") : [];
 			if (match && items.length) {

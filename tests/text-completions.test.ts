@@ -4,6 +4,7 @@
 import { Edit } from "@core/edit-session";
 import { mergeFields } from "@core/merge/merge-fields-plugin";
 import type { StudioPlugin } from "@core/plugins";
+import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
 import type { RichTextAsset } from "@schemas";
 import * as pixi from "pixi.js";
@@ -117,5 +118,17 @@ describe("suggestions while typing a text", () => {
 
 		items()[0]!.click();
 		expect(area.value).toBe("A <img src=x>sm B");
+	});
+
+	it("keeps a plugin's suggestions to the tiers they name", async () => {
+		const tags = (name: string, tiers: LayoutTier[]): StudioPlugin => ({
+			name,
+			setup: ({ unstable_areas: areas }) => areas.add("completions", { id: "tags", tiers, trigger: /:(\w*)$/, suggest: () => [{ text: name }] })
+		});
+		await start([tags("phone", ["compact"]), tags("wide", ["desktop"])]);
+		edit.editorState.set({ tier: "desktop" });
+		type("A :");
+
+		expect(shown()).toEqual([["wide"]]);
 	});
 });
