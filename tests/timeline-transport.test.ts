@@ -902,7 +902,7 @@ describe("our action bar", () => {
 
 	it("a mask pick goes on as the bar changes place, and ends as another timeline takes the areas over", async () => {
 		// The edit's shapes can't mask, and what a pick can take isn't in question here
-		jest.spyOn(InteractionController.prototype, "canPickMask").mockReturnValue(true);
+		jest.spyOn(InteractionController.prototype, "getMaskRefusal").mockReturnValue(undefined);
 		await mount("touch-wide");
 		edit.selectClip(0, 0);
 		await nextFrame();

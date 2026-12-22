@@ -1,6 +1,9 @@
 import type { ViewItem } from "@core/areas";
 import { blurWithin } from "@core/ui/layout-tier";
 
+/** What a header view marks the element with that holds `timeline.transport` */
+export const TRANSPORT_SLOT = '[data-ss-area="timeline.transport"]';
+
 type View = ViewItem["view"];
 
 /** An area's views, each in an element of its own at the head of its host. One that stays keeps its nodes, as re-attaching them would drop the focus and cancel a tap in progress. */

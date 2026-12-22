@@ -12,7 +12,8 @@ export const BAR_AREAS = { toolbar: "timeline.transport", bottom: "timeline.bott
 export function actionBar(edit: Edit): StudioPlugin {
 	return {
 		name: "action-bar",
-		setup: ({ signal, unstable_state: state }) => {
+		setup: context => {
+			const { signal, unstable_state: state } = context;
 			let bar: ActionBar | null = null;
 			let placed: ActionBarPlacement = "hidden";
 			let withdraw: (() => void) | null = null;
@@ -26,7 +27,7 @@ export function actionBar(edit: Edit): StudioPlugin {
 				id: BAR_ID,
 				view: {
 					mount: container => {
-						bar ??= new ActionBar(edit, () => edit.zoomTargets.items().at(-1)?.masks());
+						bar ??= new ActionBar(edit, context);
 						bar.setPlacement(at);
 						draw(state.get());
 						container.append(bar.element);

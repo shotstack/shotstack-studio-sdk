@@ -9,7 +9,7 @@ import { type LayoutTier, LayoutTierObserver, MAX_PASSES } from "@core/ui/layout
 import { injectShotstackStyles } from "@styles/inject";
 import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 
-import { AreaRows } from "./area-rows";
+import { AreaRows, TRANSPORT_SLOT } from "./area-rows";
 import { type ActionBarPlacement, fitsToolbar } from "./components/action-bar/action-bar";
 import { BAR_AREAS, BAR_ID, actionBar } from "./components/action-bar/action-bar-plugin";
 import type { ClipMenu } from "./components/clip/clip-context-menu";
@@ -35,8 +35,6 @@ const SCRUB_SLOP_PX = 10;
 /** A compact timeline shorter than this has no room for its toolbar, ruler, bar and a 52px row */
 const FOLD_HEIGHT = 212;
 const TRACKS_HEIGHT = 250;
-/** What a header view marks the element with that holds `timeline.transport` */
-const TRANSPORT_SLOT = '[data-ss-area="timeline.transport"]';
 /** Ours, as the `timeline` area's own item. Its view mounts nothing, which is also what a plugin that removes ours leaves. */
 const OURS: ViewItem = { id: "timeline", view: { mount: () => undefined, dispose: () => undefined } };
 
@@ -262,7 +260,8 @@ export class Timeline {
 				return this.scrollTo(sec(0));
 			},
 			toggleTracks: this.toggleTracks,
-			masks: () => this.interactionController
+			masks: () => this.interactionController,
+			clipAt: hit => (this.trackList?.element.contains(hit) && hit.closest<HTMLElement>(".ss-clip")?.dataset["clipId"]) || null
 		};
 		// A timeline loaded before this one lets its views go here, before they mount in this one
 		this.removeZoom = this.edit.zoomTargets.add(this.zoomTarget);
@@ -289,6 +288,8 @@ export class Timeline {
 		}
 		this.filling = true;
 		this.tellZoom();
+		// `timeline.pickMask` ends a pick on the timeline loaded last, so the others hold none
+		if (!this.showsAreas) this.interactionController?.pickMask(null);
 		let closed = false;
 		let passes = 0;
 		try {

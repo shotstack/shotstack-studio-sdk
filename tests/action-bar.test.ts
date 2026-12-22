@@ -16,6 +16,7 @@ import { addEditActions, DELETE_DISABLED_REASON } from "@core/edit-actions";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";
+import contextOf from "./helpers/plugin-context";
 import pluginRegistries, { withPluginHost } from "./helpers/plugin-registries";
 
 jest.mock("@core/clipboard/paste-from-clipboard", () => ({ pasteFromClipboard: jest.fn() }));
@@ -28,6 +29,8 @@ const WIDTHS: Record<Tier, number> = { compact: 390, "touch-wide": 1100, desktop
 function createEdit() {
 	const events = new EventEmitter();
 	const config = { timeline: { tracks: [] } };
+	const editorState = new EditorStateStore();
+	let selected: { trackIndex: number; clipIndex: number } | null = null;
 	const edit = {
 		events,
 		actions: new Actions(),
@@ -35,7 +38,14 @@ function createEdit() {
 		canRedo: false,
 		undo: jest.fn().mockResolvedValue({ status: "success" }),
 		redo: jest.fn().mockResolvedValue({ status: "success" }),
-		selected: null as { trackIndex: number; clipIndex: number } | null,
+		/** As the edit keeps it, with the clip's id in the editor state */
+		get selected() {
+			return selected;
+		},
+		set selected(place) {
+			selected = place;
+			editorState.set({ selection: place ? ["clip-1"] : [] });
+		},
 		player: {},
 		getSelectedClipInfo() {
 			return this.selected && { ...this.selected, player: this.player };
@@ -50,14 +60,14 @@ function createEdit() {
 		deleteClip: jest.fn().mockResolvedValue({ status: "success" }),
 		canDeleteClip: jest.fn().mockReturnValue(true),
 		assetLoader: { loadTracker: new AssetLoadTracker() },
-		editorState: new EditorStateStore(),
+		editorState,
 		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,
 		getClipId: () => "clip-1",
 		getClipPositionById() {
-			return this.selected;
+			return selected && selected.clipIndex >= 0 ? selected : null;
 		},
 		isClipSelected: () => false,
 		selectClip: jest.fn(),
@@ -89,7 +99,7 @@ describe("ActionBar", () => {
 
 	beforeEach(() => {
 		edit = createEdit();
-		bar = new ActionBar(edit as never);
+		bar = new ActionBar(edit as never, contextOf(edit));
 		document.body.append(bar.element);
 	});
 
@@ -123,7 +133,7 @@ describe("ActionBar", () => {
 
 	it("reads the history it is created into", () => {
 		edit.canUndo = true;
-		const late = new ActionBar(edit as never);
+		const late = new ActionBar(edit as never, contextOf(edit));
 
 		expect(buttons(late.element).undo.getAttribute("aria-disabled")).toBe("false");
 		late.dispose();
@@ -304,8 +314,8 @@ describe("ActionBar clip actions", () => {
 		edit = createEdit();
 		edit.playbackTime = sec(4.2);
 		onTracks = jest.fn();
-		bar = new ActionBar(edit as never);
-		edit.zoomTargets.add({ toggleTracks: onTracks } as never);
+		bar = new ActionBar(edit as never, contextOf(edit));
+		edit.zoomTargets.add({ toggleTracks: onTracks, masks: () => null } as never);
 		document.body.append(bar.element);
 	});
 
@@ -334,7 +344,7 @@ describe("ActionBar clip actions", () => {
 
 	it("shows the clip actions at once for a bar built over a selection", () => {
 		edit.selected = { trackIndex: 0, clipIndex: 0 };
-		const late = new ActionBar(edit as never);
+		const late = new ActionBar(edit as never, contextOf(edit));
 
 		expect(Array.from(late.element.querySelectorAll<HTMLButtonElement>("button")).filter(button => !button.hidden)).toHaveLength(
 			ACTION_BAR_BUTTON_COUNT
@@ -655,7 +665,7 @@ describe("ActionBar clip actions", () => {
 			flush();
 			expect(menu()).not.toBeNull();
 
-			edit.player = {};
+			edit.editorState.set({ selection: ["clip-2"] });
 			edit.events.emit(EditEvent.ClipSelected, { clip: {}, trackIndex: 1, clipIndex: 0 });
 			flush();
 			expect(menu()).toBeNull();
@@ -677,8 +687,7 @@ describe("ActionBar clip actions", () => {
 	});
 
 	describe("Use as mask", () => {
-		let finish: () => void;
-		let masks: { canPickMask: jest.Mock; pickMaskTarget: jest.Mock; cancel: jest.Mock };
+		let masks: { getMaskRefusal: jest.Mock; pickMask: jest.Mock };
 		const menuItems = () => Array.from(document.body.querySelectorAll<HTMLElement>('[role="menu"] [data-action]'), el => el.dataset["action"]);
 		const choose = () => {
 			select();
@@ -688,17 +697,11 @@ describe("ActionBar clip actions", () => {
 		const prompt = () => bar.element.querySelector(".ss-action-prompt")!;
 
 		beforeEach(() => {
-			bar.dispose();
 			masks = {
-				canPickMask: jest.fn().mockReturnValue(true),
-				cancel: jest.fn(() => finish()),
-				pickMaskTarget: jest.fn((_mask: unknown, done: () => void) => {
-					finish = done;
-					return masks.cancel;
-				})
+				getMaskRefusal: jest.fn(),
+				pickMask: jest.fn((clipId: string | null) => edit.editorState.set({ maskPick: clipId }))
 			};
-			bar = new ActionBar(edit as never, () => masks);
-			document.body.append(bar.element);
+			edit.zoomTargets.add({ masks: () => masks } as never);
 		});
 
 		afterEach(() => {
@@ -707,14 +710,14 @@ describe("ActionBar clip actions", () => {
 
 		it("is offered last, only when the controller has a clip for the selected one to mask, asked as More opens", () => {
 			select();
-			expect(masks.canPickMask).not.toHaveBeenCalled();
+			expect(masks.getMaskRefusal).not.toHaveBeenCalled();
 
 			action("more").click();
-			expect(masks.canPickMask).toHaveBeenCalledWith(edit.player);
+			expect(masks.getMaskRefusal).toHaveBeenCalledWith("clip-1");
 			expect(menuItems().pop()).toBe("use-as-mask");
 
 			action("more").click();
-			masks.canPickMask.mockReturnValue(false);
+			masks.getMaskRefusal.mockReturnValue("No clip here can take a mask");
 			action("more").click();
 			expect(menuItems()).not.toContain("use-as-mask");
 		});
@@ -722,14 +725,14 @@ describe("ActionBar clip actions", () => {
 		it("swaps the buttons for the prompt and a focused Cancel while picking, and puts them back when the pick ends", () => {
 			choose();
 
-			expect(masks.pickMaskTarget).toHaveBeenCalledWith(edit.player, expect.any(Function));
+			expect(masks.pickMask).toHaveBeenCalledWith("clip-1");
 			expect(bar.element.hasAttribute("data-picking")).toBe(true);
 			expect([prompt().textContent, prompt().getAttribute("role")]).toEqual(["Choose the clip to mask", "status"]);
 			expect(shown()).toContain("cancel");
 			expect(document.activeElement).toBe(action("cancel"));
 			expect(document.getElementById(action("cancel").getAttribute("aria-describedby")!)).toBe(prompt());
 
-			finish();
+			edit.editorState.set({ maskPick: null });
 
 			expect(bar.element.hasAttribute("data-picking")).toBe(false);
 			expect(prompt().textContent).toBe("");
@@ -739,12 +742,12 @@ describe("ActionBar clip actions", () => {
 		it("ends the pick on Cancel, and when the bar is hidden", () => {
 			choose();
 			action("cancel").click();
-			expect(masks.cancel).toHaveBeenCalledTimes(1);
+			expect(masks.pickMask.mock.calls).toEqual([["clip-1"], [null]]);
 			expect(bar.element.hasAttribute("data-picking")).toBe(false);
 
 			choose();
 			bar.setPlacement("hidden");
-			expect(masks.cancel).toHaveBeenCalledTimes(2);
+			expect(masks.pickMask.mock.calls).toEqual([["clip-1"], [null], ["clip-1"], [null]]);
 		});
 	});
 

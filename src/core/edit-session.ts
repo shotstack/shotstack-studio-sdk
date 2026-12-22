@@ -136,6 +136,8 @@ export interface TimelineTarget extends Action<TimelineZoom> {
 	toggleTracks(): void;
 	/** Null while a plugin's timeline is shown */
 	masks(): MaskPicker | null;
+	/** The clip whose block `hit` is in, or null outside this timeline's tracks */
+	clipAt(hit: Element): string | null;
 }
 
 export interface EditOptions {
@@ -236,7 +238,7 @@ export class Edit {
 	public readonly dropTargets = new Registry<DropTarget>();
 	/** @internal Plugins' room beside the stage, held here so a claim made before the canvas exists still counts */
 	public readonly roomClaims = new Registry<RoomClaim>();
-	/** @internal Each loaded timeline's zoom, Tracks and mask picks. `timeline.zoom` and `timeline.tracks` run the one loaded last, which is also the one to show the timeline areas. */
+	/** @internal Each loaded timeline's zoom, Tracks, mask picks and clip blocks. `timeline.zoom`, `timeline.tracks` and `timeline.pickMask` run the one loaded last, which is also the one to show the timeline areas. */
 	public readonly zoomTargets = new Registry<TimelineTarget>();
 	/** @internal Each opens a clip menu on a timeline's tracks. A timeline takes the one added last. */
 	public readonly clipMenus = new Registry<(tracks: HTMLElement) => ClipMenu>();

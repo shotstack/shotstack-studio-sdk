@@ -219,6 +219,17 @@ export function addEditActions(edit: Edit): void {
 		can: () => (edit.editorState.get().folded ? undefined : "The timeline isn't folded"),
 		run: () => edit.zoomTargets.items().at(-1)?.toggleTracks()
 	});
+	add<{ clipId: string | null }>("timeline.pickMask", {
+		can: ({ clipId }) => {
+			// Ending a pick is never refused
+			if (clipId === null) return undefined;
+			const timeline = edit.zoomTargets.items().at(-1);
+			if (!timeline) return "No timeline is loaded";
+			const masks = timeline.masks();
+			return masks ? masks.getMaskRefusal(clipId) : "A plugin's timeline is shown";
+		},
+		run: ({ clipId }) => edit.zoomTargets.items().at(-1)?.masks()?.pickMask(clipId)
+	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
 	add<{ clip: Clip; trackIndex?: number; start?: number }>("clip.add", {

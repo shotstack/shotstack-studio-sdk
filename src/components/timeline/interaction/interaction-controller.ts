@@ -1,4 +1,3 @@
-import type { Player } from "@canvas/players/player";
 import { CreateTrackAndMoveClipCommand } from "@core/commands/create-track-and-move-clip-command";
 import { DetachLumaCommand } from "@core/commands/detach-luma-command";
 import { MoveAndAttachLumaCommand } from "@core/commands/move-and-attach-luma-command";
@@ -13,6 +12,7 @@ import { type Seconds, sec } from "@core/timing/types";
 import type { ClipState } from "@timeline/timeline.types";
 import { getTrackHeight } from "@timeline/timeline.types";
 
+import { TRANSPORT_SLOT } from "../area-rows";
 import type { TrackListComponent } from "../components/track/track-list";
 import { TimelineStateManager } from "../timeline-state";
 
@@ -96,8 +96,10 @@ const DOUBLE_TAP_MS = 500;
 
 /** A mask on these has nothing to show on */
 const UNMASKABLE = new Set(["audio", "text-to-speech"]);
-/** The pick places the selected clip, so a new selection or any edit makes it stale */
+/** A pick is one thing to do next, so a new selection or any edit makes it stale */
 const PICK_ENDERS = [EditEvent.ClipSelected, EditEvent.SelectionCleared, EditEvent.EditChanged] as const;
+/** The areas an action bar sits in, whoever drew it */
+const BAR_PLACES = `.ss-timeline-bottom, ${TRANSPORT_SLOT}`;
 /** The click a tap makes follows its lift within this */
 const CLICK_AFTER_LIFT_MS = 500;
 
@@ -121,7 +123,7 @@ export interface TimelineInteractionRegistration {
 
 // ─── Controller ────────────────────────────────────────────────────────────
 
-export type MaskPicker = Pick<InteractionController, "canPickMask" | "pickMaskTarget">;
+export type MaskPicker = Pick<InteractionController, "getMaskRefusal" | "pickMask">;
 
 /** Controller for timeline interactions (drag, resize, selection) */
 export class InteractionController implements TimelineInteractionRegistration {
@@ -159,7 +161,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	/** A clip picked up near an edge scrolls only once it leaves that band or crosses the edge, so a drag along the top or bottom row stays on it */
 	private edgeArmed = false;
 
-	private maskPick: { mask: Player; done: () => void; press?: { x: number; y: number } } | null = null;
+	private maskPick: { clipId: string; press?: { x: number; y: number } } | null = null;
 
 	constructor(
 		private readonly edit: Edit,
@@ -1101,17 +1103,24 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 	// ========== Mask Pick ==========
 
-	/** Whether `mask` is an image or video with a clip on the timeline to mask */
-	public canPickMask(mask: Player): boolean {
-		return this.maskTargets(mask).length > 0;
+	/** Why the clip can't mask one here, or undefined when it can */
+	public getMaskRefusal(clipId: string): string | undefined {
+		const at = this.edit.getClipPositionById(clipId);
+		if (!at) return `No clip with id ${clipId}`;
+		const type = this.stateManager.getClipAt(at.trackIndex, at.clipIndex)?.config.asset?.type;
+		if (type !== "image" && type !== "video") return "Only an image or video can be a mask";
+		return this.maskTargets(clipId).length > 0 ? undefined : "No clip here can take a mask";
 	}
 
-	/** Highlights the clips `mask` can mask and attaches it to the next one tapped or clicked. `done` runs however the pick ends. */
-	public pickMaskTarget(mask: Player, done: () => void): () => void {
+	/** Highlights the clips this one can mask and attaches it to the next one tapped or clicked. Null ends a pick. The editor state's `maskPick` follows. */
+	public pickMask(clipId: string | null): void {
 		this.endMaskPick();
-		this.maskPick = { mask, done };
+		if (clipId === null) return;
+		// The pick takes the lift that would end a drag or a trim
+		this.cancelInteraction();
+		this.maskPick = { clipId };
 		this.lastTap = null;
-		this.maskTargets(mask).forEach(el => el.classList.add("ss-clip-luma-target"));
+		this.maskTargets(clipId).forEach(el => el.classList.add("ss-clip-luma-target"));
 		this.tracksContainer.toggleAttribute("data-picking", true);
 		// Captured, so a press, lift or right-click on a clip never reaches its select, drag, lift or menu handlers
 		this.tracksContainer.addEventListener("pointerdown", this.onPickPress, true);
@@ -1120,12 +1129,11 @@ export class InteractionController implements TimelineInteractionRegistration {
 		document.addEventListener("pointerup", this.onLiftElsewhere, true);
 		document.addEventListener("keydown", this.onPickKey, true);
 		PICK_ENDERS.forEach(name => this.edit.events.on(name, this.endMaskPick));
-		return this.endMaskPick;
+		this.edit.editorState.set({ maskPick: clipId });
 	}
 
 	private readonly endMaskPick = (): void => {
-		const pick = this.maskPick;
-		if (!pick) return;
+		if (!this.maskPick) return;
 		this.maskPick = null;
 		this.tracksContainer.toggleAttribute("data-picking", false);
 		this.tracksContainer.removeEventListener("pointerdown", this.onPickPress, true);
@@ -1135,7 +1143,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		document.removeEventListener("keydown", this.onPickKey, true);
 		PICK_ENDERS.forEach(name => this.edit.events.off(name, this.endMaskPick));
 		this.tracksContainer.querySelectorAll(".ss-clip-luma-target").forEach(el => el.classList.remove("ss-clip-luma-target"));
-		pick.done();
+		this.edit.editorState.set({ maskPick: null });
 	};
 
 	private readonly onPickPress = (e: PointerEvent): void => {
@@ -1158,7 +1166,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const { press } = this.maskPick;
 		if (!press || distance(e.clientX - press.x, e.clientY - press.y) > LIFT_SLOP_PX) return;
 		const target = (e.target as HTMLElement).closest<HTMLElement>(".ss-clip-luma-target");
-		const maskRef = this.edit.findClipIndices(this.maskPick.mask);
+		const maskRef = this.edit.getClipPositionById(this.maskPick.clipId);
 		this.endMaskPick();
 
 		const ref = target && clipRefOf(target);
@@ -1173,21 +1181,21 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.config.onRequestRender?.();
 	};
 
-	/** The tracks decide their own lifts, and in the action bar only Cancel ends a pick */
+	/** The tracks decide their own lifts, and an action bar's buttons say themselves when one ends a pick */
 	private readonly onLiftElsewhere = (e: PointerEvent): void => {
 		const target = e.target as Element;
-		if (!this.tracksContainer.contains(target) && !target.closest(".ss-action-bar")) this.endMaskPick();
+		if (!this.tracksContainer.contains(target) && !target.closest(BAR_PLACES)) this.endMaskPick();
 	};
 
 	private readonly onPickKey = (e: KeyboardEvent): void => {
 		if (e.key === "Escape") this.endMaskPick();
 	};
 
-	/** The rendered clips `mask` could mask by the Alt-drop rules, less those a mask has nothing to show on */
-	private maskTargets(mask: Player): HTMLElement[] {
-		const maskRef = this.edit.findClipIndices(mask);
+	/** The rendered clips this one could mask by the Alt-drop rules, less those a mask has nothing to show on */
+	private maskTargets(clipId: string): HTMLElement[] {
+		const maskRef = this.edit.getClipPositionById(clipId);
 		const maskType = maskRef && this.stateManager.getClipAt(maskRef.trackIndex, maskRef.clipIndex)?.config.asset?.type;
-		if (!maskRef || (maskType !== "image" && maskType !== "video")) return [];
+		if (!maskRef || !maskType) return [];
 
 		return [...this.tracksContainer.querySelectorAll<HTMLElement>(".ss-clip")].filter(el => {
 			const { trackIndex, clipIndex } = clipRefOf(el);

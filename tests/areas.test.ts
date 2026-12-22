@@ -48,7 +48,7 @@ describe("areas", () => {
 		[...bar.element.querySelectorAll<HTMLElement>(".ss-action-buttons > [data-action]")].map(item => item.dataset["action"]);
 
 	it("adds, removes and moves items in an area already showing, and puts ours back when the plugin is removed", () => {
-		const bar = new ActionBar(edit);
+		const bar = new ActionBar(edit, contextOf(edit));
 		const ours = inBar(bar);
 		const areas = install("acme");
 
@@ -72,7 +72,7 @@ describe("areas", () => {
 		const toolbar = new AssetToolbar(canvasButtons(edit, contextOf(edit)));
 		const host = document.createElement("div");
 		toolbar.mount(host);
-		const bar = new ActionBar(edit);
+		const bar = new ActionBar(edit, contextOf(edit));
 		const areas = install("acme");
 		areas.add("canvas.assets", { ...button("tidy"), tiers: ["desktop"] });
 		areas.add("timeline.actions", { ...button("tidy"), tiers: ["compact", "touch-wide"] });
@@ -86,7 +86,7 @@ describe("areas", () => {
 	});
 
 	it("keeps ours on the tiers a replacement leaves out", () => {
-		const bar = new ActionBar(edit);
+		const bar = new ActionBar(edit, contextOf(edit));
 		install("acme").replace("timeline.actions", "split", { ...button("cut"), tiers: ["compact"] });
 		const label = (): string | null | undefined => bar.element.querySelector('[data-action="split"]')?.getAttribute("aria-label");
 
@@ -100,7 +100,7 @@ describe("areas", () => {
 
 	it("lets the later of two plugins replacing an item win, with a warning naming both, and puts each back in turn", () => {
 		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-		const bar = new ActionBar(edit);
+		const bar = new ActionBar(edit, contextOf(edit));
 		const split = (): string | null | undefined => bar.element.querySelector('[data-action="split"]')?.getAttribute("aria-label");
 
 		install("acme").replace("timeline.actions", "split", button("cut"));

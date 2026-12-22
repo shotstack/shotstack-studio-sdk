@@ -1,14 +1,14 @@
-import type { Player } from "@canvas/players/player";
 import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import type { CommandResult } from "@core/commands/types";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import type { PluginContext } from "@core/plugins";
 import { generateUuid } from "@core/shared/utils";
 import { TOOLBAR_ICONS } from "@core/ui/base-toolbar";
+import { selectedClip } from "@core/ui/clip-reads";
 import type { LayoutTier } from "@core/ui/layout-tier";
 
-import type { MaskPicker } from "../../interaction/interaction-controller";
 import { formatTime } from "../toolbar/toolbar-component";
 
 import { MoreMenu } from "./more-menu";
@@ -27,8 +27,6 @@ export function fitsToolbar(toolbarWidth: number, coarse: boolean): boolean {
 	const barWidth = ACTION_BAR_BUTTON_COUNT * (coarse ? 44 : 28) + (ACTION_BAR_BUTTON_COUNT - 1) * 8;
 	return toolbarWidth > 600 && toolbarWidth >= 2 * (barWidth + 160);
 }
-
-type ClipRef = NonNullable<ReturnType<Edit["getSelectedClipInfo"]>>;
 
 interface ClipAction {
 	name: string;
@@ -83,7 +81,7 @@ export class ActionBar {
 	private readonly tracksButton: HTMLButtonElement;
 	private readonly menu: MoreMenu;
 	/** The clip the menu was opened for, which it closes on losing */
-	private menuClip: Player | null = null;
+	private menuClip: string | null = null;
 	private pasting: Promise<void> | null = null;
 	private readonly row: HTMLElement;
 	/** Ours, by the ids a plugin names them by */
@@ -94,7 +92,7 @@ export class ActionBar {
 	private readonly status: HTMLElement;
 	private readonly prompt: HTMLElement;
 	private readonly cancelButton: HTMLButtonElement;
-	private endPick: (() => void) | null = null;
+	private picking = false;
 	private announceTimer: ReturnType<typeof setTimeout> | null = null;
 	private frame: number | null = null;
 	private playTimer: ReturnType<typeof setInterval> | null = null;
@@ -105,7 +103,7 @@ export class ActionBar {
 
 	constructor(
 		private readonly edit: Edit,
-		private readonly masks?: () => MaskPicker | null | undefined
+		private readonly context: PluginContext
 	) {
 		this.element = document.createElement("div");
 		this.element.className = "ss-action-bar";
@@ -144,7 +142,7 @@ export class ActionBar {
 		this.prompt.className = "ss-action-prompt";
 		this.prompt.setAttribute("role", "status");
 		this.prompt.id = `ss-action-prompt-${generateUuid()}`;
-		this.cancelButton = this.createButton("cancel", "Cancel", "close", () => this.endPick?.());
+		this.cancelButton = this.createButton("cancel", "Cancel", "close", () => this.pickMask(null));
 		this.cancelButton.hidden = true;
 		// Focus lands on Cancel as the prompt appears, and a screen reader reads the focus over the live region
 		this.cancelButton.setAttribute("aria-describedby", this.prompt.id);
@@ -170,7 +168,8 @@ export class ActionBar {
 			this.edit.areas.on(area => {
 				if (area === "timeline.actions") this.renderRow();
 			}),
-			this.edit.editorState.on(({ tier }) => {
+			this.edit.editorState.on(({ tier, maskPick }) => {
+				this.showPick(maskPick !== null);
 				if (tier === this.tier) return;
 				this.tier = tier;
 				this.renderRow();
@@ -184,6 +183,7 @@ export class ActionBar {
 		this.edit.events.on(EditEvent.PlaybackPause, this.onPause);
 		this.syncHistory();
 		this.refresh();
+		this.showPick(this.edit.editorState.get().maskPick !== null);
 	}
 
 	public setPlacement(placement: ActionBarPlacement): void {
@@ -191,7 +191,7 @@ export class ActionBar {
 		this.menu.setPlacement(placement);
 		if (placement !== "hidden") return;
 		// A pick needs its Cancel in view
-		this.endPick?.();
+		if (this.picking) this.pickMask(null);
 		this.element.remove();
 	}
 
@@ -272,7 +272,7 @@ export class ActionBar {
 		button.setAttribute("aria-label", item.label);
 		button.innerHTML = item.icon;
 		button.append(label);
-		button.addEventListener("click", () => item.onClick(clickPayload(this.edit.playbackTime, this.selected())));
+		button.addEventListener("click", () => item.onClick(clickPayload(this.edit.playbackTime, selectedClip(this.context))));
 		this.pluginButtons.set(item, button);
 		return button;
 	}
@@ -309,36 +309,29 @@ export class ActionBar {
 		this.playTimer = null;
 	}
 
-	private selected(): ClipRef | null {
-		const info = this.edit.getSelectedClipInfo();
-		return info && info.clipIndex >= 0 ? info : null;
-	}
-
 	private selectedId(): string | null {
-		const selected = this.selected();
-		return selected && this.edit.getClipId(selected.trackIndex, selected.clipIndex);
+		return selectedClip(this.context)?.clipId ?? null;
 	}
 
 	private refusal({ action, payload }: ClipAction, clipId: string, time: number): string | null {
-		return this.edit.actions.can(action, payload(clipId, time)) ?? null;
+		return this.context.unstable_actions.can(action, payload(clipId, time)) ?? null;
 	}
 
 	/** Shows the clip actions for a selection and dims those that would refuse. Advisory: a tap asks again. */
 	private readonly refresh = (): void => {
-		const selected = this.selected();
 		const clipId = this.selectedId();
-		this.hasSelection = selected !== null;
+		this.hasSelection = clipId !== null;
 		const at = this.edit.playbackTime;
 		const focused = document.activeElement;
 		for (const [action, button] of this.clipButtons) {
-			button.hidden = !selected;
+			button.hidden = !clipId;
 			if (clipId) button.setAttribute("aria-disabled", String(this.refusal(action, clipId, at) !== null));
 		}
-		this.moreButton.hidden = !selected;
-		this.pasteButton.hidden = selected !== null;
+		this.moreButton.hidden = !clipId;
+		this.pasteButton.hidden = clipId !== null;
 
 		// A move reselects the same clip, which keeps the menu open for the next one
-		if (!selected || !clipId || (this.menu.isOpen && selected.player !== this.menuClip)) this.menu.close();
+		if (!clipId || (this.menu.isOpen && clipId !== this.menuClip)) this.menu.close();
 		else if (this.menu.isOpen) this.menu.update(this.dimmedMoves(clipId, at));
 		// A button that hides while focused would leave focus on the page
 		if (focused instanceof HTMLElement && focused.hidden && this.element.contains(focused)) this.undoButton.focus();
@@ -360,12 +353,11 @@ export class ActionBar {
 	}
 
 	private toggleMore(): void {
-		const selected = this.selected();
 		const clipId = this.selectedId();
-		if (!selected || !clipId) return;
-		this.menuClip = selected.player;
+		if (!clipId) return;
+		this.menuClip = clipId;
 		this.menu.update(this.dimmedMoves(clipId, this.edit.playbackTime));
-		this.menu.toggle(this.masks?.()?.canPickMask(selected.player) ? undefined : NO_MASK_ITEM);
+		this.menu.toggle(this.context.unstable_actions.can("timeline.pickMask", { clipId }) === undefined ? undefined : NO_MASK_ITEM);
 	}
 
 	private choose(name: string): void {
@@ -374,33 +366,29 @@ export class ActionBar {
 			return;
 		}
 		if (name === USE_AS_MASK) {
-			this.pickMask();
+			this.pickMask(this.selectedId());
 			return;
 		}
 		const action = MORE_ACTIONS.find(candidate => candidate.name === name);
 		if (action) this.tap(action);
 	}
 
-	/** The controller ends the pick on a tap, a selection change or an edit, and calls back to restore the buttons */
-	private pickMask(): void {
-		const selected = this.selected();
-		const masks = this.masks?.();
-		if (!selected || !masks) return;
-		this.endPick = masks.pickMaskTarget(selected.player, () => this.showPick(false));
-		this.showPick(true);
+	private pickMask(clipId: string | null): void {
+		this.send("timeline.pickMask", { clipId });
 	}
 
+	/** Follows the editor state, as another plugin can start a pick, and the timeline ends one on a tap, a selection change or an edit */
 	private showPick(picking: boolean): void {
-		const hadFocus = document.activeElement === this.cancelButton;
+		if (picking === this.picking) return;
+		this.picking = picking;
+		const { activeElement } = document;
+		const hadFocus = this.element.contains(activeElement);
 		this.element.toggleAttribute("data-picking", picking);
 		this.prompt.textContent = picking ? "Choose the clip to mask" : "";
 		this.cancelButton.hidden = !picking;
-		// The menu handed focus back to More, which picking hides
-		if (picking) this.cancelButton.focus({ preventScroll: true });
-		else {
-			this.endPick = null;
-			if (hadFocus) this.moreButton.focus({ preventScroll: true });
-		}
+		// Picking hides the button that had focus: More, once its menu hands focus back. A pick started elsewhere leaves focus there.
+		if (picking && hadFocus) this.cancelButton.focus({ preventScroll: true });
+		else if (activeElement === this.cancelButton) (this.moreButton.hidden ? this.undoButton : this.moreButton).focus({ preventScroll: true });
 	}
 
 	private paste(): void {
@@ -424,7 +412,7 @@ export class ActionBar {
 
 	/** Says why the action refused, or why an Edit that passed the check changed nothing */
 	private send(action: string, payload?: unknown): void {
-		const refused = this.edit.actions.can(action, payload);
+		const refused = this.context.unstable_actions.can(action, payload);
 		if (typeof refused === "string") {
 			this.announce(refused);
 			return;

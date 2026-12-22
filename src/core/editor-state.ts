@@ -40,6 +40,8 @@ export interface EditorState {
 	readonly folded: boolean;
 	/** Whether a folded timeline is lending its tracks height, as its Tracks button does. */
 	readonly tracksOpen: boolean;
+	/** The clip whose mask target the user is choosing on the timeline, from `timeline.pickMask` until the pick ends. */
+	readonly maskPick: string | null;
 }
 
 /** @internal */
@@ -59,7 +61,8 @@ export class EditorStateStore {
 		orientation: "landscape",
 		actionBar: "hidden",
 		folded: false,
-		tracksOpen: false
+		tracksOpen: false,
+		maskPick: null
 	});
 	private readonly listeners = new Set<(state: EditorState) => void>();
 

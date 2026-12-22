@@ -325,6 +325,8 @@ export interface PluginContext {
 	unstable_getClipRect(clipId: string): DOMRect | null;
 	/** The clip a press at a client point on the canvas would land on */
 	unstable_clipAt(x: number, y: number): string | null;
+	/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
+	unstable_timelineClipAt(x: number, y: number): string | null;
 	unstable_getCanvasElement(): HTMLCanvasElement | null;
 	/** `frame` is the output on screen, and `stage` the container less the room claimed beside it. Null until the canvas loads. */
 	unstable_getFrame(): { frame: Rect; stage: Rect } | null;
@@ -741,6 +743,12 @@ export class PluginHost extends Listeners {
 				return box && canvas ? new DOMRect(canvas.left + box.left, canvas.top + box.top, box.width, box.height) : null;
 			},
 			unstable_clipAt: (x, y) => edit.getClipIdAt(x, y),
+			unstable_timelineClipAt: (x, y) => {
+				// A dragged clip lets presses through, but what is drawn on it can still take them
+				const hit = document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
+				const found = hit && edit.zoomTargets.items().map(timeline => timeline.clipAt(hit));
+				return found?.find(clipId => clipId !== null) ?? null;
+			},
 			unstable_getCanvasElement: () => edit.getCanvasElement(),
 			unstable_getFrame: () => edit.getCanvas()?.getFrame() ?? null,
 			unstable_onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
