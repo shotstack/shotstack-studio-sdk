@@ -229,10 +229,19 @@ export interface PluginClipDecoration {
 }
 
 export interface PluginTrackDecoration {
-	/** Runs when the track changes. The layer covers the track's row, above its clips, and lets presses through: give what you can press `pointer-events: auto`. Place by time with `left: calc(<seconds> * var(--ss-timeline-pixels-per-second) * 1px)`. */
+	/** Runs for every row when the zoom, the selection or anything in the edit changes. The layer covers the track's row, above its clips, and lets presses through: give what you can press `pointer-events: auto`. Place by time with `left: calc(<seconds> * var(--ss-timeline-pixels-per-second) * 1px)`. */
 	render(track: { index: number; clips: ResolvedClip[] }, layer: HTMLElement): void;
 	/** Runs when the track goes, or the plugin does */
 	dispose?(layer: HTMLElement): void;
+}
+
+export interface PluginTrackHeader {
+	/** In pixels, up to a third of the timeline's width. The column is as wide as the widest header, and each cell fills it. */
+	width: number;
+	/** Runs for every row when the zoom, the selection or anything in the edit changes, so update what the cell holds. The cell belongs to the row's place and stays while the row does. It lets presses through: give what you can press `pointer-events: auto`. */
+	render(track: { index: number; clips: ResolvedClip[] }, cell: HTMLElement): void;
+	/** Runs when the row goes, or the plugin does */
+	dispose?(cell: HTMLElement): void;
 }
 
 export interface PluginClipRow {
@@ -309,6 +318,8 @@ export interface PluginContext {
 	unstable_registerClipDecoration(decoration: PluginClipDecoration): void;
 	/** Draws on every track's row. Decorations stack, the plugin installed last on top, and a press on one never reaches the timeline. */
 	unstable_registerTrackDecoration(decoration: PluginTrackDecoration): void;
+	/** Heads every track with a cell in a column on the left, which holds still as the tracks scroll sideways. Headers stack in the one column, the plugin installed last on top. */
+	unstable_registerTrackHeader(header: PluginTrackHeader): void;
 	/** Adds a row under each clip that shows it. The track grows to fit, and the row added first sits nearest the clip. */
 	unstable_registerClipRow(row: PluginClipRow): void;
 	/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
@@ -733,6 +744,18 @@ export class PluginHost extends Listeners {
 					edit.trackDecorations.add({
 						render: untilThrows((track, layer) => decoration.render(track, layer)),
 						dispose: layer => attempt(() => decoration.dispose?.(layer))
+					})
+				);
+			},
+			unstable_registerTrackHeader: header => {
+				const { width } = header;
+				// Anything else would leave the timeline an origin it can't draw from
+				if (!Number.isFinite(width) || width < 0) throw new RangeError(`Plugin "${name}" can't head the tracks at a width of ${width}`);
+				whileInstalled(() =>
+					edit.trackHeaders.add({
+						width,
+						render: untilThrows((track, cell) => header.render(track, cell)),
+						dispose: cell => attempt(() => header.dispose?.(cell))
 					})
 				);
 			},

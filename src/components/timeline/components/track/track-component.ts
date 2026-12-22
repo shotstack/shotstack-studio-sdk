@@ -1,5 +1,5 @@
 import type { Rows } from "@core/layouts";
-import type { PluginClipDecoration, PluginClipRow, PluginTrackDecoration } from "@core/plugins";
+import type { PluginClipDecoration, PluginClipRow, PluginTrackDecoration, PluginTrackHeader } from "@core/plugins";
 
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
 import { getTrackHeight, limitTrackHeight } from "../../timeline.types";
@@ -12,6 +12,7 @@ export interface TrackComponentOptions {
 	getClipDecorations: () => readonly Required<PluginClipDecoration>[];
 	getClipRows: () => readonly Required<PluginClipRow>[];
 	getTrackDecorations: () => readonly Required<PluginTrackDecoration>[];
+	getTrackHeaders: () => readonly Required<PluginTrackHeader>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
@@ -38,6 +39,8 @@ export class TrackComponent {
 	public readonly element: HTMLElement;
 	private readonly clipComponents = new Map<string, ClipComponent>();
 	private readonly decorations = new Map<Required<PluginTrackDecoration>, HTMLElement>();
+	private readonly headers = new Map<Required<PluginTrackHeader>, HTMLElement>();
+	private readonly headersElement = document.createElement("div");
 	private readonly options: TrackComponentOptions;
 	private readonly resizeHandle: HTMLElement;
 	private trackIndex: number;
@@ -66,6 +69,7 @@ export class TrackComponent {
 		this.resizeHandle = document.createElement("div");
 		this.resizeHandle.className = "ss-track-resize-handle";
 		this.element.appendChild(this.resizeHandle);
+		this.headersElement.className = "ss-track-headers";
 		this.setupResizeDrag();
 	}
 
@@ -241,10 +245,12 @@ export class TrackComponent {
 		this.rowsHeight = Math.max(0, ...[...this.clipComponents.values()].map(clip => clip.rowsHeight));
 		this.element.style.setProperty("--ss-track-rows-height", `${this.rowsHeight}px`);
 		this.applyHeight();
-		drawLayers(this.decorations, this.options.getTrackDecorations(), this.element, "ss-track-decoration", {
-			index: track.index,
-			clips: track.clips.map(clip => clip.config)
-		});
+		const drawn = { index: track.index, clips: track.clips.map(clip => clip.config) };
+		drawLayers(this.decorations, this.options.getTrackDecorations(), this.element, "ss-track-decoration", drawn);
+		drawLayers(this.headers, this.options.getTrackHeaders(), this.headersElement, "ss-track-header", drawn);
+		if (this.headers.size === 0) this.headersElement.remove();
+		// Appending it again would take the focus from a field in a cell
+		else if (!this.headersElement.parentElement) this.element.append(this.headersElement);
 	}
 
 	public dispose(): void {
@@ -253,6 +259,7 @@ export class TrackComponent {
 		}
 		this.clipComponents.clear();
 		this.decorations.forEach((layer, decoration) => decoration.dispose(layer));
+		this.headers.forEach((cell, header) => header.dispose(cell));
 		this.element.remove();
 	}
 

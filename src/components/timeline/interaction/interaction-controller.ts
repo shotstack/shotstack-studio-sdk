@@ -993,12 +993,14 @@ export class InteractionController implements TimelineInteractionRegistration {
 		return viewXToTime(clientX - rect.left + this.tracksContainer.scrollLeft, pixelsPerSecond, origin);
 	}
 
-	/** The track a clip dropped at a client point lands on, the first above them and one past the last below, and the time under it */
+	/** The track a clip dropped at a client point lands on, the first above them and one past the last below, and the time under it. On the tracks' headers that is the first time that shows. */
 	public dropPoint(clientX: number, clientY: number): { trackIndex: number; start: Seconds } {
 		const tops = buildTrackYPositions(this.stateManager.getTracks(), this.getHeights());
-		const y = clientY - this.tracksContainer.getBoundingClientRect().top + this.tracksContainer.scrollTop - this.trackList.rowsTop;
+		const { left, top: containerTop } = this.tracksContainer.getBoundingClientRect();
+		const y = clientY - containerTop + this.tracksContainer.scrollTop - this.trackList.rowsTop;
 		const below = tops.findIndex(top => top > y);
-		return { trackIndex: below === -1 ? tops.length - 1 : Math.max(0, below - 1), start: this.pointerTime({ clientX }) };
+		const start = this.pointerTime({ clientX: Math.max(clientX, left + this.stateManager.getViewport().header) });
+		return { trackIndex: below === -1 ? tops.length - 1 : Math.max(0, below - 1), start };
 	}
 
 	/**

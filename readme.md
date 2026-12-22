@@ -1073,7 +1073,33 @@ const adder: StudioPlugin = {
 
 - The layer covers the row, above its clips. `--ss-timeline-pixels-per-second` holds the zoom, so place things by time with `calc(<seconds> * var(--ss-timeline-pixels-per-second) * 1px)` and they keep their place at any zoom.
 - Presses pass through the layer. Anything you give `pointer-events: auto` takes its own presses, and they never reach the timeline.
-- `render` runs each time the track changes.
+- `render` runs for every row when the zoom, the selection or anything in the edit changes, so keep it cheap.
+
+### Track headers
+
+`unstable_registerTrackHeader` heads every track with a cell, in a column on the left that holds still while the tracks scroll sideways. The ruler, the clips and the playhead move over to make room.
+
+```typescript
+const names: StudioPlugin = {
+  name: "acme-names",
+  setup({ unstable_registerTrackHeader: registerTrackHeader }) {
+    registerTrackHeader({
+      width: 96,
+      render({ index, clips }, cell) {
+        const label = cell.firstElementChild ?? cell.appendChild(document.createElement("span"));
+        label.textContent = `${index + 1}: ${clips[0]?.asset?.type ?? "empty"}`;
+      }
+    });
+  }
+};
+```
+
+- `width` is in pixels. The column takes up to a third of the timeline's width, so on a phone a cell can be narrower than you asked: lay it out to fit.
+- Where two plugins head the tracks they share the one column, at the wider width, and the plugin installed last draws on top.
+- `render` runs for every row when the zoom, the selection or anything in the edit changes. Update what the cell holds and don't rebuild it, or a field in it loses the focus as the user types.
+- A cell belongs to its row's place. Delete the top track and its cell heads the track that moves up, so key what you store by the clips' ids.
+- Presses pass through the cell, as they do through a [decoration's layer](#track-decorations), and none in the column reaches the timeline.
+- A header that throws keeps its width.
 
 ### Clip rows
 
@@ -1135,7 +1161,7 @@ const gallery: StudioPlugin = {
 - The clip is one from the edit's JSON, typed as `EditConfig["timeline"]["tracks"][number]["clips"][number]`.
 - Call it from the item's own `pointerdown` listener. A copy of the item, marked `data-shotstack-drag`, follows the pointer.
 - The drag starts once the press moves 8 px, so a click on the item stays a click. Only the main button drags.
-- Dropped on a timeline track, the clip starts at the time under the pointer. Above the first track it joins that track, and below the last it gets a track of its own. Dropped on the canvas, it starts at the playhead on the top track.
+- Dropped on a timeline track, the clip starts at the time under the pointer. Above the first track it joins that track, and below the last it gets a track of its own. On a [track's header](#track-headers) it starts at the first time that shows. Dropped on the canvas, it starts at the playhead on the top track.
 - Each drop runs `clip.add`, which puts a clip that would overlap another on a new top track.
 - A browser takes a touch that moves as a scroll. Give the item `touch-action: none` to drag it on a touch screen.
 

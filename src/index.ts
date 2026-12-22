@@ -35,6 +35,7 @@ export type {
 	PluginKeyframes,
 	PluginPanel,
 	PluginTrackDecoration,
+	PluginTrackHeader,
 	Rect,
 	StudioPlugin
 } from "@core/plugins";

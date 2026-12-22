@@ -111,6 +111,13 @@ export class Timeline {
 	private removeZoom: (() => void) | null = null;
 	private toolbarObserver: ResizeObserver | null = null;
 	private scrollerObserver: ResizeObserver | null = null;
+	/** The backs of the headers' column, in the ruler and in the tracks. A press on one is on neither. */
+	private readonly headerBacks = [0, 1].map(() => {
+		const back = document.createElement("div");
+		back.className = "ss-track-headers-back";
+		["pointerdown", "click"].forEach(type => back.addEventListener(type, event => event.stopPropagation()));
+		return back;
+	});
 	private landscape: MediaQueryList | null = null;
 	private folded = false;
 	/** While Tracks is open: the container's inline height from before ("" when the host styles it) and the one Tracks wrote */
@@ -258,7 +265,9 @@ export class Timeline {
 				if (zoom === "out") return this.zoomOut();
 				if (zoom !== "fit") return this.setZoom(zoom);
 				const viewport = this.stateManager.getViewport();
-				this.setZoom((viewport.width - (viewport.stationary ? 0 : 2 * viewport.origin)) / this.edit.totalDuration);
+				// A stationary playhead is centred, so the header's column takes from both halves
+				const taken = viewport.stationary ? 2 * viewport.header : viewport.origin + TIMELINE_PADDING;
+				this.setZoom((viewport.width - taken) / this.edit.totalDuration);
 				return this.scrollTo(sec(0));
 			},
 			toggleTracks: this.toggleTracks,
@@ -483,6 +492,13 @@ export class Timeline {
 		this.stopRegistries = [this.edit.clipRenderers, this.edit.clipDecorations, this.edit.clipRows, this.edit.trackDecorations].map(registry =>
 			registry.on(redrawClips)
 		);
+		this.stopRegistries.push(
+			this.edit.trackHeaders.on(() => {
+				// First, so a cell has its width as it renders
+				this.placeOrigin();
+				redrawClips();
+			})
+		);
 		this.stopRegistries.push(this.edit.rulerFormats.on(this.drawRuler));
 
 		// Listen for timeline data changes (single render when idle)
@@ -639,20 +655,28 @@ export class Timeline {
 		const y = nearestScroll(scrollTop, clientHeight, top, list.getTrackYPosition(trackIndex + 1));
 		// A stationary timeline's scroll is its playback time, so only the row comes into view
 		if (stationary) list.element.scrollTop = y;
-		else list.setScrollPosition(nearestScroll(scrollLeft, clientWidth, left, left + player.getLength() * pixelsPerSecond + 2 * origin), y);
+		else
+			list.setScrollPosition(
+				nearestScroll(scrollLeft, clientWidth, left, left + player.getLength() * pixelsPerSecond + origin + TIMELINE_PADDING),
+				y
+			);
 	}
 
-	/** Compact holds the playhead at the scroller's centre, and time 0 sits there at scroll 0 */
+	/** Compact holds the playhead at the scroller's centre, and time 0 sits there at scroll 0. Elsewhere time 0 is beside the tracks' headers. */
 	private placeOrigin(): void {
 		const list = this.trackList?.element;
 		if (!list) return;
+		const widest = Math.max(0, ...this.edit.trackHeaders.items().map(({ width }) => width));
+		// A scroller not laid out yet has no width to share
+		const header = Math.min(widest, Math.floor(list.clientWidth / 3) || widest);
 		const stationary = this.layoutTier?.tier === "compact";
 		const half = list.clientWidth / 2;
-		const origin = stationary ? half : TIMELINE_PADDING;
-		const { origin: wasOrigin, stationary: wasStationary, pixelsPerSecond } = this.stateManager.getViewport();
-		if (origin === wasOrigin && stationary === wasStationary) return;
+		const origin = stationary ? half : header + TIMELINE_PADDING;
+		const { origin: wasOrigin, stationary: wasStationary, header: wasHeader, pixelsPerSecond } = this.stateManager.getViewport();
+		if (origin === wasOrigin && stationary === wasStationary && header === wasHeader) return;
 
-		this.stateManager.setViewport({ origin, stationary });
+		this.stateManager.setViewport({ origin, stationary, header });
+		if (header !== wasHeader) this.backHeaders(header);
 		// A rotation moves the scroll under a finger that hasn't moved
 		if (this.hold) this.hold.scrub = false;
 		if (stationary !== wasStationary) this.listenForHolds(stationary);
@@ -660,7 +684,15 @@ export class Timeline {
 		this.playhead?.setStationary(stationary);
 		this.draw();
 		// Leaving compact, the time under the playhead stays at the centre
-		if (wasStationary && !stationary) this.writeScrollX(timeToViewX(sec(this.edit.playbackTime), pixelsPerSecond) - half);
+		if (wasStationary && !stationary) this.writeScrollX(timeToViewX(sec(this.edit.playbackTime), pixelsPerSecond, origin) - half);
+	}
+
+	/** Lays the headers' column over the ruler and the tracks, where what scrolls under it neither shows nor takes a press */
+	private backHeaders(width: number): void {
+		// Built with the components, so it starts unset each time they are
+		this.rulerTracksWrapper?.style.setProperty("--ss-track-headers-width", `${width}px`);
+		if (width === 0) this.headerBacks.forEach(back => back.remove());
+		else [this.ruler?.element, this.trackList?.contentElement].forEach((parent, at) => parent?.prepend(this.headerBacks[at]));
 	}
 
 	/** A stationary timeline's scroll is its playback time, so each draw restores it, until a hold shows a direction */
@@ -723,7 +755,10 @@ export class Timeline {
 		if (!this.hold || this.hold.scrub !== null || !touch) return;
 		const dx = Math.abs(touch.clientX - this.hold.x);
 		const dy = Math.abs(touch.clientY - this.hold.y);
-		if (Math.max(dx, dy) > SCRUB_SLOP_PX) this.hold.scrub = dx > dy;
+		if (Math.max(dx, dy) <= SCRUB_SLOP_PX) return;
+		// The headers' column holds still, so a swipe along it scrolls nothing
+		const start = (this.trackList?.element.getBoundingClientRect().left ?? 0) + this.stateManager.getViewport().header;
+		this.hold.scrub = dx > dy && this.hold.x >= start;
 	};
 
 	private readonly endTouch = (e: TouchEvent): void => {
@@ -879,6 +914,7 @@ export class Timeline {
 			getClipDecorations: () => this.edit.clipDecorations.items(),
 			getClipRows: () => this.edit.clipRows.items(),
 			getTrackDecorations: () => this.edit.trackDecorations.items(),
+			getTrackHeaders: () => this.edit.trackHeaders.items(),
 			getClipError: (trackIndex, clipIndex) => this.edit.getClipError(trackIndex, clipIndex),
 			getClipGenerationState: clipId => this.edit.getClipGenerationState(clipId),
 			getClipCaptureProgress: clipId => this.edit.getClipCaptureProgress(clipId),
@@ -997,9 +1033,9 @@ export class Timeline {
 
 		this.layOutRows();
 		this.placeOrigin();
-		// A rotation within compact resizes the scroller without changing the tier
+		// A rotation within compact resizes the scroller without changing the tier, and the headers take up to a third of any width
 		this.scrollerObserver = new ResizeObserver(() => {
-			if (this.stateManager.getViewport().stationary) this.placeOrigin();
+			this.placeOrigin();
 			this.trackList?.alignRows();
 		});
 		this.scrollerObserver.observe(this.trackList.element);
@@ -1012,6 +1048,8 @@ export class Timeline {
 	};
 
 	private readonly onContextMenu = (e: MouseEvent): void => {
+		// The headers' column is the plugins', and a field there wants the browser's own menu
+		if ((e.target as Element).closest(".ss-track-headers, .ss-track-headers-back")) return;
 		// Android fires contextmenu on a touch long press, mid-gesture. A pen's barrel button is a right click.
 		if ((e as Partial<PointerEvent>).pointerType === "touch") {
 			e.preventDefault();
@@ -1146,7 +1184,7 @@ export class Timeline {
 		this.scrubFrame = null;
 		this.listenForHolds(false);
 		// A reload's playhead and scroller are new, and `placeOrigin()` sets them up only on entering compact
-		this.stateManager.setViewport({ origin: TIMELINE_PADDING, stationary: false });
+		this.stateManager.setViewport({ origin: TIMELINE_PADDING, stationary: false, header: 0 });
 		delete this.element.dataset["ssActionBar"];
 		if (this.showsAreas) this.edit.editorState.set({ actionBar: "hidden", folded: false, tracksOpen: false });
 		this.headerElement?.remove();

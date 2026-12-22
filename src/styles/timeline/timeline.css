@@ -48,6 +48,12 @@
 	flex-shrink: 0;
 }
 
+/* Above the tracks' headers, so what a view hangs from it shows over their column. Below the canvas's toolbars, whose popups can reach down here. */
+.ss-html-timeline:has(.ss-track-headers-back) > .ss-timeline-header {
+	position: relative;
+	z-index: 8;
+}
+
 /* Above the ruler and playhead so the action bar's status chip shows, below the resize divider that overlaps the header's top edge */
 .ss-timeline-header:has(.ss-action-bar[data-placement="toolbar"]) {
 	position: relative;
@@ -306,7 +312,7 @@
 	min-height: calc(100% - var(--ss-tracks-top, 0px));
 	padding-top: var(--ss-tracks-top, 0px);
 	margin-left: var(--ss-timeline-padding);
-	margin-right: var(--ss-timeline-padding);
+	margin-right: calc(var(--ss-timeline-padding) - var(--ss-track-headers-width, 0px));
 }
 
 /* Track - height set dynamically via inline style */
@@ -1162,6 +1168,48 @@
 	pointer-events: none;
 }
 
+/* The column that heads the tracks holds still as they scroll sideways, over the playhead and what a clip lets out of its row.
+   Its width is the timeline's to give, so a cell and the back behind it take the same. */
+.ss-track-headers-back {
+	position: absolute;
+	inset: 0 0 0 calc(-1 * var(--ss-timeline-padding));
+	z-index: 7;
+	pointer-events: none;
+}
+
+/* The ruler doesn't scroll */
+.ss-timeline-ruler > .ss-track-headers-back {
+	left: 0;
+}
+
+.ss-track-headers-back::before,
+.ss-track-headers {
+	position: sticky;
+	left: 0;
+	width: var(--ss-track-headers-width, 0px);
+	height: 100%;
+	/* A sideways pan here would drag the tracks along under a column that holds still */
+	touch-action: pan-y;
+}
+
+.ss-track-headers-back::before {
+	content: "";
+	display: block;
+	background: var(--ss-timeline-bg);
+	pointer-events: auto;
+}
+
+.ss-track-headers {
+	margin-left: calc(-1 * var(--ss-timeline-padding));
+	z-index: 7;
+	pointer-events: none;
+}
+
+.ss-track-header {
+	position: absolute;
+	inset: 0;
+}
+
 /* An opacity keyframe: the toolbar's keyframe diamond in the clip's ink. It sits over the resize handles, so a keyframe at either end stays in reach. */
 .ss-clip-keyframe {
 	position: absolute;
@@ -1227,7 +1275,7 @@
 	border-radius: calc(4px * var(--ss-radius-scale));
 	font-size: 12px;
 	color: var(--ss-on-danger);
-	z-index: 10;
+	z-index: 6;
 	cursor: help;
 	text-decoration: none;
 	box-shadow: 0 1px 3px color-mix(in srgb, var(--ss-shadow) 30%, transparent);
@@ -1370,7 +1418,7 @@ a.ss-clip-error-badge {
 	box-shadow: 0 2px 8px color-mix(in srgb, var(--ss-shadow) 30%, transparent);
 
 	pointer-events: none;
-	z-index: 10;
+	z-index: 6;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────

@@ -46,6 +46,8 @@ export interface ViewportState {
 	pixelsPerSecond: number;
 	/** Distance (px) from the scroller's left edge to time 0 */
 	origin: number;
+	/** Width of the column plugins head the tracks in. It covers the scroller's left edge, over what scrolls under it. */
+	header: number;
 	/** The playhead holds the origin and the content scrolls under it, so scrollLeft is the playback time */
 	stationary: boolean;
 	/** Viewport width */

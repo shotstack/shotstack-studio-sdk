@@ -3,7 +3,8 @@
  */
 import { Edit } from "@core/edit-session";
 import type { PluginLayouts } from "@core/layouts";
-import type { PluginContext, StudioPlugin } from "@core/plugins";
+import type { PluginContext, PluginTrackHeader, StudioPlugin } from "@core/plugins";
+import { sec } from "@core/timing/types";
 import { AssetLoader } from "@loaders/asset-loader";
 import type { Clip } from "@schemas";
 import { Timeline } from "@timeline/timeline";
@@ -26,12 +27,15 @@ let edit: Edit;
 let timeline: Timeline;
 let context: PluginContext;
 let tier: Tier;
+/** The timeline's, where a test sets it apart from its tier's */
+let narrow: number | null;
 /** What the rows have between the ruler and the timeline's bottom */
 let height: number;
 let footerHeight: number;
 let pointerListeners: Set<() => void>;
 let observers: Map<ResizeObserverCallback, Set<Element>>;
 
+const width = () => narrow ?? WIDTHS[tier];
 const part = (selector: string) => timeline.element.querySelector<HTMLElement>(selector)!;
 const scroller = () => part(".ss-timeline-tracks");
 const rowElements = () => [...timeline.element.querySelectorAll<HTMLElement>(".ss-track")];
@@ -51,10 +55,10 @@ const tops = () => rows().map(row => row.top);
 /** jsdom does no layout, so these are the boxes the stylesheet gives */
 function box(this: Element): DOMRect {
 	const origin = number(timeline.element, "--ss-timeline-padding");
-	if (this.classList.contains("ss-timeline-tracks")) return DOMRect.fromRect({ x: LEFT, y: TOP, width: WIDTHS[tier], height });
+	if (this.classList.contains("ss-timeline-tracks")) return DOMRect.fromRect({ x: LEFT, y: TOP, width: width(), height });
 	if (this.classList.contains("ss-ruler-tracks-wrapper"))
-		return DOMRect.fromRect({ x: LEFT, y: TOP - RULER, width: WIDTHS[tier], height: height + RULER });
-	if (this.classList.contains("ss-timeline-ruler")) return DOMRect.fromRect({ x: LEFT, y: TOP - RULER, width: WIDTHS[tier], height: RULER });
+		return DOMRect.fromRect({ x: LEFT, y: TOP - RULER, width: width(), height: height + RULER });
+	if (this.classList.contains("ss-timeline-ruler")) return DOMRect.fromRect({ x: LEFT, y: TOP - RULER, width: width(), height: RULER });
 	const row = this.classList.contains("ss-clip") && this.parentElement ? rows()[rowElements().indexOf(this.parentElement)] : undefined;
 	if (!row) return new DOMRect();
 	return DOMRect.fromRect({
@@ -67,6 +71,7 @@ function box(this: Element): DOMRect {
 
 beforeEach(() => {
 	tier = "desktop";
+	narrow = null;
 	height = 300;
 	footerHeight = 0;
 	pointerListeners = new Set();
@@ -91,7 +96,7 @@ beforeEach(() => {
 		function measure(this: Element) {
 			return this.classList.contains(selector) ? value() : 0;
 		};
-	jest.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(measured("ss-timeline-tracks", () => WIDTHS[tier]));
+	jest.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(measured("ss-timeline-tracks", width));
 	jest.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(measured("ss-timeline-tracks", () => height));
 	jest.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function measure(this: HTMLElement) {
 		return this.classList.contains("ss-timeline-footer") ? footerHeight : number(this, "height");
@@ -126,7 +131,7 @@ async function mount(tracks: Clip[][], on: Tier = "desktop"): Promise<void> {
 	await edit.load();
 	context = edit.use({ name: "acme-test", setup: given => given });
 	const container = document.body.appendChild(document.createElement("div"));
-	container.getBoundingClientRect = () => DOMRect.fromRect({ width: WIDTHS[tier], height: height + 100 });
+	container.getBoundingClientRect = () => DOMRect.fromRect({ width: width(), height: height + 100 });
 	timeline = new Timeline(edit, container, { actionBar: "never" });
 	await timeline.load();
 }
@@ -161,7 +166,7 @@ const xAt = (time: number) => LEFT + number(timeline.element, "--ss-timeline-pad
 /** The client y in the middle of a row */
 const yIn = (row: number) => TOP + rows()[row].top + rows()[row].height / 2 - scroller().scrollTop;
 const clipElement = (track: number, clip: number) => part(`.ss-clip[data-track-index="${track}"][data-clip-index="${clip}"]`);
-const px = (selector: string, property: "top" | "height" | "left") => parseFloat(part(selector)?.style[property]);
+const px = (selector: string, property: "top" | "height" | "left" | "width") => parseFloat(part(selector)?.style[property]);
 
 /** Drags a clip by its start edge to a time at client `y`, and reads `during` before it lifts */
 async function dragClip<Seen>(from: [number, number], time: number, y: number, during?: () => Seen): Promise<Seen | undefined> {
@@ -200,13 +205,13 @@ const resizeRow = (row: number, by: number, during?: () => unknown): unknown => 
 	return seen;
 };
 
-/** What a rule of ours sets, outside any media query */
+/** What our rules for a selector set together, outside any media query, whose rules are indented */
 const declared = (selector: string): Record<string, string> => {
 	const css = (styles as string).replace(/\/\*[\s\S]*?\*\//g, "");
-	const body = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.:]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+	const bodies = [...css.matchAll(/^([^\s{}@][^{}]*) \{([^{}]*)\}/gm)].filter(([, list]) => list.split(/,\s*/).includes(selector));
 	return Object.fromEntries(
-		body
-			.split(";")
+		bodies
+			.flatMap(([, , body]) => body.split(";"))
 			.map(line => line.split(/:(.*)/s).map(half => half.trim()))
 			.filter(([name]) => name)
 	);
@@ -404,5 +409,349 @@ describe("tracksAlign", () => {
 			{ top: 82, height: 100 },
 			{ top: 182, height: 36 }
 		]);
+	});
+});
+
+describe("track headers", () => {
+	/** Names each track in a field, as an editor with track names does */
+	const heading = (name: string, header: Partial<PluginTrackHeader> = {}): StudioPlugin => ({
+		name,
+		setup: ({ unstable_registerTrackHeader: registerTrackHeader }) =>
+			registerTrackHeader({
+				width: 120,
+				render(track, cell) {
+					const field = cell.querySelector("input") ?? cell.appendChild(document.createElement("input"));
+					field.value = `${name} ${track.index}: ${track.clips.length}`;
+				},
+				...header
+			})
+	});
+	const cells = () => rowElements().map(row => [...row.querySelectorAll<HTMLElement>(".ss-track-header")]);
+	const names = () => cells().map(row => row.map(cell => cell.querySelector("input")?.value));
+	const origin = () => number(timeline.element, "--ss-timeline-padding");
+	const column = () => number(part(".ss-ruler-tracks-wrapper"), "--ss-track-headers-width");
+	/** The column behind the cells, in the tracks and in the ruler */
+	const backs = () => [part(".ss-tracks-content > .ss-track-headers-back"), part(".ss-timeline-ruler > .ss-track-headers-back")];
+	const selected = () => {
+		const at = edit.getSelectedClipInfo();
+		return at ? [at.trackIndex, at.clipIndex] : null;
+	};
+
+	it("a header column moves the ruler, clips and playhead by its width and stays put on a sideways scroll", async () => {
+		await mount([[image(0), image(20)], [shape(0)]]);
+		edit.use(heading("acme-names"));
+		const at = { padding: origin(), playhead: px(".ss-playhead", "left"), names: names() };
+		pointer(part(".ss-timeline-ruler"), "click", xAt(3));
+		const sought = edit.playbackTime;
+		scroller().scrollLeft = 200;
+		scroller().dispatchEvent(new Event("scroll"));
+
+		expect([
+			at,
+			sought,
+			cells()
+				.flat()
+				.map(cell => cell.style.transform)
+		]).toEqual([{ padding: 136, playhead: 136, names: [["acme-names 0: 2"], ["acme-names 1: 1"]] }, 3, ["", ""]]);
+		expect([declared(".ss-tracks-content")["margin-left"], declared(".ss-ruler-content")["margin-left"]]).toEqual([
+			"var(--ss-timeline-padding)",
+			"var(--ss-timeline-padding)"
+		]);
+		expect(declared(".ss-track-headers")).toMatchObject({
+			position: "sticky",
+			left: "0",
+			"margin-left": "calc(-1 * var(--ss-timeline-padding))",
+			width: "var(--ss-track-headers-width, 0px)"
+		});
+	});
+
+	it("the timeline returns to its padding once the header's plugin goes", async () => {
+		await mount([[image(0)], [shape(0)]]);
+		const disposed: string[] = [];
+		edit.use(heading("acme-names", { dispose: cell => disposed.push(cell.querySelector("input")!.value) }));
+		const headed = origin();
+		edit.removePlugin("acme-names");
+
+		expect([headed, origin(), px(".ss-playhead", "left"), column()]).toEqual([136, 16, 16, 0]);
+		expect(timeline.element.querySelectorAll('[class*="ss-track-header"]')).toHaveLength(0);
+		expect(disposed).toEqual(["acme-names 0: 1", "acme-names 1: 1"]);
+	});
+
+	it("draws no column while no plugin heads the rows", async () => {
+		await mount([[image(0)], [shape(0)]]);
+
+		expect(timeline.element.querySelectorAll('[class*="ss-track-header"]')).toHaveLength(0);
+	});
+
+	it("keeps the padding on the right, and the rows as wide as what shows beside the column", async () => {
+		await mount([[image(0)]]);
+		edit.use(heading("acme-names"));
+		await context.unstable_actions.run("timeline.zoom", 10);
+
+		expect(px(".ss-tracks-content", "width")).toBe(1160);
+		expect(declared(".ss-tracks-content")["margin-right"]).toBe("calc(var(--ss-timeline-padding) - var(--ss-track-headers-width, 0px))");
+	});
+
+	it("two headers share the column at the wider width, the last on top", async () => {
+		await mount([[image(0)], [shape(0)]]);
+		edit.use(heading("acme-wide", { width: 160 }));
+		edit.use(heading("acme-mute", { width: 40 }));
+		const both = [column(), names()];
+		edit.removePlugin("acme-wide");
+
+		expect([both, column(), names()]).toEqual([
+			[
+				160,
+				[
+					["acme-wide 0: 1", "acme-mute 0: 1"],
+					["acme-wide 1: 1", "acme-mute 1: 1"]
+				]
+			],
+			40,
+			[["acme-mute 0: 1"], ["acme-mute 1: 1"]]
+		]);
+	});
+
+	it("a cell stays with its row's place, focus and all, as tracks come and go and as the row resizes", async () => {
+		await mount([[image(0)], [shape(0)]]);
+		const disposed: HTMLElement[] = [];
+		edit.use(heading("acme-names", { dispose: cell => disposed.push(cell) }));
+		const [[top], [bottom]] = cells();
+		top.querySelector("input")!.focus();
+		resizeRow(0, 30);
+		await edit.addTrack(0, { clips: [shape(0), shape(3), shape(6)] });
+		const added = cells().flat();
+		const named = names();
+		await edit.deleteTrack(0);
+
+		expect(added.slice(0, 2)).toEqual([top, bottom]);
+		expect(named).toEqual([["acme-names 0: 3"], ["acme-names 1: 1"], ["acme-names 2: 1"]]);
+		expect(names()).toEqual([["acme-names 0: 1"], ["acme-names 1: 1"]]);
+		expect(disposed).toEqual([added[2]]);
+		expect(document.activeElement).toBe(top.querySelector("input"));
+	});
+
+	it("the column has its width by the time a cell first renders", async () => {
+		await mount([[image(0)]]);
+		const widths: number[] = [];
+		edit.use(heading("acme-names", { render: () => widths.push(column()) }));
+
+		expect(widths).toEqual([120]);
+	});
+
+	it("a row's clips come with the ids the plugin's other calls take", async () => {
+		await mount([[image(0), image(2)], [shape(0)]]);
+		const ids: string[][] = [];
+		edit.use(
+			heading("acme-names", {
+				render: ({ index, clips }) =>
+					ids.splice(
+						index,
+						1,
+						clips.map(({ id }) => id)
+					)
+			})
+		);
+
+		expect(ids).toEqual(context.unstable_getTracks().map(clips => clips.map(({ id }) => id)));
+	});
+
+	it("disposes each cell once when the timeline goes", async () => {
+		await mount([[image(0)], [shape(0)]]);
+		const dispose = jest.fn();
+		edit.use(heading("acme-names", { dispose }));
+		timeline.dispose();
+		edit.removePlugin("acme-names");
+
+		expect(dispose).toHaveBeenCalledTimes(2);
+	});
+
+	it("one that throws is told so once, and leaves the column, the rows and the other headers as they were", async () => {
+		await mount([[image(0)], [shape(0)]]);
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		edit.use(
+			heading("acme-broken", {
+				width: 160,
+				render: () => {
+					throw new Error("no names");
+				}
+			})
+		);
+		edit.use(heading("acme-names"));
+		edit.selectClip(1, 0);
+
+		expect([error.mock.calls.length, column(), names(), heights()]).toEqual([
+			1,
+			160,
+			[
+				[undefined, "acme-names 0: 1"],
+				[undefined, "acme-names 1: 1"]
+			],
+			[72, 36]
+		]);
+	});
+
+	it.each([NaN, Infinity, -1, "120"])("refuses a width of %p", async asked => {
+		await mount([[image(0)]]);
+
+		expect(() => edit.use(heading("acme-names", { width: asked as number }))).toThrow(RangeError);
+		expect(origin()).toBe(16);
+	});
+
+	it("takes at most a third of the timeline's width, which follows a resize", async () => {
+		await mount([[image(0)]], "compact");
+		edit.use(heading("acme-names", { width: 300 }));
+		const phone = [column(), origin()];
+		setTier("desktop");
+		const desktop = [column(), origin()];
+		narrow = 700;
+		resized();
+
+		expect([phone, desktop, [column(), origin()]]).toEqual([
+			[130, 195],
+			[300, 316],
+			[233, 249]
+		]);
+	});
+
+	it("holds when our timeline comes back from a plugin's", async () => {
+		await mount([[image(0)]]);
+		edit.use(heading("acme-names"));
+		edit.use(ownTimeline);
+		edit.removePlugin("acme-timeline");
+
+		expect([origin(), column(), names()]).toEqual([136, 120, [["acme-names 0: 1"]]]);
+	});
+
+	it.each<[Tier, number]>([
+		["desktop", (1280 - 120 - 32) / 10],
+		["compact", (390 - 240) / 10]
+	])("the edit fits beside the column on %s", async (on, zoom) => {
+		await mount([[image(0), image(8)]], on);
+		edit.use(heading("acme-names"));
+		await context.unstable_actions.run("timeline.zoom", "fit");
+
+		expect(edit.editorState.get().timelineZoom).toBeCloseTo(zoom);
+	});
+
+	it("an undo scrolls its clip clear of the column and no further", async () => {
+		await mount([[image(0), image(40)]], "touch-wide");
+		edit.use(heading("acme-names"));
+		await edit.updateClip(0, 1, { opacity: 0.5 });
+		await edit.undo();
+
+		// The clip ends 2100 px in, past a column of 120 with 16 on either side, in a scroller 1100 wide
+		expect(scroller().scrollLeft).toBe(2100 + 120 + 32 - 1100);
+	});
+
+	it("the time at the centre of a phone stays there as it turns to a tablet's layout", async () => {
+		await mount([[image(0), image(40)]], "compact");
+		edit.use(heading("acme-names"));
+		edit.seek(sec(20));
+		setTier("touch-wide");
+
+		expect(scroller().scrollLeft).toBe(20 * PPS + 136 - 550);
+	});
+
+	it("a press or a tap in the column never reaches the timeline", async () => {
+		await mount([[image(0), image(2)]]);
+		edit.use(heading("acme-names"));
+		edit.selectClip(0, 1);
+		edit.seek(sec(1));
+		const field = part(".ss-track-header input");
+		const [tracksBack, rulerBack] = backs();
+		[field, tracksBack, rulerBack].forEach(target =>
+			["mouse", "touch"].forEach(pointerType =>
+				["pointerdown", "pointerup", "click"].forEach(type => pointer(target, type, LEFT + 60, TOP + 10, pointerType))
+			)
+		);
+
+		expect([selected(), edit.playbackTime]).toEqual([[0, 1], 1]);
+	});
+
+	it("a right click or a long press in the column is the browser's", async () => {
+		await mount([[image(0)]]);
+		edit.use(heading("acme-names"));
+		const run = jest.spyOn(edit.actions, "run");
+		/** Whether the timeline holds the browser's menu back, by a mouse and by a touch, and what it opens */
+		const ask = (target: Element) => {
+			run.mockClear();
+			const held = ["mouse", "touch"].map(pointerType => {
+				const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+				Object.defineProperty(event, "pointerType", { value: pointerType });
+				target.dispatchEvent(event);
+				return event.defaultPrevented;
+			});
+			return [held, run.mock.calls.map(([name]) => name)];
+		};
+
+		expect([part(".ss-track-header input"), backs()[0], clipElement(0, 0)].map(ask)).toEqual([
+			[[false, false], []],
+			[[false, false], []],
+			[[true, true], ["clip.menu"]]
+		]);
+	});
+
+	it("draws over all that scrolls under it, and under what hangs from the timeline's header", () => {
+		const layers = [
+			".ss-playhead",
+			".ss-feedback-layer",
+			".ss-clip-error-badge",
+			".ss-track-headers",
+			".ss-html-timeline:has(.ss-track-headers-back) > .ss-timeline-header",
+			'.ss-timeline-header:has(.ss-action-bar[data-placement="toolbar"])',
+			".ss-timeline-divider"
+		];
+		const z = (selector: string) => Number(declared(selector)["z-index"]);
+
+		expect(layers.filter((selector, at) => at > 0 && !(z(selector) > z(layers[at - 1])))).toEqual([]);
+		expect([z(".ss-clip.ss-clip-luma-has-target::after"), z(".ss-track-headers-back")]).toEqual([z(".ss-clip-error-badge"), z(".ss-track-headers")]);
+	});
+
+	it("a sideways swipe on the column scrubs nothing on a phone", async () => {
+		await mount([[image(0), image(40)]], "compact");
+		edit.use(heading("acme-names"));
+		jest.spyOn(window, "requestAnimationFrame").mockImplementation(run => {
+			run(0);
+			return 1;
+		});
+		const seek = jest.spyOn(edit, "seek");
+		const swipe = (from: number) => {
+			const touch = (type: string, clientX: number) => {
+				const event = new Event(type, { bubbles: true });
+				Object.assign(event, { changedTouches: [{ clientX, clientY: TOP + 10 }], touches: [] });
+				scroller().dispatchEvent(event);
+			};
+			touch("touchstart", from);
+			touch("touchmove", from + 40);
+			scroller().scrollLeft += 40;
+			scroller().dispatchEvent(new Event("scroll"));
+			touch("touchend", from + 40);
+			const { length } = seek.mock.calls;
+			seek.mockClear();
+			return length;
+		};
+
+		expect([swipe(LEFT + 60), swipe(LEFT + 200)]).toEqual([0, 1]);
+	});
+
+	it("covers the clips scrolled under it from a plugin that asks for the clip at a point", async () => {
+		await mount([[image(0)]]);
+		edit.use(heading("acme-names"));
+		document.elementsFromPoint = () => [backs()[0], clipElement(0, 0)];
+		const covered = context.unstable_timelineClipAt(LEFT + 60, yIn(0));
+		document.elementsFromPoint = () => [clipElement(0, 0)];
+
+		expect([covered, context.unstable_timelineClipAt(xAt(1), yIn(0))]).toEqual([null, edit.getClipId(0, 0)]);
+	});
+
+	it("a clip dropped on the column starts at the first time that shows", async () => {
+		await mount([[image(0)]]);
+		edit.use(heading("acme-names"));
+		scroller().scrollLeft = 416;
+		await dropIn(shape(0), LEFT + 10, yIn(0));
+
+		// 416 px along, 16 of them the gap beside the column
+		expect(tracks()).toEqual(["image@0 shape@8"]);
 	});
 });

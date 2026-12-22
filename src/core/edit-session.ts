@@ -99,6 +99,7 @@ import {
 	type PluginGenerator,
 	PluginHost,
 	type PluginTrackDecoration,
+	type PluginTrackHeader,
 	type RoomClaim,
 	type StudioPlugin
 } from "./plugins";
@@ -234,6 +235,8 @@ export class Edit {
 	public readonly clipRows = new Registry<Required<PluginClipRow>>();
 	/** @internal */
 	public readonly trackDecorations = new Registry<Required<PluginTrackDecoration>>();
+	/** @internal */
+	public readonly trackHeaders = new Registry<Required<PluginTrackHeader>>();
 	/** @internal */
 	public readonly dropTargets = new Registry<DropTarget>();
 	/** @internal Plugins' room beside the stage, held here so a claim made before the canvas exists still counts */
