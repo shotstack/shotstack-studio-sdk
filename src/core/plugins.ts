@@ -391,6 +391,8 @@ function undoWith(signal: AbortSignal, undo: () => void): () => void {
 interface StandIn {
 	/** The plugin that installed it */
 	readonly kit: string;
+	/** Its own name */
+	readonly by: string;
 	/** The plugin it holds out */
 	ours?: StudioPlugin<unknown>;
 	/** False while it sets up, when it can install the one it stands in for as part of itself */
@@ -474,16 +476,31 @@ export class PluginHost extends Listeners {
 		this.shared.delete(name);
 		const entry = this.installed.get(name);
 		if (!entry) {
-			const standIn = this.standIns.get(name);
+			const held = this.standIns.get(name);
 			// Before it is ready, this comes from a plugin its arrival took out, as that one cleans up
-			if (standIn?.ready) delete standIn.ours;
-			return;
+			if (!held?.ready || !held.ours) return;
+			delete held.ours;
 		}
 		// Out of the map before its users go, so plugins that use each other stop here
 		this.installed.delete(name);
 		[...this.installed].forEach(([user, { uses }]) => uses.has(name) && this.remove(user));
-		entry.controller.abort();
+		entry?.controller.abort();
+		// After the cleanup, as ours can register what its stand-in did
+		[...this.standIns].forEach(([other, { by, ready }]) => by === name && ready && this.restore(other));
 		this.emit();
+	}
+
+	/** Puts back the plugin a stand-in holds out */
+	private restore(name: string): void {
+		const ours = this.standIns.get(name)?.ours;
+		this.standIns.delete(name);
+		if (!ours || this.disposed) return;
+		// Whoever took the stand-in out has no part in ours, so its throw stops here
+		try {
+			this.use(ours);
+		} catch (error) {
+			console.error(`[${name}]`, error);
+		}
 	}
 
 	dispose(): void {
@@ -768,11 +785,13 @@ export class PluginHost extends Listeners {
 			unstable_plugin: lookup,
 			unstable_use: <Api>(plugin: StudioPlugin<Api>): Api => {
 				if (signal.aborted) throw new Error(`Plugin "${name}" is removed`);
-				if (!this.installed.has(plugin.name)) {
-					this.use(plugin);
-					whileInstalled(() => () => this.remove(plugin.name));
+				if (this.installed.has(plugin.name)) return lookup<Api>(plugin.name);
+				this.use(plugin);
+				try {
+					return lookup<Api>(plugin.name);
+				} finally {
+					undoWith(signal, () => this.remove(plugin.name));
 				}
-				return lookup<Api>(plugin.name);
 			},
 			unstable_replace: <Api>(other: string, plugin: StudioPlugin<Api>): Api => {
 				if (signal.aborted) throw new Error(`Plugin "${name}" is removed`);
@@ -780,17 +799,9 @@ export class PluginHost extends Listeners {
 				if (plugin.name === other) throw new Error(`Plugin "${name}" can't name its stand-in "${other}": give it a name of its own`);
 				const held = this.standIns.get(other);
 				if (held) throw new Error(`Plugin "${held.kit}" stands in for "${other}"`);
-				const standIn: StandIn = { kit: name, ours: this.installed.get(other)?.plugin, ready: false };
-				const restore = (): void => {
-					this.standIns.delete(other);
-					if (!standIn.ours || this.disposed) return;
-					// Runs in an abort listener, where a throw has no caller to reach
-					try {
-						this.use(standIn.ours);
-					} catch (error) {
-						console.error(`[${other}]`, error);
-					}
-				};
+				// Another kit's stand-in goes with its kit, so it doesn't come back
+				const theirs = [...this.standIns.values()].some(({ by }) => by === other);
+				const standIn: StandIn = { kit: name, by: plugin.name, ours: theirs ? undefined : this.installed.get(other)?.plugin, ready: false };
 				const shared = this.shared.get(other);
 				// Ahead of the removal, so what asks whether the place is filled never sees it empty
 				this.standIns.set(other, standIn);
@@ -801,16 +812,21 @@ export class PluginHost extends Listeners {
 				try {
 					api = this.use(plugin);
 				} catch (error) {
-					restore();
+					this.restore(other);
 					// With none of ours to put back, nothing else says the place is empty
 					this.emit();
 					throw error;
 				}
 				standIn.ready = true;
-				// After the stand-in's own cleanup, so the two never run together
-				this.installed.get(plugin.name)?.controller.signal.addEventListener("abort", restore);
-				this.installed.get(name)?.uses.add(plugin.name);
-				whileInstalled(() => () => this.remove(plugin.name));
+				const arrived = this.installed.get(plugin.name);
+				const heldOut = this.standIns.get(plugin.name)?.ours === plugin;
+				// One gone as it arrived takes the kit with it, as it does later. One that another kit holds out is still to come.
+				if (arrived || heldOut) this.installed.get(name)?.uses.add(plugin.name);
+				else {
+					this.remove(name);
+					this.restore(other);
+				}
+				undoWith(signal, () => this.remove(plugin.name));
 				return api;
 			}
 		};

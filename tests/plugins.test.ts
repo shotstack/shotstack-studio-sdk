@@ -282,6 +282,13 @@ describe("plugins", () => {
 			expect(edit.plugins.has("acme-kit")).toBe(false);
 		});
 
+		it("takes back what it installs when it is removed as that arrives", () => {
+			edit.plugins.on(() => edit.removePlugin("acme-kit"));
+			const { add } = edit.use(kit());
+
+			expect([add(), edit.plugins.has("acme-kit"), edit.plugins.has("acme-stills")]).toEqual(["still added", false, false]);
+		});
+
 		it("takes what it installed back when the rest of its setup throws", () => {
 			const failing = kit(() => {
 				throw new Error("No theme");
@@ -339,6 +346,122 @@ describe("plugins", () => {
 				false,
 				false
 			]);
+		});
+
+		it.each(["acme-kit", "acme-kit-markers"])("puts ours back when %s is removed as the stand-in arrives", removed => {
+			edit.use(logged("markers"));
+			edit.plugins.on(() => edit.plugins.has("acme-kit-markers") && edit.removePlugin(removed));
+			edit.use(kit());
+
+			expect(log).toEqual(["markers", "markers gone", "acme-kit-markers", "acme-kit-markers gone", "markers"]);
+			expect(["markers", "acme-kit-markers", "acme-kit"].map(name => edit.plugins.has(name))).toEqual([true, false, false]);
+		});
+
+		describe("with its own stand-in held out by another kit", () => {
+			const has = () => ["acme-kit", "acme-kit-markers", "markers"].map(name => edit.plugins.has(name));
+			const other = (): StudioPlugin => ({
+				name: "acme-other",
+				setup: ({ unstable_replace }) => unstable_replace("acme-kit-markers", logged("other-markers"))
+			});
+			/** Adds the action another of its kind adds, so the two can't be in together */
+			const owner = (name: string, then = () => {}): StudioPlugin => ({
+				name,
+				setup: ({ unstable_actions }) => {
+					unstable_actions.add("markers.go", { run: () => {} });
+					then();
+				}
+			});
+
+			beforeEach(() => {
+				edit.use(logged("markers"));
+				edit.use(other());
+				edit.use(kit());
+			});
+
+			it("stays, and keeps ours out, until it goes itself", () => {
+				const standing = has();
+				edit.removePlugin("acme-kit");
+				const gone = has();
+				edit.removePlugin("acme-other");
+
+				expect([standing, gone, has()]).toEqual([
+					[true, false, false],
+					[false, false, true],
+					[false, false, true]
+				]);
+			});
+
+			it.each(["acme-kit", "acme-kit-markers"])("goes as usual when %s is removed once the other kit has gone", removed => {
+				edit.removePlugin("acme-other");
+				const standing = has();
+				log = [];
+				edit.removePlugin(removed);
+
+				expect([standing, has(), log]).toEqual([
+					[true, true, false],
+					[false, false, true],
+					["acme-kit-markers gone", "markers"]
+				]);
+			});
+
+			it("goes, and puts ours back, when the stand-in is removed before it arrives", () => {
+				edit.removePlugin("acme-kit-markers");
+				const gone = has();
+				edit.removePlugin("acme-other");
+
+				expect([gone, has()]).toEqual([
+					[false, false, true],
+					[false, false, true]
+				]);
+			});
+
+			it("says so when the stand-in is removed before it arrives and there is none of ours to put back", () => {
+				edit.removePlugin("markers");
+				const filled: boolean[] = [];
+				edit.plugins.on(() => filled.push(edit.plugins.fills("markers")));
+				edit.removePlugin("acme-kit-markers");
+
+				expect(filled.at(-1)).toBe(false);
+			});
+
+			it.each<[string, () => void, unknown[][]]>([
+				["is removed after it arrives", () => {}, []],
+				[
+					"throws as it arrives",
+					() => {
+						throw bug;
+					},
+					[["[acme-kit-markers]", bug]]
+				]
+			])("puts ours back once a stand-in that shares an action with it %s", (_, then, expected) => {
+				["acme-kit", "acme-other", "markers"].forEach(name => edit.removePlugin(name));
+				const reported = jest.spyOn(console, "error").mockImplementation(() => {});
+				edit.use(owner("markers"));
+				edit.use(other());
+				edit.use({ name: "acme-kit", setup: ({ unstable_replace }) => unstable_replace("markers", owner("acme-kit-markers", then)) });
+				edit.removePlugin("acme-other");
+				edit.removePlugin("acme-kit-markers");
+				const { calls } = reported.mock;
+				reported.mockRestore();
+
+				expect([has(), calls]).toEqual([[false, false, true], expected]);
+			});
+
+			it("stays out with its stand-in once the other kit takes that out and goes", () => {
+				["acme-kit", "acme-other"].forEach(name => edit.removePlugin(name));
+				edit.use(kit());
+				edit.use(other());
+				const taken = has();
+				edit.removePlugin("acme-other");
+				const left = has();
+				edit.use(kit());
+
+				expect([taken, left, has()]).toEqual([
+					[false, false, true],
+					[false, false, true],
+					[true, true, false]
+				]);
+			});
 		});
 
 		it("holds back ours when it comes after the kit", () => {
