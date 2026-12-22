@@ -314,7 +314,7 @@ describe("properties sheet", () => {
 			beginTransaction,
 			isPlaying: false,
 			getFontMetadata: () => new Map(),
-			addGoogleFont: jest.fn(),
+			addFont: jest.fn(async () => {}),
 			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,

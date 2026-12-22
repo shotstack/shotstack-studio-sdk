@@ -302,6 +302,15 @@ export interface PluginClipStatus {
 	error: string | null;
 }
 
+export interface PluginFonts {
+	/** By URL, the fonts of every edit loaded so far, so look up the ones in `getEdit()`. A font added since the load isn't there. */
+	metadata(): ReadonlyMap<string, { baseFamilyName: string; weight: number }>;
+	/** Whether the font of a rich text clip has other weights to show. Null for any other clip, and while the clip names no font Studio can find. */
+	supportsBold(clipId: string): boolean | null;
+	/** Runs once a rich text clip's font is first checked, and after each change that redraws the clip */
+	on(listener: () => void): () => void;
+}
+
 export interface PluginGenerator {
 	generate: AssetGeneratorHandler;
 	catalogue?: GenerationModelCatalogueResponse;
@@ -421,6 +430,7 @@ export interface PluginContext {
 	unstable_getClipStatus(clipId: string): PluginClipStatus | null;
 	/** Runs when any clip's status may have changed */
 	unstable_onClipStatus(listener: () => void): void;
+	readonly unstable_fonts: PluginFonts;
 	/** One per edit. Removing the plugin cancels the generations under way, which fail. */
 	unstable_registerGenerator(generator: PluginGenerator): void;
 	readonly unstable_generation: PluginGeneration;
@@ -951,6 +961,11 @@ export class PluginHost extends Listeners {
 					edit.assetLoader.loadTracker.on("onAssetLoadInfoUpdated", heard);
 					return () => edit.assetLoader.loadTracker.off("onAssetLoadInfoUpdated", heard);
 				});
+			},
+			unstable_fonts: {
+				metadata: () => structuredClone(edit.getFontMetadata()),
+				supportsBold: clipId => edit.supportsBold(clipId),
+				on: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.FontCapabilitiesChanged, logged<void>(listener)))
 			},
 			unstable_registerClipRow: row => {
 				// One latch for both calls: a row that throws stops showing, so it takes no room

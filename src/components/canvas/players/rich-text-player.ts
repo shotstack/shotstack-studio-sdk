@@ -27,7 +27,7 @@ export class RichTextPlayer extends Player {
 	private pendingRenderTime: number | null = null; // Stores time requested while rendering (race condition fix)
 	private currentRender: Promise<void> | null = null; // In-flight render promise, so an off-playback capture can await it
 	private validatedAsset: CanvasRichTextAsset | null = null;
-	private fontSupportsBold: boolean = false;
+	private fontSupportsBold: boolean | null = null;
 	private changes = 0;
 	private loadComplete: boolean = false;
 	private readonly fontRegistrationCache = new Map<string, Promise<boolean>>();
@@ -188,12 +188,20 @@ export class RichTextPlayer extends Player {
 	}
 
 	/** Resolves to false if a later change was made meanwhile, as an earlier font's file can land last */
-	private async prepareFontForAsset(richTextAsset: RichTextAsset, emitCapabilitiesEvent: boolean): Promise<boolean> {
+	private async prepareFontForAsset(richTextAsset: RichTextAsset): Promise<boolean> {
 		const { changes } = this;
-		const fontUrl = await this.ensureFontRegistered(richTextAsset);
+		const supportsBold = await this.checkFont(richTextAsset);
 		if (changes !== this.changes) return false;
+		this.fontSupportsBold = supportsBold;
+
+		this.edit.getInternalEvents().emit(InternalEvent.FontCapabilitiesChanged);
+		return true;
+	}
+
+	private async checkFont(richTextAsset: RichTextAsset): Promise<boolean | null> {
+		const fontUrl = await this.ensureFontRegistered(richTextAsset);
 		if (!fontUrl) {
-			return true;
+			return null;
 		}
 
 		const cacheKey = RichTextPlayer.getFontSourceCacheKey(fontUrl);
@@ -203,17 +211,11 @@ export class RichTextPlayer extends Player {
 			RichTextPlayer.fontCapabilityCache.set(cacheKey, capabilityCheck);
 		}
 
-		const supportsBold = await capabilityCheck;
-		if (changes !== this.changes) return false;
-		this.fontSupportsBold = supportsBold;
-
-		if (emitCapabilitiesEvent) {
-			this.edit.getInternalEvents().emit(InternalEvent.FontCapabilitiesChanged, { supportsBold: this.fontSupportsBold });
-		}
-		return true;
+		return capabilityCheck;
 	}
 
-	public supportsBold(): boolean {
+	/** Null while the clip has no font to check */
+	public supportsBold(): boolean | null {
 		return this.fontSupportsBold;
 	}
 
@@ -256,7 +258,7 @@ export class RichTextPlayer extends Player {
 		this.changes += 1;
 
 		try {
-			if (!(await this.prepareFontForAsset(richTextAsset, true))) return;
+			if (!(await this.prepareFontForAsset(richTextAsset))) return;
 
 			this.texture?.destroy();
 			this.texture = null;
@@ -328,7 +330,7 @@ export class RichTextPlayer extends Player {
 			this.canvas.height = canvasPayload.height;
 
 			this.renderer = this.textEngine!.createRenderer(this.canvas);
-			await this.prepareFontForAsset(richTextAsset, false);
+			await this.prepareFontForAsset(richTextAsset);
 
 			await this.renderFrame(0);
 			if (!this.canvas) return;

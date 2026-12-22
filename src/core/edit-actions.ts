@@ -189,6 +189,7 @@ export function addEditActions(edit: Edit): void {
 				refused: unbindRefusal(clipId, path)
 			}))
 	});
+	add("font.prune", { run: () => edit.pruneUnusedFonts() });
 	add("clip.copy", {
 		// Text selected anywhere on the page is the browser's to copy
 		can: () => (window.getSelection()?.isCollapsed === false ? "Text is selected" : needsClip()),

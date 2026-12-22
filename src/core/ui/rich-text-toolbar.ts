@@ -1,5 +1,4 @@
 import type { AreaCompletion } from "@core/areas";
-import { InternalEvent } from "@core/events/edit-events";
 import { keepPlaceholders } from "@core/merge";
 import { deepMerge } from "@core/shared/utils";
 import type { ResolvedClip, RichTextAsset } from "@schemas";
@@ -495,7 +494,7 @@ export class RichTextToolbar extends BaseToolbar {
 		parent.insertBefore(this.container, parent.firstChild);
 
 		// Re-sync when font capabilities change (async operation)
-		this.unsubFontCapabilities = this.edit.getInternalEvents().on(InternalEvent.FontCapabilitiesChanged, () => {
+		this.unsubFontCapabilities = this.context.unstable_fonts.on(() => {
 			if (this.container?.style.display !== "none") {
 				this.syncState();
 			}
@@ -930,7 +929,7 @@ export class RichTextToolbar extends BaseToolbar {
 		this.fontPicker = new FontPicker({
 			selectedFilename: currentFilename,
 			timelineFonts,
-			fontMetadata: this.edit.getFontMetadata(),
+			fontMetadata: this.context.unstable_fonts.metadata(),
 			onSelect: font => this.selectFont(font),
 			onClose: () => this.closeAllPopups(),
 			focusSearch,
@@ -951,7 +950,7 @@ export class RichTextToolbar extends BaseToolbar {
 		// Check if this is a custom font with a binary name available.
 		// The stored fontFamily may be a URL-extracted name (e.g. "source") that doesn't
 		// match the real font name. Look up the binary name from fontMetadata.
-		const fontMetadata = this.edit.getFontMetadata();
+		const fontMetadata = this.context.unstable_fonts.metadata();
 		for (const [url, meta] of fontMetadata) {
 			const binaryName = meta.baseFamilyName.replace(/^["']+|["']+$/g, "");
 			// Match if the stored family equals the binary name OR the URL-extracted name
@@ -980,14 +979,14 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private selectFont(font: FontInfo): void {
-		this.edit.addGoogleFont(font.url);
+		this.context.edit.addFont(font.url).catch(error => console.error("[toolbar]", error));
 
 		// Set the filename (hash) as the font family - this is what the backend expects
 		this.fontPickerFamily = font.filename;
 		this.updateClipProperty({ font: { family: font.filename } });
 
 		// Clean up old font if no longer used by any clip
-		this.edit.pruneUnusedFonts();
+		this.send("font.prune", undefined);
 
 		this.closeAllPopups();
 	}

@@ -133,7 +133,6 @@ describe("tool views", () => {
 			beginTransaction: () => ({ update: () => true, commit: async () => {}, cancel: () => {} }),
 			isPlaying: false,
 			getFontMetadata: () => new Map(),
-			addGoogleFont: jest.fn(),
 			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => true,

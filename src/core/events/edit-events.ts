@@ -226,7 +226,7 @@ export type InternalEventMap = {
 	[InternalEvent.CanvasFrameChanged]: void;
 
 	// Font
-	[InternalEvent.FontCapabilitiesChanged]: { supportsBold: boolean };
+	[InternalEvent.FontCapabilitiesChanged]: void;
 
 	// Resolution
 	[InternalEvent.Resolved]: { edit: ResolvedEdit };

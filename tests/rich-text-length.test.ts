@@ -138,8 +138,6 @@ describe("Rich-text length validation", () => {
 	let area: HTMLTextAreaElement;
 
 	beforeEach(async () => {
-		// The fixtures contain JSON data; jsdom does not provide structuredClone.
-		globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 		jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 		Object.assign(pixi.Texture, { from: () => ({ source: { update() {} }, destroy() {} }) });
 		edit = new Edit({
@@ -243,7 +241,6 @@ describe("Rich-text clip size", () => {
 	let edit: Edit;
 
 	async function loadRichText(output: EditConfig["output"], clip: { width?: number; height?: number } = {}) {
-		globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 		jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 		Object.assign(pixi.Texture, { from: () => ({ source: { update() {} }, destroy() {} }) });
 		edit = new Edit({

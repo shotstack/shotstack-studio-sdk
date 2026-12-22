@@ -222,7 +222,7 @@ describe("transactions", () => {
 		});
 
 		it("adds a font from the built-in Google list at once, before the picker's next write, where plugins see it", async () => {
-			const google = { src: "https://fonts.gstatic.com/s/roboto/v1/picked.ttf" };
+			const google = { src: "https://fonts.gstatic.com/s/roboto/v50/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf" };
 			const fonts: TransactionChange["fonts"][] = [];
 			edit.use(
 				watching("fonts", {
@@ -232,7 +232,7 @@ describe("transactions", () => {
 				})
 			);
 
-			const added = edit.addGoogleFont(google.src);
+			const added = edit.addFont(google.src);
 
 			expect(fontsOf()).toEqual([google]);
 			await added;
