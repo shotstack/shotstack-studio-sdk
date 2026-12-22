@@ -950,6 +950,7 @@ describe("Edit loadEdit()", () => {
 				],
 				"hd"
 			);
+			editConfig.timeline.background = "#ff0000";
 
 			await expect(edit.loadEdit(editConfig)).rejects.toThrow("test initialization failure");
 

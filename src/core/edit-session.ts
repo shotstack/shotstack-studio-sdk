@@ -569,62 +569,64 @@ export class Edit {
 	public async loadEdit(edit: EditConfig): Promise<void> {
 		// Validate the incoming config before any mutations
 		EditSchema.parse(edit);
+		// The schema passes an alias no clip has, which the resolver refuses
+		const incoming = new EditDocument(edit);
+		resolveDocument(incoming, {
+			mergeFields: new MergeFieldService({ get: () => incoming.getMergeFields(), set: () => {} })
+		});
 
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
 		this.blurClip();
 
-		if (this.tracks.length > 0 && !this.hasStructuralChanges(edit)) {
-			this.lastResolved = null;
-
-			// Clone so preserveClipIdsForGranularUpdate doesn't mutate the caller's object
-			const cloned = structuredClone(edit);
-			this.preserveClipIdsForGranularUpdate(cloned);
-
-			const oldTracks = this.document.getTracks();
-			const oldOutput = this.document.getOutput();
-
-			this.document = new EditDocument(cloned);
-			this.isBatchingEvents = true;
-			await this.applyGranularChanges(cloned, oldTracks, oldOutput);
-			this.updateTotalDuration();
-			this.isBatchingEvents = false;
-			this.emitEditChanged("loadEdit:granular");
-			return;
-		}
-
-		// Save state for rollback — if initialization fails after mutation,
-		// we restore so the session remains usable for a retry
 		const prevDocument = this.document;
-		const prevLastResolved = this.lastResolved;
 		const prevSize = this.size;
 		const prevBackgroundColor = this.backgroundColor;
+		const prevHistory = this.commandHistory;
+		const prevIndex = this.commandIndex;
 
 		try {
 			this.lastResolved = null;
-			this.document = new EditDocument(edit);
+
+			if (this.tracks.length > 0 && !this.hasStructuralChanges(edit)) {
+				// Clone so preserveClipIdsForGranularUpdate doesn't mutate the caller's object
+				const cloned = structuredClone(edit);
+				this.preserveClipIdsForGranularUpdate(cloned);
+
+				this.document = new EditDocument(cloned);
+				this.isBatchingEvents = true;
+				await this.applyGranularChanges(cloned, prevDocument.getTracks(), prevDocument.getOutput());
+				this.updateTotalDuration();
+				this.isBatchingEvents = false;
+				this.emitEditChanged("loadEdit:granular");
+				return;
+			}
+
+			this.document = incoming;
 
 			const resolution = this.document.getResolution();
 			const aspectRatio = this.document.getAspectRatio();
 			this.size = resolution ? calculateSizeFromPreset(resolution, aspectRatio) : this.document.getSize();
 			this.backgroundColor = this.document.getBackground() ?? "#000000";
 
-			this.internalEvents.emit(InternalEvent.ViewportSizeChanged, {
-				width: this.size.width,
-				height: this.size.height,
-				backgroundColor: this.backgroundColor
-			});
-			this.internalEvents.emit(InternalEvent.ViewportNeedsZoomToFit);
+			this.updateCanvasForSize();
 			this.clearClips();
 			this.assetGenerator.abortAll();
 
 			await this.initializeFromDocument("loadEdit");
 		} catch (error) {
+			// Restored so the session remains usable for a retry
 			this.document = prevDocument;
-			this.lastResolved = prevLastResolved;
 			this.size = prevSize;
 			this.backgroundColor = prevBackgroundColor;
+			if (this.commandHistory !== prevHistory) this.commandHistory = prevHistory.slice(0, prevIndex + 1);
+			this.commandIndex = prevIndex;
+			this.updateCanvasForSize();
+			this.resolve();
+			this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 			throw error;
+		} finally {
+			this.isBatchingEvents = false;
 		}
 	}
 
