@@ -1,5 +1,6 @@
 import type { Edit } from "@core/edit-session";
 import type { StudioPlugin } from "@core/plugins";
+import type { Container } from "pixi.js";
 
 import { SelectionHandles } from "./selection-handles";
 
@@ -15,7 +16,9 @@ export function selectionHandles(edit: Edit): StudioPlugin {
 					// Above other plugins' overlays, whose layers sit at 0
 					layer.zIndex = 17; // eslint-disable-line no-param-reassign -- placing its own layer is this overlay's job
 					handles = new SelectionHandles(edit, context);
-					handles.mount(layer, edit.getCanvas()!.application);
+					let stage: Container = layer;
+					while (stage.parent) stage = stage.parent;
+					handles.mount(layer, { stage, canvas: context.unstable_getCanvasElement()! });
 				},
 				draw: () => handles?.draw(),
 				dispose: () => {
@@ -23,6 +26,8 @@ export function selectionHandles(edit: Edit): StudioPlugin {
 					handles = null;
 				}
 			});
+			// From set-up, so install order decides between these handles and another plugin
+			context.unstable_onPinch(() => handles?.startPinch());
 		}
 	};
 }

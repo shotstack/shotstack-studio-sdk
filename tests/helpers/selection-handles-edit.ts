@@ -35,6 +35,7 @@ export default async function selectOnEdit(clip: Record<string, unknown> = {}, l
 	const stage = new pixi.Container();
 	const canvas = new EventTarget();
 	handles.mount(new pixi.Container(), { stage, canvas } as unknown as pixi.Application);
+	context.unstable_onPinch(() => handles.startPinch());
 	edit.selectClip(0, 0);
 	const player = edit.getPlayerClip(0, 0) as Player;
 	player.applyPlayheadState();

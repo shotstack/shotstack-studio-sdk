@@ -1,3 +1,4 @@
+import type { PinchTarget } from "@canvas/canvas-gestures";
 import type { Tween } from "@schemas";
 import { formatClipErrorMessage } from "@timeline/error-messages";
 import type { Container } from "pixi.js";
@@ -385,6 +386,11 @@ export interface PluginContext {
 		event: "clip:click" | "clip:doubleclick" | "background:click",
 		listener: (payload: { clipId: string | null }) => void
 	): () => void;
+	/**
+	 * `listener` runs as a second finger lands on the canvas. The target it returns takes the pinch, which otherwise zooms the canvas. The listener
+	 * added last is asked first, and none after one that takes it.
+	 */
+	unstable_onPinch(listener: () => PinchTarget | void): () => void;
 	/** Draws the edit at `time` as a data URL, with the playhead left where it is. The canvas holds its last frame meanwhile. */
 	unstable_thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
 	/** Each track's clips with start and length worked out, the top track first */
@@ -873,6 +879,27 @@ export class PluginHost extends Listeners {
 								if (event === (clipId === null ? "background:click" : "clip:click")) heard({ clipId });
 							});
 				}),
+			unstable_onPinch: listener => {
+				const ask = (): PinchTarget | undefined => {
+					// A plugin can go while one added later is asked, or as it answers itself
+					if (signal.aborted) return undefined;
+					let target = attempt(listener) ?? null;
+					if (!target) return undefined;
+					const settle = (how: "end" | "cancel"): void => {
+						const settled = target;
+						target = null;
+						attempt(() => settled?.[how]());
+					};
+					// The claim outlives the plugin, so the canvas doesn't zoom under fingers still down
+					const cancel = undoWith(signal, () => settle("cancel"));
+					const end = (): void => {
+						settle("end");
+						cancel();
+					};
+					return target ? { move: untilThrows((landed, now) => target?.move(landed, now)), end, cancel } : undefined;
+				};
+				return untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasGestureStarted, ({ claim }) => claim(ask)));
+			},
 			unstable_thumbnail: (time, options) => edit.captureThumbnail(time, options),
 			unstable_getTracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
 			unstable_getClipId: (trackIndex, clipIndex) => edit.getClipId(trackIndex, clipIndex),

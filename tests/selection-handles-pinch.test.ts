@@ -30,8 +30,8 @@ describe("SelectionHandles two-finger pinch on the selected clip", () => {
 	const secondFinger = (): PinchTarget | undefined => {
 		let pinch: PinchTarget | undefined;
 		edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, {
-			claim: target => {
-				pinch = target;
+			claim: ask => {
+				pinch = ask();
 			}
 		});
 		return pinch;

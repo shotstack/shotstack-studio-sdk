@@ -121,7 +121,6 @@ export const InternalEvent = {
 	// Either click, once the selection has changed
 	CanvasClicked: "canvas:clicked",
 	CanvasGestureStarted: "canvas:gestureStarted",
-	CanvasRefitted: "canvas:refitted",
 	// The output or the stage moved on screen
 	CanvasFrameChanged: "canvas:frameChanged",
 
@@ -224,7 +223,6 @@ export type InternalEventMap = {
 	/** Null is the background */
 	[InternalEvent.CanvasClicked]: { clipId: string | null };
 	[InternalEvent.CanvasGestureStarted]: CanvasGesture;
-	[InternalEvent.CanvasRefitted]: void;
 	[InternalEvent.CanvasFrameChanged]: void;
 
 	// Font

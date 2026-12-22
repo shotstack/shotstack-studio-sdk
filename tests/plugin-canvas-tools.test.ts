@@ -8,6 +8,7 @@ import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
 import contextOf from "./helpers/plugin-context";
+import dispatchPointer from "./helpers/pointer-event";
 import { mountStudio } from "./helpers/studio-canvas";
 
 let edit: Edit;
@@ -57,7 +58,7 @@ function pointer(type: string, x: number, y: number, { id = 1, pointerType = "mo
 	const client = canvas.getViewportContainer().toGlobal({ x, y });
 	const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: client.x, clientY: client.y, button });
 	Object.defineProperties(event, { pointerId: { value: id }, pointerType: { value: pointerType }, isPrimary: { value: id === 1 } });
-	canvas.application.canvas.dispatchEvent(event);
+	dispatchPointer(canvas.application.canvas, event);
 }
 
 const touch = (type: string, x: number, y: number, id = 1) => pointer(type, x, y, { id, pointerType: "touch" });

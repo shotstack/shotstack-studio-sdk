@@ -33,6 +33,7 @@ describe("SelectionHandles hit zones", () => {
 		const edit = {
 			events,
 			getInternalEvents: () => new EventEmitter(),
+			getCanvas: () => null,
 			getClipPositionById: () => ({ trackIndex: 0, clipIndex: 0 }),
 			getClip: () => ({ width, height }),
 			actions: {

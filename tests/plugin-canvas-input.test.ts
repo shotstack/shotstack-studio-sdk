@@ -4,13 +4,14 @@
 import { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
-import type { PluginContext } from "@core/plugins";
+import type { PluginContext, StudioPlugin } from "@core/plugins";
 import { selectionHandles } from "@core/ui/selection-handles-plugin";
 import { UIController } from "@core/ui/ui-controller";
 import type { Clip } from "@schemas";
 import { TimelineStateManager } from "@timeline/timeline-state";
 import * as pixi from "pixi.js";
 
+import dispatchPointer from "./helpers/pointer-event";
 import { frames, mountStudio } from "./helpers/studio-canvas";
 
 const settle = (ms = 10) =>
@@ -39,16 +40,21 @@ const install = (name: string): PluginContext => edit.use({ name, setup: given =
 const run = (action: string, payload?: unknown) => context.unstable_actions.run(action, payload);
 const focused = () => context.unstable_state.get().focusedClip;
 
+/** `before` runs before the canvas loads */
+async function mount(before: (made: Edit) => void): Promise<void> {
+	({ edit, canvas } = await mountStudio(made => {
+		document.querySelector("[data-shotstack-studio]")!.getBoundingClientRect = () => DOMRect.fromRect(root);
+		before(made);
+	}));
+	frames(canvas, 2);
+	clipId = edit.getClipId(0, 0) as string;
+}
+
 beforeEach(async () => {
 	root = { width: 1180, height: 820 };
 	uis = [];
-	({ edit, canvas } = await mountStudio(made => {
-		document.querySelector("[data-shotstack-studio]")!.getBoundingClientRect = () => DOMRect.fromRect(root);
-		made.use(selectionHandles(made));
-	}));
+	await mount(made => made.use(selectionHandles(made)));
 	context = install("acme-input");
-	frames(canvas, 2);
-	clipId = edit.getClipId(0, 0) as string;
 });
 
 afterEach(() => {
@@ -65,6 +71,15 @@ async function add(): Promise<string> {
 	return edit.getClipId(0, 0) as string;
 }
 
+/** Loads a canvas in a root of its own */
+async function load(made: Canvas): Promise<void> {
+	document.body.innerHTML = "<div data-shotstack-studio></div>";
+	document.querySelector("[data-shotstack-studio]")!.getBoundingClientRect = () => DOMRect.fromRect(root);
+	await made.load();
+	made.application.stop();
+	frames(made, 2);
+}
+
 /** A second canvas on the edit, in a root of its own and each with a UI. Fingers and presses go to it from here on. */
 async function addCanvas(): Promise<Canvas> {
 	const first = canvas;
@@ -72,11 +87,7 @@ async function addCanvas(): Promise<Canvas> {
 	uis.push(UIController.create(edit, first));
 	canvas = new Canvas(edit);
 	uis.push(UIController.create(edit, canvas));
-	document.body.innerHTML = "<div data-shotstack-studio></div>";
-	document.querySelector("[data-shotstack-studio]")!.getBoundingClientRect = () => DOMRect.fromRect(root);
-	await canvas.load();
-	canvas.application.stop();
-	frames(canvas, 2);
+	await load(canvas);
 	return first;
 }
 
@@ -505,5 +516,333 @@ describe("clip focus", () => {
 		await asked;
 
 		expect([after, focused(), fired.map(([event]) => event)]).toEqual([null, null, ["focused", "blurred"]]);
+	});
+});
+
+describe("a pinch", () => {
+	/** A finger on the canvas. jsdom has no PointerEvent, so an Event carries the fields the canvas reads. */
+	const finger = (type: string, pointerId: number, clientX: number, clientY = 100): void => {
+		const event = new Event(type, { bubbles: true, cancelable: true });
+		Object.assign(event, { pointerId, clientX, clientY, pointerType: "touch", isPrimary: pointerId === 1 });
+		dispatchPointer(canvas.application.canvas, event);
+	};
+	const land = () => {
+		finger("pointerdown", 1, 100);
+		finger("pointerdown", 2, 200);
+	};
+	/** Twice as far apart as they landed */
+	const spread = () => finger("pointermove", 2, 300);
+	const lift = (type = "pointerup") => [1, 2].forEach(id => finger(type, id, 100));
+	const target = () => ({ move: jest.fn(), end: jest.fn(), cancel: jest.fn() });
+	const calls = ({ move, end, cancel }: ReturnType<typeof target>) => [move, end, cancel].map(({ mock }) => mock.calls.length);
+	/** A first finger on the selected clip, where our handles take a pinch and start a drag */
+	const pressSelected = () => {
+		// Measuring the dimension label needs a DOM canvas; its size doesn't matter here
+		jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
+		select();
+		pointer("pointerdown", 640, 360, "touch");
+	};
+	const entries = () => (edit as unknown as { commandHistory: unknown[] }).commandHistory.length;
+	const placed = () => {
+		const { width, height, offset } = edit.getEdit().timeline.tracks[0].clips[0];
+		return { width, height, offset };
+	};
+
+	it("gives the plugin that takes it both fingers in client pixels, and leaves the canvas's zoom alone", () => {
+		const pinch = target();
+		const zoom = canvas.getZoom();
+		context.unstable_onPinch(() => pinch);
+
+		land();
+		spread();
+		lift();
+
+		const landed = [
+			{ x: 100, y: 100 },
+			{ x: 200, y: 100 }
+		];
+		expect([pinch.move.mock.calls, calls(pinch), canvas.getZoom()]).toEqual([[[landed, [landed[0], { x: 300, y: 100 }]]], [1, 1, 0], zoom]);
+	});
+
+	it.each<[string, () => void]>([
+		["takes nothing", () => context.unstable_onPinch(() => {})],
+		[
+			"throws",
+			() =>
+				context.unstable_onPinch(() => {
+					throw new Error("boom");
+				})
+		],
+		["has stopped", () => context.unstable_onPinch(target)()]
+	])("zooms the canvas where the listener %s", (does, listen) => {
+		const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+		const zoom = canvas.getZoom();
+		listen();
+
+		land();
+		spread();
+
+		expect(canvas.getZoom()).toBeCloseTo(zoom * 2);
+		expect(logged.mock.calls).toEqual(does === "throws" ? [["[acme-input]", new Error("boom")]] : []);
+	});
+
+	it("asks the listener added last first, and no more once one takes it", () => {
+		const asked: string[] = [];
+		const [first, second] = [target(), target()];
+		const listen = (name: string, pinch?: ReturnType<typeof target>) =>
+			install(name).unstable_onPinch(() => {
+				asked.push(name);
+				return pinch;
+			});
+		listen("acme-first", first);
+		listen("acme-second", second);
+		listen("acme-last");
+
+		land();
+		spread();
+		lift();
+
+		expect([asked, calls(first), calls(second)]).toEqual([
+			["acme-last", "acme-second"],
+			[0, 0, 0],
+			[1, 1, 0]
+		]);
+	});
+
+	it.each([
+		["by one asked before it isn't asked", "acme-after", 0, [0, 0, 0]],
+		["as it answers doesn't keep it", "acme-pinch", 1, [0, 0, 1]]
+	])("a plugin removed %s, and the canvas zooms", (_, remover, asked, expected) => {
+		const pinch = target();
+		const zoom = canvas.getZoom();
+		const removes = (name: string) => {
+			if (name === remover) edit.removePlugin("acme-pinch");
+		};
+		const answer = jest.fn(() => {
+			removes("acme-pinch");
+			return pinch;
+		});
+		install("acme-pinch").unstable_onPinch(answer);
+		install("acme-after").unstable_onPinch(() => removes("acme-after"));
+
+		land();
+		spread();
+		lift();
+
+		expect([answer.mock.calls.length, calls(pinch)]).toEqual([asked, expected]);
+		expect(canvas.getZoom()).toBeCloseTo(zoom * 2);
+	});
+
+	it("on the first of two canvases zooms that one, and on the second is the plugin's once the first goes", async () => {
+		const first = await addCanvas();
+		const pinch = target();
+		const zooms = () => [first, canvas].map(shown => shown.getZoom());
+		const before = zooms();
+		context.unstable_onPinch(() => pinch);
+		const stretch = () => {
+			land();
+			spread();
+			lift();
+		};
+		on(first, stretch);
+		const [zoomed, untaken] = [zooms(), calls(pinch)];
+		uis[0]!.dispose();
+		first.dispose();
+		stretch();
+
+		expect([zoomed[0]! / before[0]!, zoomed[1], untaken]).toEqual([expect.closeTo(2), before[1], [0, 0, 0]]);
+		expect([zooms(), calls(pinch)]).toEqual([zoomed, [1, 1, 0]]);
+	});
+
+	it("on the first of two canvases is the plugin's once that one loads again", async () => {
+		const first = await addCanvas();
+		const pinch = target();
+		await load(first);
+		const [fits, zoom] = [first.getZoom(), canvas.getZoom()];
+		context.unstable_onPinch(() => pinch);
+		const stretch = () => {
+			land();
+			spread();
+			lift();
+		};
+		on(first, stretch);
+		const taken = calls(pinch);
+		stretch();
+
+		expect([taken, first.getZoom(), calls(pinch), canvas.getZoom() / zoom]).toEqual([[1, 1, 0], fits, [1, 1, 0], expect.closeTo(2)]);
+	});
+
+	it("on the first of two canvases leaves the clip last touched on the second as it is", async () => {
+		const first = await addCanvas();
+		pressSelected();
+		pointer("pointerup", 640, 360, "touch");
+		const before = placed();
+		const zoom = first.getZoom();
+		on(first, () => {
+			land();
+			spread();
+			lift();
+		});
+
+		expect([placed(), first.getZoom() / zoom]).toEqual([before, expect.closeTo(2)]);
+	});
+
+	/** Takes each pinch, writing `change` to the clip as it does */
+	const writes = (name: string, change: { width: number; height: number; offset?: { x: number; y: number } }) => {
+		const given = install(name);
+		given.unstable_onPinch(() => {
+			const transaction = given.unstable_beginTransaction();
+			transaction.update(clipId, change);
+			return { move: () => {}, end: () => transaction.commit(), cancel: () => transaction.cancel() };
+		});
+	};
+
+	describe.each<[string, () => void]>([
+		["nothing", () => {}],
+		["our handles", pressSelected],
+		["another plugin that writes too", () => writes("acme-under", { width: 200, height: 100 })],
+		[
+			"a drag of the clip",
+			() => {
+				pressSelected();
+				pointer("pointermove", 760, 360, "touch");
+				expect(placed().offset).toBeDefined();
+			}
+		]
+	])("taken over %s, by a plugin that sizes and moves the clip as it takes it", (_, under) => {
+		const written = { width: 640, height: 320, offset: { x: 0.1, y: 0 } };
+
+		it.each([
+			["leaves nothing when cancelled", "pointercancel", {}, 0],
+			["keeps what it wrote as one history entry", "pointerup", written, 1]
+		])("%s", (__, type, change, added) => {
+			const [before, history] = [placed(), entries()];
+			under();
+			writes("acme-over", written);
+
+			land();
+			spread();
+			pointer("pointermove", 800, 360, "touch");
+			lift(type);
+			pointer("pointerup", 800, 360, "touch");
+
+			expect([placed(), entries() - history]).toEqual([{ ...before, ...change }, added]);
+		});
+	});
+
+	it.each([
+		["after ours takes it from them", "after", [1, 1, 0]],
+		["before ours leaves it to them", "before", [0, 0, 0]]
+	])("on the selected clip: a plugin installed %s", async (_, order, expected) => {
+		edit.dispose();
+		const pinch = target();
+		const early: StudioPlugin = {
+			name: "acme-early",
+			setup: given => {
+				given.unstable_onPinch(() => pinch);
+			}
+		};
+		await mount(made => {
+			const ours = selectionHandles(made);
+			(order === "after" ? [ours, early] : [early, ours]).forEach(plugin => made.use(plugin));
+		});
+
+		pressSelected();
+		land();
+		spread();
+		lift();
+
+		expect(calls(pinch)).toEqual(expected);
+	});
+
+	it("is cancelled as the canvas goes, and not again with its plugin", () => {
+		const pinch = target();
+		install("acme-pinch").unstable_onPinch(() => pinch);
+
+		land();
+		spread();
+		canvas.dispose();
+		const gone = calls(pinch);
+		edit.removePlugin("acme-pinch");
+
+		expect([gone, calls(pinch)]).toEqual([
+			[1, 0, 1],
+			[1, 0, 1]
+		]);
+	});
+
+	it("of our handles keeps its size as the canvas goes, as one history entry", () => {
+		const history = entries();
+		pressSelected();
+		land();
+		finger("pointermove", 2, 150);
+		const sized = placed();
+
+		canvas.dispose();
+
+		expect(sized.width).toBeCloseTo(640);
+		expect([placed(), entries() - history]).toEqual([sized, 1]);
+	});
+
+	it("is cancelled once with its plugin, and leaves the canvas's zoom alone until the next one", () => {
+		const pinch = target();
+		const zoom = canvas.getZoom();
+		install("acme-pinch").unstable_onPinch(() => pinch);
+
+		land();
+		spread();
+		edit.removePlugin("acme-pinch");
+		finger("pointermove", 2, 400);
+		const after = canvas.getZoom();
+		lift();
+		land();
+		spread();
+
+		expect([calls(pinch), after]).toEqual([[1, 0, 1], zoom]);
+		expect(canvas.getZoom()).toBeCloseTo(zoom * 2);
+	});
+
+	it("is cancelled once when the browser takes a finger, with its plugin removed after", () => {
+		const pinch = target();
+		install("acme-pinch").unstable_onPinch(() => pinch);
+
+		land();
+		lift("pointercancel");
+		edit.removePlugin("acme-pinch");
+
+		expect(calls(pinch)).toEqual([0, 0, 1]);
+	});
+});
+
+describe("a drag of the selected clip", () => {
+	/** Where a drag 120 px right leaves the clip, with `during` halfway */
+	const drag = (during: () => void) => {
+		select();
+		pointer("pointerdown", 640, 360, "mouse");
+		pointer("pointermove", 700, 360, "mouse");
+		during();
+		pointer("pointermove", 760, 360, "mouse");
+		pointer("pointerup", 760, 360, "mouse");
+		return edit.getClip(0, 0)?.offset;
+	};
+
+	it.each<[string, () => void]>([
+		["a claim narrows the stage", () => context.unstable_claimRoom("left", 200)],
+		[
+			"the host resizes the canvas",
+			() => {
+				root = { width: 900, height: 820 };
+				canvas.resize();
+			}
+		]
+	])("is put back when %s", (_, refit) => {
+		expect(drag(refit)).toBeUndefined();
+	});
+
+	it.each<[string, () => void]>([
+		["the canvas zooms", () => canvas.setZoom(canvas.getZoom() * 0.9)],
+		["resize() finds the size it had", () => canvas.resize()]
+	])("goes on while %s", (_, change) => {
+		expect(drag(change)?.x).toBeCloseTo(120 / 1280);
 	});
 });

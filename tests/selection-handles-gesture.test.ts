@@ -19,7 +19,7 @@ let harness: Awaited<ReturnType<typeof selectOnEdit>>;
 afterEach(() => harness.dispose());
 
 const flag = (name: string): unknown => (harness.handles as unknown as Record<string, unknown>)[name];
-const secondFinger = (): void => harness.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, { claim: () => {} });
+const secondFinger = (): void => harness.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, { claim: ask => ask() });
 
 describe("SelectionHandles when a second pointer lands", () => {
 	it("commits a drag when the pointer lifts, if nothing interrupts it, as one undo", async () => {

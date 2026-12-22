@@ -237,13 +237,12 @@ export class Canvas {
 			setView: view => this.setView(view),
 			limits: this.zoomLimits,
 			onStart: () => {
-				let pinch: PinchTarget | undefined;
-				this.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, {
-					claim: target => {
-						pinch = target;
-					}
-				});
-				return pinch;
+				const asks: (() => PinchTarget | undefined)[] = [];
+				this.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, { claim: ask => asks.unshift(ask) });
+				// Our handles and what a plugin reads are on the canvas with the overlays, so a pinch on another zooms that one
+				if (overlayHosts.get(this.edit) !== this) return undefined;
+				// Stops at the first target: two listeners that both wrote as they took the pinch would undo each other's change
+				return asks.reduce<PinchTarget | undefined>((target, ask) => target ?? ask(), undefined);
 			}
 		});
 	}
@@ -391,7 +390,6 @@ export class Canvas {
 		// A width change refits whatever the user chose; otherwise the stage only narrows, so a chosen view stays on screen
 		if (atFit || size.width !== rootWidth) this.zoomToFit();
 		else this.syncContentTransforms();
-		this.edit.getInternalEvents().emit(InternalEvent.CanvasRefitted);
 	}
 
 	// What the claims leave of the root, with their room summed by side
@@ -928,8 +926,6 @@ export class Canvas {
 		// Remove canvas root listeners
 		this.canvasRoot?.removeEventListener("wheel", this.onWheelBound, { capture: true });
 		this.canvasRoot?.removeEventListener("pointerdown", this.onPanPointerDown);
-		this.gestures?.dispose();
-		this.gestures = null;
 		this.tools?.dispose();
 		this.stopDrops?.();
 		this.tools = null;
@@ -962,6 +958,9 @@ export class Canvas {
 		this.background?.destroy();
 		this.stopOverlays?.();
 		this.overlayLayers.forEach((layer, overlay) => this.unmountOverlay(overlay, layer));
+		// After the overlays, as our handles keep what a pinch has done when they go
+		this.gestures?.dispose();
+		this.gestures = null;
 		this.overlayContainer.destroy();
 		this.container?.destroy();
 

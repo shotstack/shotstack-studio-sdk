@@ -1,6 +1,6 @@
-import type { CanvasGesture, Pair } from "@canvas/canvas-gestures";
+import type { Pair, PinchTarget } from "@canvas/canvas-gestures";
 import type { Edit, Transaction } from "@core/edit-session";
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { EditEvent } from "@core/events/edit-events";
 import {
 	calculateCornerScale,
 	calculateEdgeResize,
@@ -30,9 +30,10 @@ import {
 	DEFAULT_ROTATION_SNAP_THRESHOLD,
 	visualToLogical
 } from "@core/interaction/snap-system";
-import type { ClipFrame, PluginContext } from "@core/plugins";
+import type { ClipFrame, PluginContext, Rect } from "@core/plugins";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { updateSvgViewBox, isSimpleRectSvg } from "@core/shared/svg-utils";
+import { same } from "@core/transactions";
 import { Pointer } from "@inputs/pointer";
 import type { Size, Vector } from "@layouts/geometry";
 import { absoluteToRelative } from "@layouts/position-builder";
@@ -158,7 +159,8 @@ export class SelectionHandles {
 	private handles: Map<CornerName, pixi.Graphics>;
 	private edgeHandles: Map<EdgeDirection, pixi.Graphics>;
 	private layer: pixi.Container | null = null;
-	private app: pixi.Application | null = null;
+	private app: Pick<pixi.Application, "stage" | "canvas"> | null = null;
+	private stageBox: Rect | undefined;
 	// Read on each draw, so presses test against the handles on screen
 	private look = DEFAULT_LOOK;
 
@@ -205,7 +207,7 @@ export class SelectionHandles {
 	// Bound event handlers for cleanup
 	private onClipSelectedBound: () => void;
 	private onSelectionClearedBound: () => void;
-	private onGestureStartedBound: (gesture: CanvasGesture) => void;
+	private readonly stopFrame: () => void;
 	private onPointerDownBound: (event: pixi.FederatedPointerEvent) => void;
 	private onTouchDownBound: (event: pixi.FederatedPointerEvent) => void;
 	private onPointerMoveBound: (event: pixi.FederatedPointerEvent) => void;
@@ -251,7 +253,6 @@ export class SelectionHandles {
 		// Bind event handlers
 		this.onClipSelectedBound = this.onClipSelected.bind(this);
 		this.onSelectionClearedBound = this.onSelectionCleared.bind(this);
-		this.onGestureStartedBound = this.onGestureStarted.bind(this);
 		this.onPointerDownBound = this.onPointerDown.bind(this);
 		this.onTouchDownBound = this.onTouchDown.bind(this);
 		this.onPointerMoveBound = this.onPointerMove.bind(this);
@@ -262,15 +263,14 @@ export class SelectionHandles {
 		this.edit.events.on(EditEvent.ClipSelected, this.onClipSelectedBound);
 		this.edit.events.on(EditEvent.SelectionCleared, this.onSelectionClearedBound);
 
-		const internal = this.edit.getInternalEvents();
-		internal.on(InternalEvent.CanvasGestureStarted, this.onGestureStartedBound);
-		internal.on(InternalEvent.CanvasRefitted, this.onRefitted);
+		this.stopFrame = context.unstable_onFrame(() => this.onFrameMoved());
 	}
 
 	/** `parent` sits in the edit's pixels */
-	mount(parent: pixi.Container, app: pixi.Application): void {
+	mount(parent: pixi.Container, app: Pick<pixi.Application, "stage" | "canvas">): void {
 		this.layer = parent;
 		this.app = app;
+		this.stageBox = this.context.unstable_getFrame()?.stage;
 
 		// Create outline
 		this.outline.eventMode = "static";
@@ -346,9 +346,7 @@ export class SelectionHandles {
 		this.edit.events.off(EditEvent.ClipSelected, this.onClipSelectedBound);
 		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionClearedBound);
 
-		const internal = this.edit.getInternalEvents();
-		internal.off(InternalEvent.CanvasGestureStarted, this.onGestureStartedBound);
-		internal.off(InternalEvent.CanvasRefitted, this.onRefitted);
+		this.stopFrame();
 
 		if (this.app) {
 			this.app.stage.off("pointerdown", this.onPointerDownBound);
@@ -690,21 +688,26 @@ export class SelectionHandles {
 		this.context.unstable_guides.clear();
 	}
 
-	/** A refit moves the stage under the finger, so the gesture's next point would read against a different layout. */
-	private readonly onRefitted = (): void => this.cancelInteraction();
+	/** A stage that changes size moves under the finger, so the gesture's next point would read against a different layout. */
+	private onFrameMoved(): void {
+		const stage = this.context.unstable_getFrame()?.stage;
+		if (same(stage, this.stageBox)) return;
+		this.stageBox = stage;
+		this.cancelInteraction();
+	}
 
 	/** The pinch is the clip's when the first finger landed on it; otherwise it zooms the canvas. */
-	private onGestureStarted(gesture: CanvasGesture): void {
+	startPinch(): PinchTarget | undefined {
 		this.cancelInteraction();
 		const initial = this.getClip();
 		const frame = this.getFrame();
-		if (!this.touchOnClip || !initial || !frame || this.positionLocked()) return;
+		if (!this.touchOnClip || !initial || !frame || this.positionLocked()) return undefined;
 
 		this.captureOriginalDimensions();
-		if (!this.originalDimensions) return;
+		if (!this.originalDimensions) return undefined;
 
 		this.pinch = { initial, size: this.originalDimensions, angle: frame.rotation, moved: null };
-		gesture.claim({ move: (landed, now) => this.movePinch(landed, now), end: () => this.endPinch(), cancel: () => this.dropPinch() });
+		return { move: (landed, now) => this.movePinch(landed, now), end: () => this.endPinch(), cancel: () => this.dropPinch() };
 	}
 
 	private movePinch([a, b]: Pair, [c, d]: Pair): void {

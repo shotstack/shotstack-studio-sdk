@@ -63,7 +63,9 @@ describe("SelectionHandles when the browser cancels a pointer", () => {
 			let refit = 0;
 			internal.on(InternalEvent.CanvasClipDoubleClicked, () => {
 				refit = 120;
-				internal.emit(InternalEvent.CanvasRefitted);
+				const frame = { stage: { left: 0, top: 0, right: 443, bottom: 375 } };
+				jest.spyOn(harness.edit, "getCanvas").mockReturnValue({ getFrame: () => frame, clearAlignmentGuides: () => {} } as never);
+				internal.emit(InternalEvent.CanvasFrameChanged);
 			});
 
 			harness.press(200, 150, pointer);

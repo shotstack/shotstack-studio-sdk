@@ -4,6 +4,8 @@
 
 import { CanvasGestures, pinch, zoomAbout, type Point, type View } from "@canvas/canvas-gestures";
 
+import dispatchPointer from "./helpers/pointer-event";
+
 const LIMITS = { min: 0.1, max: 4 };
 
 /** The point of the edit that sits under a screen point. */
@@ -85,7 +87,7 @@ function pointerEvent(type: string, target: EventTarget, init: { id: number; x: 
 		clientX: { value: init.x },
 		clientY: { value: init.y }
 	});
-	target.dispatchEvent(event);
+	dispatchPointer(target, event);
 	return event;
 }
 
@@ -264,7 +266,8 @@ describe("CanvasGestures", () => {
 			[
 				"a new touch sequence starts before its fingers lifted",
 				(): unknown => pointerEvent("pointerdown", canvas, { id: 7, x: 110, y: 120, primary: true })
-			]
+			],
+			["the canvas goes", (): unknown => gestures.dispose()]
 		])("cancels it, rather than ending it, when %s", (_when, interrupt) => {
 			twoFingers();
 
@@ -273,6 +276,21 @@ describe("CanvasGestures", () => {
 			expect(target.cancel).toHaveBeenCalledTimes(1);
 			expect(target.end).not.toHaveBeenCalled();
 		});
+	});
+
+	it("ends what the first finger was doing with a pointercancel on the canvas, before the start and once", () => {
+		const heard: unknown[] = [];
+		canvas.addEventListener("pointercancel", ({ pointerId }) => heard.push(pointerId));
+		onStart.mockImplementation(() => {
+			heard.push("start");
+		});
+		pointerEvent("pointerdown", canvas, { id: 1, x: 110, y: 120 });
+		const alone = [...heard];
+
+		pointerEvent("pointerdown", canvas, { id: 2, x: 210, y: 120 });
+		pointerEvent("pointerdown", canvas, { id: 3, x: 310, y: 120 });
+
+		expect([alone, heard]).toEqual([[], [1, "start"]]);
 	});
 
 	it("forgets pointers whose end never arrived when a new touch sequence begins", () => {

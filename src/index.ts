@@ -2,6 +2,7 @@ import pkg from "../package.json";
 
 export { Edit } from "@core/edit-session";
 export { Canvas } from "@canvas/shotstack-canvas";
+export type { PinchTarget } from "@canvas/canvas-gestures";
 export { Controls } from "@core/inputs/controls";
 export { VideoExporter, ExportError } from "@core/export";
 export type { ExportBlobOptions, ExportIssue, ExportIssueCode, ExportPhase } from "@core/export";
