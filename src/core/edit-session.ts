@@ -82,7 +82,7 @@ import { SetMergeFieldCommand } from "./commands/set-merge-field-command";
 import { SetMergeValueCommand } from "./commands/set-merge-value-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { addEditActions, changeAt } from "./edit-actions";
-import { EditDocument } from "./edit-document";
+import { EditDocument, holdsBinding } from "./edit-document";
 import { EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationSettingsHandler } from "./generation/generation-settings";
@@ -2300,17 +2300,6 @@ export class Edit {
 			return bindings;
 		}
 
-		if (Array.isArray(obj)) {
-			for (let i = 0; i < obj.length; i += 1) {
-				const path = basePath ? `${basePath}[${i}]` : `[${i}]`;
-				const childBindings = this.detectBindingsInObject(obj[i], path, fieldValues);
-				for (const [p, b] of childBindings) {
-					bindings.set(p, b);
-				}
-			}
-			return bindings;
-		}
-
 		if (obj !== null && typeof obj === "object") {
 			for (const [key, value] of Object.entries(obj)) {
 				const path = basePath ? `${basePath}.${key}` : key;
@@ -3386,8 +3375,9 @@ export class Edit {
 				// Each binding's placeholder resolves with the candidate value, set on the clip as the raw string.
 				// ClipSchema's z.preprocess handles type coercion (string → number, etc.) during safeParse.
 				const clipForValidation = structuredClone(lookup.clip) as Record<string, unknown>;
-				this.document.getClipBindings(clipId)?.forEach(({ placeholder }, path) => {
-					setNestedValue(clipForValidation, path, this.mergeFieldService.resolve(placeholder, candidate));
+				this.document.getClipBindings(clipId)?.forEach((binding, path) => {
+					if (!holdsBinding(getNestedValue(lookup.clip, path), binding)) return;
+					setNestedValue(clipForValidation, path, this.mergeFieldService.resolve(binding.placeholder, candidate));
 				});
 
 				delete clipForValidation["id"];

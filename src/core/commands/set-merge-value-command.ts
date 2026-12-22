@@ -63,7 +63,8 @@ export class SetMergeValueCommand implements EditCommand {
 		document.setMergeFields(this.previous);
 		for (const [clipId, path, binding, before] of this.bindings) {
 			document.setClipBinding(clipId, path, binding);
-			setNestedValue(document.getClipById(clipId)?.clip, path, before);
+			// Nothing was written where the clip didn't hold it, and the keyframe its path leads through can be gone
+			if (holdsBinding(before, binding)) setNestedValue(document.getClipById(clipId)?.clip, path, before);
 		}
 		if (this.setsValue || this.value === null) context.resolve();
 		this.announce(context, document);
