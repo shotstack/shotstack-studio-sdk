@@ -41,6 +41,7 @@ function createEdit() {
 		getResolvedEdit: () => config,
 		getEdit: () => config,
 		isClipSelected: () => false,
+		clearSelection: jest.fn(),
 		getClipGenerationState: () => undefined,
 		getClipError: () => null,
 		getPendingCaptures: () => ({ pending: 0, total: 0, progress: 1 }),
@@ -181,6 +182,25 @@ describe("Timeline touch rows", () => {
 		setTier("touch-wide");
 		expect(heights(timeline)).toEqual(["52px", "56px", "72px"]);
 		expect(effective(timeline)).toEqual([52, 56, 72]);
+	});
+
+	it("keeps the selection when a touch taps or drags a row's resize edge", async () => {
+		const { edit, timeline } = await mount("touch-wide");
+		const [row] = rows(timeline);
+		const touch = (target: Element, ...moves: [string, number][]) => {
+			moves.forEach(([type, clientY]) => {
+				const e = new Event(type, { bubbles: true });
+				Object.defineProperties(e, { button: { value: 0 }, clientY: { value: clientY }, pointerId: { value: 1 }, pointerType: { value: "touch" } });
+				target.dispatchEvent(e);
+			});
+			return edit.clearSelection.mock.calls.length;
+		};
+		const edge = row.querySelector(".ss-track-resize-handle")!;
+		const tapped = touch(edge, ["pointerdown", 0], ["pointerup", 0]);
+		const dragged = touch(edge, ["pointerdown", 0], ["pointermove", 90], ["pointerup", 90]);
+
+		expect([tapped, dragged, heights(timeline)[0]]).toEqual([0, 0, "90px"]);
+		expect(touch(row, ["pointerdown", 0], ["pointerup", 0])).toBe(1);
 	});
 
 	it("moves already-rendered rows on a tier change with no edit event, and with the action bar off", async () => {

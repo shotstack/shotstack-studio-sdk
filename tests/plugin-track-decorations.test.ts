@@ -37,6 +37,15 @@ const buttons = () =>
 		track => track.querySelector<HTMLElement>(".ss-track-decoration .acme-add")?.style.left
 	);
 
+/** jsdom has no PointerEvent */
+const touch = (target: Element, ...types: string[]) =>
+	types.forEach(type => {
+		const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+		Object.defineProperties(event, { pointerType: { value: "touch" }, pointerId: { value: 1 } });
+		target.dispatchEvent(event);
+	});
+const selected = () => edit.getSelectedClipInfo()?.clipIndex ?? null;
+
 describe("track decorations", () => {
 	it("draw on each track's row, with its clips", async () => {
 		await mount(made => made.use(adding));
@@ -63,6 +72,25 @@ describe("track decorations", () => {
 		add?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 
 		expect([add?.tagName, pressed.mock.calls.length]).toEqual(["BUTTON", 0]);
+	});
+
+	it("keep the selection when a tap lands on what they draw", async () => {
+		await mount(made => made.use(adding));
+		edit.selectClip(0, 1);
+		touch(document.querySelector(".acme-add")!, "pointerdown", "pointerup");
+		const onButton = selected();
+		touch(document.querySelector(".ss-track")!, "pointerdown", "pointerup");
+
+		expect([onButton, selected()]).toEqual([1, null]);
+	});
+
+	it.each(["pointerup", "pointercancel"])("keep it after the same pointer pressed the track and ended in %s", async end => {
+		await mount(made => made.use(adding));
+		touch(document.querySelector(".ss-track")!, "pointerdown", end);
+		edit.selectClip(0, 1);
+		touch(document.querySelector(".acme-add")!, "pointerdown", "pointerup");
+
+		expect(selected()).toBe(1);
 	});
 
 	it("go with their plugin", async () => {

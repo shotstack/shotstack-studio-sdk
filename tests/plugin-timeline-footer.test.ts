@@ -56,6 +56,20 @@ describe("the timeline.footer area", () => {
 		expect([add?.textContent, pressed.mock.calls.length]).toEqual(["Add audio", 0]);
 	});
 
+	it("keeps the selection when a tap lands on its views", async () => {
+		await mount();
+		edit.use(row("acme-audio", "Add audio"));
+		edit.selectClip(0, 0);
+		const add = document.querySelector(".ss-timeline-footer button")!;
+		["pointerdown", "pointerup"].forEach(type => {
+			const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+			Object.defineProperties(event, { pointerType: { value: "touch" }, pointerId: { value: 1 } });
+			add.dispatchEvent(event);
+		});
+
+		expect(edit.getSelectedClipInfo()?.clipIndex).toBe(0);
+	});
+
 	it("takes a view down with its plugin", async () => {
 		await mount();
 		edit.use(row("acme-audio", "Add audio"));

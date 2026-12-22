@@ -154,6 +154,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 	/** Where a touch pressed a trim handle, until it moves past the slop */
 	private trimFrom: { x: number; y: number } | null = null;
 	private lastTap: { clipId: string; at: number } | null = null;
+	/** The pointer pressed on the tracks. A plugin's view stops the press but not the lift, which is then no tap on the tracks. */
+	private pressedId: number | null = null;
 
 	private edgeMove: PointerEvent | null = null;
 	private edgeStep = 0;
@@ -209,6 +211,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	private onPointerDown(e: PointerEvent): void {
+		this.pressedId = e.pointerId;
 		if (e.button !== 0) return;
 		// A second finger ends a touch interaction (a pinch or a stray touch) and starts nothing; a palm leaves a pen drag alone
 		if (this.state.type !== "idle" && e.pointerType === "touch" && e.pointerId !== this.activePointerId) {
@@ -654,6 +657,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	private onPointerUp(e: PointerEvent): void {
+		if (e.pointerId === this.pressedId) this.pressedId = null;
 		if (this.state.type === "idle" || e.pointerId !== this.activePointerId || e.button !== 0) return;
 
 		switch (this.state.type) {
@@ -682,6 +686,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 	/** Once the browser takes a touch as a pan it sends pointercancel, so a pointerup here is a tap */
 	private onTouchTap(e: PointerEvent): void {
+		if (e.pointerId !== this.pressedId) return;
 		// A drag or resize of the selected clip also ends here, on the container that captured it
 		// A pinch cancels its fingers' lifts
 		if (!isTouchPointer(e) || e.defaultPrevented || this.state.type !== "idle" || (e.target as HTMLElement).closest(".ss-clip")) return;
@@ -699,6 +704,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	private onPointerCancel(e: PointerEvent): void {
+		if (e.pointerId === this.pressedId) this.pressedId = null;
 		if (this.state.type === "idle" || e.pointerId !== this.activePointerId) return;
 		this.cancelInteraction();
 	}
