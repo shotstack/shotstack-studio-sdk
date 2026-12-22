@@ -3,7 +3,6 @@ import { type Seconds, sec } from "@core/timing/types";
 import { MoveClipCommand } from "./move-clip-command";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop, withoutSelects } from "./types";
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 // Never below zero, so rounding dust around it can't leave a negative start or a negative zero
 const microseconds = (seconds: number): Seconds => sec(Math.max(0, Math.round(seconds * 1e6) / 1e6));
 
@@ -37,31 +36,19 @@ export class MoveClipWithMatteCommand implements EditCommand {
 		const matteStarts = mattes.map(matte => Number(matte?.clip.start));
 
 		this.dispose();
-		try {
-			// Positions shift as each move reorders its track, so every step finds its clip by id
-			const moved = await this.run(context, this.clipId, this.toTrackIndex, this.newStart);
-			if (moved.status !== "success") return moved;
+		// Positions shift as each move reorders its track, so every step finds its clip by id
+		const moved = await this.run(context, this.clipId, this.toTrackIndex, this.newStart);
+		if (moved.status !== "success") return moved;
 
-			for (const [i, matteId] of this.matteIds.entries()) {
-				const trackIndex = document.getClipById(this.clipId)?.trackIndex ?? this.toTrackIndex;
-				const matteMoved = await this.run(context, matteId, trackIndex, microseconds(matteStarts[i] + shift));
-				if (matteMoved.status !== "success") {
-					await this.undo(context);
-					return matteMoved;
-				}
-			}
-			this.selectClip(context);
-		} catch (executeError) {
-			try {
+		for (const [i, matteId] of this.matteIds.entries()) {
+			const trackIndex = document.getClipById(this.clipId)?.trackIndex ?? this.toTrackIndex;
+			const matteMoved = await this.run(context, matteId, trackIndex, microseconds(matteStarts[i] + shift));
+			if (matteMoved.status !== "success") {
 				await this.undo(context);
-			} catch (undoError) {
-				throw new Error(
-					`MoveClipWithMatteCommand: execute failed (${errorMessage(executeError)}) and rollback also failed (${errorMessage(undoError)}). State may be corrupted.`
-				);
+				return matteMoved;
 			}
-			throw executeError;
 		}
-
+		this.selectClip(context);
 		return CommandSuccess();
 	}
 

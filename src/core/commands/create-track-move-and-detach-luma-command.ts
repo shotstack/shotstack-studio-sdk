@@ -32,32 +32,13 @@ export class CreateTrackMoveAndDetachLumaCommand implements EditCommand {
 	async execute(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("CreateTrackMoveAndDetachLumaCommand requires context");
 
-		let createMoveExecuted = false;
+		// 1. Execute create track + move
+		await this.createTrackAndMoveCommand.execute(context);
 
-		try {
-			// 1. Execute create track + move
-			await this.createTrackAndMoveCommand.execute(context);
-			createMoveExecuted = true;
+		// 2. Execute detach (transform back to original type)
+		await this.detachCommand.execute(context);
 
-			// 2. Execute detach (transform back to original type)
-			await this.detachCommand.execute(context);
-
-			this.wasExecuted = true;
-		} catch (executeError) {
-			// Attempt partial rollback
-			if (createMoveExecuted && !this.wasExecuted) {
-				try {
-					await this.createTrackAndMoveCommand.undo(context);
-				} catch (undoError) {
-					throw new Error(
-						`CreateTrackMoveAndDetachLumaCommand: execute failed (${executeError instanceof Error ? executeError.message : String(executeError)}) ` +
-							`and rollback failed (${undoError instanceof Error ? undoError.message : String(undoError)})`
-					);
-				}
-			}
-			throw executeError;
-		}
-
+		this.wasExecuted = true;
 		return CommandSuccess();
 	}
 

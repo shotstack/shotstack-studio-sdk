@@ -24,30 +24,8 @@ export class AddTracksCommand implements EditCommand {
 	execute(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("AddTracksCommand.execute: context is required");
 
-		this.executedCount = 0;
-		try {
-			for (const cmd of this.subCommands) {
-				cmd.execute(context);
-				this.executedCount += 1;
-			}
-		} catch (executeError) {
-			// Roll back any sub-commands that succeeded before the failure.
-			for (let i = this.executedCount - 1; i >= 0; i -= 1) {
-				try {
-					this.subCommands[i].undo(context);
-				} catch (undoError) {
-					throw new Error(
-						`AddTracksCommand: execute failed at sub-command ${this.executedCount} ` +
-							`(${executeError instanceof Error ? executeError.message : String(executeError)}) ` +
-							`and rollback failed at sub-command ${i} ` +
-							`(${undoError instanceof Error ? undoError.message : String(undoError)}). State may be corrupted.`
-					);
-				}
-			}
-			this.executedCount = 0;
-			throw executeError;
-		}
-
+		for (const cmd of this.subCommands) cmd.execute(context);
+		this.executedCount = this.subCommands.length;
 		return CommandSuccess();
 	}
 

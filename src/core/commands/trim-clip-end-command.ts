@@ -3,8 +3,6 @@ import type { Seconds } from "@core/timing/types";
 import { ResizeClipCommand } from "./resize-clip-command";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 /**
  * Compound command that moves the end of clips with their starts fixed, as one undo step.
  */
@@ -29,19 +27,8 @@ export class TrimClipEndCommand implements EditCommand {
 		if (found.length !== this.clipIds.length) return CommandNoop("Clips not found");
 
 		this.dispose();
-		try {
-			for (const { trackIndex, clipIndex } of found) {
-				await this.run(context, new ResizeClipCommand(trackIndex, clipIndex, this.newLength));
-			}
-		} catch (executeError) {
-			try {
-				await this.undo(context);
-			} catch (undoError) {
-				throw new Error(
-					`TrimClipEndCommand: execute failed (${errorMessage(executeError)}) and rollback also failed (${errorMessage(undoError)}). State may be corrupted.`
-				);
-			}
-			throw executeError;
+		for (const { trackIndex, clipIndex } of found) {
+			await this.run(context, new ResizeClipCommand(trackIndex, clipIndex, this.newLength));
 		}
 
 		return this.steps.length > 0 ? CommandSuccess() : CommandNoop("No clip changed");

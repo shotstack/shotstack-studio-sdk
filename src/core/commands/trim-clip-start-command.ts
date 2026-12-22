@@ -5,8 +5,6 @@ import { MoveClipCommand } from "./move-clip-command";
 import { ResizeClipCommand } from "./resize-clip-command";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop, withoutSelects } from "./types";
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 export interface StartTrimTarget {
 	trackIndex: number;
 	clipIndex: number;
@@ -44,22 +42,11 @@ export class TrimClipStartCommand implements EditCommand {
 		this.clipIds = players.map(player => player.clipId);
 
 		this.dispose();
-		try {
-			for (const [i, player] of players.entries()) {
-				const from = this.indicesOf(context, player);
-				await this.run(context, new MoveClipCommand(from.trackIndex, from.clipIndex, from.trackIndex, this.newStart));
-				const at = this.indicesOf(context, player);
-				await this.run(context, new ResizeClipCommand(at.trackIndex, at.clipIndex, this.newLength, this.targets[i].trim));
-			}
-		} catch (executeError) {
-			try {
-				await this.undo(context);
-			} catch (undoError) {
-				throw new Error(
-					`TrimClipStartCommand: execute failed (${errorMessage(executeError)}) and rollback also failed (${errorMessage(undoError)}). State may be corrupted.`
-				);
-			}
-			throw executeError;
+		for (const [i, player] of players.entries()) {
+			const from = this.indicesOf(context, player);
+			await this.run(context, new MoveClipCommand(from.trackIndex, from.clipIndex, from.trackIndex, this.newStart));
+			const at = this.indicesOf(context, player);
+			await this.run(context, new ResizeClipCommand(at.trackIndex, at.clipIndex, this.newLength, this.targets[i].trim));
 		}
 
 		if (this.steps.length === 0) return CommandNoop("No clip changed");

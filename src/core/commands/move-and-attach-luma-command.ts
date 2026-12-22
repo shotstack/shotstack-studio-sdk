@@ -42,46 +42,24 @@ export class MoveAndAttachLumaCommand implements EditCommand {
 			return CommandNoop("Clips not found");
 		}
 
-		let moveExecuted = false;
+		// 2. Execute move if needed (changes track)
+		await this.moveCommand?.execute(context);
 
-		try {
-			// 2. Execute move if needed (changes track)
-			if (this.moveCommand) {
-				await this.moveCommand.execute(context);
-				moveExecuted = true;
-			}
+		// 3. Find NEW indices using stable Player references
+		const lumaIndices = context.findClipIndices(lumaPlayer);
+		const contentIndices = context.findClipIndices(contentPlayer);
 
-			// 3. Find NEW indices using stable Player references
-			const lumaIndices = context.findClipIndices(lumaPlayer);
-			const contentIndices = context.findClipIndices(contentPlayer);
-
-			if (!lumaIndices || !contentIndices) {
-				throw new Error("Failed to find clips after move");
-			}
-
-			// 4. Create attach command with CORRECT indices
-			this.attachCommand = new AttachLumaCommand(lumaIndices.trackIndex, lumaIndices.clipIndex, contentIndices.trackIndex, contentIndices.clipIndex);
-
-			// 5. Execute attach
-			await this.attachCommand.execute(context);
-
-			this.wasExecuted = true;
-		} catch (executeError) {
-			// Attempt partial rollback: only undo move if it succeeded but attach failed
-			if (moveExecuted && !this.wasExecuted && this.moveCommand) {
-				try {
-					await this.moveCommand.undo(context);
-				} catch (undoError) {
-					// If rollback fails, throw a compound error with both failures
-					throw new Error(
-						`MoveAndAttachLumaCommand: execute failed (${executeError instanceof Error ? executeError.message : String(executeError)}) ` +
-							`and rollback also failed (${undoError instanceof Error ? undoError.message : String(undoError)}). State may be corrupted.`
-					);
-				}
-			}
-			throw executeError;
+		if (!lumaIndices || !contentIndices) {
+			throw new Error("Failed to find clips after move");
 		}
 
+		// 4. Create attach command with CORRECT indices
+		this.attachCommand = new AttachLumaCommand(lumaIndices.trackIndex, lumaIndices.clipIndex, contentIndices.trackIndex, contentIndices.clipIndex);
+
+		// 5. Execute attach
+		await this.attachCommand.execute(context);
+
+		this.wasExecuted = true;
 		return CommandSuccess();
 	}
 

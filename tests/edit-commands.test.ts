@@ -2166,22 +2166,6 @@ describe("TrimClipStartCommand", () => {
 		expect(edit.getClip(1, 0)?.asset).not.toHaveProperty("trim");
 	});
 
-	it("reports both errors when a failed trim can't be rolled back", async () => {
-		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
-		const { MoveClipCommand } = await import("@core/commands/move-clip-command");
-		const { ResizeClipCommand } = await import("@core/commands/resize-clip-command");
-		jest.spyOn(ResizeClipCommand.prototype, "execute").mockImplementation(() => {
-			throw new Error("resize failed");
-		});
-		jest.spyOn(MoveClipCommand.prototype, "undo").mockImplementation(() => {
-			throw new Error("undo failed");
-		});
-
-		const trim = edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 1, clipIndex: 0 }], sec(2), sec(3)));
-
-		await expect(trim).rejects.toThrow(/resize failed.*undo failed/);
-	});
-
 	it("records nothing when no step applies", async () => {
 		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
 		const { MoveClipCommand } = await import("@core/commands/move-clip-command");

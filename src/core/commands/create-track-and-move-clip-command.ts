@@ -37,31 +37,9 @@ export class CreateTrackAndMoveClipCommand implements EditCommand {
 	async execute(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("CreateTrackAndMoveClipCommand.execute: context is required");
 
-		let addTrackExecuted = false;
-
-		try {
-			// Execute both commands in sequence
-			this.addTrackCommand.execute(context);
-			addTrackExecuted = true;
-
-			this.moveClipCommand.execute(context);
-			this.wasExecuted = true;
-		} catch (executeError) {
-			// Attempt partial rollback: only undo addTrack if it succeeded but moveClip failed
-			if (addTrackExecuted && !this.wasExecuted) {
-				try {
-					this.addTrackCommand.undo(context);
-				} catch (undoError) {
-					// If rollback fails, throw a compound error with both failures
-					throw new Error(
-						`CreateTrackAndMoveClipCommand: execute failed (${executeError instanceof Error ? executeError.message : String(executeError)}) ` +
-							`and rollback also failed (${undoError instanceof Error ? undoError.message : String(undoError)}). State may be corrupted.`
-					);
-				}
-			}
-			throw executeError;
-		}
-
+		this.addTrackCommand.execute(context);
+		this.moveClipCommand.execute(context);
+		this.wasExecuted = true;
 		return CommandSuccess();
 	}
 
