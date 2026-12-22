@@ -149,6 +149,8 @@ export class PropertiesPanel {
 
 	setLayout(layout: PropertiesLayout | null): void {
 		if (!layout) {
+			// Removed with the focus inside, either sends focusout, which lays out again half way through the removal
+			blurWithin(this.element, this.launcher);
 			this.hide();
 			this.element.remove();
 			this.launcher.remove();

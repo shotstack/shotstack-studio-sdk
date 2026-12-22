@@ -5,6 +5,7 @@ import { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
 import { holdRoom } from "@core/ui/canvas-chrome";
 import type { LayoutTier } from "@core/ui/layout-tier";
+import { propertiesPanel } from "@core/ui/properties-panel-plugin";
 import { UIController } from "@core/ui/ui-controller";
 
 import stubMatchMedia from "./helpers/match-media";
@@ -201,6 +202,7 @@ describe("plugin panels", () => {
 
 	describe("holds the room of one pane, whatever hears its claim", () => {
 		const panes = () => edit.roomClaims.items().filter(({ px }) => px === 296).length;
+		const context = () => edit.use<PluginContext>({ name: "acme", setup: given => given });
 
 		it("lays the editor out again, as the focus that a plugin's panel hands back does", async () => {
 			await start("touch-wide");
@@ -219,6 +221,51 @@ describe("plugin panels", () => {
 
 			expect([await over(), await over(), properties(), edit.editorState.get().panel]).toEqual([1, 1, true, "properties"]);
 			expect(error.mock.calls.filter(([from]) => from === "[properties-panel]")).toEqual([]);
+		});
+
+		it.each<[string, (context: PluginContext) => unknown]>([
+			["undocks it", ({ unstable_setLayout: setLayout }) => setLayout({ desktop: { properties: null } })],
+			["takes it out of `canvas`", ({ unstable_areas: areas }) => areas.remove("canvas", "properties-panel:panel")]
+		])("%s", async (_, act) => {
+			await start("desktop");
+			edit.selectClip(0, 0);
+			const given = context();
+			let acted = false;
+			edit.roomClaims.on(() => {
+				if (acted || panes() === 0) return;
+				acted = true;
+				act(given);
+			});
+			given.unstable_setLayout({ desktop: { properties: "right" } });
+
+			expect([acted, panes(), properties(), edit.editorState.get().tool]).toEqual([true, 0, false, null]);
+		});
+
+		it("gives up on a plugin that docks it by the room there is, and follows the next layout", async () => {
+			await start("desktop");
+			const error = jest.spyOn(console, "error").mockImplementation(() => {});
+			// As the canvas restages on a claim
+			edit.roomClaims.on(() => edit.editorState.set({ canvasZoom: 1 / (1 + edit.roomClaims.items().length) }));
+			let turns = 0;
+			const room = context();
+			const stop = room.unstable_state.on(({ canvasZoom }) => {
+				turns += 1;
+				if (turns < 1000) room.unstable_setLayout({ desktop: { properties: canvasZoom < 1 ? null : "right" } });
+			});
+			room.unstable_setLayout({ desktop: { properties: "right" } });
+			stop();
+			const held = panes();
+			const after = (["left", null, "right"] as const).map(side => {
+				room.unstable_setLayout({ desktop: { properties: side } });
+				return edit.roomClaims.items().map(claim => claim.side);
+			});
+
+			expect([turns < 1000, held <= 1, error.mock.calls, after]).toEqual([
+				true,
+				true,
+				[["The room claimed changes each time it is claimed, so it stays as it is"]],
+				[["left"], [], ["right"]]
+			]);
 		});
 
 		it("asks again for the room a claim threw on", () => {
@@ -290,6 +337,10 @@ describe("plugin panels", () => {
 
 		it.each([
 			["its plugin has gone", () => edit.removePlugin("properties-panel")],
+			[
+				"a plugin has taken it out of `canvas`",
+				() => edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "properties-panel:panel") })
+			],
 			["there is no UI", () => ui.dispose()]
 		])("refuses to open where %s", async (_, take) => {
 			await start("compact");
@@ -297,6 +348,43 @@ describe("plugin panels", () => {
 			take();
 
 			expect([await open(), edit.editorState.get().panel]).toEqual([{ refused: "The editor has no properties panel" }, null]);
+		});
+
+		it.each<LayoutTier>(["compact", "touch-wide"])("opens for the view a kit puts in its place on %s", async tier => {
+			await start(tier);
+			edit.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas }) => areas.replace("canvas", "properties-panel:panel", { mount: () => {}, dispose: () => {} })
+			});
+			edit.selectClip(0, 0);
+			const opened = [await open(), edit.editorState.get().panel];
+			await close();
+
+			expect([opened, edit.editorState.get().panel]).toEqual([[{ returned: undefined }, "properties"], null]);
+		});
+
+		it.each<[string, () => void, string | null]>([
+			["says it can't open where nothing has mounted it", () => {}, null],
+			[
+				"leaves the state to the view a kit puts in its place, before either mounts",
+				() =>
+					edit.use({
+						name: "acme",
+						setup: ({ unstable_areas: areas }) => areas.replace("canvas", "properties-panel:panel", { mount: () => {}, dispose: () => {} })
+					}),
+				"properties"
+			]
+		])("%s", async (_, putIn, panel) => {
+			await start("compact");
+			ui.dispose();
+			edit.use(propertiesPanel());
+			putIn();
+			edit.selectClip(0, 0);
+
+			expect([await open(), edit.editorState.get().panel]).toEqual([
+				{ returned: panel ? undefined : { status: "noop", message: "Select a clip to see its properties" } },
+				panel
+			]);
 		});
 
 		describe("a view whose dispose leaves its controls shows them once", () => {

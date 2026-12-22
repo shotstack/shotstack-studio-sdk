@@ -231,6 +231,40 @@ describe("our pieces", () => {
 		);
 	});
 
+	it.each<LayoutTier>(["touch-wide", "compact"])("gives way to the bars from %s with the focus on a tool", tier => {
+		open({}, tier);
+		select(TEXT);
+		const { remove } = Element.prototype;
+		// Chrome sends focusout as an element holding the focus goes, and the removal throws where a listener has removed it meanwhile
+		jest.spyOn(Element.prototype, "remove").mockImplementation(function leave(this: Element) {
+			const { parentNode } = this;
+			if (this.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+			if (this.parentNode !== parentNode) throw new DOMException("The node to remove has gone", "NotFoundError");
+			remove.call(this);
+		});
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		root.querySelector<HTMLElement>(".ss-properties-tool")!.focus();
+
+		edit.editorState.set({ tier: "desktop" });
+
+		expect([error.mock.calls.map(([, thrown]) => String(thrown)), shownBars()]).toEqual([[], [TEXT_BAR]]);
+	});
+
+	it("keep the focus in a settings field as a plugin adds settings of its own", () => {
+		open({}, "touch-wide");
+		const field = root.querySelector<HTMLElement>(".ss-properties input")!;
+		field.focus();
+
+		edit.use({
+			name: "acme",
+			setup: ({ unstable_areas: areas }) =>
+				areas.add("properties.settings", { id: "notes", mount: container => container.append("Notes"), dispose: () => {} })
+		});
+
+		const settings = [...root.querySelectorAll(".ss-properties .ss-plugin-tool")];
+		expect([document.activeElement, settings.length, settings.at(-1)?.textContent]).toEqual([field, 2, "Notes"]);
+	});
+
 	describe("taken out of `canvas` by a plugin that then leaves", () => {
 		const PARTS = [".ss-properties", ".ss-properties-launcher", ".ss-panel"];
 		const count = () => PARTS.map(part => root.querySelectorAll(part).length);

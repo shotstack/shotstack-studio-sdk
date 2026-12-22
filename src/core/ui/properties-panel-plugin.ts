@@ -65,11 +65,11 @@ export function propertiesPanel(): StudioPlugin {
 				return [heldTool, picked.tool].find(tool => tool !== null && ids.includes(tool)) ?? defaultTool(shown);
 			};
 
-			const mountSetting = (view: AreaView, body: HTMLElement): HTMLElement => {
+			const mountSetting = (view: AreaView, body: HTMLElement, before: Element | null): HTMLElement => {
 				const wrapper = document.createElement("div");
 				wrapper.className = "ss-plugin-tool";
 				wrapper.hidden = true;
-				body.prepend(wrapper);
+				body.insertBefore(wrapper, before);
 				settings.set(view, wrapper);
 				view.mount(wrapper);
 				return wrapper;
@@ -85,9 +85,12 @@ export function propertiesPanel(): StudioPlugin {
 				});
 				if (layout) {
 					const { body } = panel;
-					const wrappers = wanted.map(view => settings.get(view) ?? mountSetting(view, body));
-					// Moved only when out of order, so a field in one keeps the focus
-					if (wrappers.some((wrapper, at) => body.children[at] !== wrapper)) body.prepend(...wrappers);
+					wanted.forEach((view, at) => {
+						const before = body.children[at] ?? null;
+						const wrapper = settings.get(view) ?? mountSetting(view, body, before);
+						// Moved only when out of order, so a field in one keeps the focus
+						if (body.children[at] !== wrapper) body.insertBefore(wrapper, before);
+					});
 				}
 				const on = panel.isOpen && panel.tools.hidden;
 				settings.forEach((wrapper, view) => {
@@ -105,10 +108,13 @@ export function propertiesPanel(): StudioPlugin {
 			/** The current tool's view shows in the panel. Where none docks, `tool` is null. */
 			const draw = (): void => {
 				shownFor = editorState.get().selection;
+				const drawn = layout;
 				const shown = layout ? row() : { tools: [], modes: [] };
 				const tool = layout && currentTool(shown);
 				if (layout) {
 					panel.setHosted(shown.tools.length > 0);
+					// Opening claims room, and what heard that has laid the panel out again or stopped it
+					if (layout !== drawn) return;
 					panel.setTools(shown.tools, tool);
 				}
 				areas.showing("properties.tools", tool);
@@ -126,9 +132,9 @@ export function propertiesPanel(): StudioPlugin {
 				const next = properties && placed(properties, tier ?? "desktop", orientation);
 				width = root.getBoundingClientRect().width;
 				if (held && !!next !== !!layout) return;
-				panel.setLayout(next);
 				layout = next;
-				draw();
+				panel.setLayout(next);
+				if (layout === next) draw();
 			};
 			// A turn or a fold changes the width, and docking moves no node, so typing goes on
 			const held = (): void => {
@@ -210,14 +216,18 @@ export function propertiesPanel(): StudioPlugin {
 			for (const name of [EditEvent.ClipGenerationStarted, EditEvent.ClipGenerationCompleted, EditEvent.ClipGenerationFailed] as const) {
 				context.on(name, syncGenerating);
 			}
+			const isOurs = ({ id }: AreaItem): boolean => id === "properties-panel:panel";
+			/** Whether `canvas` has a kit's view in place of ours, which came first */
+			const stoodIn = (): boolean => areas.items("canvas").find(isOurs) !== areas.items("canvas", { every: true }).find(isOurs);
 			let was = editorState.get();
 			editorState.on(state => {
 				const before = was;
 				was = state;
 				if (state.panel !== before.panel) {
 					const wasOpen = panel.isOpen;
-					if (state.panel === "properties") panel.show();
-					else panel.hide();
+					// Unmounted, it leaves the state to the view a kit has in its place, and with none it has nothing to open
+					if (state.panel !== "properties") panel.hide();
+					else if (stops || !stoodIn()) panel.show();
 					// It can open after the draw that asked for it, as a plugin's wrapper waits or a plugin's panel goes
 					if (panel.isOpen && !wasOpen) syncSettings();
 					// A docked pane comes back as a plugin's panel closes, or this one does while its layout stays

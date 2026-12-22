@@ -9,6 +9,7 @@ import { sec } from "@core/timing/types";
 import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
+import type { AreaItem } from "./areas";
 import type { PluginActions } from "./plugins";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
@@ -220,8 +221,11 @@ export function addEditActions(edit: Edit): void {
 	add<{ id: string }>("panel.open", {
 		can: ({ id }) => {
 			if (id !== "properties") return edit.areas.items("panels", []).some(panel => panel.id === id) ? undefined : `No panel "${id}"`;
-			if (!edit.plugins.fills("properties-panel")) return "The editor has no properties panel";
-			const { properties } = edit.areas.layout(edit.editorState.get().tier ?? "desktop");
+			const tier = edit.editorState.get().tier ?? "desktop";
+			const isOurs = (item: AreaItem): boolean => item.id === "properties-panel:panel";
+			const takenOut = edit.areas.brought("canvas").some(isOurs) && !edit.areas.items("canvas", [], tier).some(isOurs);
+			if (takenOut || !edit.plugins.fills("properties-panel")) return "The editor has no properties panel";
+			const { properties } = edit.areas.layout(tier);
 			return properties ? undefined : "The layout docks no properties panel on this screen";
 		},
 		run: ({ id }) => {
