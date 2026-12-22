@@ -403,6 +403,21 @@ describe("the generation plugin", () => {
 		});
 	});
 
+	it.each(FIELDS)("applies %s as its field lets go of the focus, so an undo takes that back first", async (_, asset, mode, selector) => {
+		await mount(asset);
+		await edit.addClip(0, NEIGHBOUR);
+		edit.selectClip(0, 0);
+		edit.actions.run("toolbar.mode", { mode });
+		const field = document.querySelector<HTMLElement>(selector)!;
+		field.focus();
+		type(field, "After");
+		field.blur();
+		const typed = words();
+		await edit.undo();
+
+		expect([typed, words(), edit.getEdit().timeline.tracks[0]!.clips.length]).toEqual(["After", "Before", 2]);
+	});
+
 	it.each(FIELDS)("lands %s typed in a held bar on its own clip though that moves, and drops it for an undo", async (_, asset, mode, selector) => {
 		await mount(asset);
 		await edit.addClip(0, NEIGHBOUR);

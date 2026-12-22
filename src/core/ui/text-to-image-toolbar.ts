@@ -275,6 +275,7 @@ export class TextToImageToolbar extends BaseToolbar {
 
 		// Prompt textarea input (debounced)
 		this.promptTextarea?.addEventListener("input", () => this.debouncedApplyPromptEdit(), { signal });
+		this.promptTextarea?.addEventListener("blur", () => this.flushTextEdit(), { signal });
 
 		// Width options
 		this.popup("width")

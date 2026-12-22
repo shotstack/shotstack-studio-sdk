@@ -330,6 +330,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 
 		// Text area (debounced)
 		this.textArea?.addEventListener("input", () => this.debouncedApplyTextEdit(), { signal });
+		this.textArea?.addEventListener("blur", () => this.flushTextEdit(), { signal });
 
 		// Volume slider (two-phase drag)
 		trackRangeDrag(

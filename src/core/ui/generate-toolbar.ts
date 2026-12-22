@@ -1,6 +1,7 @@
 import { EditEvent } from "@core/events/edit-events";
 import { missingGenerationOptions, reconcileGenerationOptions, type GenerationModelDefinition } from "@core/generation/model-catalogue";
 import { canCarryPrompt, GENERATION_TYPE, promptProperty } from "@core/shared/ai-asset-utils";
+import { same } from "@core/transactions";
 import { AssetSchema } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
@@ -38,6 +39,8 @@ export class GenerateToolbar extends BaseToolbar {
 	private optionsBtn: HTMLButtonElement | null = null;
 	private generationUnsubscribers: (() => void)[] = [];
 	private abortController: AbortController | null = null;
+	/** The prompt sent last, until its write is over */
+	private sending: { clipId: string; prompt: string } | null = null;
 
 	override mount(parent: HTMLElement): void {
 		injectShotstackStyles();
@@ -123,6 +126,9 @@ export class GenerateToolbar extends BaseToolbar {
 			},
 			{ signal }
 		);
+
+		// Whoever takes the focus away reads the edit next, or takes the bar down
+		this.promptInput?.addEventListener("blur", () => this.flushTextEdit(), { signal });
 
 		// Enter is the only way to generate without leaving the keyboard, so the pending
 		// prompt has to land on the clip first or the run would use the previous value.
@@ -222,15 +228,19 @@ export class GenerateToolbar extends BaseToolbar {
 		const asset = this.getSelectedClip()?.asset;
 		if (!clipId || !asset) return false;
 		const prompt = this.promptInput?.value ?? "";
-		// A plugin can lock a prompt that is still there to generate from
-		return prompt === this.getWrittenText(promptProperty(asset)) || this.writePrompt(clipId, prompt);
+		// A plugin can lock a prompt that is still there to generate from, or hold one sent as the field let go
+		return prompt === this.getWrittenText(promptProperty(asset)) || same(this.sending, { clipId, prompt }) || this.writePrompt(clipId, prompt);
 	}
 
 	private writePrompt(clipId: string, template: string): boolean {
 		const asset = this.context.edit.getClipById(clipId)?.asset;
 		// Clearing the field isn't refused, as a new prompt usually follows. The clip can't be without one, so it keeps its own.
 		if (!asset || template.trim() === "") return false;
-		return this.send("clip.template", { clipId, path: `asset.${promptProperty(asset)}`, template });
+		const sending = { clipId, prompt: template };
+		this.sending = sending;
+		return this.send("clip.template", { clipId, path: `asset.${promptProperty(asset)}`, template }, () => {
+			if (this.sending === sending) this.sending = null;
+		});
 	}
 
 	private selectModel(model: GenerationModelDefinition): void {

@@ -547,6 +547,28 @@ describe("our own bars", () => {
 		});
 	});
 
+	it("write a prompt once where a plugin holds the write from the blur until after Generate", async () => {
+		await open("generate", { type: "image", prompt: "Hi" });
+		context.unstable_registerGenerator({ generate: () => new Promise<never>(() => {}) });
+		const waits: Array<() => void> = [];
+		context.unstable_actions.wrap("clip.template", action => ({
+			...action,
+			run: payload =>
+				new Promise<void>(resolve => {
+					waits.push(resolve);
+				}).then(() => action.run(payload))
+		}));
+		type("[data-prompt-input]", "Yo");
+		visible("[data-prompt-input]").dispatchEvent(new FocusEvent("blur"));
+		visible("[data-action='generate']").click();
+		waits.forEach(land => land());
+		await pause();
+		const landed = [waits.length, words()];
+		await edit.undo();
+
+		expect([landed, words()]).toEqual([[1, ["Yo"]], ["Hi"]]);
+	});
+
 	it("start no generation when the edit refuses the prompt", async () => {
 		await open("generate", { type: "image", prompt: "Hi" });
 		jest.spyOn(console, "error").mockImplementation(() => {});
