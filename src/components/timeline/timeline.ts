@@ -12,7 +12,6 @@ import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type Cl
 import { AreaRows, TRANSPORT_SLOT } from "./area-rows";
 import { type ActionBarPlacement, fitsToolbar } from "./components/action-bar/action-bar";
 import { BAR_AREAS, BAR_ID, actionBar } from "./components/action-bar/action-bar-plugin";
-import type { ClipMenu } from "./components/clip/clip-context-menu";
 import { clipMenu } from "./components/clip/clip-menu-plugin";
 import { PlayheadComponent } from "./components/playhead/playhead-component";
 import { RulerComponent } from "./components/ruler/ruler-component";
@@ -89,8 +88,7 @@ export class Timeline {
 	private feedbackLayer: HTMLElement | null = null;
 	private interactionController: InteractionController | null = null;
 	private pinch: TimelinePinch | null = null;
-	private clipMenu: ClipMenu | null = null;
-	private stopMenus: (() => void) | null = null;
+	private stopActions: (() => void) | null = null;
 	private resizeHandle: TimelineResizeHandle | null = null;
 	private layoutTier: LayoutTierObserver | null = null;
 	/** Ours as null, or the view a plugin put in the `timeline` area. Undefined until loaded. */
@@ -215,8 +213,15 @@ export class Timeline {
 	}
 
 	private install(): () => void {
-		const releases = [transport(), actionBar(this.edit), clipMenu(this.edit)].map(piece => this.edit.plugins.share(piece));
-		return () => releases.forEach(release => release());
+		const releases: (() => void)[] = [];
+		const release = () => releases.forEach(letGo => letGo());
+		try {
+			[transport(), actionBar(this.edit), clipMenu()].forEach(piece => releases.push(this.edit.plugins.share(piece)));
+		} catch (error) {
+			release();
+			throw error;
+		}
+		return release;
 	}
 
 	/** The timeline loaded last shows the areas. The one before has them back once it goes. */
@@ -890,9 +895,7 @@ export class Timeline {
 			findContentForLuma: (lumaTrack, lumaClip) => this.stateManager.findContentForLuma(lumaTrack, lumaClip),
 			aiAssetNumbers: this.computeAiAssetNumbers(),
 			onHeightChange: () => this.requestRender(),
-			onMenuClick: (trackIndex, clipIndex, anchorX, anchorY) => {
-				this.clipMenu?.showAt(anchorX, anchorY, trackIndex, clipIndex);
-			}
+			onMenuClick: (trackIndex, clipIndex, anchorX, anchorY) => this.openClipMenu(this.edit.getClipId(trackIndex, clipIndex), anchorX, anchorY)
 		});
 
 		this.trackList.setScrollHandler((scrollX, scrollY) => {
@@ -968,8 +971,9 @@ export class Timeline {
 		});
 		this.pinch.mount();
 
-		this.stopMenus = this.edit.clipMenus.on(() => this.placeMenu(tracks));
-		this.placeMenu(tracks);
+		tracks.addEventListener("contextmenu", this.onContextMenu);
+		this.stopActions = this.edit.actions.on(this.markClipMenu);
+		this.markClipMenu();
 
 		this.stateManager.setInteractionQuery({
 			isDragging: (t, c) => this.interactionController?.isDragging(t, c) ?? false,
@@ -985,11 +989,26 @@ export class Timeline {
 		this.scrollerObserver.observe(this.trackList.element);
 	}
 
-	/** Each clip's button for the menu shows only while there is one, by the mark the stylesheet reads */
-	private placeMenu(tracks: HTMLElement): void {
-		this.clipMenu?.dispose();
-		this.clipMenu = this.edit.clipMenus.items().at(-1)?.(tracks) ?? null;
-		this.element.toggleAttribute("data-ss-clip-menu", this.clipMenu !== null);
+	/** Each clip's button for the menu shows only while a plugin draws one, by the mark the stylesheet reads */
+	private readonly markClipMenu = (): void => {
+		this.element.toggleAttribute("data-ss-clip-menu", this.edit.actions.has("clip.menu"));
+	};
+
+	private readonly onContextMenu = (e: MouseEvent): void => {
+		// Android fires contextmenu on a touch long press, mid-gesture. A pen's barrel button is a right click.
+		if ((e as Partial<PointerEvent>).pointerType === "touch") {
+			e.preventDefault();
+			return;
+		}
+		const clipId = (e.target as Element).closest<HTMLElement>(".ss-clip")?.dataset["clipId"];
+		if (this.openClipMenu(clipId, e.clientX, e.clientY)) e.preventDefault();
+	};
+
+	/** False with no plugin to draw one, which leaves a right click to the browser */
+	private openClipMenu(clipId: string | null | undefined, x: number, y: number): boolean {
+		if (!clipId || !this.edit.actions.has("clip.menu")) return false;
+		this.edit.actions.run("clip.menu", { clipId, x, y }).catch(error => console.error('Action "clip.menu" failed:', error));
+		return true;
 	}
 
 	/** Works out the fold and where the action bar goes, which a bar reads from the editor state. `slot` is what would hold it in the header. Returns whether Tracks closed. */
@@ -1128,10 +1147,8 @@ export class Timeline {
 		this.pinch?.dispose();
 		this.pinch = null;
 
-		this.stopMenus?.();
-		this.stopMenus = null;
-		this.clipMenu?.dispose();
-		this.clipMenu = null;
+		this.stopActions?.();
+		this.stopActions = null;
 		this.element.removeAttribute("data-ss-clip-menu");
 
 		this.ruler?.dispose();

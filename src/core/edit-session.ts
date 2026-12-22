@@ -66,7 +66,6 @@ import {
 	type Soundtrack,
 	type Track
 } from "@schemas";
-import type { ClipMenu } from "@timeline/components/clip/clip-context-menu";
 import { calculateOverlap } from "@timeline/interaction/interaction-calculations";
 import type { MaskPicker } from "@timeline/interaction/interaction-controller";
 import * as pixi from "pixi.js";
@@ -240,8 +239,6 @@ export class Edit {
 	public readonly roomClaims = new Registry<RoomClaim>();
 	/** @internal Each loaded timeline's zoom, Tracks, mask picks and clip blocks. `timeline.zoom`, `timeline.tracks` and `timeline.pickMask` run the one loaded last, which is also the one to show the timeline areas. */
 	public readonly zoomTargets = new Registry<TimelineTarget>();
-	/** @internal Each opens a clip menu on a timeline's tracks. A timeline takes the one added last. */
-	public readonly clipMenus = new Registry<(tracks: HTMLElement) => ClipMenu>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;

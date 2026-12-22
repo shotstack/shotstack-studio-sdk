@@ -354,3 +354,134 @@ describe("timeline.pickMask", () => {
 		});
 	});
 });
+
+describe("clip.menu", () => {
+	const menu = () => document.querySelector(".ss-clip-context-menu");
+	/** Whether it holds the browser's own menu back */
+	const rightClick = (clipId: string, { on = timeline, pointerType = "mouse" } = {}): boolean => {
+		const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 20 });
+		Object.defineProperty(event, "pointerType", { value: pointerType });
+		block(clipId, on).dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	const pressButton = (clipId: string, on = timeline): void => {
+		const trigger = block(clipId, on).querySelector<HTMLElement>(".ss-clip-menu-trigger")!;
+		trigger.getBoundingClientRect = () => ({ left: 90, bottom: 16 }) as DOMRect;
+		trigger.click();
+	};
+	/** The stylesheet hides each clip's button without the mark */
+	const marked = (on = timeline) => on.element.hasAttribute("data-ss-clip-menu");
+	const replaceOurs = (setup: StudioPlugin["setup"]): void =>
+		edit.use({ name: "acme-kit", setup: ({ unstable_replace: replace }) => replace("clip-menu", { name: "acme-menu", setup }) });
+
+	it("a menu in place of ours gets a clip's button and a right click, from either of two timelines", async () => {
+		await mount([[image(0), image(2)]]);
+		const second = await newTimeline();
+		const [first, last] = [id(0, 0), id(0, 1)];
+		const asked: unknown[] = [];
+		replaceOurs(({ unstable_actions: actions }) => actions.add("clip.menu", { run: payload => asked.push(payload) }));
+		const held = [rightClick(first), rightClick(last, { on: second })];
+		pressButton(first);
+		pressButton(last, second);
+
+		expect([held, marked(), marked(second), menu(), asked]).toEqual([
+			[true, true],
+			true,
+			true,
+			null,
+			[
+				{ clipId: first, x: 40, y: 20 },
+				{ clipId: last, x: 40, y: 20 },
+				{ clipId: first, x: 90, y: 16 },
+				{ clipId: last, x: 90, y: 16 }
+			]
+		]);
+	});
+
+	it("a plugin that wraps it can refuse ours", async () => {
+		await mount([[image(0)]]);
+		context.unstable_actions.wrap("clip.menu", inner => ({ ...inner, can: () => "Locked" }));
+		const seen = [rightClick(id(0, 0)), menu()];
+		pressButton(id(0, 0));
+
+		expect([...seen, menu()]).toEqual([true, null, null]);
+	});
+
+	it("a clip has its button once a menu is added, and until then a right click is the browser's", async () => {
+		await mount([[image(0)]]);
+		let add!: () => void;
+		replaceOurs(({ unstable_actions: actions }) => {
+			add = () => actions.add("clip.menu", { run: () => undefined });
+		});
+		const before = [rightClick(id(0, 0)), marked()];
+		add();
+
+		expect([before, rightClick(id(0, 0)), marked()]).toEqual([[false, false], true, true]);
+	});
+
+	it("a long press opens nothing, the browser's menu included, with ours or without, and a pen's button opens ours", async () => {
+		await mount([[image(0)]]);
+		const press = (pointerType: string) => [rightClick(id(0, 0), { pointerType }), menu() !== null];
+		const ours = [press("touch"), press("pen")];
+		edit.removePlugin("clip-menu");
+
+		expect([ours, press("touch")]).toEqual([
+			[
+				[true, false],
+				[true, true]
+			],
+			[true, false]
+		]);
+	});
+
+	it("a right click between clips is the browser's", async () => {
+		await mount([[image(0)]]);
+		const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+		part(".ss-track").dispatchEvent(event);
+
+		expect([event.defaultPrevented, menu()]).toEqual([false, null]);
+	});
+
+	it("opens ours for a clip a plugin names, closes it when asked again, and refuses one not in the edit", async () => {
+		await mount([[image(0), image(2)]]);
+		const open = [id(0, 0), id(0, 0), id(0, 0), id(0, 1)].map(clipId => {
+			context.unstable_actions.run("clip.menu", { clipId, x: 5, y: 5 });
+			return menu() !== null;
+		});
+
+		expect([open, context.unstable_actions.can("clip.menu", { clipId: "gone", x: 5, y: 5 })]).toEqual([
+			[true, false, true, true],
+			"No clip with id gone"
+		]);
+	});
+
+	it("ours closes on a scroll of anything but its own list, and on the menu key pressed again on its clip", async () => {
+		await mount([[image(0)]]);
+		const page = document.body.appendChild(document.createElement("div"));
+		const [open] = [rightClick(id(0, 0))];
+		menu()?.dispatchEvent(new Event("scroll"));
+		const seen = [open, menu() !== null];
+		page.dispatchEvent(new Event("scroll"));
+		seen.push(menu() !== null);
+		// The key makes the event with no press before it
+		rightClick(id(0, 0));
+		seen.push(menu() !== null);
+		rightClick(id(0, 0));
+		seen.push(menu() !== null);
+
+		expect(seen).toEqual([true, true, false, true, false]);
+	});
+
+	it.each(["split", "delete"])("ours stays open as its clip goes, and %s then changes nothing", async name => {
+		await mount([[image(0), image(2), image(4)]]);
+		edit.seek(1);
+		rightClick(id(0, 0));
+		await edit.deleteClip(0, 0);
+		const before = edit.getEdit();
+		const stayed = menu() !== null;
+		menu()?.querySelector<HTMLElement>(`[data-action="${name}"]`)?.click();
+		await settle();
+
+		expect([stayed, menu(), edit.getEdit()]).toEqual([true, null, before]);
+	});
+});

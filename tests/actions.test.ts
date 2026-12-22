@@ -9,7 +9,7 @@ import type { PluginActions, StudioPlugin } from "@core/plugins";
 import { TransformFields } from "@core/ui/composites/TransformFields";
 import { MediaToolbar } from "@core/ui/media-toolbar";
 import { SelectionHandles } from "@core/ui/selection-handles";
-import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
+import { clipMenu } from "@timeline/components/clip/clip-menu-plugin";
 
 import contextOf from "./helpers/plugin-context";
 
@@ -411,12 +411,8 @@ describe("actions", () => {
 				const toolbar = new MediaToolbar(edit, contextOf(edit));
 				toolbar.mount(host);
 				toolbar.show(0, 0);
-				const tracks = host.appendChild(document.createElement("div"));
-				const block = tracks.appendChild(document.createElement("div"));
-				block.className = "ss-clip";
-				Object.assign(block.dataset, { trackIndex: "0", clipIndex: "0" });
-				new ClipContextMenu(edit, tracks).mount();
-				block.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+				edit.use(clipMenu());
+				edit.actions.run("clip.menu", { clipId, x: 0, y: 0 });
 				return [
 					host.querySelector<HTMLButtonElement>(".ss-toolbar-delete-btn")!,
 					document.querySelector<HTMLButtonElement>('.ss-clip-context-menu [data-action="delete"]')!

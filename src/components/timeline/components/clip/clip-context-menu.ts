@@ -1,85 +1,44 @@
-import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
-import type { Edit } from "@core/edit-session";
+import { type AreaButton, clickPayload } from "@core/areas";
+import type { PluginContext } from "@core/plugins";
 import { TOOLBAR_ICONS } from "@core/ui/base-toolbar";
 
 interface OpenState {
 	menu: HTMLElement;
-	trackIndex: number;
-	clipIndex: number;
+	clipId: string;
 }
 
-export type ClipMenu = Pick<ClipContextMenu, "showAt" | "dispose">;
-
-/**
- * Right-click context menu for timeline clips.
- */
+/** The menu for a timeline clip. One serves every timeline of the edit. */
 export class ClipContextMenu {
 	private open: OpenState | null = null;
-	private readonly handleContextMenu: (e: MouseEvent) => void;
 	private readonly handleDocumentPointerDown: (e: PointerEvent) => void;
 	private readonly handleKeyDown: (e: KeyboardEvent) => void;
-	private readonly handleScroll: () => void;
+	private readonly handleScroll: (e: Event) => void;
 	private readonly handleResize: () => void;
 
-	constructor(
-		private readonly edit: Edit,
-		private readonly tracksContainer: HTMLElement
-	) {
-		this.handleContextMenu = this.onContextMenu.bind(this);
+	constructor(private readonly context: PluginContext) {
 		this.handleDocumentPointerDown = this.onDocumentPointerDown.bind(this);
 		this.handleKeyDown = this.onKeyDown.bind(this);
-		this.handleScroll = () => this.hide();
+		// The menu's own list scrolling is not the page moving out from under it
+		this.handleScroll = e => {
+			if (!this.open?.menu.contains(e.target as Node)) this.hide();
+		};
 		this.handleResize = () => this.hide();
 	}
 
-	mount(): void {
-		this.tracksContainer.addEventListener("contextmenu", this.handleContextMenu);
-	}
-
-	dispose(): void {
-		this.tracksContainer.removeEventListener("contextmenu", this.handleContextMenu);
+	/** Opens at a client point, or closes when it is open for that clip */
+	toggle(clipId: string, clientX: number, clientY: number): void {
+		const shown = this.open?.clipId;
 		this.hide();
+		if (shown !== clipId) this.show(clipId, clientX, clientY);
 	}
 
-	/**
-	 * Open the menu programmatically near the given screen coordinates.
-	 */
-	showAt(clientX: number, clientY: number, trackIndex: number, clipIndex: number): void {
-		if (this.open && this.open.trackIndex === trackIndex && this.open.clipIndex === clipIndex) {
-			this.hide();
-			return;
-		}
-		this.show(clientX, clientY, trackIndex, clipIndex);
-	}
-
-	private onContextMenu(e: MouseEvent): void {
-		// Android fires contextmenu on a touch long-press, mid-gesture. A pen's barrel button is a right-click.
-		if ((e as Partial<PointerEvent>).pointerType === "touch") {
-			e.preventDefault();
-			return;
-		}
-
-		const target = e.target as HTMLElement;
-		const clipEl = target.closest<HTMLElement>(".ss-clip");
-		if (!clipEl) return;
-
-		const trackIndexAttr = clipEl.dataset["trackIndex"];
-		const clipIndexAttr = clipEl.dataset["clipIndex"];
-		if (trackIndexAttr === undefined || clipIndexAttr === undefined) return;
-
-		e.preventDefault();
-		this.show(e.clientX, e.clientY, parseInt(trackIndexAttr, 10), parseInt(clipIndexAttr, 10));
-	}
-
-	private show(clientX: number, clientY: number, trackIndex: number, clipIndex: number): void {
-		this.hide();
-
-		const clipId = this.edit.getClipId(trackIndex, clipIndex);
+	private show(clipId: string, clientX: number, clientY: number): void {
+		const { edit, unstable_actions: actions, unstable_areas: areas } = this.context;
 		const deleting = { clipId };
 		// Read once: playback keeps moving while the menu is open, and the split must land where its state was checked
-		const splitTime = this.edit.playbackTime;
+		const splitTime = edit.playbackTime;
 		const splitting = { clipId, time: splitTime };
-		const reason = (action: string, payload: object) => this.edit.actions.can(action, payload) ?? null;
+		const reason = (action: string, payload: object) => actions.can(action, payload) ?? null;
 
 		const menu = document.createElement("div");
 		menu.className = "ss-clip-context-menu";
@@ -111,39 +70,44 @@ export class ClipContextMenu {
 		const icon = (paths: string): string =>
 			`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 		const deleteBtn = item("delete", "Delete", icon(TOOLBAR_ICONS.trash), reason("clip.delete", deleting), () =>
-			this.edit.actions.run("clip.delete", deleting)
+			actions.run("clip.delete", deleting)
 		);
 		deleteBtn.classList.add("ss-clip-context-menu-item--danger");
 		deleteBtn.insertAdjacentHTML("beforeend", '<span class="ss-clip-context-menu-shortcut">Del</span>');
 
-		const own = new Map<AreaItem, HTMLButtonElement>([
-			[
-				{ id: "split" },
-				item("split", "Split", icon(TOOLBAR_ICONS.scissors), reason("clip.split", splitting), () => this.edit.actions.run("clip.split", splitting))
-			],
-			[{ id: "delete" }, deleteBtn]
+		const splitBtn = item("split", "Split", icon(TOOLBAR_ICONS.scissors), reason("clip.split", splitting), () =>
+			actions.run("clip.split", splitting)
+		);
+		const own = new Map([
+			["split", splitBtn],
+			["delete", deleteBtn]
 		]);
-		const items = this.edit.areas.items<AreaButton>("timeline.menu", [...own.keys()], this.edit.editorState.get().tier);
-		const payload = clickPayload(splitTime, { trackIndex, clipIndex });
-		menu.append(...items.map(entry => own.get(entry) ?? item(entry.id, entry.label, entry.icon, null, async () => entry.onClick(payload))));
+		const items = areas.items<AreaButton>("timeline.menu", { own: [...own.keys()].map(id => ({ id })) });
+		const payload = clickPayload(splitTime, edit.getClipPositionById(clipId));
+		// Only a plugin's item has an onClick, one with an id of ours included
+		const drawn = items.map(
+			({ id, label, icon: svg, onClick }) => (!onClick && own.get(id)) || item(id, label, svg, null, async () => onClick(payload))
+		);
+		menu.append(...drawn);
 		document.body.appendChild(menu);
-		this.open = { menu, trackIndex, clipIndex };
+		this.open = { menu, clipId };
 
 		this.positionWithinViewport(clientX, clientY);
 
 		document.addEventListener("pointerdown", this.handleDocumentPointerDown);
 		document.addEventListener("keydown", this.handleKeyDown);
-		this.tracksContainer.addEventListener("scroll", this.handleScroll, true);
+		// Captured, as a scroll doesn't bubble and any scrolling container moves the clip out from under the menu
+		window.addEventListener("scroll", this.handleScroll, true);
 		window.addEventListener("resize", this.handleResize);
 	}
 
-	private hide(): void {
+	hide(): void {
 		if (!this.open) return;
 		this.open.menu.remove();
 		this.open = null;
 		document.removeEventListener("pointerdown", this.handleDocumentPointerDown);
 		document.removeEventListener("keydown", this.handleKeyDown);
-		this.tracksContainer.removeEventListener("scroll", this.handleScroll, true);
+		window.removeEventListener("scroll", this.handleScroll, true);
 		window.removeEventListener("resize", this.handleResize);
 	}
 

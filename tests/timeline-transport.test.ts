@@ -978,6 +978,14 @@ describe("our clip menu", () => {
 
 		expect([back, held, covered, opens()]).toEqual([WORKS, GONE, [false, false], WORKS]);
 	});
+
+	it("a timeline that can't be made, as a plugin has `clip.menu` already, leaves none of our plugins behind", async () => {
+		await newEdit();
+		edit.use({ name: "acme-menu", setup: ({ unstable_actions: actions }) => actions.add("clip.menu", { run: () => undefined }) });
+
+		expect(() => new Timeline(edit, document.createElement("div"))).toThrow('Action "clip.menu" already exists');
+		expect(["transport", "action-bar", "clip-menu"].filter(name => edit.plugins.has(name))).toEqual([]);
+	});
 });
 
 describe("two timelines on one edit", () => {

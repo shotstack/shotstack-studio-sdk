@@ -9,7 +9,7 @@ import { canvasButtons } from "@core/ui/canvas-chrome";
 import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
 import { ActionBar } from "@timeline/components/action-bar/action-bar";
-import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
+import { clipMenu } from "@timeline/components/clip/clip-menu-plugin";
 
 import contextOf from "./helpers/plugin-context";
 import standInCanvas from "./helpers/stand-in-canvas";
@@ -118,16 +118,9 @@ describe("areas", () => {
 	it("puts a plugin's item in the clip menu, its label as text, and calls it with that clip and the time", () => {
 		const onClick = jest.fn();
 		install("acme").add("timeline.menu", { ...button("tidy", onClick), label: "<b>Tidy</b>" }, "delete");
-		const tracks = document.createElement("div");
-		const clip = document.createElement("div");
-		clip.className = "ss-clip";
-		Object.assign(clip.dataset, { trackIndex: "0", clipIndex: "0" });
-		tracks.append(clip);
-		document.body.append(tracks);
-		const menu = new ClipContextMenu(edit, tracks);
-		menu.mount();
+		edit.use(clipMenu());
 
-		clip.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+		edit.actions.run("clip.menu", { clipId: edit.getClipId(0, 0), x: 10, y: 10 });
 		const items = [...document.querySelectorAll<HTMLElement>(".ss-clip-context-menu [data-action]")];
 		items.find(item => item.dataset["action"] === "acme:tidy")?.click();
 
@@ -137,8 +130,18 @@ describe("areas", () => {
 			["Split", "<b>Tidy</b>", "Delete"],
 			[[{ position: 0, selectedClip: { trackIndex: 0, clipIndex: 0 } }]]
 		]);
-		menu.dispose();
-		tracks.remove();
+	});
+
+	it("a plugin's item in place of Split in the clip menu runs the plugin's click", () => {
+		const onClick = jest.fn();
+		install("acme").replace("timeline.menu", "split", { icon: "", label: "Cut", onClick });
+		edit.use(clipMenu());
+
+		edit.actions.run("clip.menu", { clipId: edit.getClipId(0, 0), x: 10, y: 10 });
+		const split = document.querySelector<HTMLElement>('.ss-clip-context-menu [data-action="split"]');
+		split?.click();
+
+		expect([split?.textContent, onClick.mock.calls.length]).toEqual(["Cut", 1]);
 	});
 
 	it("tells a button's plugin where the selected clip is, without handing it the clip's player", () => {

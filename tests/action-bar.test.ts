@@ -11,7 +11,6 @@ import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
-import { Actions } from "@core/actions";
 import { addEditActions, DELETE_DISABLED_REASON } from "@core/edit-actions";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
@@ -33,7 +32,6 @@ function createEdit() {
 	let selected: { trackIndex: number; clipIndex: number } | null = null;
 	const edit = {
 		events,
-		actions: new Actions(),
 		canUndo: false,
 		canRedo: false,
 		undo: jest.fn().mockResolvedValue({ status: "success" }),

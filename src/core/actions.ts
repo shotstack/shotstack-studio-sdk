@@ -1,3 +1,4 @@
+import { Listeners } from "./listeners";
 import { Registry } from "./registry";
 
 export interface Action<Payload = void> {
@@ -58,8 +59,8 @@ function stacked<T>(stack: Registry<Owned<T>>, entry: Owned<T>, describe: string
 	return stack.add(entry);
 }
 
-/** @internal Entries with an empty owner are ours, and replacing them never warns. */
-export class Actions {
+/** @internal Entries with an empty owner are ours, and replacing them never warns. Its listeners hear an action come or go. */
+export class Actions extends Listeners {
 	private readonly actions = new Map<string, Action<unknown>>();
 	private readonly wrappers = new Map<string, Registry<ActionWrapper<unknown>>>();
 	private readonly chords = new Map<string, Chord>();
@@ -68,9 +69,17 @@ export class Actions {
 	add<Payload>(name: string, action: Action<Payload>): () => void {
 		if (this.actions.has(name)) throw new Error(`Action "${name}" already exists`);
 		this.actions.set(name, action as Action<unknown>);
+		this.emit();
 		return () => {
-			if (this.actions.get(name) === action) this.actions.delete(name);
+			if (this.actions.get(name) !== action) return;
+			this.actions.delete(name);
+			this.emit();
 		};
+	}
+
+	/** @internal */
+	has(name: string): boolean {
+		return this.actions.has(name);
 	}
 
 	wrap<Payload>(name: string, wrapper: ActionWrapper<Payload>): () => void {

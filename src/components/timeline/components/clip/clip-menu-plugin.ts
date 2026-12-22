@@ -1,19 +1,18 @@
-import type { Edit } from "@core/edit-session";
 import type { StudioPlugin } from "@core/plugins";
 
 import { ClipContextMenu } from "./clip-context-menu";
 
 /** The menu a right click on a clip opens, or its button, on every timeline of the edit */
-export function clipMenu(edit: Edit): StudioPlugin {
+export function clipMenu(): StudioPlugin {
 	return {
 		name: "clip-menu",
-		setup: ({ signal }) => {
-			const remove = edit.clipMenus.add(tracks => {
-				const menu = new ClipContextMenu(edit, tracks);
-				menu.mount();
-				return menu;
+		setup: context => {
+			const menu = new ClipContextMenu(context);
+			context.unstable_actions.add<{ clipId: string; x: number; y: number }>("clip.menu", {
+				can: ({ clipId }) => (context.edit.getClipPositionById(clipId) ? undefined : `No clip with id ${clipId}`),
+				run: ({ clipId, x, y }) => menu.toggle(clipId, x, y)
 			});
-			signal.addEventListener("abort", remove);
+			context.signal.addEventListener("abort", () => menu.hide());
 		}
 	};
 }
