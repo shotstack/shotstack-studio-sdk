@@ -825,7 +825,7 @@ const diamonds: StudioPlugin = {
 - `get()` returns null for an animation Studio can show but not edit, such as tweens with gaps between them or a merge field inside them.
 - One keyframe is a static value, so the first keyframe on a property waits outside the edit until a second one joins it. Changing the selection or loading an edit forgets it.
 
-`UIController.create()` also installs `keyframeMarkers()`, which marks the selected clip's opacity keyframes on its timeline block. Clicking a marker seeks to its keyframe. Dragging it, or pressing Left or Right while it has focus, moves the keyframe to another frame with `keyframe.move`. A keyframe waiting for a second gets its marker once the second joins it. `edit.removePlugin("keyframe-markers")` takes the markers away, and a plugin of yours can stand in for them.
+`UIController.create()` also installs `keyframeMarkers()`, which marks the selected clip's opacity keyframes on its timeline block. Clicking a marker seeks to its keyframe. Dragging it, or pressing Left or Right while it has focus, moves the keyframe to another frame with `keyframe.move`. A keyframe waiting for a second gets its marker once the second joins it.
 
 ### Areas
 
@@ -878,7 +878,7 @@ const tidy: StudioPlugin = {
 - A view in `canvas.strip` mounts in the canvas strip, and mounts again when the strip moves between the bottom and the right edge. When the strip runs out of room it folds whole into More, the last view first, and stays there while More is open. There, a view that mounts a single element names its group by that element's `aria-label`. A view with buttons marked `data-ss-fold` stays in the strip and folds last: only the marked buttons go, each listed in More by its `aria-label`, and choosing one there clicks it. The strip sets their `hidden`. One without an `aria-label` counts as unmarked. A button keeps its mark for as long as it is drawn, and its label can change. A view is disposed when it leaves the area, and while a plugin removes or replaces `canvas-settings:settings` in `canvas`, which takes the strip and its room away until that plugin is removed.
 - A view that replaces ours in `timeline` mounts in the timeline's container, and is disposed when it leaves the area. Ours does no work while replaced. A replacement reads the edit as in [Reading the timeline](#reading-the-timeline) and changes it through the [actions](#actions-keys-and-gestures), so its edits undo like ours.
 - The views in `timeline.header`, `timeline.transport`, `timeline.bottom` and `timeline.footer` go by the tier the timeline has in its own container, which can differ from the canvas's. Each mounts in an element of its own, keeps it while others come and go, and is disposed when it leaves the area. A folded timeline hides its whole header.
-- `transport:bar` belongs to our plugin `transport`, which `new Timeline()` installs, so `edit.removePlugin("transport")` before `load()` leaves it out. A kit that replaces it marks one element of its header with `data-ss-area="timeline.transport"`, in place by the time its `mount` returns. Without that element, or with no header at all, the action bar shows under the tracks.
+- `transport:bar` belongs to our plugin [`transport`](#our-pieces). A kit that replaces it marks one element of its header with `data-ss-area="timeline.transport"`, in place by the time its `mount` returns. Without that element, or with no header at all, the action bar shows under the tracks.
 - `action-bar:bar` and the clip menu belong to our plugins `action-bar` and `clip-menu`, which `new Timeline()` installs too. While `action-bar` is removed, or a plugin has its item out of the area it would show in, `actionBar` is `"hidden"` and the timeline never folds. A plugin that stands in for it, or replaces its item, keeps its place: it draws from `actionBar`, `folded`, `tracksOpen` and `maskPick`, works Tracks with `timeline.tracks`, and starts and cancels a mask pick with `timeline.pickMask`. With no plugin adding `clip.menu`, a clip has no menu button and a right click on it opens the browser's menu.
 - With several timelines on one edit, the one loaded last shows the timeline areas, and the one before has them back once it is disposed.
 - With several UIs on one edit, as when a page makes its next one before it disposes the last, the one made last shows the `canvas` area once it mounts, and the one before has it back once that is disposed.
@@ -1332,7 +1332,7 @@ const generateButton: StudioPlugin = {
 - `openSettings(clipId)` opens the generator's settings on the clip and its model. It returns false when nothing opens. Ask `hasSettings()` before you show a button for it.
 - `on(listener)` runs `listener` when any of these may have changed, with the clip's id, or with none when the generator or its settings changed. One generation can run it a few times, as the note is asked for again once the result lands.
 
-Our generate bar, its segment in each toolbar's mode switch, the Prompt tool, and the toolbars of `text-to-image` and `text-to-speech` clips show while the `generation()` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`. On desktop those two clip types then open with no toolbar, as a `shape` does, and the backtick brings the clip toolbar with its mode switch and Delete.
+Our generate bar, its segment in each toolbar's mode switch, the Prompt tool, and the toolbars of `text-to-image` and `text-to-speech` clips belong to our plugin [`generation`](#our-pieces). Without it, your own UI can start one with `edit.generateClip(clipId)`. On desktop those two clip types then open with no toolbar, as a `shape` does, and the backtick brings the clip toolbar with its mode switch and Delete.
 
 ### Using another plugin
 
@@ -1376,8 +1376,57 @@ edit.use(designKit);
 
 - Removing the kit removes the plugins it installed and undoes its area and layout changes. Its `signal` aborts too, for anything else it set, such as theme variables.
 - Removing a plugin the kit installed removes the kit first.
-- `unstable_replace(name, plugin)` holds one of our plugins out, such as `keyframe-markers` or `generation`, and installs yours in its place. Yours needs a name of its own. Ours returns when the kit is removed, even one `UIController.create()` installs after the kit.
+- `unstable_replace(name, plugin)` holds one of [our plugins](#our-pieces) out, such as `keyframe-markers` or `generation`, and installs yours in its place. Yours needs a name of its own. Ours returns when the kit is removed, even one `UIController.create()` installs after the kit.
 - A kit changes the editor `UIController.create()` builds. Leave the UIController out and only the canvas and the timeline render, so a kit shows its own parts in elements it places itself.
+
+### Our pieces
+
+Our own toolbars, panels and handles are plugins too. Each is exported as a function, named as the plugin is but in camel case: `transport()`, `canvasSettings()`.
+
+| Plugin | Draws | Areas it shows |
+| --- | --- | --- |
+| `merge-fields` | The edit's merge fields in the canvas toolbar, labels on the fields that can hold one, an Advanced menu on video and image clips, and suggestions while typing `{{` | None |
+| `keyframe-markers` | The selected clip's opacity keyframes, on its timeline block | None |
+| `generation` | The generate bar, the Prompt tool, and the toolbars of `text-to-image` and `text-to-speech` clips | None |
+| `selection-handles` | The selected clip's outline, and handles that move, resize and rotate it | None |
+| `asset-buttons` | A bar of buttons left of the frame, on desktop | `canvas.buttons`, `canvas.assets` |
+| `canvas-settings` | The edit's size, background and frame rate: in a bar right of the frame, in the strip on a touch screen, and in the docked pane while nothing is selected. `canvasSettings({ maxPixels: 2073600 })` refuses a typed size whose width times height is more than that | `canvas.settings`, `canvas.strip`, and in the strip's More, `canvas.buttons` and `canvas.assets` |
+| `canvas-zoom` | Zoom buttons on a touch screen | None |
+| `clip-toolbars` | The selected clip's toolbars, and all the properties panel's tools but Prompt | `toolbar.<type>`, `toolbar.clip`, `modes`, `sections`, `fields`, `completions`, and where no properties panel docks, what plugins add to `properties.tools` |
+| `properties-panel` | The selected clip's tools in a panel, where the layout docks one | `properties.tools`, `modes`, `sections`, `properties.settings` |
+| `panel-dock` | Plugins' [panels](#panels), one at a time | `panels` |
+| `transport` | Play, the time and the timeline's zoom | `timeline.transport` |
+| `action-bar` | The timeline's touch buttons | `timeline.actions` |
+| `clip-menu` | The menu a right click on a clip opens | `timeline.menu` |
+
+- `UIController.create()` installs those from `merge-fields` to `panel-dock`: `merge-fields` only with `{ mergeFields: true }`, and `selection-handles` unless `{ selectionHandles: false }`. `new Timeline()` installs the last three.
+- `UIController.minimal(edit, canvas)`, made before the canvas loads, installs none, so you can `edit.use()` only the ones you want.
+- `edit.removePlugin(name)` takes one out until the next `create()` or `new Timeline()`, and a [kit](#kits)'s `unstable_replace` holds it out until the kit goes. An area no other piece shows is empty meanwhile, unless your plugin reads it with `items` and draws it.
+
+This puts a pane of sizes where the canvas settings were:
+
+```typescript
+const sizes: StudioPlugin = {
+  name: "acme-sizes",
+  setup({ edit, unstable_areas: areas, unstable_claimRoom: claimRoom, unstable_getFrame: getFrame, unstable_onFrame: onFrame }) {
+    const pane = document.createElement("div");
+    pane.style.cssText = "position: absolute; inset: 0 auto 0 0; width: 240px";
+    const square = pane.appendChild(document.createElement("button"));
+    square.textContent = "Square";
+    square.onclick = () => edit.setOutputSize(1080, 1080);
+    areas.add("canvas", { id: "pane", mount: container => container.append(pane), dispose: () => pane.remove() });
+    // Our docked panes keep the container's edge, so the room claimed starts where the stage ends
+    onFrame(() => {
+      pane.style.left = `${getFrame()!.stage.right}px`;
+    });
+    claimRoom("right", 240);
+  }
+};
+
+UIController.create(edit, canvas);
+edit.removePlugin("canvas-settings");
+edit.use(sizes);
+```
 
 ## API Reference
 

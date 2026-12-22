@@ -48,6 +48,38 @@
 		},
 		{
 			"files": [
+				"src/**/*-plugin.ts",
+				"src/core/ui/**/*.ts",
+				"src/components/timeline/components/{action-bar,toolbar}/*.ts",
+				"src/components/timeline/components/clip/clip-context-menu.ts"
+			],
+			"excludedFiles": ["src/core/ui/ui-controller.ts"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"patterns": [
+							{
+								"group": ["*", "!pixi.js"],
+								"importNames": ["Edit", "Areas", "PluginHost", "InternalEvent", "pasteFromClipboard"],
+								"message": "Our UI pieces reach the editor through the plugin context alone: `edit` for Edit, `unstable_areas` for Areas, `unstable_use` or `unstable_replace` for PluginHost, `on` or an `unstable_on…` call for InternalEvent, and the `clip.paste` action for pasteFromClipboard."
+							}
+						]
+					}
+				],
+				"no-restricted-syntax": [
+					"error",
+					"LabeledStatement",
+					"WithStatement",
+					{
+						"selector": "TSImportType > Identifier[name=/^(Edit|Areas|PluginHost|InternalEvent|pasteFromClipboard)$/]",
+						"message": "Our UI pieces reach the editor through the plugin context alone: `edit` for Edit, `unstable_areas` for Areas, `unstable_use` or `unstable_replace` for PluginHost, `on` or an `unstable_on…` call for InternalEvent, and the `clip.paste` action for pasteFromClipboard."
+					}
+				]
+			}
+		},
+		{
+			"files": [
 				"*.config.ts",
 				"*.config.js",
 				"vite.config.*.ts",

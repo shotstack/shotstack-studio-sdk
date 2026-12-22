@@ -11,6 +11,16 @@ export { UIController } from "@core/ui/ui-controller";
 export { mergeFields } from "@core/merge/merge-fields-plugin";
 export { keyframeMarkers } from "@core/ui/keyframe-markers-plugin";
 export { generation } from "@core/generation/generation-plugin";
+export { selectionHandles } from "@core/ui/selection-handles-plugin";
+export { assetButtons } from "@core/ui/asset-buttons-plugin";
+export { canvasSettings } from "@core/ui/canvas-settings-plugin";
+export { canvasZoom } from "@core/ui/canvas-zoom-plugin";
+export { clipToolbars } from "@core/ui/clip-toolbars-plugin";
+export { propertiesPanel } from "@core/ui/properties-panel-plugin";
+export { panelDock } from "@core/ui/panel-dock-plugin";
+export { transport } from "@timeline/components/toolbar/transport-plugin";
+export { actionBar } from "@timeline/components/action-bar/action-bar-plugin";
+export { clipMenu } from "@timeline/components/clip/clip-menu-plugin";
 export { WebGLUnsupportedError } from "@core/webgl-support";
 
 export type { UIControllerOptions, ToolbarButtonConfig } from "@core/ui/ui-controller";

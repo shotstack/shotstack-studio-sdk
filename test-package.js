@@ -26,7 +26,29 @@ const CONTRACT = {
 			require: "./dist/internal.umd.js"
 		}
 	},
-	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "UIController", "VideoExporter", "ExportError", "VERSION"],
+	runtimeExports: [
+		"Edit",
+		"Canvas",
+		"Controls",
+		"Timeline",
+		"UIController",
+		"VideoExporter",
+		"ExportError",
+		"VERSION",
+		"mergeFields",
+		"keyframeMarkers",
+		"generation",
+		"selectionHandles",
+		"assetButtons",
+		"canvasSettings",
+		"canvasZoom",
+		"clipToolbars",
+		"propertiesPanel",
+		"panelDock",
+		"transport",
+		"actionBar",
+		"clipMenu"
+	],
 	internalRuntimeExports: ["Edit", "registerGenerationSettings", "registerGenerationStatus"],
 	dtsHiddenMembersByClass: {
 		UIController: ["registerToolbar(", "registerUtility(", "off<"],

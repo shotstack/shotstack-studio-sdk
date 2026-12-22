@@ -17,6 +17,8 @@ import { UIController, type UIControllerOptions } from "@core/ui/ui-controller";
 import { Timeline } from "@timeline/timeline";
 import type { Container } from "pixi.js";
 
+import { transport } from "../src/index";
+
 import standInCanvas from "./helpers/stand-in-canvas";
 import { frames, mountStudio } from "./helpers/studio-canvas";
 
@@ -209,6 +211,17 @@ describe("our pieces", () => {
 
 		// Zoom sits in the strip on a touch screen
 		expect([without.length < before.length, order()]).toEqual([name !== "canvas-zoom" || tier === "desktop", before]);
+	});
+
+	it("a host's own `transport()` draws what the timeline's did", () => {
+		openAll();
+		const header = () => root.querySelector(".ss-timeline-header")!.innerHTML;
+		const before = header();
+		edit.removePlugin("transport");
+		const without = header();
+		edit.use(transport());
+
+		expect([without === before, header() === before]).toEqual([false, true]);
 	});
 
 	it.each<[control: string, action: string, press: string | (() => void)]>([
