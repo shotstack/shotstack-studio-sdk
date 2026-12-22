@@ -155,7 +155,7 @@ interface Entry {
 	readonly owner: string;
 	readonly area: string;
 	readonly change: AreaChange;
-	/** Where it sorts: its owner's rank for a plugin's item, or a change made while that plugin sets up, else its own `seq` */
+	/** Where it sorts: its owner's rank for a plugin's item, or a change made while that plugin sets up, else its own `seq`. One that takes out an item its owner brought sorts with that item. */
 	readonly at: number;
 	readonly seq: number;
 }
@@ -200,7 +200,12 @@ export class Areas extends Listeners<string> {
 		const { seq } = this;
 		this.seq += 1;
 		if (!this.ranks.has(owner)) this.ranks.set(owner, seq);
-		const entry = { owner, area, change, seq, at: ranked ? (this.ranks.get(owner) ?? seq) : seq };
+		// An item its own plugin takes out goes where it came in, so what others anchor on it lands in one place, whenever it goes
+		const brought = [...this.entries].filter(
+			other =>
+				change.kind === "remove" && other.owner === owner && other.area === area && "item" in other.change && other.change.item.id === change.id
+		);
+		const entry = { owner, area, change, seq, at: ranked ? (this.ranks.get(owner) ?? seq) : (brought.at(-1)?.at ?? seq) };
 		// An item a plugin adds again starts over, so what it did to the last one can't reach it. "ui" is every UI on the edit, each with items of its own.
 		if (change.kind === "add" && owner !== "ui") {
 			const old = [...this.entries].filter(other => other.owner === owner && other.area === area && target(other.change) === change.item.id);

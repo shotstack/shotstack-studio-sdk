@@ -450,6 +450,22 @@ describe("areas", () => {
 			expect([added, shown(a, "image", [])]).toEqual([["a:y=y", "a:x=again"], ["a:y=y"]]);
 		});
 
+		it("what a plugin anchored on an item goes last once the item's own plugin takes that out, and back with it", () => {
+			const a = setUp("a", add("x"));
+			setUp("b", areas => {
+				add("last")(areas);
+				areas.add("properties.tools", tool("anchored", { id: "anchored" }), "a:x");
+			});
+			const undo = a.remove("properties.tools", "a:x");
+			const without = read(a);
+			undo();
+
+			expect([without, read(a)]).toEqual([
+				["b:last", "b:anchored"],
+				["b:anchored", "a:x", "b:last"]
+			]);
+		});
+
 		it("another plugin's change still applies to an item its own plugin adds again", () => {
 			const a = setUp("a", add("x"));
 			setUp("b", () => {}).replace("properties.tools", "a:x", tool("theirs"));
