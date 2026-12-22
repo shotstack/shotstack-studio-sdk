@@ -1,9 +1,8 @@
 import { type MergeFieldBinding, holdsBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
-import type { MergeField } from "@core/merge/types";
 import { typedMergeValue } from "@core/resolver";
 import { getNestedValue, setNestedValue } from "@core/shared/utils";
-import type { Clip } from "@schemas";
+import type { Clip, MergeField } from "@schemas";
 
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "./types";
 
@@ -22,7 +21,8 @@ export class SetMergeFieldCommand implements EditCommand {
 	private storedPreviousBinding: MergeFieldBinding | undefined;
 	/** What the clip held where the placeholder went: at the property, or at the first group above it the clip lacked */
 	private replaced?: { path: string; value: unknown };
-	private removedField: MergeField | undefined;
+	/** The edit's fields before this took the last clip off one */
+	private fieldsBefore: MergeField[] | undefined;
 	private addedField = false;
 
 	constructor(
@@ -91,7 +91,7 @@ export class SetMergeFieldCommand implements EditCommand {
 			this.addedField = !mergeFields.get(this.fieldName);
 			mergeFields.register({ name: this.fieldName, defaultValue: this.storedNewValue });
 		} else if (this.previousFieldName && !this.isBound(context, this.previousFieldName)) {
-			this.removedField = mergeFields.get(this.previousFieldName);
+			this.fieldsBefore = context.getDocument()?.getMergeFields();
 			mergeFields.remove(this.previousFieldName);
 		}
 
@@ -126,11 +126,9 @@ export class SetMergeFieldCommand implements EditCommand {
 			context.removeClipBinding(this.clipId, this.propertyPath);
 		}
 
-		// 2. Re-register previous field
+		// 2. Take out the field this added, or put back the one it removed
 		if (this.addedField && this.fieldName) mergeFields.remove(this.fieldName);
-		if (this.removedField) {
-			mergeFields.register(this.removedField);
-		}
+		if (this.previousFieldName && this.fieldsBefore) mergeFields.putBack(this.previousFieldName, this.fieldsBefore);
 
 		// 3. Restore document with previous value
 		// The placeholder goes back where the property still followed its field, whose value can have changed since

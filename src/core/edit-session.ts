@@ -2312,11 +2312,6 @@ export class Edit {
 				this.lumaContentRelations = mattes;
 				// Disposing a clip prunes fonts outside the command's own undo
 				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
-				// Undoing a merge field on a property keeps a field it added, and puts back a removed one's value as text
-				if (before && !same(before.merge ?? [], this.document.getMergeFields() ?? [])) {
-					this.document.setMergeFields(before.merge);
-					this.resolve();
-				}
 				this.mergeFieldService.refreshBindings(this.document);
 				this.playerReconciler.redrawResized();
 				this.selectionManager.followEdit();

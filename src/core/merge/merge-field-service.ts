@@ -68,6 +68,15 @@ export class MergeFieldService {
 		if (kept.length !== stored.length) this.store.set(kept);
 	}
 
+	/** @internal Gives a field the entry and the place it has in an earlier list, or takes it out if it has none there. The others keep what they hold. */
+	putBack(name: string, earlier: SerializedMergeField[] | undefined): void {
+		const fields = (this.store.get() ?? []).filter(({ find }) => find !== name);
+		earlier?.forEach((field, at) => {
+			if (field.find === name) fields.splice(at, 0, field);
+		});
+		this.store.set(fields);
+	}
+
 	/** Get a merge field by name */
 	get(name: string): MergeField | undefined {
 		return this.fields.get(name);

@@ -61,7 +61,7 @@ export class SetMergeValueCommand implements EditCommand {
 	undo(context?: CommandContext): CommandResult {
 		const document = context?.getDocument();
 		if (!context || !document) throw new Error("SetMergeValueCommand.undo: context is required");
-		document.setMergeFields(this.previous);
+		context.getMergeFields().putBack(this.fieldName, this.previous);
 		for (const [clipId, path, binding, before] of this.bindings) {
 			document.setClipBinding(clipId, path, binding);
 			// Nothing was written where the clip didn't hold it, and the keyframe its path leads through can be gone

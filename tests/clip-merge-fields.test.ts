@@ -1,7 +1,7 @@
 import { Edit } from "@core/edit-session";
 import { getNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
-import { type Clip, EditSchema, type ResolvedClip } from "@schemas";
+import { type Clip, EditSchema, type MergeField, type ResolvedClip } from "@schemas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
@@ -9,7 +9,7 @@ const image = { type: "image", src: "https://example.com/bo.jpg" };
 let edit: Edit;
 
 /** An edit with these fields and tracks. Gives the first clip's id. */
-const open = async (fields: Record<string, string>, ...tracks: object[][]): Promise<string> => {
+const open = async (fields: Record<string, unknown>, ...tracks: object[][]): Promise<string> => {
 	edit = new Edit({
 		timeline: { tracks: tracks.map(clips => ({ clips: clips.map(clip => ({ asset: image, start: 1, length: 3, ...clip }) as Clip) })) },
 		output: { size: { width: 1920, height: 1080 }, format: "mp4" },
@@ -244,6 +244,89 @@ it.each(["merge.unbind", "merge.remove"])("keeps a name and a text that read as 
 		["5", "5"],
 		["5", "5"],
 		["alias://5", 1]
+	]);
+});
+
+describe.each<[string, (clipId: string) => unknown]>([
+	["merge.unbind on its last clip", clipId => edit.actions.run("merge.unbind", { clipId, path: "opacity" })],
+	["merge.remove", () => edit.actions.run("merge.remove", { find: "F" })]
+])("a field taken away by %s", (_, remove) => {
+	it.each([0.4, "0.4", true, { from: 1 }])("comes back at its place as it was, and goes again: %j", async value => {
+		const clipId = await open({ S: "s", F: value, N: 3 }, [{ opacity: "{{ F }}" }]);
+		const before = edit.getEdit();
+		await remove(clipId);
+		const removed = edit.getEdit();
+		expect(removed.merge).toEqual([
+			{ find: "S", replace: "s" },
+			{ find: "N", replace: 3 }
+		]);
+		await edit.undo();
+		expect(edit.getEdit()).toStrictEqual(before);
+		await edit.redo();
+		expect(edit.getEdit()).toStrictEqual(removed);
+		await edit.undo();
+
+		expect(edit.getEdit()).toStrictEqual(before);
+	});
+
+	it("comes back beside the value another has been given since", async () => {
+		const clipId = await open({ F: 0.4, N: 3 }, [{ opacity: "{{ F }}", length: "{{ N }}" }]);
+		await remove(clipId);
+		edit.updateMergeFieldValueLive("N", "5");
+		await edit.undo();
+
+		expect([edit.getEdit().merge, both("length")]).toEqual([
+			[
+				{ find: "F", replace: 0.4 },
+				{ find: "N", replace: "5" }
+			],
+			["{{ N }}", 5]
+		]);
+	});
+
+	const S = { find: "S", replace: "s" };
+	const F = { find: "F", replace: "0.4" };
+	const N = { find: "N", replace: "3" };
+	const NEW = { find: "NEW", replace: "new" };
+	const loadWith = (merge: MergeField[]) => edit.loadEdit({ ...edit.getEdit({ includeIds: true }), merge });
+
+	it.each([
+		["one added", [S, N, NEW], [S, F, N, NEW]],
+		["one removed", [S], [S, F]]
+	])("comes back among the fields of an edit loaded since with %s", async (_name, loaded, after) => {
+		const clipId = await open({ S: S.replace, F: F.replace, N: N.replace }, [{ opacity: "{{ F }}" }]);
+		await remove(clipId);
+		await loadWith(loaded);
+		await edit.undo();
+
+		expect([edit.getEdit().merge, both("opacity")]).toEqual([after, ["{{ F }}", 0.4]]);
+	});
+
+	it("comes back with the other field of its name", async () => {
+		const clipId = await open({}, [{ opacity: "{{ F }}" }]);
+		const twice = [{ ...F, replace: "0.7" }, N, F];
+		await loadWith(twice);
+		await remove(clipId);
+		const removed = edit.getEdit().merge;
+		await edit.undo();
+
+		expect([removed, edit.getEdit().merge, both("opacity")]).toEqual([[N], twice, ["{{ F }}", 0.4]]);
+	});
+});
+
+it("leaves the value a field is given under a change that a plugin refuses", async () => {
+	await open({ F: 0.4, N: 3 }, [{ opacity: "{{ F }}" }]);
+	edit.use({ name: "lock", setup: context => context.unstable_onTransaction({ veto: ({ clips }) => (clips.length ? "No" : undefined) }) });
+	const refused = edit.updateClip(0, 0, { opacity: 0.9 });
+	edit.updateMergeFieldValueLive("N", "5");
+
+	expect([(await refused).status, both("opacity"), edit.getEdit().merge]).toEqual([
+		"noop",
+		["{{ F }}", 0.4],
+		[
+			{ find: "F", replace: 0.4 },
+			{ find: "N", replace: "5" }
+		]
 	]);
 });
 
