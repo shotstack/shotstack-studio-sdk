@@ -422,6 +422,35 @@ describe("Edit Clip Operations", () => {
 			const { tracks: afterUndo } = getEditState(edit);
 			expect(afterUndo[0]?.length ?? 0).toBe(1);
 		});
+
+		it("takes back the track it made on undo, makes it again on redo, and tells of the clip alone", async () => {
+			const before = edit.getEdit();
+			const heard: string[] = [];
+			[EditEvent.TrackAdded, EditEvent.TrackRemoved, EditEvent.ClipAdded, EditEvent.ClipDeleted].forEach(name =>
+				events.on(name, () => heard.push(name))
+			);
+
+			await edit.addClip(1, createVideoClip(0, 5));
+			const added = edit.getEdit();
+			await edit.undo();
+			const undone = edit.getEdit();
+			const players = edit.getTracks().map(track => track.length);
+			await edit.redo();
+
+			expect(undone).toStrictEqual(before);
+			expect(players).toEqual([1]);
+			expect(edit.getEdit()).toStrictEqual(added);
+			expect(heard).toEqual([EditEvent.ClipAdded, EditEvent.ClipDeleted, EditEvent.ClipAdded]);
+		});
+
+		it("takes back every track it made on undo, but not one that holds another clip since", async () => {
+			await edit.addClip(3, createVideoClip(0, 5));
+			edit.getDocument()!.addClip(2, createVideoClip(0, 5));
+
+			await edit.undo();
+
+			expect(edit.getEdit().timeline.tracks.map(({ clips }) => clips.length)).toEqual([1, 1]);
+		});
 	});
 
 	describe("deleteClip()", () => {
