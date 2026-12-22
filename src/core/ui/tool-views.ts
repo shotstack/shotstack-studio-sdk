@@ -100,6 +100,30 @@ function barsFor(tool: PropertiesTool, type: string): Bar[] {
 	return own ? [own] : [];
 }
 
+/**
+ * A view of ours, given an element of its own in a kit's container: `.ss-tool` lays it out there as our panel does, and `hide` hides it.
+ * A `.ss-plugin-tool` wrapper has the look of the panel or bar around it, and whatever holds it hides it. Straight in the `canvas` container, the view floats as a bar.
+ */
+export function inOwnElement<Item extends View>(view: Item): Item {
+	let own: HTMLElement | null = null;
+	return {
+		...view,
+		mount(container) {
+			own = container.matches(".ss-plugin-tool, [data-shotstack-studio]") ? null : container.appendChild(document.createElement("div"));
+			if (own) own.className = "ss-tool";
+			view.mount(own ?? container);
+		},
+		show(trackIndex, clipIndex) {
+			if (own) own.hidden = false;
+			view.show?.(trackIndex, clipIndex);
+		},
+		hide() {
+			if (own) own.hidden = true;
+			view.hide?.();
+		}
+	};
+}
+
 /** One tool's controls, from the bars of the selected clip's type, each built the first time it shows */
 export function toolView(context: PluginContext, tool: PropertiesTool): View {
 	let parent: HTMLElement | null = null;
@@ -117,7 +141,7 @@ export function toolView(context: PluginContext, tool: PropertiesTool): View {
 		bars.set(Bar, bar);
 		return bar;
 	};
-	return {
+	return inOwnElement({
 		mount(container) {
 			parent = container;
 		},
@@ -154,7 +178,7 @@ export function toolView(context: PluginContext, tool: PropertiesTool): View {
 			bars.clear();
 			shown.clear();
 		}
-	};
+	});
 }
 
 /** The areas whose views show as the selected clip's tools */

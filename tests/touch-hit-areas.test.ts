@@ -570,6 +570,10 @@ describe("properties sheet and pane", () => {
 		expect(declared(rulesIn([styles]), ".ss-toolbar-delete-wrap")["display"]).toBe("flex");
 	});
 
+	it("keeps a tool in a kit's card hidden, whatever display the kit gives what is in it", () => {
+		expect(coarse(".ss-tool[hidden]")["display"]).toBe("none");
+	});
+
 	it("gives the header's Undo, Redo and Delete 44px targets labelled under their icons, dimmed like the action bar's", () => {
 		expect(coarse(".ss-properties-action")).toMatchObject({ "flex-direction": "column", "min-width": "44px", height: "44px" });
 		expect(coarse(".ss-properties-action span")).toMatchObject({ "font-size": "10px" });

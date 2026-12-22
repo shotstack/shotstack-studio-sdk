@@ -374,7 +374,7 @@ export abstract class BaseToolbar {
 		this.container = null;
 	}
 
-	/** @internal The properties panel lays every popup open as a section, so there is nothing to toggle. */
+	/** @internal The properties panel, or a kit's card, lays every popup open as a section, so there is nothing to toggle. */
 	protected get inPanel(): boolean {
 		return Boolean(this.container?.closest(".ss-tool"));
 	}

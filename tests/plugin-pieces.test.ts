@@ -378,6 +378,104 @@ describe("our pieces", () => {
 		]);
 	});
 
+	describe("our tools drawn by a kit", () => {
+		// A section laid open is a group, where a floating bar's is a menu
+		const groups = (within: ParentNode) => within.querySelectorAll('.visible [role="group"]').length;
+		const drawn = (id: string, draw: (tool: AreaTool, areas: PluginAreas) => void): void =>
+			edit.use({
+				name: "acme-kit",
+				setup: ({ unstable_areas: areas }) =>
+					draw(
+						areas.items<AreaTool>("properties.tools", { every: true }).find(tool => tool.id === `clip-toolbars:${id}`)!,
+						areas
+					)
+			});
+
+		it("lay their sections open in the kit's own card, with others in it, and hide and show in place", () => {
+			open();
+			select();
+			const card = root.appendChild(document.createElement("div"));
+			const shown = () => [...card.querySelectorAll(".visible")].filter(bar => !bar.closest("[hidden]")).map(bar => groups(bar.parentElement!));
+			let fit!: AreaTool;
+			drawn("fit", (tool, areas) => {
+				fit = tool;
+				const animate = areas.items<AreaTool>("properties.tools", { every: true }).find(({ id }) => id === "clip-toolbars:animate")!;
+				[fit, animate].forEach(view => {
+					view.mount(card);
+					view.show?.(0, 0);
+				});
+			});
+			const both = shown();
+			fit.hide?.();
+			const one = shown();
+			fit.show?.(0, 0);
+			const again = shown();
+			fit.dispose();
+
+			expect([both.length, both.includes(0), one.length, again, card.children.length]).toEqual([2, false, 1, both, 1]);
+		});
+
+		it("leave the card they were in for the next, and keep text still waiting to apply as they hide", () => {
+			open();
+			select(TEXT);
+			const [first, second] = [0, 1].map(() => root.appendChild(document.createElement("div")));
+			const field = () => second!.querySelector<HTMLTextAreaElement>(".ss-tool:not([hidden]) textarea")?.value;
+			let text!: AreaTool;
+			drawn("edit", tool => {
+				text = tool;
+				[first!, second!].forEach(card => {
+					tool.mount(card);
+					tool.show?.(0, TEXT);
+				});
+			});
+			const moved = [first!.childElementCount, field()];
+			const area = second!.querySelector("textarea")!;
+			area.value = "Bye";
+			area.dispatchEvent(new Event("input"));
+			text.hide?.();
+			const hidden = field();
+			text.show?.(0, TEXT);
+
+			expect([moved, hidden, field()]).toEqual([[0, "Hi"], undefined, "Bye"]);
+		});
+
+		it("lay the merge fields' section out as our panel does too, though not in our own menu", () => {
+			open();
+			select();
+			const card = root.appendChild(document.createElement("div"));
+			const source = (within: ParentNode) => within.querySelector('input[aria-label="Dynamic Source"]');
+			root.querySelector<HTMLElement>('[data-section="merge-fields:advanced"]')!.click();
+			const inMenu = [source(root) !== null, source(root)?.closest(".ss-tool") ?? null];
+			let section!: AreaView;
+			edit.use({
+				name: "acme-kit",
+				setup: ({ unstable_areas: areas }) => {
+					section = areas.items<AreaView>("sections", { every: true }).find(({ id }) => id === "merge-fields:advanced")!;
+				}
+			});
+			section.mount(card);
+			section.show?.(0, 0);
+			const inCard = source(card)?.closest(".ss-tool:not([hidden])")?.parentElement === card;
+			section.hide?.();
+
+			expect([inMenu, inCard, source(card)?.closest("[hidden]") !== null]).toEqual([[true, null], true, true]);
+		});
+
+		it.each<[string, (tool: AreaTool, areas: PluginAreas) => void]>([
+			["beside our toolbar", (tool, areas) => areas.add("properties.tools", { ...tool, id: "fit", docked: false })],
+			["in place of our toolbar", (tool, areas) => areas.replace("toolbar.image", "image", tool)],
+			["in a menu of our toolbar", (tool, areas) => areas.add("sections", { ...tool, id: "fit" })],
+			["in a mode", (tool, areas) => areas.add("modes", { ...tool, id: "fit" })]
+		])("stay a floating bar %s", (_, draw) => {
+			open();
+			select();
+			drawn("fit", draw);
+			root.querySelector<HTMLElement>('.visible [data-mode="acme-kit:fit"]')?.click();
+
+			expect([root.querySelectorAll('.visible [data-action="fit"]').length > 0, groups(root)]).toEqual([true, 0]);
+		});
+	});
+
 	it('on desktop with `properties: "right"`, docks our panel right, and a replacement reads our tool views by clip type', () => {
 		open({});
 		edit.areas.setLayout({ desktop: { properties: "right" } });

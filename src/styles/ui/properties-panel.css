@@ -6,11 +6,21 @@
 	.ss-panel {
 		box-sizing: border-box;
 		background: color-mix(in srgb, var(--ss-toolbar-raised-bg) 98%, transparent);
-		color: color-mix(in srgb, var(--ss-toolbar-fg) 95%, transparent);
-		font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
 		outline: none;
 		/* Over the timeline below the canvas, whose own layers reach 20 */
 		z-index: 30;
+	}
+
+	/* Our tools sit in .ss-tool: the panel's body, or an element of theirs in a kit's card */
+	.ss-properties,
+	.ss-panel,
+	.ss-tool {
+		color: color-mix(in srgb, var(--ss-toolbar-fg) 95%, transparent);
+		font-family: var(--ss-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
+	}
+
+	.ss-tool[hidden] {
+		display: none;
 	}
 
 	.ss-properties:not([hidden]),

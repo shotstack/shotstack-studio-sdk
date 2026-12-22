@@ -4,6 +4,7 @@ import { fromSerialized, MERGE_FIELD_PATTERN } from "@core/merge";
 import type { PluginContext, PluginEdit, StudioPlugin } from "@core/plugins";
 import { getNestedValue, validateAssetUrl } from "@core/shared/utils";
 import { MergeFieldLabel } from "@core/ui/primitives/MergeFieldLabel";
+import { inOwnElement } from "@core/ui/tool-views";
 
 const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5H9a2 2 0 0 0-2 2v2c0 1-.6 3-3 3 1 0 3 .6 3 3v2a2 2 0 0 0 2 2h.5m5-14h.5a2 2 0 0 1 2 2v2c0 1 .6 3 3 3-1 0-3 .6-3 3v2a2 2 0 0 1-2 2h-.5"/></svg>`;
 
@@ -132,7 +133,7 @@ function addDynamicSource(context: PluginContext): void {
 		if (!reason) await runLogged(actions, name, payload);
 	};
 
-	areas.add("sections", {
+	const advanced = inOwnElement({
 		id: "advanced",
 		label: "Advanced",
 		icon: MORE,
@@ -169,6 +170,7 @@ function addDynamicSource(context: PluginContext): void {
 			clip = null;
 		}
 	});
+	areas.add("sections", advanced);
 	on(EditEvent.EditChanged, () => {
 		if (!clip) return;
 		clip = read(clip.clipId);
