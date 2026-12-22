@@ -98,8 +98,8 @@ export class ClipToolbar extends BaseToolbar {
 		// Check merge field bound state first — we need to know whether to read
 		// from the document clip (raw template) or the resolved clip (placeholder values applied).
 		const clipId = this.getSelectedClipId();
-		const startFieldName = clipId ? this.edit.getMergeFieldForProperty(clipId, "start") : null;
-		const lengthFieldName = clipId ? this.edit.getMergeFieldForProperty(clipId, "length") : null;
+		const startFieldName = clipId ? this.context.unstable_mergeFields.forProperty(clipId, "start") : null;
+		const lengthFieldName = clipId ? this.context.unstable_mergeFields.forProperty(clipId, "length") : null;
 
 		// When a property is merge-field-bound, the document clip holds the placeholder
 		// string (e.g. "{{start}}") which isn't a valid timing value. Use the resolved
@@ -113,8 +113,8 @@ export class ClipToolbar extends BaseToolbar {
 		this.startControl?.setFromClip(typeof startIntent === "number" ? toMs(sec(startIntent)) : startIntent);
 		this.lengthControl?.setFromClip(typeof lengthIntent === "number" ? toMs(sec(lengthIntent)) : lengthIntent);
 
-		this.startControl?.setLocked(clipId ? lockReason(this.edit, clipId, "start") : null);
-		this.lengthControl?.setLocked(clipId ? lockReason(this.edit, clipId, "length") : null);
+		this.startControl?.setLocked(clipId ? lockReason(this.context.unstable_actions, clipId, "start") : null);
+		this.lengthControl?.setLocked(clipId ? lockReason(this.context.unstable_actions, clipId, "length") : null);
 
 		if (clipId) this.transformFields?.show(clipId);
 	}

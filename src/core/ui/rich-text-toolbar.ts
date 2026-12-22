@@ -840,7 +840,7 @@ export class RichTextToolbar extends BaseToolbar {
 	private applyTextEdit(clipId = this.getSelectedClipId(), template = this.textEditArea?.value ?? ""): boolean {
 		if (!clipId) return false;
 		// The field says when its own clip's text is too long. It may hold another clip's by now.
-		if (clipId === this.getSelectedClipId() && !this.validateTextEdit(template, this.edit.resolveMergeFields(template))) return false;
+		if (clipId === this.getSelectedClipId() && !this.validateTextEdit(template, this.context.unstable_mergeFields.resolve(template))) return false;
 
 		const sent = this.send("clip.template", { clipId, path: "asset.text", template });
 		this.syncState();
@@ -902,7 +902,7 @@ export class RichTextToolbar extends BaseToolbar {
 		this.takeOverTextEdit();
 		const upTo = area.value.slice(0, this.completion.from) + suggestion.text;
 		const text = upTo + area.value.slice(area.selectionStart);
-		if (!this.validateTextEdit(text, this.edit.resolveMergeFields(text))) return;
+		if (!this.validateTextEdit(text, this.context.unstable_mergeFields.resolve(text))) return;
 		area.value = text;
 		area.setSelectionRange(upTo.length, upTo.length);
 		area.focus();

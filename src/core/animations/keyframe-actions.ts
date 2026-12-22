@@ -57,7 +57,7 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 		if (source.startsWith("load")) firsts.clear();
 		// A first keyframe goes with its clip, or once its property animates by other means or is locked
 		firsts.forEach(({ clipId, path }, key) => {
-			if (!edit.getResolvedClipById(clipId) || Array.isArray(saved(clipId, path)) || lockReason(edit, clipId, path)) firsts.delete(key);
+			if (!edit.getResolvedClipById(clipId) || Array.isArray(saved(clipId, path)) || lockReason(edit.actions, clipId, path)) firsts.delete(key);
 		});
 		changes.emit();
 	});
@@ -115,7 +115,7 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 	const refusal = ({ clipId, path, time }: KeyframeAt): string | undefined => {
 		const clip = edit.getResolvedClipById(clipId);
 		if (!clip) return "No clip with that id";
-		const locked = lockReason(edit, clipId, path);
+		const locked = lockReason(edit.actions, clipId, path);
 		if (locked) return locked;
 		if (!get(clipId, path)) return "This animation can be previewed but not edited";
 		if (valueAt(clipId, path, 0) === null) return "This property isn't a number on this clip";

@@ -765,7 +765,7 @@ export class MediaToolbar extends BaseToolbar {
 			const clipId = this.getSelectedClipId();
 			const { volume } = clip.asset as { volume?: unknown };
 			const volumeKeyframed = Array.isArray(volume);
-			const volumeEnabled = !volumeKeyframed && !(clipId && lockReason(this.edit, clipId, "asset.volume"));
+			const volumeEnabled = !volumeKeyframed && !(clipId && lockReason(this.context.unstable_actions, clipId, "asset.volume"));
 			if (this.volumeSlider) this.volumeSlider.disabled = !volumeEnabled;
 			if (this.volumeDisplayInput) this.volumeDisplayInput.disabled = !volumeEnabled;
 			if (this.volumeBtn) {
@@ -807,7 +807,7 @@ export class MediaToolbar extends BaseToolbar {
 		this.updateOpacityDisplay();
 		if (!clipId) return;
 
-		const locked = lockReason(this.edit, clipId, "opacity");
+		const locked = lockReason(this.context.unstable_actions, clipId, "opacity");
 		const points = this.opacityPoints(clipId);
 		const editable = points !== null;
 		const visiblePoints = this.visibleOpacityPoints(points ?? [], clip);
@@ -899,7 +899,7 @@ export class MediaToolbar extends BaseToolbar {
 		if (!clip || !clipId) return;
 
 		const points = this.opacityPoints(clipId);
-		if (points === null || lockReason(this.edit, clipId, "opacity")) {
+		if (points === null || lockReason(this.context.unstable_actions, clipId, "opacity")) {
 			this.syncOpacityState(clip);
 			return;
 		}
@@ -960,7 +960,7 @@ export class MediaToolbar extends BaseToolbar {
 
 		const clipId = this.getSelectedClipId();
 		if (!clipId) return;
-		if (lockReason(this.edit, clipId, "asset.volume")) {
+		if (lockReason(this.context.unstable_actions, clipId, "asset.volume")) {
 			this.syncState();
 			return;
 		}

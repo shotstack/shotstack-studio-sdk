@@ -108,7 +108,7 @@ export class TransformFields {
 		if (!clip) return;
 		this.rows.forEach(row => {
 			row.field.setValue(row.read(clip, this.edit.getOutputSize()));
-			row.field.setDisabled(row.keyframed(clip) ?? lockReason(this.edit, clipId, row.path));
+			row.field.setDisabled(row.keyframed(clip) ?? lockReason(this.context.unstable_actions, clipId, row.path));
 		});
 	}
 

@@ -311,6 +311,13 @@ export interface PluginFonts {
 	on(listener: () => void): () => void;
 }
 
+export interface PluginMergeFields {
+	/** The field a property holds, or the first one its text does. Null where `getEdit()` writes no placeholder. */
+	forProperty(clipId: string, path: string): string | null;
+	/** Puts each field's value in place of its placeholder. One no field answers stays as written. */
+	resolve(text: string): string;
+}
+
 export interface PluginGenerator {
 	generate: AssetGeneratorHandler;
 	catalogue?: GenerationModelCatalogueResponse;
@@ -431,6 +438,7 @@ export interface PluginContext {
 	/** Runs when any clip's status may have changed */
 	unstable_onClipStatus(listener: () => void): void;
 	readonly unstable_fonts: PluginFonts;
+	readonly unstable_mergeFields: PluginMergeFields;
 	/** One per edit. Removing the plugin cancels the generations under way, which fail. */
 	unstable_registerGenerator(generator: PluginGenerator): void;
 	readonly unstable_generation: PluginGeneration;
@@ -966,6 +974,10 @@ export class PluginHost extends Listeners {
 				metadata: () => structuredClone(edit.getFontMetadata()),
 				supportsBold: clipId => edit.supportsBold(clipId),
 				on: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.FontCapabilitiesChanged, logged<void>(listener)))
+			},
+			unstable_mergeFields: {
+				forProperty: (clipId, path) => edit.getMergeFieldForProperty(clipId, path),
+				resolve: text => edit.resolveMergeFields(text)
 			},
 			unstable_registerClipRow: row => {
 				// One latch for both calls: a row that throws stops showing, so it takes no room

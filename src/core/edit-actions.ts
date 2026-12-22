@@ -7,6 +7,7 @@ import { sec } from "@core/timing/types";
 import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
+import type { PluginActions } from "./plugins";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
 
@@ -30,8 +31,8 @@ export function moveLockReason(edit: Edit, clipId: string): string | undefined {
 }
 
 /** @internal Why the clip's property can't be set, as a locked field shows it */
-export function lockReason(edit: Edit, clipId: string, path: string): string | null {
-	return edit.actions.can("clip.set", { clipId, path }) ?? null;
+export function lockReason(actions: Pick<PluginActions, "can">, clipId: string, path: string): string | null {
+	return actions.can("clip.set", { clipId, path }) ?? null;
 }
 
 const ALIAS_REFUSAL = "Set alias with clip.set: other clips find this one by name, which a merge field can't hold";

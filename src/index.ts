@@ -39,6 +39,7 @@ export type {
 	PluginGeneration,
 	PluginGenerator,
 	PluginKeyframes,
+	PluginMergeFields,
 	PluginPanel,
 	PluginTrackDecoration,
 	PluginTrackHeader,

@@ -407,7 +407,7 @@ class ClipToolbars {
 		const clipId = this.context.unstable_getClipId(this.currentTrackIndex, this.currentClipIndex);
 		this.fieldRoots.forEach(root =>
 			root.querySelectorAll<HTMLElement>("[data-path]").forEach(field => {
-				const reason = clipId ? lockReason(this.edit, clipId, field.dataset["path"] ?? "") : null;
+				const reason = clipId ? lockReason(this.context.unstable_actions, clipId, field.dataset["path"] ?? "") : null;
 				if (reason !== null) field.setAttribute("title", reason);
 				else if (field.hasAttribute("data-ss-locked")) field.removeAttribute("title");
 				field.toggleAttribute("data-ss-locked", reason !== null);
