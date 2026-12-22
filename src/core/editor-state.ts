@@ -38,6 +38,8 @@ export interface EditorState {
 	readonly actionBar: "toolbar" | "bottom" | "hidden";
 	/** Whether the timeline is too short for its header row, which it hides. False without a timeline of ours. */
 	readonly folded: boolean;
+	/** Whether a folded timeline is lending its tracks height, as its Tracks button does. */
+	readonly tracksOpen: boolean;
 }
 
 /** @internal */
@@ -56,7 +58,8 @@ export class EditorStateStore {
 		tier: null,
 		orientation: "landscape",
 		actionBar: "hidden",
-		folded: false
+		folded: false,
+		tracksOpen: false
 	});
 	private readonly listeners = new Set<(state: EditorState) => void>();
 

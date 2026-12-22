@@ -748,16 +748,20 @@
 	z-index: 3;
 }
 
+.ss-html-timeline:not([data-ss-clip-menu]) .ss-clip-menu-trigger {
+	display: none;
+}
+
 .ss-clip-menu-trigger svg {
 	width: 12px;
 	height: 3px;
 	display: block;
 }
 
-.ss-clip:hover .ss-clip-menu-trigger ~ .ss-clip-badge,
-.ss-clip.selected .ss-clip-menu-trigger ~ .ss-clip-badge,
-.ss-clip:hover .ss-clip-badge,
-.ss-clip.selected .ss-clip-badge {
+:where([data-ss-clip-menu]) .ss-clip:hover .ss-clip-menu-trigger ~ .ss-clip-badge,
+:where([data-ss-clip-menu]) .ss-clip.selected .ss-clip-menu-trigger ~ .ss-clip-badge,
+:where([data-ss-clip-menu]) .ss-clip:hover .ss-clip-badge,
+:where([data-ss-clip-menu]) .ss-clip.selected .ss-clip-badge {
 	opacity: 0;
 	pointer-events: none;
 }
@@ -839,7 +843,8 @@
 		display: none;
 	}
 
-	.ss-html-timeline[data-ss-action-bar] .ss-clip.selected .ss-clip-content {
+	.ss-html-timeline[data-ss-action-bar] .ss-clip.selected .ss-clip-content,
+	.ss-html-timeline:not([data-ss-clip-menu]) .ss-clip.selected .ss-clip-content {
 		padding-right: var(--ss-touch-edge);
 	}
 

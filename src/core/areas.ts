@@ -4,7 +4,7 @@ import type { LayoutTier } from "./ui/layout-tier";
 import type { ButtonClickPayload } from "./ui/ui-controller";
 
 export type ButtonArea = "canvas.assets" | "canvas.buttons" | "timeline.actions" | "timeline.menu";
-/** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. `canvas` holds what sits over the stage: ours are `canvas-settings:settings`, `canvas-zoom:zoom`, `asset-buttons:assets`, `clip-toolbars:bars`, `properties-panel:panel` and `panel-dock:dock`. `timeline.header` holds what sits above the ruler: ours is `transport:bar`. `timeline.transport` shows in the element a header view marks for it. */
+/** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. `canvas` holds what sits over the stage: ours are `canvas-settings:settings`, `canvas-zoom:zoom`, `asset-buttons:assets`, `clip-toolbars:bars`, `properties-panel:panel` and `panel-dock:dock`. `timeline.header` holds what sits above the ruler: ours is `transport:bar`. `timeline.transport` shows in the element a header view marks for it. That or `timeline.bottom` holds our `action-bar:bar`. */
 export type ViewArea =
 	| `toolbar.${string}`
 	| "timeline"
@@ -167,7 +167,9 @@ export const OUR_OWNERS: readonly string[] = [
 	"clip-toolbars",
 	"properties-panel",
 	"panel-dock",
-	"transport"
+	"transport",
+	"action-bar",
+	"clip-menu"
 ];
 
 /** @internal Each area starts from its host's own items and takes the plugins' changes in the order they were made, except those made as a plugin sets up, which take its rank, so removing a plugin drops only its own. */

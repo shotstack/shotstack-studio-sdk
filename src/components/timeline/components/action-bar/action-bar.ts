@@ -8,7 +8,7 @@ import { generateUuid } from "@core/shared/utils";
 import { TOOLBAR_ICONS } from "@core/ui/base-toolbar";
 import type { LayoutTier } from "@core/ui/layout-tier";
 
-import type { InteractionController } from "../../interaction/interaction-controller";
+import type { MaskPicker } from "../../interaction/interaction-controller";
 import { formatTime } from "../toolbar/toolbar-component";
 
 import { MoreMenu } from "./more-menu";
@@ -67,8 +67,6 @@ const USE_AS_MASK = "use-as-mask";
 const MORE_ITEMS = [DUPLICATE, { name: "paste", label: "Paste" }, ...MOVES, { name: USE_AS_MASK, label: "Use as mask" }];
 const NO_MASK_ITEM: ReadonlySet<string> = new Set([USE_AS_MASK]);
 
-type MaskPicker = Pick<InteractionController, "canPickMask" | "pickMaskTarget">;
-
 const buttonFace = (label: string, icon: keyof typeof TOOLBAR_ICONS): string =>
 	`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TOOLBAR_ICONS[icon]}</svg><span class="ss-action-label">${label}</span>`;
 
@@ -107,8 +105,7 @@ export class ActionBar {
 
 	constructor(
 		private readonly edit: Edit,
-		private readonly onTracks?: () => void,
-		private readonly masks?: MaskPicker
+		private readonly masks?: () => MaskPicker | null | undefined
 	) {
 		this.element = document.createElement("div");
 		this.element.className = "ss-action-bar";
@@ -132,7 +129,7 @@ export class ActionBar {
 		this.playButton = this.createButton("play", "Play", "play", () => this.send("playback.toggle"));
 		this.timeDisplay = document.createElement("span");
 		this.timeDisplay.className = "ss-action-time";
-		this.tracksButton = this.createButton("tracks", "Tracks", "chevronUp", () => this.onTracks?.());
+		this.tracksButton = this.createButton("tracks", "Tracks", "chevronUp", () => this.send("timeline.tracks"));
 		this.playButton.hidden = true;
 		this.timeDisplay.hidden = true;
 		this.tracksButton.hidden = true;
@@ -368,7 +365,7 @@ export class ActionBar {
 		if (!selected || !clipId) return;
 		this.menuClip = selected.player;
 		this.menu.update(this.dimmedMoves(clipId, this.edit.playbackTime));
-		this.menu.toggle(this.masks?.canPickMask(selected.player) ? undefined : NO_MASK_ITEM);
+		this.menu.toggle(this.masks?.()?.canPickMask(selected.player) ? undefined : NO_MASK_ITEM);
 	}
 
 	private choose(name: string): void {
@@ -387,8 +384,9 @@ export class ActionBar {
 	/** The controller ends the pick on a tap, a selection change or an edit, and calls back to restore the buttons */
 	private pickMask(): void {
 		const selected = this.selected();
-		if (!selected || !this.masks) return;
-		this.endPick = this.masks.pickMaskTarget(selected.player, () => this.showPick(false));
+		const masks = this.masks?.();
+		if (!selected || !masks) return;
+		this.endPick = masks.pickMaskTarget(selected.player, () => this.showPick(false));
 		this.showPick(true);
 	}
 

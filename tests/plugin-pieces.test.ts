@@ -19,7 +19,7 @@ const IMAGE = 0;
 const TEXT = 1;
 const TO_GENERATE = 2;
 
-/** Each of our pieces, and whether it shows. The handles draw on the canvas and the markers on a timeline, neither in the DOM here. */
+/** Each of our pieces, and whether it shows. The handles draw on the canvas and the markers on a timeline, neither in the DOM here. The clip menu shows on a right click. */
 const PIECES: [name: string, shows: (root: HTMLElement, edit: Edit) => boolean][] = [
 	["selection-handles", (_root, edit) => edit.canvasOverlays.items().length > 0],
 	["keyframe-markers", (_root, edit) => edit.clipDecorations.items().length > 0],
@@ -44,7 +44,17 @@ const PIECES: [name: string, shows: (root: HTMLElement, edit: Edit) => boolean][
 		}
 	],
 	["panel-dock", root => root.querySelector(".ss-panel") !== null],
-	["transport", root => root.querySelector(".ss-timeline-toolbar") !== null]
+	["transport", root => root.querySelector(".ss-timeline-toolbar") !== null],
+	["action-bar", root => root.querySelector(".ss-action-bar") !== null],
+	[
+		"clip-menu",
+		root => {
+			root.querySelector(".ss-timeline-tracks .ss-clip")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+			const open = document.querySelector(".ss-clip-context-menu") !== null;
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+			return open;
+		}
+	]
 ];
 
 let edit: Edit;
@@ -106,10 +116,10 @@ describe("our pieces", () => {
 		edit.editorState.set({ tier });
 		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => ({ tier: edit.editorState.get().tier }) }), options);
 	};
-	/** With a timeline too, as an app opens both. Its load is done by the time it returns. */
+	/** With a timeline too, as an app opens both, its action bar shown on desktop. Its load is done by the time it returns. */
 	const openAll = (): void => {
 		open();
-		timeline = new Timeline(edit, root.appendChild(document.createElement("div")));
+		timeline = new Timeline(edit, root.appendChild(document.createElement("div")), { actionBar: "always" });
 		timeline.load();
 	};
 	// The edit writes the selection before it tells anyone
@@ -769,10 +779,10 @@ describe("our pieces", () => {
 			});
 
 			expect([
-				plain.some(({ item }) => item.id === "transport:bar"),
+				["transport:bar", "action-bar:bar"].filter(id => !plain.some(({ item }) => item.id === id)),
 				plain.length > 20,
 				unchanged.map(({ area, item }) => `${area} ${item.id}`)
-			]).toEqual([true, true, []]);
+			]).toEqual([[], true, []]);
 		});
 
 		it("finds our plugins ranked in the order `create()` and then a timeline install them", () => {

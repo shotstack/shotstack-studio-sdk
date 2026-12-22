@@ -8,6 +8,8 @@ interface OpenState {
 	clipIndex: number;
 }
 
+export type ClipMenu = Pick<ClipContextMenu, "showAt" | "dispose">;
+
 /**
  * Right-click context menu for timeline clips.
  */

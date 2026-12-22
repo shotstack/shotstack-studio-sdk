@@ -121,6 +121,8 @@ export interface TimelineInteractionRegistration {
 
 // ─── Controller ────────────────────────────────────────────────────────────
 
+export type MaskPicker = Pick<InteractionController, "canPickMask" | "pickMaskTarget">;
+
 /** Controller for timeline interactions (drag, resize, selection) */
 export class InteractionController implements TimelineInteractionRegistration {
 	private state: InteractionState = IDLE_STATE;

@@ -376,6 +376,46 @@ describe("plugins", () => {
 
 			expect(() => edit.use(failing)).toThrow(bug);
 			expect([log, edit.plugins.has("markers")]).toEqual([["markers", "markers gone", "markers"], true]);
+			// The failed one holds nothing out, so another can stand in
+			edit.use(kit());
+			expect([log.slice(3), edit.plugins.has("markers")]).toEqual([["markers gone", "acme-kit-markers"], false]);
+		});
+
+		it.each<[string, () => StudioPlugin[]]>([
+			["installed ours itself", () => [{ name: "acme-user", setup: ({ unstable_use }) => unstable_use(logged("markers")) }]],
+			[
+				"removes ours as it goes",
+				() => [
+					logged("markers"),
+					{
+						name: "acme-user",
+						setup: ({ signal, unstable_plugin }) => {
+							unstable_plugin("markers");
+							signal.addEventListener("abort", () => edit.removePlugin("markers"));
+						}
+					}
+				]
+			]
+		])("puts ours back after a stand-in whose arrival took out a plugin that %s", (_, plugins) => {
+			plugins().forEach(plugin => edit.use(plugin));
+			edit.use(kit());
+			const standing = [edit.plugins.has("acme-user"), edit.plugins.has("markers")];
+			edit.removePlugin("acme-kit");
+
+			expect([standing, edit.plugins.has("markers")]).toEqual([[false, false], true]);
+		});
+
+		it.each([true, false])("lets a stand-in install ours itself as it sets up, with ours in first: %s", first => {
+			if (first) edit.use(logged("markers"));
+			edit.use({
+				name: "acme-kit",
+				setup: ({ unstable_replace }) =>
+					unstable_replace("markers", { name: "acme-kit-markers", setup: ({ unstable_use }) => unstable_use(logged("markers")) })
+			});
+			const wrapped = edit.plugins.has("markers");
+			edit.removePlugin("acme-kit");
+
+			expect([wrapped, edit.plugins.has("markers")]).toEqual([true, first]);
 		});
 
 		it("takes one stand-in at a time", () => {

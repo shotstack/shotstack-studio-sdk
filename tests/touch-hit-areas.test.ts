@@ -930,6 +930,7 @@ describe("clip menu button while the action bar shows", () => {
 	const marked = (rules: Rule[]) => rules.filter(rule => rule.selector.includes("data-ss-action-bar"));
 	const trigger = ".ss-html-timeline[data-ss-action-bar] .ss-clip-menu-trigger";
 	const content = ".ss-html-timeline[data-ss-action-bar] .ss-clip.selected .ss-clip-content";
+	const menuless = ".ss-html-timeline:not([data-ss-clip-menu]) .ss-clip.selected .ss-clip-content";
 
 	it("hides the button and reclaims its room, only where the primary pointer is coarse", () => {
 		expect(declared(primaryCoarse, trigger)["display"]).toBe("none");
@@ -942,7 +943,31 @@ describe("clip menu button while the action bar shows", () => {
 		expect(declared(primaryCoarse, ".ss-clip.selected .ss-clip-content")["padding-right"]).toBe("calc(var(--ss-touch-edge) + 24px)");
 		expect(
 			rulesIn([styles]).filter(rule => rule.selector.endsWith(".ss-clip-content") && rule.declarations["padding-right"] === "var(--ss-touch-edge)")
-		).toEqual(marked(primaryCoarse).filter(rule => rule.selector === content));
+		).toEqual(primaryCoarse.filter(rule => [content, menuless].includes(rule.selector)));
+	});
+});
+
+describe("a timeline without the mark it carries while it has the clip menu", () => {
+	const all = rulesIn([styles]);
+	const unmarked = ".ss-html-timeline:not([data-ss-clip-menu])";
+
+	it("gives a clip no menu button, on any pointer", () => {
+		expect(declared(all, `${unmarked} .ss-clip-menu-trigger`)["display"]).toBe("none");
+		expect(declared(primaryCoarse, `${unmarked} .ss-clip-menu-trigger`)).toEqual({});
+	});
+
+	it("keeps a clip's timing badge on hover and selection, as only the mark fades it, and adds no weight to the rule", () => {
+		const fades = all.filter(({ selector, declarations }) => selector.endsWith(".ss-clip-badge") && declarations["opacity"] === "0");
+
+		expect(fades.map(({ selector }) => selector)).toEqual(
+			[".ss-clip:hover .ss-clip-menu-trigger ~", ".ss-clip.selected .ss-clip-menu-trigger ~", ".ss-clip:hover", ".ss-clip.selected"].map(
+				clip => `:where([data-ss-clip-menu]) ${clip} .ss-clip-badge`
+			)
+		);
+	});
+
+	it("takes back the button's room in a selected clip, where the primary pointer is coarse", () => {
+		expect(declared(primaryCoarse, `${unmarked} .ss-clip.selected .ss-clip-content`)["padding-right"]).toBe("var(--ss-touch-edge)");
 	});
 });
 

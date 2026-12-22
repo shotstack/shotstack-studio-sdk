@@ -215,6 +215,10 @@ export function addEditActions(edit: Edit): void {
 		},
 		run: zoom => edit.zoomTargets.items().at(-1)?.run(zoom)
 	});
+	add("timeline.tracks", {
+		can: () => (edit.editorState.get().folded ? undefined : "The timeline isn't folded"),
+		run: () => edit.zoomTargets.items().at(-1)?.toggleTracks()
+	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
 	add<{ clip: Clip; trackIndex?: number; start?: number }>("clip.add", {

@@ -12,10 +12,11 @@ export default function pluginRegistries() {
 		clipRenderers: new Registry(),
 		clipDecorations: new Registry(),
 		clipRows: new Registry(),
+		clipMenus: new Registry(),
 		trackDecorations: new Registry(),
 		dropTargets: new Registry(),
 		zoomTargets: new Registry(),
-		plugins: { share: () => () => {} }
+		plugins: { share: () => () => {}, on: () => () => {}, fills: () => false }
 	};
 }
 

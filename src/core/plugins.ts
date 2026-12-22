@@ -388,12 +388,21 @@ function undoWith(signal: AbortSignal, undo: () => void): () => void {
 	return undoOnce;
 }
 
+interface StandIn {
+	/** The plugin that installed it */
+	readonly kit: string;
+	/** The plugin it holds out */
+	ours?: StudioPlugin<unknown>;
+	/** False while it sets up, when it can install the one it stands in for as part of itself */
+	ready: boolean;
+}
+
 /** @internal Its listeners hear a plugin installed or removed */
 export class PluginHost extends Listeners {
 	readonly transactionHooks = new Registry<InstalledHooks>();
 	private readonly installed = new Map<string, Installed>();
-	/** By the plugin each stands in for: the kit that installed it, and the plugin it holds out */
-	private readonly standIns = new Map<string, { kit: string; ours?: StudioPlugin<unknown> }>();
+	/** By the plugin each stands in for */
+	private readonly standIns = new Map<string, StandIn>();
 	/** By name, each of our plugins that our UI installed, with how many parts of the UI need it */
 	private readonly shared = new Map<string, { users: number }>();
 	private readonly calls: PluginEdit;
@@ -407,7 +416,8 @@ export class PluginHost extends Listeners {
 	use<Api>(plugin: StudioPlugin<Api>): Api {
 		const { name } = plugin;
 		if (this.disposed) throw new Error(`Plugin "${name}" cannot be installed: the edit is disposed`);
-		const standIn = this.standIns.get(name);
+		const found = this.standIns.get(name);
+		const standIn = found?.ready ? found : undefined;
 		if (this.installed.has(name) || standIn?.ours) throw new Error(`Plugin "${name}" is already installed`);
 		if (standIn) {
 			standIn.ours = plugin;
@@ -438,6 +448,11 @@ export class PluginHost extends Listeners {
 		return this.installed.has(name);
 	}
 
+	/** Whether the plugin is in, or a kit's in its place */
+	fills(name: string): boolean {
+		return this.installed.has(name) || this.standIns.has(name);
+	}
+
 	/** Installs one of ours for a part of the UI, unless another part has. The call returned lets it go, and the last to let go removes it. One the host installed or removed is the host's, and a disposed edit takes none. */
 	share(plugin: StudioPlugin<unknown>): () => void {
 		const { name } = plugin;
@@ -460,7 +475,8 @@ export class PluginHost extends Listeners {
 		const entry = this.installed.get(name);
 		if (!entry) {
 			const standIn = this.standIns.get(name);
-			if (standIn) delete standIn.ours;
+			// Before it is ready, this comes from a plugin its arrival took out, as that one cleans up
+			if (standIn?.ready) delete standIn.ours;
 			return;
 		}
 		// Out of the map before its users go, so plugins that use each other stop here
@@ -764,7 +780,7 @@ export class PluginHost extends Listeners {
 				if (plugin.name === other) throw new Error(`Plugin "${name}" can't name its stand-in "${other}": give it a name of its own`);
 				const held = this.standIns.get(other);
 				if (held) throw new Error(`Plugin "${held.kit}" stands in for "${other}"`);
-				const standIn: { kit: string; ours?: StudioPlugin<unknown> } = { kit: name, ours: this.installed.get(other)?.plugin };
+				const standIn: StandIn = { kit: name, ours: this.installed.get(other)?.plugin, ready: false };
 				const restore = (): void => {
 					this.standIns.delete(other);
 					if (!standIn.ours || this.disposed) return;
@@ -776,6 +792,8 @@ export class PluginHost extends Listeners {
 					}
 				};
 				const shared = this.shared.get(other);
+				// Ahead of the removal, so what asks whether the place is filled never sees it empty
+				this.standIns.set(other, standIn);
 				this.remove(other);
 				// Held out, ours still leaves with the last part of the UI that needs it
 				if (shared) this.shared.set(other, shared);
@@ -784,9 +802,11 @@ export class PluginHost extends Listeners {
 					api = this.use(plugin);
 				} catch (error) {
 					restore();
+					// With none of ours to put back, nothing else says the place is empty
+					this.emit();
 					throw error;
 				}
-				this.standIns.set(other, standIn);
+				standIn.ready = true;
 				// After the stand-in's own cleanup, so the two never run together
 				this.installed.get(plugin.name)?.controller.signal.addEventListener("abort", restore);
 				this.installed.get(name)?.uses.add(plugin.name);

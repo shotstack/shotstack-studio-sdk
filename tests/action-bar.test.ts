@@ -304,7 +304,8 @@ describe("ActionBar clip actions", () => {
 		edit = createEdit();
 		edit.playbackTime = sec(4.2);
 		onTracks = jest.fn();
-		bar = new ActionBar(edit as never, onTracks);
+		bar = new ActionBar(edit as never);
+		edit.zoomTargets.add({ toggleTracks: onTracks } as never);
 		document.body.append(bar.element);
 	});
 
@@ -696,7 +697,7 @@ describe("ActionBar clip actions", () => {
 					return masks.cancel;
 				})
 			};
-			bar = new ActionBar(edit as never, undefined, masks);
+			bar = new ActionBar(edit as never, () => masks);
 			document.body.append(bar.element);
 		});
 
@@ -1073,6 +1074,7 @@ describe("ActionBar clip actions", () => {
 			expect([tracks().hidden, tracks().getAttribute("aria-label"), tracks().getAttribute("aria-expanded")]).toEqual([false, "Hide tracks", "true"]);
 			expect(tracks().querySelector(".ss-action-label")!.textContent).toBe("Hide tracks");
 
+			edit.editorState.set({ folded: true });
 			tracks().click();
 			expect(onTracks).toHaveBeenCalledTimes(1);
 

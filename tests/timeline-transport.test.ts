@@ -5,6 +5,7 @@ import type { AreaView } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginAreas, StudioPlugin } from "@core/plugins";
 import type { Clip } from "@schemas";
+import { InteractionController } from "@timeline/interaction/interaction-controller";
 import { Timeline, type TimelineOptions } from "@timeline/timeline";
 
 import stubMatchMedia from "./helpers/match-media";
@@ -129,6 +130,16 @@ const where = (on = timeline): string => {
 	if (!bar) return "none";
 	if (bar.closest(".acme-header")) return "kit";
 	return bar.closest(".ss-timeline-toolbar") ? "toolbar" : "bottom";
+};
+const barButton = (name: string, on = timeline) => on.element.querySelector<HTMLButtonElement>(`.ss-action-bar [data-action="${name}"]`);
+const tracksOpen = () => edit.editorState.get().tracksOpen;
+/** The height that Tracks lends */
+const lent = (on = timeline) => on.element.parentElement?.style.height;
+/** The bar's place, the fold and Tracks at each change of the editor state */
+const listen = (): unknown[] => {
+	const seen: unknown[] = [];
+	edit.editorState.on(() => seen.push([...placed(), tracksOpen()]));
+	return seen;
 };
 /** The parts of the timeline under its divider, in the order they stack, without the empty ones */
 const stack = () =>
@@ -595,6 +606,380 @@ describe("where the action bar goes", () => {
 	});
 });
 
+describe("our action bar", () => {
+	/** Stands in for ours with a view under the tracks, or with none */
+	const standIn = (view?: View): StudioPlugin => ({
+		name: "acme-kit",
+		setup: ({ unstable_replace }) =>
+			unstable_replace("action-bar", {
+				name: "acme-actions",
+				setup: ({ unstable_areas: areas }) => {
+					if (view) areas.add("timeline.bottom", { id: "bar", ...view });
+				}
+			})
+	});
+	const mark = () => timeline.element.dataset["ssActionBar"];
+	const ids = () => ["timeline.transport", "timeline.bottom"].map(area => edit.areas.items(area, []).map(({ id }) => id));
+
+	it("is the item `action-bar:bar`, in the area its place names", async () => {
+		await mount("compact");
+		const phone = ids();
+		setTier("touch-wide");
+		const tablet = ids();
+		setTier("desktop");
+
+		expect([phone, tablet, ids()]).toEqual([
+			[[], ["action-bar:bar"]],
+			[["action-bar:bar"], []],
+			[[], []]
+		]);
+	});
+
+	it("with the transport removed, the action bar shows at the bottom on touch-wide", async () => {
+		await mount("touch-wide");
+		edit.removePlugin("transport");
+
+		expect([where(), placed(), ids()]).toEqual(["bottom", ["bottom", false], [[], ["action-bar:bar"]]]);
+	});
+
+	it("changes place in one move and one change of state, and keeps its nodes and focus through whatever leaves its place alone", async () => {
+		await mount("compact");
+		const bar = timeline.element.querySelector(".ss-action-bar")!;
+		const moves: string[] = [];
+		const { append, remove } = Element.prototype;
+		jest.spyOn(Element.prototype, "append").mockImplementation(function spy(this: Element, ...nodes) {
+			if (nodes.includes(bar)) moves.push("joins");
+			append.apply(this, nodes);
+		});
+		jest.spyOn(Element.prototype, "remove").mockImplementation(function spy(this: Element) {
+			if (this === bar) moves.push("leaves");
+			remove.apply(this);
+		});
+		const seen: unknown[] = [];
+		edit.editorState.on(() => seen.push(placed()));
+		setTier("touch-wide");
+		resize();
+		const turned = [...seen];
+		barButton("undo")?.focus();
+		edit.selectClip(0, 0);
+		timeline.setZoom(90);
+
+		expect([moves, turned, where(), focused()]).toEqual([["leaves", "joins"], [["toolbar", false]], "toolbar", "undo"]);
+	});
+
+	it("never shows, and nothing folds, where a host removes it before the timeline loads", async () => {
+		height = 105;
+		await mount("compact", {}, () => edit.removePlugin("action-bar"));
+
+		expect([where(), placed(), mark()]).toEqual(["none", ["hidden", false], undefined]);
+	});
+
+	it("removed from a folded phone with Tracks open, it unfolds the timeline and gives the height back in one change", async () => {
+		height = 105;
+		await mount("compact");
+		barButton("tracks")?.click();
+		const start = [...placed(), tracksOpen(), lent(), mark()];
+		const seen = listen();
+		edit.removePlugin("action-bar");
+
+		expect([start, where(), seen, lent(), mark(), timeline.element.hasAttribute("data-ss-folded")]).toEqual([
+			["bottom", true, true, "250px", "bottom"],
+			"none",
+			[["hidden", false, false]],
+			"",
+			undefined,
+			false
+		]);
+	});
+
+	it("gives way to a kit's stand-in on a folded phone, and comes back, with the fold, Tracks and the state left alone", async () => {
+		height = 105;
+		await mount("compact");
+		barButton("tracks")?.click();
+		const seen = listen();
+		edit.use(standIn(rowView("kit")));
+		const during = [where(), found("kit") !== null, ...placed(), tracksOpen(), lent()];
+		edit.removePlugin("acme-kit");
+
+		expect([during, where(), found("kit"), barButton("tracks")?.getAttribute("aria-label"), lent(), seen]).toEqual([
+			["none", true, "bottom", true, true, "250px"],
+			"bottom",
+			null,
+			"Hide tracks",
+			"250px",
+			[]
+		]);
+	});
+
+	it("is back as it was when a kit's stand-in fails to set up", async () => {
+		height = 105;
+		await mount("compact");
+		barButton("tracks")?.click();
+		const seen = listen();
+		const setup = () => {
+			throw new Error("bug");
+		};
+		const failing: StudioPlugin = {
+			name: "acme-kit",
+			setup: ({ unstable_replace }) => unstable_replace("action-bar", { name: "acme-actions", setup })
+		};
+
+		expect(() => edit.use(failing)).toThrow("bug");
+		expect([where(), barButton("tracks")?.getAttribute("aria-label"), lent(), seen]).toEqual(["bottom", "Hide tracks", "250px", []]);
+	});
+
+	it("removed by the host, it leaves nothing folded when a kit's late stand-in fails to set up", async () => {
+		height = 105;
+		await mount("compact", {}, () => edit.removePlugin("action-bar"));
+		const setup = () => {
+			throw new Error("bug");
+		};
+		let replace = (): void => undefined;
+		edit.use({
+			name: "acme-kit",
+			setup: ({ unstable_replace }) => {
+				replace = () => unstable_replace("action-bar", { name: "acme-actions", setup });
+			}
+		});
+
+		expect(replace).toThrow("bug");
+		expect([placed(), timeline.element.hasAttribute("data-ss-folded")]).toEqual([["hidden", false], false]);
+	});
+
+	it("a kit's stand-in still counts as a bar while another plugin has our item out, and ours doesn't once it is back", async () => {
+		height = 105;
+		await mount("compact");
+		edit.use(standIn(rowView("kit")));
+		const seen = listen();
+		edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("timeline.bottom", "action-bar:bar") });
+		const during = [found("kit") !== null, ...placed()];
+		edit.removePlugin("acme-kit");
+
+		expect([during, where(), seen]).toEqual([[true, "bottom", true], "none", [["hidden", false, false]]]);
+	});
+
+	it("goes to the bottom as the header narrows, though a kit had its item out of the header at load", async () => {
+		await mount("touch-wide", {}, () =>
+			edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("timeline.transport", "action-bar:bar") })
+		);
+		const wide = placed();
+		width = 640;
+		resize();
+
+		expect([wide, where(), placed()]).toEqual([["hidden", false], "bottom", ["bottom", false]]);
+	});
+
+	it("Tracks counts as open only while the timeline is folded, which it isn't while a hidden tab gives it no height", async () => {
+		height = 105;
+		await mount("compact");
+		barButton("tracks")?.click();
+		const seen = listen();
+		height = 0;
+		resize();
+		height = 250;
+		resize();
+
+		expect(seen).toEqual([
+			["bottom", false, false],
+			["bottom", true, true]
+		]);
+	});
+
+	it("leaves with an edit disposed ahead of its timeline, which then goes without an error", async () => {
+		height = 105;
+		await mount("compact");
+		barButton("tracks")?.click();
+		edit.dispose();
+		const left = [where(), ...placed(), tracksOpen(), lent()];
+
+		expect(() => timeline.dispose()).not.toThrow();
+		expect(left).toEqual(["none", "hidden", false, false, ""]);
+	});
+
+	it.each<[string, StudioPlugin["setup"]]>([
+		["adds a view under the tracks", ({ unstable_areas: areas }) => areas.add("timeline.bottom", { id: "theirs", ...rowView("theirs") })],
+		// As ours does: nothing in the areas changes until the state names a place
+		["waits for the state to name its place", () => undefined]
+	])("a host's own `action-bar` brings the place back once ours is removed, when it %s", async (_, setup) => {
+		await mount("compact");
+		edit.removePlugin("action-bar");
+		const without = placed();
+		const seen: unknown[] = [];
+		edit.editorState.on(() => seen.push(placed()));
+		edit.use({ name: "action-bar", setup });
+
+		expect([without, seen, where()]).toEqual([["hidden", false], [["bottom", false]], "none"]);
+	});
+
+	it.each<[Tier, "timeline.bottom" | "timeline.transport", string]>([
+		["compact", "timeline.bottom", "bottom"],
+		["touch-wide", "timeline.transport", "toolbar"]
+	])("counts as gone on %s while a kit has its item out of %s", async (tier, area, place) => {
+		height = 105;
+		await mount(tier);
+		const folds = tier === "compact";
+		const start = [where(), placed()];
+		const seen: unknown[] = [];
+		edit.editorState.on(() => seen.push(placed()));
+		edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove(area, "action-bar:bar") });
+		const without = [where(), mark()];
+		edit.removePlugin("acme-bare");
+
+		expect([start, without, where(), seen]).toEqual([
+			[place, [place, folds]],
+			["none", undefined],
+			place,
+			[
+				["hidden", false],
+				[place, folds]
+			]
+		]);
+	});
+
+	it("a kit that replaces its item shows in both places, and still counts as a bar", async () => {
+		height = 105;
+		await mount("compact");
+		const seen: unknown[] = [];
+		edit.editorState.on(() => seen.push(placed()));
+		edit.use({
+			name: "acme-bar",
+			setup: ({ unstable_areas: areas }) =>
+				(["timeline.bottom", "timeline.transport"] as const).forEach(area => areas.replace(area, "action-bar:bar", rowView(area)))
+		});
+		const shown = () => [where(), ROW_AREAS.filter(area => found(area)?.closest(HOSTS[area]))];
+		const phone = shown();
+		setTier("touch-wide");
+		const tablet = shown();
+		edit.removePlugin("acme-bar");
+
+		expect([phone, tablet, where(), seen]).toEqual([
+			["none", ["timeline.bottom"]],
+			["none", ["timeline.transport"]],
+			"toolbar",
+			[["toolbar", false]]
+		]);
+	});
+
+	it("`timeline.tracks` works the Tracks button, which gives a plugin's reason when one refuses it", async () => {
+		await mount("compact");
+		const can = () => edit.actions.can("timeline.tracks", undefined);
+		const unfolded = can();
+		height = 105;
+		resize();
+		const seen: unknown[] = [[can(), tracksOpen(), lent()]];
+		barButton("tracks")?.click();
+		seen.push([barButton("tracks")?.getAttribute("aria-label"), tracksOpen(), lent()]);
+		const ran = await edit.actions.run("timeline.tracks", undefined).catch(() => false);
+		seen.push([barButton("tracks")?.getAttribute("aria-label"), tracksOpen(), lent()]);
+		edit.use({
+			name: "acme-lock",
+			setup: ({ unstable_actions: actions }) => actions.wrap("timeline.tracks", action => ({ ...action, can: () => "Locked" }))
+		});
+		barButton("tracks")?.click();
+
+		expect([unfolded, seen, ran, lent(), timeline.element.querySelector(".ss-action-status")?.textContent]).toEqual([
+			"The timeline isn't folded",
+			[
+				[undefined, false, ""],
+				["Hide tracks", true, "250px"],
+				["Show tracks", false, ""]
+			],
+			true,
+			"",
+			"Locked"
+		]);
+	});
+
+	it("Tracks closes, and the state says so, as a plugin takes the whole timeline", async () => {
+		height = 105;
+		await mount("compact");
+		barButton("tracks")?.click();
+		const seen = listen();
+		edit.use(ownTimeline());
+
+		expect([seen, lent()]).toEqual([[["hidden", false, false]], ""]);
+	});
+
+	it("a mask pick goes on as the bar changes place, and ends as another timeline takes the areas over", async () => {
+		// The edit's shapes can't mask, and what a pick can take isn't in question here
+		jest.spyOn(InteractionController.prototype, "canPickMask").mockReturnValue(true);
+		await mount("touch-wide");
+		edit.selectClip(0, 0);
+		await nextFrame();
+		barButton("more")?.click();
+		document.querySelector<HTMLElement>('.ss-action-menu [data-action="use-as-mask"]')?.click();
+		const picking = () => [...document.querySelectorAll("[data-picking]")].map(({ className }) => className);
+		const start = [where(), picking()];
+		width = 640;
+		resize();
+		const moved = [where(), picking(), focused()];
+		const second = newTimeline();
+		await second.load();
+
+		expect([start, moved, where(second), picking()]).toEqual([
+			["toolbar", ["ss-action-bar", "ss-timeline-tracks"]],
+			["bottom", ["ss-timeline-tracks", "ss-action-bar"], null],
+			"bottom",
+			[]
+		]);
+	});
+});
+
+describe("our clip menu", () => {
+	const menu = () => document.querySelector(".ss-clip-context-menu");
+	/** Whether a right click opens it, and holds the browser's own back */
+	const rightClick = (on = timeline) => {
+		const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+		on.element.querySelector(".ss-clip")?.dispatchEvent(event);
+		return [menu() !== null, event.defaultPrevented];
+	};
+	const close = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+	const opens = (on = timeline) => {
+		const clicked = rightClick(on);
+		close();
+		on.element.querySelector<HTMLElement>(".ss-clip-menu-trigger")?.click();
+		const pressed = menu() !== null;
+		close();
+		// The stylesheet hides each clip's button without the mark
+		return [...clicked, pressed, on.element.hasAttribute("data-ss-clip-menu")];
+	};
+	const WORKS = [true, true, true, true];
+	const GONE = [false, false, false, false];
+
+	it("opens on a clip in either of two timelines, by a right click or the clip's button, until it is removed", async () => {
+		await mount();
+		const second = newTimeline();
+		await second.load();
+		const both = [opens(), opens(second)];
+		rightClick();
+		edit.removePlugin("clip-menu");
+		const left = menu();
+		const without = [opens(), opens(second)];
+		second.dispose();
+
+		expect([both, left, without, opens()]).toEqual([[WORKS, WORKS], null, [GONE, GONE], GONE]);
+	});
+
+	it("comes back for the tracks shown after a plugin that had the whole timeline, or a kit that held it out, leaves", async () => {
+		await mount();
+		edit.use(ownTimeline());
+		const covered = [timeline.element.hasAttribute("data-ss-clip-menu")];
+		edit.removePlugin("acme-timeline");
+		const back = opens();
+		edit.use({
+			name: "acme-kit",
+			setup: ({ unstable_replace }) => unstable_replace("clip-menu", { name: "acme-menu", setup: () => undefined })
+		});
+		const held = opens();
+		edit.use(ownTimeline());
+		edit.removePlugin("acme-kit");
+		covered.push(timeline.element.hasAttribute("data-ss-clip-menu"));
+		edit.removePlugin("acme-timeline");
+
+		expect([back, held, covered, opens()]).toEqual([WORKS, GONE, [false, false], WORKS]);
+	});
+});
+
 describe("two timelines on one edit", () => {
 	const works = (on: Timeline): unknown[] => {
 		edit.seek(1);
@@ -656,6 +1041,20 @@ describe("two timelines on one edit", () => {
 		]);
 	});
 
+	it("Tracks lends height to the last, then to the one before once that goes", async () => {
+		height = 105;
+		await mount("compact");
+		const second = newTimeline();
+		await second.load();
+		const bars = [where(), where(second)];
+		barButton("tracks", second)?.click();
+		const last = [lent(), lent(second)];
+		second.dispose();
+		barButton("tracks")?.click();
+
+		expect([bars, last, where(), lent()]).toEqual([["none", "bottom"], ["", "250px"], "bottom", "250px"]);
+	});
+
 	it("the slider follows its own timeline's zoom", async () => {
 		await mount();
 		const second = newTimeline();
@@ -699,17 +1098,18 @@ describe("two timelines on one edit", () => {
 			setup: ({ unstable_areas: areas }) =>
 				areas.replace("timeline", "timeline", { tiers: ["touch-wide"], mount: () => undefined, dispose: () => undefined })
 		});
-		const alone = placed();
+		barButton("tracks")?.click();
+		const alone = [...placed(), tracksOpen()];
 		width = WIDTHS["touch-wide"];
 		const second = newTimeline();
 		await second.load();
-		const both = [where(second), placed()];
+		const both = [where(second), ...placed(), tracksOpen()];
 		second.dispose();
 
-		expect([alone, both, placed()]).toEqual([
-			["bottom", true],
-			["none", ["hidden", false]],
-			["bottom", true]
+		expect([alone, both, [...placed(), tracksOpen()]]).toEqual([
+			["bottom", true, true],
+			["none", "hidden", false, false],
+			["bottom", true, false]
 		]);
 	});
 

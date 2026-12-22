@@ -66,7 +66,9 @@ import {
 	type Soundtrack,
 	type Track
 } from "@schemas";
+import type { ClipMenu } from "@timeline/components/clip/clip-context-menu";
 import { calculateOverlap } from "@timeline/interaction/interaction-calculations";
+import type { MaskPicker } from "@timeline/interaction/interaction-controller";
 import * as pixi from "pixi.js";
 import { z } from "zod";
 
@@ -128,6 +130,13 @@ export interface Transaction {
 
 /** @internal */
 export type TimelineZoom = "in" | "out" | "fit" | number;
+
+/** @internal What a loaded timeline does for the UI. Run with a zoom, it zooms. */
+export interface TimelineTarget extends Action<TimelineZoom> {
+	toggleTracks(): void;
+	/** Null while a plugin's timeline is shown */
+	masks(): MaskPicker | null;
+}
 
 export interface EditOptions {
 	html5Prerender?: "on-load" | "on-play";
@@ -227,8 +236,10 @@ export class Edit {
 	public readonly dropTargets = new Registry<DropTarget>();
 	/** @internal Plugins' room beside the stage, held here so a claim made before the canvas exists still counts */
 	public readonly roomClaims = new Registry<RoomClaim>();
-	/** @internal Each loaded timeline's zoom. `timeline.zoom` runs the one loaded last, which is also the one to show the timeline areas. */
-	public readonly zoomTargets = new Registry<Action<TimelineZoom>>();
+	/** @internal Each loaded timeline's zoom, Tracks and mask picks. `timeline.zoom` and `timeline.tracks` run the one loaded last, which is also the one to show the timeline areas. */
+	public readonly zoomTargets = new Registry<TimelineTarget>();
+	/** @internal Each opens a clip menu on a timeline's tracks. A timeline takes the one added last. */
+	public readonly clipMenus = new Registry<(tracks: HTMLElement) => ClipMenu>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;
