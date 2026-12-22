@@ -1947,12 +1947,17 @@ export class Edit {
 		const shown = new Map<string, ResolvedClip | null>();
 		const written = new Map<string, Set<string>>();
 		let open = true;
+		// A start that is a word follows other clips: only the whole edit shows whether it closes a circle, and moves what follows it
+		const show = (clipId: string, start: unknown): void => {
+			if (typeof start === "string") this.resolve();
+			else this.resolveClip(clipId);
+		};
 		const restore = (clipId: string, state: ClipState): void => {
 			const found = this.document.getClipById(clipId);
 			if (!found) return;
 			this.document.replaceClipProperties(found.trackIndex, found.clipIndex, structuredClone(state.clip));
 			this.mergeFieldService.refreshBindings(this.document);
-			this.resolveClip(clipId);
+			show(clipId, found.clip.start);
 		};
 		// A generation can land on a clip mid-gesture, so cancel and undo put back only the keys the gesture wrote
 		const startStates = (): Map<string, ClipState> => {
@@ -1987,15 +1992,14 @@ export class Edit {
 				Object.keys(updates).forEach(key => keys.add(key));
 				const found = this.document.getClipById(clipId);
 				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, kept);
-				this.resolveClip(clipId);
-				if (hooks.length === 0) return true;
-
-				const now = readState(this.document, new Set(initial.keys()));
 				let refused = true;
 				try {
+					show(clipId, updates.start);
+					if (hooks.length === 0) return true;
+					const now = readState(this.document, new Set(initial.keys()));
 					refused = Boolean(this.inHook(() => vetoOf(hooks, changeSince({ ...now, clips: startStates() }, now, "preview"))));
 				} catch (error) {
-					// UI input handlers call this, so a broken plugin refuses the preview rather than throwing into them
+					// UI input handlers call this, so what the edit can't resolve or a plugin throws refuses the preview and goes no further
 					console.warn("Snapped back a change the edit refused:", error);
 				}
 				if (refused) restore(clipId, previous);

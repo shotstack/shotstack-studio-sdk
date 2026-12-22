@@ -54,6 +54,8 @@ const changes: [string, RegExp, (edit: Edit) => Promise<unknown>, string[]?][] =
 	],
 	["updateClipTiming", UNKNOWN, edit => edit.updateClipTiming(0, 1, { start: "alias://nope" } as never)],
 	["clip.timing", /^start can.t be alias:/, edit => run(edit, "clip.timing", { start: "alias://nope" })],
+	["clip.timing, for a circle", CIRCULAR, edit => run(edit, "clip.timing", { start: "auto" })],
+	["clip.timing, for a circle with a length to the end", CIRCULAR, edit => run(edit, "clip.timing", { start: "auto", length: "end" })],
 	[
 		"clip.template, for an unknown start",
 		/^Set start with clip.timing/,
@@ -124,6 +126,88 @@ describe.each([
 		expect(edit.getEdit({ includeIds: true })).toStrictEqual(before);
 		edit.dispose();
 	});
+});
+
+it.each(["auto", "end"])("takes a length of %s between clips an alias links", async length => {
+	const edit = new Edit(edits(TRACK));
+	await edit.load();
+	const before = edit.getEdit();
+
+	await run(edit, "clip.timing", { length });
+	await edit.updateClip(0, 1, { opacity: 0.4 });
+
+	expect(edit.getEdit().timeline.tracks[0]!.clips[1]).toMatchObject({ start: 1, length, opacity: 0.4 });
+	await edit.undo();
+	await edit.undo();
+	expect(edit.getEdit()).toStrictEqual(before);
+	edit.dispose();
+});
+
+describe.each([
+	["", () => {}],
+	[" while a plugin watches", (edit: Edit) => edit.use({ name: "watcher", setup: context => context.unstable_onTransaction({}) })]
+])("a preview the edit refuses%s", (_, install) => {
+	it.each(["auto", "alias://nope"])("snaps back from a start of %s, and the gesture goes on", async start => {
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		const edit = new Edit(edits(TRACK));
+		await edit.load();
+		install(edit);
+		const gesture = edit.beginTransaction();
+		const clipId = edit.getClipId(0, 1)!;
+		const shown = [{ opacity: 0.4 }, { start }, { scale: 0.5 }].map(updates => gesture.update(clipId, updates as unknown as Partial<ResolvedClip>));
+		const { status } = await gesture.commit();
+		await edit.updateClip(0, 0, { opacity: 0.6 });
+
+		expect([shown, status]).toEqual([[true, false, true], "success"]);
+		expect(edit.getEdit().timeline.tracks[0]!.clips[1]).toEqual({ ...clip(1), opacity: 0.4, scale: 0.5 });
+		edit.dispose();
+		warn.mockRestore();
+	});
+});
+
+it("moves a clip linked across tracks as a gesture sets a start of auto, and back as it's cancelled", async () => {
+	const config = edits([clip(1), clip("auto", 1, "x")]);
+	config.timeline.tracks.push({ clips: [clip("alias://x") as unknown as Clip] });
+	const edit = new Edit(config);
+	await edit.load();
+	const starts = () => edit.getTracks().map(track => track.map(player => player.getStart()));
+	const gesture = edit.beginTransaction();
+	const seen = [starts()];
+	gesture.update(edit.getClipId(0, 0)!, { start: "auto" } as unknown as Partial<ResolvedClip>);
+	seen.push(starts());
+	gesture.cancel();
+
+	expect([...seen, starts()]).toEqual([
+		[[1, 2], [2]],
+		[[0, 1], [1]],
+		[[1, 2], [2]]
+	]);
+	edit.dispose();
+});
+
+it("moves a clip linked across tracks with each undo and redo of a start of auto", async () => {
+	const config = edits([clip(1), clip("auto", 1, "x")]);
+	config.timeline.tracks.push({ clips: [clip("alias://x") as unknown as Clip] });
+	const edit = new Edit(config);
+	await edit.load();
+	const starts = () => [
+		edit.getTracks().map(track => track.map(player => player.getStart())),
+		edit.getResolvedEdit().timeline.tracks.map(track => track.clips.map(({ start }) => start))
+	];
+	const seen = [starts()];
+	await edit.updateClipTiming(0, 0, { start: "auto" });
+	seen.push(starts());
+	await edit.undo();
+	seen.push(starts());
+	await edit.redo();
+	seen.push(starts());
+	edit.dispose();
+
+	const [before, after] = [
+		[[1, 2], [2]],
+		[[0, 1], [1]]
+	].map(at => [at, at]);
+	expect(seen).toEqual([before, after, before, after]);
 });
 
 it.each<[string, (edit: Edit) => Promise<unknown>]>([
