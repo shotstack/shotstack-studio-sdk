@@ -425,15 +425,15 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			// Apply merge field
-			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg", originalSrc);
+			const clipId = getClipIdOrFail(edit, 0, 1);
+			edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg");
 
 			// Undo
 			await edit.undo();
 			await Promise.resolve(); // Flush async operations
 
 			// Check restored value
-			const player = edit.getPlayerClip(0, 0);
+			const player = edit.getPlayerClip(0, 1);
 			expect(player?.clipConfiguration.asset).toHaveProperty("src", originalSrc);
 		});
 
