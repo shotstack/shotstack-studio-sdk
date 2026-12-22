@@ -120,6 +120,8 @@ export class UIController {
 	/** `canvas` views told they are hidden, which hear `show` when they come back */
 	private readonly hiddenViews = new Set<UIRegistration>();
 	private toolbarRoot: HTMLElement | null = null;
+	/** The root that the views in `canvasViews` mounted in */
+	private viewsRoot: HTMLElement | null = null;
 	private tier: LayoutTier | null = null;
 	private readonly uis: EditUIs;
 
@@ -311,7 +313,7 @@ export class UIController {
 		if (uis.stale) console.error("A view changes the `canvas` area each time it mounts, so the area stays as it is");
 	}
 
-	/** `canvas` as the plugins leave ours, or ours alone while another UI shows it. A view mounts when it first shows and a plugin's is disposed when it leaves; until then, one not shown waits outside the container, told it is hidden. */
+	/** `canvas` as the plugins leave ours, or ours alone while another UI shows it. A view mounts when it first shows. One not shown waits outside the container, told it is hidden, until a plugin's leaves the area, which disposes it. When the root changes, each is disposed, to mount again in the new one. */
 	private placeCanvasViews(): void {
 		const root = this.toolbarRoot;
 		if (!root) return;
@@ -319,10 +321,12 @@ export class UIController {
 		const shows = this.showing === this;
 		const shown = (shows ? areas.items<ViewItem>("canvas", this.utilities, this.layoutTier) : this.utilities).map(({ view }) => view);
 		const kept = [...this.utilities, ...(shows ? areas.brought<ViewItem>("canvas") : [])].map(({ view }) => view);
+		const moved = root !== this.viewsRoot;
+		this.viewsRoot = root;
 		this.canvasViews.forEach((nodes, view) => {
-			if (shown.includes(view)) return;
+			if (shown.includes(view) && !moved) return;
 			blurWithin(...nodes);
-			if (!kept.includes(view)) {
+			if (moved || !kept.includes(view)) {
 				nodes.forEach(node => this.unpark(node));
 				view.dispose();
 				this.canvasViews.delete(view);

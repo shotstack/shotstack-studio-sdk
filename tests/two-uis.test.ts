@@ -462,6 +462,97 @@ it("a view that changes `canvas` each time it mounts stops, and says so", () => 
 	]);
 });
 
+describe("one UI mounted again", () => {
+	/** Logs what a plugin's view on one tier goes through */
+	const watch = (tier: LayoutTier): string[] => {
+		const log: string[] = [];
+		const node = document.createElement("i");
+		edit.use({
+			name: "acme",
+			setup: ({ unstable_areas: areas }) =>
+				areas.add("canvas", {
+					id: "view",
+					tiers: [tier],
+					mount: container => {
+						container.append(node);
+						log.push(`mounts in ${container.id}`);
+					},
+					hide: () => log.push("hides"),
+					dispose: () => {
+						node.remove();
+						log.push("goes");
+					}
+				})
+		});
+		return log;
+	};
+	const roots = (): HTMLElement[] => ["one", "two"].map(id => Object.assign(host(), { id }));
+
+	it.each(TIERS)("in another root moves all it has there on %s", tier => {
+		edit.editorState.set({ tier });
+		const ui = create();
+		const [one, two] = roots();
+		ui.mount(one!);
+		const before = [nodes(one!), edit.roomClaims.items()];
+		ui.mount(two!);
+		const after = [nodes(two!), edit.roomClaims.items()];
+		const left = one!.childNodes.length;
+		ui.dispose();
+
+		expect([after, left]).toEqual([before, 0]);
+		expect([two!.childNodes.length, edit.roomClaims.items()]).toEqual([0, []]);
+	});
+
+	it("in another root takes each view out of the first before it mounts, one waiting for its tier included", () => {
+		const log = watch("compact");
+		edit.editorState.set({ tier: "compact" });
+		const ui = create();
+		const [one, two] = roots();
+		ui.mount(one!);
+		edit.editorState.set({ tier: "desktop" });
+		ui.mount(two!);
+		const moved = [...log];
+		edit.editorState.set({ tier: "compact" });
+
+		expect([moved, log.slice(moved.length)]).toEqual([["mounts in one", "hides", "goes"], ["mounts in two"]]);
+		expect(one!.childNodes.length).toBe(0);
+	});
+
+	it("in another root applies the text that waits as one step, and shows it there", async () => {
+		jest.useFakeTimers();
+		const ui = create();
+		const [one, two] = roots();
+		const field = (root: HTMLElement) => root.querySelector<HTMLTextAreaElement>(".ss-toolbar.visible [data-text-edit-area]");
+		const text = () => (edit.getEdit().timeline.tracks[0]!.clips[0]!.asset as { text?: string }).text;
+		ui.mount(one!);
+		const area = field(one!)!;
+		area.focus();
+		area.value = "Typed";
+		area.dispatchEvent(new Event("input", { bubbles: true }));
+		ui.mount(two!);
+		await jest.advanceTimersByTimeAsync(1000);
+		const typed = [text(), field(two!)?.value];
+		await edit.undo();
+
+		expect([typed, text(), edit.canUndo]).toEqual([["Typed", "Typed"], "Original", false]);
+	});
+
+	it("in the same root leaves its views as they are", () => {
+		const log = watch("desktop");
+		const ui = create();
+		const [one] = roots();
+		ui.mount(one!);
+		const before = [...one!.children];
+		ui.mount(one!);
+
+		expect([log, [...one!.children].every((node, at) => node === before[at]), one!.children.length]).toEqual([
+			["mounts in one"],
+			true,
+			before.length
+		]);
+	});
+});
+
 describe("two canvases on one edit", () => {
 	let canvases: Canvas[];
 
