@@ -14,10 +14,6 @@
 		flex-direction: column;
 	}
 
-	.ss-canvas-zoom-btn[hidden] {
-		display: none;
-	}
-
 	.ss-canvas-zoom-btn {
 		display: flex;
 		align-items: center;

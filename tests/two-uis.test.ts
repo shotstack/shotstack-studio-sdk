@@ -14,6 +14,7 @@ import { frames, mountStudio } from "./helpers/studio-canvas";
 
 jest.mock("@shotstack/shotstack-canvas", () => jest.requireActual("./helpers/idle-text-engine"));
 
+const FRAME = { left: 0, top: 0, right: 1920, bottom: 1080 };
 const TIERS: LayoutTier[] = ["desktop", "touch-wide", "compact"];
 const PIECES = [
 	"keyframe-markers",
@@ -33,7 +34,12 @@ let uis: UIController[];
 const host = (): HTMLElement => document.body.appendChild(document.createElement("div"));
 /** A stand-in on the tier the edit has, as each canvas publishes its own there */
 const standIn = () =>
-	standInCanvas({ getLayoutTier: () => ({ tier: edit.editorState.get().tier }), getFrame: () => null, zoomBy: jest.fn(), zoomToFit: jest.fn() });
+	standInCanvas({
+		getLayoutTier: () => ({ tier: edit.editorState.get().tier }),
+		getFrame: () => ({ frame: FRAME, stage: FRAME }),
+		zoomBy: jest.fn(),
+		zoomToFit: jest.fn()
+	});
 const create = (options?: UIControllerOptions, canvas: Canvas = standIn()): UIController => {
 	const ui = UIController.create(edit, canvas, options);
 	uis.push(ui);
@@ -611,6 +617,21 @@ describe("two canvases on one edit", () => {
 			["desktop", [1], []],
 			["desktop", [1]]
 		]);
+	});
+
+	it("canvas.zoom zooms the second as the first goes, and refuses once both have", async () => {
+		const [first] = await both();
+		const zoom = canvases[1]!.getZoom();
+		first!.dispose();
+		canvases[0]!.dispose();
+		await edit.actions.run("canvas.zoom", "in");
+		const zoomed = canvases[1]!.getZoom();
+		await edit.actions.run("canvas.zoom", "fit");
+		const seen = [zoomed / zoom, canvases[1]!.getZoom(), edit.editorState.get().canvasZoom];
+		uis[1]!.dispose();
+		canvases.splice(1)[0]!.dispose();
+
+		expect([seen, edit.actions.can("canvas.zoom", "in")]).toEqual([[expect.closeTo(1.2), zoom, zoom], "No canvas is loaded"]);
 	});
 
 	it("zooming the first leaves the second's handles their size", async () => {

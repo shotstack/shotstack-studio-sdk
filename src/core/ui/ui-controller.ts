@@ -156,7 +156,7 @@ export class UIController {
 			ui.selectionHandlesEnabled && selectionHandles(edit),
 			assetButtons(edit),
 			canvasSettings(edit, { maxPixels: options.maxPixels }),
-			canvasZoom(edit, canvas),
+			canvasZoom(),
 			clipToolbars(edit),
 			propertiesPanel(edit),
 			panelDock(edit)

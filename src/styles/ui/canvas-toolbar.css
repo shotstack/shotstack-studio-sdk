@@ -579,6 +579,11 @@
 	display: contents;
 }
 
+/* A plugin's button can bring a display of its own, inline too */
+.ss-canvas-toolbar-zoom-slot [data-ss-fold][hidden] {
+	display: none !important;
+}
+
 @media (pointer: coarse) {
 	.ss-canvas-toolbar[data-layout] {
 		padding: 4px;

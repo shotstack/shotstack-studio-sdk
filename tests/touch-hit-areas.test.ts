@@ -198,10 +198,10 @@ describe("canvas strip in the touch tiers", () => {
 		expect(horizontal["box-sizing"]).toBe("border-box");
 	});
 
-	it("hides a zoom button the strip has moved into More", () => {
-		const rule = rulesIn([styles]).find(candidate => candidate.selector === ".ss-canvas-zoom-btn[hidden]");
+	it("hides a marked button the strip has moved into More, over a display of its own", () => {
+		const folded = ".ss-canvas-toolbar-zoom-slot [data-ss-fold][hidden]";
 
-		expect(rule && declared([rule], ".ss-canvas-zoom-btn[hidden]")).toEqual({ display: "none" });
+		expect(declared(rulesIn([styles]), folded)).toEqual({ display: "none !important" });
 	});
 
 	it.each(["compact", "touch-wide"])("gives %s 44px buttons, 1 by 24 dividers, and popups that open upward", tier => {

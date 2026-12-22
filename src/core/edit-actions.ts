@@ -11,6 +11,7 @@ import type { KeyBinding } from "./actions";
 type Place = "start" | "end" | "clipStart" | "clipEnd";
 
 const FRAME = 1 / 60;
+const ZOOM_STEP = 1.2;
 
 export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
 
@@ -233,6 +234,18 @@ export function addEditActions(edit: Edit): void {
 	add<{ on: boolean }>("timeline.snap", {
 		can: snap => (typeof snap?.on === "boolean" ? undefined : "Give on as true or false"),
 		run: ({ on }) => edit.editorState.set({ snapping: on })
+	});
+	add<"in" | "out" | "fit">("canvas.zoom", {
+		can: zoom => {
+			// The edit keeps a canvas that is disposed, and that has no frame
+			if (!edit.getCanvas()?.getFrame()) return "No canvas is loaded";
+			return ["in", "out", "fit"].includes(zoom) ? undefined : 'The zoom is "in", "out" or "fit"';
+		},
+		run: zoom => {
+			const canvas = edit.getCanvas();
+			if (zoom === "fit") canvas?.zoomToFit();
+			else canvas?.zoomBy(zoom === "in" ? ZOOM_STEP : 1 / ZOOM_STEP);
+		}
 	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });

@@ -7,6 +7,7 @@ import { MoreMenu, type MoreMenuItem, type MoreMenuPlacement } from "@timeline/c
 
 import { iconButton } from "./base-toolbar";
 import { selectedClip } from "./clip-reads";
+import { isEditable } from "./layout-tier";
 import { makeToolbarDraggable, type ToolbarDragHandle, type ToolbarDragState } from "./toolbar-drag";
 
 interface CanvasToolbarOptions {
@@ -47,6 +48,9 @@ type Tool = keyof typeof TOOLS;
 const SETTINGS = Object.keys(TOOLS) as Tool[];
 // What the vertical strip folds into its one Canvas settings button
 const SETTINGS_ITEMS = SETTINGS.map((name): MoreMenuItem => ({ name, label: TOOLS[name] }));
+
+/** What More can take out of a strip view on its own. One without a label would have no name there. */
+const MARKED = "[data-ss-fold][aria-label]";
 
 export const COLOR_SWATCHES = [
 	"#000000",
@@ -162,6 +166,15 @@ export class CanvasToolbar {
 	private settingsHidden = false;
 	private sections: Section[] = [];
 	private stripViews: StripView[] = [];
+	/** The marked controls as last laid out, in drawn order. More's entries for those it holds are numbered by it. */
+	private marked: HTMLElement[] = [];
+	/** A view can draw or relabel its marked controls at any time, folded into More or not. A field in focus holds the strip, which is laid out as the focus leaves. */
+	private readonly redraws = new MutationObserver(records => {
+		if (isEditable(document.activeElement)) return;
+		const drawn = this.markedControls();
+		const renamed = records.some(({ type, target }) => type === "attributes" && drawn.includes(target as HTMLElement));
+		if (renamed || drawn.length !== this.marked.length || drawn.some((control, at) => control !== this.marked[at])) this.fitStrip();
+	});
 
 	// Constraint configuration
 	private maxPixels?: number;
@@ -239,7 +252,7 @@ export class CanvasToolbar {
 	}
 
 	/**
-	 * Moves what the strip has no room for into More: plugins' views, then sections, then settings, each the last first, and our zoom pair only once nothing else is left.
+	 * Moves what the strip has no room for into More: views without a marked control, then sections, then settings, each the last first, and marked controls only once nothing else is left.
 	 * @internal
 	 */
 	fitStrip(): void {
@@ -260,13 +273,22 @@ export class CanvasToolbar {
 		this.syncMore(folded);
 	}
 
-	/** Plugins' views fold whole, the last first; our zoom keeps Fit, folding only once nothing else is left */
 	private foldSteps(): string[][] {
-		const zoom = this.strip?.zoom.querySelector(".ss-canvas-zoom-out") ? [["zoom"]] : [];
-		const views = this.stripViews.filter(({ wrapper }) => !wrapper.querySelector(".ss-canvas-zoom-out")).map(({ id }) => [`view:${id}`]);
+		const views = [...this.stripViews].reverse();
+		const steps = (whole: boolean) => views.filter(({ wrapper }) => this.foldsWhole(wrapper) === whole).map(({ id }) => [`view:${id}`]);
 		// Vertically, the three settings share one button
 		const settings = this.layout === "strip-vertical" ? [["fps", "background", "resolution"]] : [["fps"], ["background"], ["resolution"]];
-		return [...views.reverse(), ...this.sections.map(({ id }) => [id]).reverse(), ...(this.settingsHidden ? [] : settings), ...zoom];
+		return [...steps(true), ...this.sections.map(({ id }) => [id]).reverse(), ...(this.settingsHidden ? [] : settings), ...steps(false)];
+	}
+
+	/** A view open in More stays whole, whatever it draws there */
+	private foldsWhole(wrapper: HTMLElement): boolean {
+		return this.inMore(wrapper) || !wrapper.querySelector(MARKED);
+	}
+
+	/** Those of every view but one open in More, which belong in the strip */
+	private markedControls(): HTMLElement[] {
+		return this.stripViews.flatMap(({ wrapper }) => (this.inMore(wrapper) ? [] : [...wrapper.querySelectorAll<HTMLElement>(MARKED)]));
 	}
 
 	private inMore(wrapper: HTMLElement): boolean {
@@ -286,21 +308,17 @@ export class CanvasToolbar {
 	}
 
 	private syncMore(folded: ReadonlySet<string>): void {
-		const zoom = [...(this.strip?.zoom.querySelectorAll<HTMLElement>(".ss-canvas-zoom-out, .ss-canvas-zoom-in") ?? [])];
+		this.marked = this.markedControls();
 		const items: MoreMenuItem[] = [
 			...[...SETTINGS_ITEMS, ...this.sections.map(({ id, label }) => ({ name: id, label }))]
 				.filter(({ name }) => folded.has(name))
 				.map(item => ({ ...item, name: `tool:${item.name}` })),
-			...(folded.has("zoom")
-				? zoom.map(button => ({
-						name: `zoom:${button.classList.contains("ss-canvas-zoom-out") ? "out" : "in"}`,
-						label: button.getAttribute("aria-label") ?? "",
-						keepOpen: true
-					}))
-				: []),
+			...this.marked.flatMap((control, at) =>
+				control.hidden ? [{ name: `marked:${at}`, label: control.getAttribute("aria-label") ?? "", keepOpen: true }] : []
+			),
 			// A view that mounts a single element names its group by that element's label
 			...this.stripViews
-				.filter(({ id }) => folded.has(`view:${id}`))
+				.filter(({ id, wrapper }) => folded.has(`view:${id}`) && this.foldsWhole(wrapper))
 				.map(({ id, wrapper }) => ({
 					name: `view:${id}`,
 					label: wrapper.querySelector(":scope > [aria-label]:only-child")?.getAttribute("aria-label") ?? "",
@@ -308,6 +326,14 @@ export class CanvasToolbar {
 				})),
 			...this.hostItems.map(({ name, label }) => ({ name: `host:${name}`, label }))
 		];
+		// A press can change its control's label, as Mute does. The entry takes the new one where it is, so More stays open.
+		items.forEach(({ name, label }) => {
+			const listed = name.startsWith("marked:") && this.moreItems.find(item => item.name === name);
+			if (!listed) return;
+			listed.label = label;
+			const entry = this.moreMenu?.isOpen && document.querySelector(`.ss-action-menu [data-action="${name}"]`);
+			if (entry) entry.textContent = label;
+		});
 		// JSON leaves a view's wrapper out, so a replaced view under the same id is told apart by identity
 		const key = (list: MoreMenuItem[]): string => JSON.stringify(list.map(({ element, ...item }) => item));
 		if (key(items) === key(this.moreItems) && items.every(({ element }, at) => element === this.moreItems[at].element)) return;
@@ -320,7 +346,7 @@ export class CanvasToolbar {
 		const at = name.indexOf(":");
 		const [kind, id] = [name.slice(0, at), name.slice(at + 1)];
 		if (kind === "tool") this.togglePopup(id);
-		else if (kind === "zoom") this.strip?.zoom.querySelector<HTMLElement>(`.ss-canvas-zoom-${id}`)?.click();
+		else if (kind === "marked") this.marked[Number(id)]?.click();
 		else this.onHostSelect(id);
 	}
 
@@ -359,7 +385,7 @@ export class CanvasToolbar {
 		return { divider, zoom, settings, more, rules };
 	}
 
-	/** Lays the strip out with the named tools, or `zoom`, moved into More */
+	/** Lays the strip out with the named tools and views moved into More */
 	private syncStrip(folded: ReadonlySet<string> = new Set()): void {
 		if (!this.strip) return;
 		const { divider, zoom, settings, more, rules } = this.strip;
@@ -370,19 +396,19 @@ export class CanvasToolbar {
 			background: this.backgroundBtn,
 			fps: this.fpsBtn
 		};
-		const zoomButtons = [...zoom.querySelectorAll<HTMLElement>(".ss-canvas-zoom-btn")];
 		// Settings a docked pane shows are drawn nowhere here, but they aren't folded, so More doesn't list them
 		const gone = this.settingsHidden ? new Set([...folded, ...SETTINGS]) : folded;
 		SETTINGS.forEach(name => tools[name]?.toggleAttribute("hidden", !sidebar && (gone.has(name) || vertical)));
 		this.sections.forEach(({ id, btn }) => btn.toggleAttribute("hidden", !sidebar && gone.has(id)));
-		zoomButtons.forEach(button => button.toggleAttribute("hidden", folded.has("zoom") && !button.classList.contains("ss-canvas-zoom-fit")));
 		// A folded view waits outside the strip for More. One moves back only if out of place, so a field in it keeps the focus.
 		let next: Element | null = null;
 		[...this.stripViews].reverse().forEach(({ id, wrapper }) => {
-			if (folded.has(`view:${id}`)) {
+			const folds = folded.has(`view:${id}`);
+			if (folds && this.foldsWhole(wrapper)) {
 				if (wrapper.parentElement === zoom) wrapper.remove();
 				return;
 			}
+			wrapper.querySelectorAll(MARKED).forEach(control => control.toggleAttribute("hidden", folds));
 			if (wrapper.parentElement !== zoom || wrapper.nextElementSibling !== next) zoom.insertBefore(wrapper, next);
 			next = wrapper;
 		});
@@ -399,7 +425,7 @@ export class CanvasToolbar {
 		const groups: Array<[boolean, HTMLElement | undefined]> = [
 			[shown(settings, tools.resolution, tools.background, tools.fps), undefined],
 			...this.sections.map(({ btn, rule }): [boolean, HTMLElement] => [shown(btn), rule]),
-			[shown(more, ...zoomButtons, ...this.stripViews.map(({ wrapper }) => wrapper).filter(wrapper => wrapper.parentElement === zoom)), divider]
+			[shown(more, ...this.stripViews.map(({ wrapper }) => wrapper).filter(wrapper => wrapper.parentElement === zoom)), divider]
 		];
 		let drawn = false;
 		groups.forEach(([visible, rule]) => {
@@ -703,6 +729,13 @@ export class CanvasToolbar {
 					view.mount(wrapper);
 					return { id, view, wrapper };
 				});
+		// An observer can't let go of one node, so it starts again with the views the strip holds
+		this.redraws.disconnect();
+		this.stripViews.forEach(({ wrapper }) => {
+			this.redraws.observe(wrapper, { childList: true, subtree: true, attributeFilter: ["aria-label"] });
+		});
+		// A view that drew marked controls in an open More belongs in the strip once More closes
+		if (this.strip && items.length > 0) this.redraws.observe(this.strip.more, { attributeFilter: ["aria-expanded"] });
 	}
 
 	private createSection(container: HTMLElement, { id, label, icon, view }: ToolItem): Section {
