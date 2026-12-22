@@ -69,7 +69,6 @@ export class MoveClipWithMatteCommand implements EditCommand {
 		if (!context) throw new Error("MoveClipWithMatteCommand.undo: context is required");
 
 		for (const step of [...this.steps].reverse()) await context.withoutPreviews(() => step.undo?.(withoutSelects(context)));
-		this.steps = [];
 		this.selectClip(context);
 		return CommandSuccess();
 	}

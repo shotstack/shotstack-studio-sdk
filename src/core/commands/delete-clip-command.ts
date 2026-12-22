@@ -48,6 +48,7 @@ export class DeleteClipCommand implements EditCommand {
 			pruneDuckReferences(document, new Set([clipAlias]), this.convertedReferences, skipIndices);
 		}
 
+		this.trackWasDeleted = false;
 		// Document mutation
 		context.documentRemoveClip(this.trackIdx, this.clipIdx);
 
@@ -116,7 +117,6 @@ export class DeleteClipCommand implements EditCommand {
 				trackIndex: this.trackIdx,
 				totalTracks: document.getTrackCount()
 			});
-			this.trackWasDeleted = false;
 		}
 
 		// Emit event so luma masking can rebuild after restore

@@ -83,7 +83,7 @@ import { SetMergeValueCommand } from "./commands/set-merge-value-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { addEditActions, changeAt } from "./edit-actions";
 import { EditDocument, holdsBinding } from "./edit-document";
-import { EditorStateStore } from "./editor-state";
+import { type EditorState, EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationSettingsHandler } from "./generation/generation-settings";
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
@@ -2172,13 +2172,7 @@ export class Edit {
 			if (!applied) result = await (events ? this.holdingEvents(events, execute) : execute());
 		} catch (error) {
 			if (overtaken()) return CommandNoop(OVERTAKEN);
-			// A command writes the document before the resolver can refuse it, and one of several steps can have players by then.
-			// Into the same document, as one of its own would pass for another edit.
-			this.withoutPreviews(() => {
-				Object.assign(document, kept);
-				this.resolve();
-			});
-			this.selectionManager.followEdit(held);
+			this.restore(kept, held, mattes);
 			throw error;
 		}
 		// The change was to an edit that is gone, and its hooks, events and history would land in the one loaded over it
@@ -2196,11 +2190,11 @@ export class Edit {
 			// The events of a drag's commit go out once the previews of the others are back
 			else if (this.previewsLifted) await Promise.resolve();
 		} catch (error) {
-			if (!overtaken()) await this.rollBack(command, appended, before, mattes);
+			if (!overtaken()) await this.rollBack(command, appended, before, mattes, kept, held);
 			if (overtaken()) return CommandNoop(OVERTAKEN);
 			throw error;
 		}
-		if (refusal && !overtaken()) await this.rollBack(command, appended, before, mattes);
+		if (refusal && !overtaken()) await this.rollBack(command, appended, before, mattes, kept, held);
 		if (overtaken()) return CommandNoop(OVERTAKEN);
 		if (refusal) return CommandNoop(refusal);
 
@@ -2214,7 +2208,13 @@ export class Edit {
 	 * What part of a change gives once `finish` has run, or null when another edit was loaded, or this one disposed, as it waited, whatever it then ran into.
 	 * `finish` runs here, as a load can land before the caller hears that the edit was still the same.
 	 */
-	private async inThisEdit<T>(run: () => T | Promise<T>, finish: () => void): Promise<T | null> {
+	private async inThisEdit<T>(
+		run: () => T | Promise<T>,
+		finish: () => void,
+		kept = this.document.clone(),
+		held = this.editorState.get(),
+		mattes = new Map(this.lumaContentRelations)
+	): Promise<T | null> {
 		const { document, life } = this;
 		const gone = (): boolean => this.document !== document || life.signal.aborted;
 		let result: T;
@@ -2222,11 +2222,26 @@ export class Edit {
 			result = await run();
 		} catch (error) {
 			if (gone()) return null;
+			this.restore(kept, held, mattes);
+			this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 			throw error;
 		}
 		if (gone()) return null;
 		finish();
 		return result;
+	}
+
+	/**
+	 * A command writes the document before the resolver can refuse it, and one of several steps can have players by then.
+	 * Into the same document, as one of its own would pass for another edit.
+	 */
+	private restore(kept: EditDocument, held: EditorState, mattes: Map<string, string>): void {
+		this.withoutPreviews(() => {
+			Object.assign(this.document, kept);
+			this.resolve();
+		});
+		this.lumaContentRelations = mattes;
+		this.selectionManager.followEdit(held);
 	}
 
 	/** While events are held, the change can still be refused: what views follow waits with them */
@@ -2305,7 +2320,9 @@ export class Edit {
 		command: EditCommand,
 		appended: readonly EditCommand[],
 		before: EditState | null,
-		mattes: Map<string, string>
+		mattes: Map<string, string>,
+		kept: EditDocument,
+		held: EditorState
 	): Promise<void> {
 		await this.inThisEdit(
 			() =>
@@ -2321,7 +2338,10 @@ export class Edit {
 				this.mergeFieldService.refreshBindings(this.document);
 				this.playerReconciler.redrawResized();
 				this.selectionManager.followEdit();
-			}
+			},
+			kept,
+			held,
+			mattes
 		);
 	}
 

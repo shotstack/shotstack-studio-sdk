@@ -69,7 +69,6 @@ export class CreateTrackMoveAndDetachLumaCommand implements EditCommand {
 		await this.detachCommand.undo(context);
 		await this.createTrackAndMoveCommand.undo(context);
 
-		this.wasExecuted = false;
 		return CommandSuccess();
 	}
 

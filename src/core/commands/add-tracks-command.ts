@@ -24,6 +24,7 @@ export class AddTracksCommand implements EditCommand {
 	execute(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("AddTracksCommand.execute: context is required");
 
+		this.executedCount = 0;
 		try {
 			for (const cmd of this.subCommands) {
 				cmd.execute(context);
@@ -58,7 +59,6 @@ export class AddTracksCommand implements EditCommand {
 		for (let i = this.executedCount - 1; i >= 0; i -= 1) {
 			this.subCommands[i].undo(context);
 		}
-		this.executedCount = 0;
 
 		return CommandSuccess();
 	}

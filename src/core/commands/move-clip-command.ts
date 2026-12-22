@@ -55,6 +55,7 @@ export class MoveClipCommand implements EditCommand {
 
 		// Determine effective destination track index
 		this.effectiveToTrackIndex = this.toTrackIndex;
+		this.sourceTrackWasDeleted = false;
 
 		// The document sorts an auto start as 0, so the clip goes before the first other clip that plays after it, past float noise
 		const others = (context.getTrack(this.toTrackIndex) ?? []).filter(other => other !== player);
@@ -129,7 +130,6 @@ export class MoveClipCommand implements EditCommand {
 		// If source track was deleted, recreate it first
 		if (this.sourceTrackWasDeleted && this.deleteTrackCommand) {
 			this.deleteTrackCommand.undo(context);
-			this.sourceTrackWasDeleted = false;
 
 			// Restore effective track index now that the deleted track is back
 			if (this.toTrackIndex > this.fromTrackIndex) {

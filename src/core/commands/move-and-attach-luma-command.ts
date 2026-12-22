@@ -96,7 +96,6 @@ export class MoveAndAttachLumaCommand implements EditCommand {
 			await this.moveCommand.undo(context);
 		}
 
-		this.wasExecuted = false;
 		return CommandSuccess();
 	}
 

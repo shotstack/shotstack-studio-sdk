@@ -1,9 +1,13 @@
 /**
  * @jest-environment jsdom
  */
+import { AddClipCommand } from "@core/commands/add-clip-command";
+import { AttachLumaCommand } from "@core/commands/attach-luma-command";
 import { CompositeCommand } from "@core/commands/composite-command";
 import { CreateTrackAndMoveClipCommand } from "@core/commands/create-track-and-move-clip-command";
 import { DeleteClipCommand } from "@core/commands/delete-clip-command";
+import { DetachLumaCommand } from "@core/commands/detach-luma-command";
+import { MoveClipWithMatteCommand } from "@core/commands/move-clip-with-matte-command";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import * as resolver from "@core/timing/resolver";
@@ -200,6 +204,112 @@ it("moves a clip linked across tracks with each undo and redo of a start of auto
 		[[0, 1], [1]]
 	].map(at => [at, at]);
 	expect(seen).toEqual([before, after, before, after]);
+});
+
+const fail = (): never => {
+	throw new Error("A step failed");
+};
+
+it.each(["undo", "redo"] as const)("leaves the edit as it was when the last step of its %s fails", async call => {
+	const edit = new Edit(edits([clip(0), clip(1)]));
+	await edit.load();
+	const [first, second] = [new DeleteClipCommand(0, 1), new AddClipCommand(0, clip(4))];
+	await edit.executeEditCommand(new CompositeCommand([first, second]));
+	if (call === "redo") await edit.undo();
+	if (call === "undo") jest.spyOn(first, "undo").mockImplementationOnce(fail);
+	else jest.spyOn(second, "execute").mockImplementationOnce(fail);
+	// The clip that the step before takes away
+	edit.selectClip(0, 1);
+	const shown = () => [
+		edit.getEdit({ includeIds: true }),
+		edit.getResolvedEdit(),
+		edit.getTracks().map(track => track.map(({ clipId, clipConfiguration }) => [clipId, clipConfiguration.start])),
+		edit.editorState.get().selection,
+		edit.canUndo,
+		edit.canRedo
+	];
+	const before = structuredClone(shown());
+	const drawn = jest.fn();
+	edit.events.on(EditEvent.TimelineUpdated, drawn);
+
+	await expect(edit[call]()).rejects.toThrow("A step failed");
+	expect(shown()).toStrictEqual(before);
+	expect(drawn).toHaveBeenLastCalledWith({ current: edit.getEdit() });
+
+	await edit.updateClip(0, 1, { opacity: 0.4 });
+	const { opacity } = edit.getEdit().timeline.tracks[0]!.clips[1]!;
+	await edit.undo();
+	expect([opacity, edit.getEdit({ includeIds: true })]).toStrictEqual([0.4, before[0]]);
+	edit.dispose();
+});
+
+/** An edit with a clip alone on its first track, and on the second a clip with one of `type` over it */
+const openPair = async (type: "image" | "luma"): Promise<Edit> => {
+	const config = edits([clip(5)]);
+	const over = { asset: { type, src: "https://example.com/a.png" }, start: 0, length: 2 };
+	config.timeline.tracks.push({ clips: [clip(0, 2), over] as Clip[] });
+	const edit = new Edit(config);
+	jest.spyOn(edit.assetLoader, "load").mockResolvedValue(null);
+	await edit.load();
+	return edit;
+};
+const moveBoth = (edit: Edit) => edit.executeEditCommand(new MoveClipWithMatteCommand(edit.getClipId(1, 0)!, [edit.getClipId(1, 1)!], 0, sec(1)));
+
+it.each<[string, "clip:updated" | "clip:restored" | "clip:selected", (edit: Edit) => Promise<unknown>]>([
+	["a move that took its track away", EditEvent.ClipUpdated, edit => edit.moveClipById(edit.getClipId(0, 0)!, 1, sec(7))],
+	["a delete of a track's only clip", EditEvent.ClipRestored, edit => edit.deleteClip(0, 0)],
+	["a move with a matte", EditEvent.ClipUpdated, moveBoth],
+	["a move with a matte, stopped as it selects the clip,", EditEvent.ClipSelected, moveBoth]
+])("undoes %s when tried again after a listener stopped it", async (_, event, change) => {
+	const edit = await openPair("luma");
+	const shown = () => edit.getEdit({ includeIds: true });
+	const before = shown();
+	await change(edit);
+	edit.clearSelection();
+	const after = shown();
+	edit.events.on(event, jest.fn().mockImplementationOnce(fail));
+
+	await expect(edit.undo()).rejects.toThrow("A step failed");
+	const seen = [shown()];
+	await edit.undo();
+	seen.push(shown());
+	await edit.redo();
+	seen.push(shown());
+
+	expect(seen).toStrictEqual([after, before, after]);
+	edit.dispose();
+});
+
+it.each(["do", "undo", "redo"] as const)("leaves a matte with its clip when the %s of a change to it fails", async call => {
+	const edit = await openPair(call === "undo" ? "image" : "luma");
+	const [content, matte] = [edit.getClipId(1, 0)!, edit.getClipId(1, 1)!];
+	const [first, last] = [new AddClipCommand(0, clip(7)), new AddClipCommand(0, clip(8))];
+	const command = new CompositeCommand([first, call === "undo" ? new AttachLumaCommand(1, 1, 1, 0) : new DetachLumaCommand(1, 1, "image"), last]);
+	if (call !== "do") await edit.executeEditCommand(command);
+	if (call === "redo") await edit.undo();
+	if (call === "undo") jest.spyOn(first, "undo").mockImplementationOnce(fail);
+	else jest.spyOn(last, "execute").mockImplementationOnce(fail);
+
+	await expect(call === "do" ? edit.executeEditCommand(command) : edit[call]()).rejects.toThrow("A step failed");
+	expect(edit.getLumaClipIdForContent(content)).toBe(matte);
+
+	await edit.deleteClip(1, 0);
+	expect(edit.getClipById(matte)).toBeNull();
+	edit.dispose();
+});
+
+it("leaves the edit as it was when a change a plugin refuses can't be undone", async () => {
+	const edit = new Edit(edits([clip(0), clip(1)]));
+	await edit.load();
+	edit.use({ name: "keeper", setup: context => context.unstable_onTransaction({ veto: () => "Kept" }) });
+	const command = new DeleteClipCommand(0, 1);
+	jest.spyOn(command, "undo").mockImplementationOnce(fail);
+	const before = edit.getEdit({ includeIds: true });
+
+	await expect(edit.executeEditCommand(command)).rejects.toThrow("A step failed");
+
+	expect([edit.getEdit({ includeIds: true }), edit.canUndo]).toStrictEqual([before, false]);
+	edit.dispose();
 });
 
 it.each<[string, (edit: Edit) => Promise<unknown>]>([

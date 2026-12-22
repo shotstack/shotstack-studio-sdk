@@ -159,7 +159,6 @@ export class AttachLumaCommand implements EditCommand {
 			});
 		}
 
-		this.wasExecuted = false;
 		return CommandSuccess();
 	}
 

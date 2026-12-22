@@ -72,7 +72,6 @@ export class CreateTrackAndMoveClipCommand implements EditCommand {
 		// Undo in reverse order
 		await this.moveClipCommand.undo(context);
 		this.addTrackCommand.undo(context);
-		this.wasExecuted = false;
 
 		context.emitEvent(EditEvent.TrackRemoved, {
 			trackIndex: this.insertionIndex
