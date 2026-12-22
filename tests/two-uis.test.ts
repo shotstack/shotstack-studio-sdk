@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { Canvas } from "@canvas/shotstack-canvas";
+import type { AreaButton } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginAreas, StudioPlugin } from "@core/plugins";
 import type { LayoutTier } from "@core/ui/layout-tier";
@@ -237,6 +238,17 @@ describe("two UIs on one edit", () => {
 			[true, true, false],
 			[false, false, false]
 		]);
+	});
+
+	it("a button one UI registered again keeps its latest label as another UI with that id comes and goes", () => {
+		const [first, second] = [create(), create()];
+		const register = (ui: UIController, tooltip: string) => ui.registerButton({ id: "text", icon: "", tooltip });
+		register(first, "First");
+		register(first, "Second");
+		register(second, "Other");
+		second.dispose();
+
+		expect(edit.areas.items<AreaButton>("canvas.buttons", []).map(({ label }) => label)).toEqual(["Second"]);
 	});
 
 	it("a button on each shows in one bar, where the UI that registered an id last answers it until it goes", () => {

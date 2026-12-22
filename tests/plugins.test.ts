@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
+import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import type { PluginButton, PluginContext, StudioPlugin } from "@core/plugins";
 import { LayoutTierObserver } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
@@ -604,7 +605,13 @@ describe("plugins", () => {
 		it.each<[string, () => () => void]>([
 			["room", () => context.unstable_claimRoom("left", 10)],
 			["an area listener", () => context.unstable_areas.on(() => {})],
-			["a frame listener", () => context.unstable_onFrame(() => {})]
+			["a frame listener", () => context.unstable_onFrame(() => {})],
+			["an event listener", () => context.on("clip:added", () => {})],
+			["a state listener", () => context.unstable_state.on(() => {})],
+			["a keyframe listener", () => context.unstable_keyframes.on(() => {})],
+			["a clip status listener", () => context.unstable_onClipStatus(() => {})],
+			["a generation listener", () => context.unstable_generation.on(() => {})],
+			["an item", () => context.unstable_areas.add("canvas.assets", { id: "title", label: "Title", icon: "", onClick: () => {} })]
 		])("given back leaves nothing for its plugin's removal to undo: %s", (_, take) => {
 			const added = jest.spyOn(context.signal, "addEventListener");
 			const removed = jest.spyOn(context.signal, "removeEventListener");
@@ -612,6 +619,35 @@ describe("plugins", () => {
 
 			expect(added).toHaveBeenCalledTimes(3);
 			expect(removed.mock.calls).toEqual(added.mock.calls);
+		});
+
+		it.each<[string, (listener: () => void) => () => void, () => void]>([
+			[
+				"an event",
+				listener => context.on(EditEvent.ClipLoadFailed, listener),
+				() => edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, {} as never)
+			],
+			["the state", listener => context.unstable_state.on(listener), () => edit.editorState.set({ canvasZoom: Math.random() })],
+			[
+				"clip statuses",
+				listener => context.unstable_onClipStatus(listener),
+				() => edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, {} as never)
+			],
+			[
+				"generation",
+				listener => context.unstable_generation.on(listener),
+				() => edit.getInternalEvents().emit(InternalEvent.GenerationStatusChanged, { clipId: "clip" })
+			]
+		])("stops hearing %s once its listener is given back, though its plugin stays", (_, listen, happens) => {
+			const heard = jest.fn();
+			const stop = listen(heard);
+			happens();
+			const before = heard.mock.calls.length;
+			stop();
+			stop();
+			happens();
+
+			expect([before, heard.mock.calls.length, edit.plugins.has("acme")]).toEqual([1, 1, true]);
 		});
 
 		it("given back twice leaves another's in place", () => {

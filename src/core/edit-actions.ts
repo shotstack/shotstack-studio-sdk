@@ -220,11 +220,20 @@ export function addEditActions(edit: Edit): void {
 	});
 	add<{ clipIds: readonly string[] }>("selection.set", { run: ({ clipIds }) => edit.selectClips(clipIds) });
 	add<{ id: string }>("panel.open", {
-		can: ({ id }) => (edit.areas.items("panels", []).some(panel => panel.id === id) ? undefined : `No panel "${id}"`),
-		run: ({ id }) => edit.editorState.set({ panel: id })
+		can: ({ id }) => {
+			if (id !== "properties") return edit.areas.items("panels", []).some(panel => panel.id === id) ? undefined : `No panel "${id}"`;
+			if (!edit.plugins.fills("properties-panel")) return "The editor has no properties panel";
+			const { properties } = edit.areas.layout(edit.editorState.get().tier ?? "desktop");
+			return properties ? undefined : "The layout docks no properties panel on this screen";
+		},
+		run: ({ id }) => {
+			edit.editorState.set({ panel: id });
+			// The panel lets go of the state where it has nothing to show
+			return edit.editorState.get().panel === id ? undefined : CommandNoop("Select a clip to see its properties");
+		}
 	});
 	add("panel.close", {
-		can: () => ([null, "properties"].includes(edit.editorState.get().panel) ? "No plugin panel is open" : undefined),
+		can: () => (edit.editorState.get().panel === null ? "No panel is open" : undefined),
 		run: () => edit.editorState.set({ panel: null })
 	});
 	add<{ id: string | null }>("canvasTool.use", {

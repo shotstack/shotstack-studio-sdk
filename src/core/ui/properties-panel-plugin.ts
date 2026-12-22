@@ -1,4 +1,4 @@
-import type { AreaItem, AreaTool, AreaView, PanelItem, ViewItem } from "@core/areas";
+import type { AreaItem, AreaTool, AreaView, ViewItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { type StudioPlugin, viewOf } from "@core/plugins";
@@ -221,9 +221,14 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			context.unstable_state.on(state => {
 				const before = was;
 				was = state;
-				// One panel shows at a time, and a docked pane comes back as a plugin's panel closes
-				if (state.panel !== before.panel && edit.areas.items<PanelItem>("panels", []).some(({ id }) => id === state.panel)) panel.close();
-				else if (state.panel !== before.panel && before.panel && before.panel !== "properties") render();
+				if (state.panel !== before.panel) {
+					const wasOpen = panel.isOpen;
+					if (state.panel === "properties") panel.open();
+					else panel.close();
+					if (state.panel === "properties" && !panel.isOpen) edit.editorState.set({ panel: null });
+					// A docked pane comes back as a plugin's panel closes, or this one does while its layout stays
+					if (!state.panel && (wasOpen || before.panel !== "properties")) render();
+				}
 				const picked = state.picked.mode !== before.picked.mode || state.picked.tool !== before.picked.tool || state.heldTool !== before.heldTool;
 				if (picked) follow();
 			});

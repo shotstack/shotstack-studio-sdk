@@ -651,6 +651,27 @@ describe("our pieces", () => {
 			]);
 		});
 
+		it("takes prompt and the generate mode out for a clip that can't be generated, whatever a kit installed first did with them", () => {
+			edit.use({
+				name: "acme-first",
+				setup: ({ unstable_areas: own }) => {
+					own.move("properties.tools", "generation:prompt");
+					own.replace("properties.tools", "generation:prompt", { label: "Ask", icon: "", ...plainBar().view });
+				}
+			});
+			open({});
+			const offered = [IMAGE, TO_GENERATE, IMAGE].map(clip => {
+				select(clip);
+				return [toolIds().includes("generation:prompt"), modes().includes("generate")];
+			});
+
+			expect(offered).toEqual([
+				[false, false],
+				[true, true],
+				[false, false]
+			]);
+		});
+
 		it("prompt leads again after a kit that replaced it leaves", () => {
 			open({}, "compact");
 			select(TO_GENERATE);

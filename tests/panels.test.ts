@@ -195,7 +195,7 @@ describe("plugin panels", () => {
 
 		expect([edit.actions.can("panel.open", { id: "acme:gallery" }), edit.actions.can("panel.close", undefined)]).toEqual([
 			'No panel "acme:gallery"',
-			"No plugin panel is open"
+			"No panel is open"
 		]);
 	});
 
@@ -235,6 +235,92 @@ describe("plugin panels", () => {
 			hold(null);
 
 			expect([claims, giveBack.mock.calls.length]).toEqual([3, 2]);
+		});
+	});
+
+	describe("the properties panel", () => {
+		const open = () => edit.actions.attempt("panel.open", { id: "properties" });
+		const close = () => edit.actions.run("panel.close", undefined);
+		const state = (): unknown[] => [properties(), edit.editorState.get().panel];
+
+		it("opens and closes as a sheet", async () => {
+			await start("compact");
+			edit.selectClip(0, 0);
+			await open();
+			const opened = state();
+			await close();
+
+			expect([opened, state()]).toEqual([
+				[true, "properties"],
+				[false, null]
+			]);
+		});
+
+		it("opens again at once where it is docked", async () => {
+			await start("touch-wide");
+			const closed = await close();
+
+			expect([closed, ...state()]).toEqual([true, true, "properties"]);
+		});
+
+		it("takes the place of a plugin's panel", async () => {
+			await start("compact");
+			install();
+			edit.selectClip(0, 0);
+			await edit.actions.run("panel.open", { id: "acme:gallery" });
+			await open();
+
+			expect([dock()?.hidden, ...state()]).toEqual([true, true, "properties"]);
+		});
+
+		it("says why it can't open", async () => {
+			await start("compact");
+			const unselected = [await open(), ...state()];
+			ui.dispose();
+			await start();
+			const undocked = await open();
+			edit.use({ name: "acme-dock", setup: ({ unstable_setLayout }) => unstable_setLayout({ desktop: { properties: "right" } }) });
+
+			expect([unselected, undocked, edit.actions.can("panel.open", { id: "properties" })]).toEqual([
+				[{ returned: { status: "noop", message: "Select a clip to see its properties" } }, false, null],
+				{ refused: "The layout docks no properties panel on this screen" },
+				undefined
+			]);
+		});
+
+		it.each([
+			["its plugin has gone", () => edit.removePlugin("properties-panel")],
+			["there is no UI", () => ui.dispose()]
+		])("refuses to open where %s", async (_, take) => {
+			await start("compact");
+			edit.selectClip(0, 0);
+			take();
+
+			expect([await open(), edit.editorState.get().panel]).toEqual([{ refused: "The editor has no properties panel" }, null]);
+		});
+
+		it.each([
+			["says what it shows", true],
+			["leaves the state naming it", false]
+		])("comes back docked as a kit's panel in its place goes, where that %s", async (_, says) => {
+			await start("touch-wide");
+			edit.use({
+				name: "acme",
+				setup: ({ unstable_replace }) =>
+					unstable_replace("properties-panel", {
+						name: "acme-panel",
+						setup: ({ unstable_areas: areas, unstable_state: editorState }) => {
+							editorState.on(({ panel }) => {
+								if (says && panel === "properties") areas.showing("panels", "properties");
+							});
+						}
+					})
+			});
+			const opened = await open();
+			const theirs = edit.editorState.get().panel;
+			edit.removePlugin("acme");
+
+			expect([opened, theirs, ...state()]).toEqual([{ returned: undefined }, "properties", true, "properties"]);
 		});
 	});
 });

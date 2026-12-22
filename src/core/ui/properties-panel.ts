@@ -174,13 +174,15 @@ export class PropertiesPanel {
 		this.launcher.hidden = !hosted;
 		this.tools.hidden = !hosted;
 		if (this.persistent) {
-			// A plugin's panel holds this place while open
-			if (!this.edit.editorState.get().panel) this.open();
+			// A plugin's panel holds this place while open. A kit's panel that stood in for this one can leave the state naming it.
+			const { panel } = this.edit.editorState.get();
+			if (!panel || panel === "properties") this.open();
 		} else if (!hosted) this.close();
 	}
 
+	/** A sheet opens only over a selected clip's tools */
 	open(): void {
-		if (this.isOpen || !this.element.isConnected) return;
+		if (this.isOpen || !this.element.isConnected || (!this.persistent && this.tools.hidden)) return;
 		this.element.hidden = false;
 		this.edit.editorState.set({ panel: "properties" });
 		this.syncCurrent();

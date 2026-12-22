@@ -52,6 +52,7 @@ export type {
 	AreaCompletion,
 	AreaDecoration,
 	AreaItem,
+	AreaPanel,
 	AreaTool,
 	AreaView,
 	ButtonArea,

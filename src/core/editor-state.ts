@@ -14,12 +14,13 @@ export interface EditorState {
 	/**
 	 * The selected clip's tool in the docked properties panel: `heldTool`, or else `picked.tool`, while the clip's row has it, otherwise the
 	 * row's default. Its id in `properties.tools`, as `clip-toolbars:style` or `generation:prompt`. Null where no panel docks, with no clip selected, and
-	 * under `UIController.minimal`, which has no properties panel.
+	 * under `UIController.minimal`, which has no properties panel. A plugin that draws the tools itself says which with `showing`.
 	 */
 	readonly tool: string | null;
 	/**
 	 * The selected clip's mode, on every tier, whether or not the desktop bar shows: `picked.mode` while the clip offers it, otherwise its first.
-	 * `asset`, `clip`, `generate` or a plugin mode's id. Null with no clip selected, and without the `clip-toolbars` plugin.
+	 * `asset`, `clip`, `generate` or a plugin mode's id. Null with no clip selected, and without the `clip-toolbars` plugin,
+	 * unless a plugin that draws the modes itself says which with `showing`.
 	 */
 	readonly mode: string | null;
 	/** The mode and tool the user picked last. They outlast a clip that can't show them, so the next clip that can opens on them. */
@@ -30,7 +31,7 @@ export interface EditorState {
 	readonly canvasTool: string | null;
 	/** The clip `clip.focus` highlights without selecting it, until `clip.blur`, a load or the clip's deletion */
 	readonly focusedClip: string | null;
-	/** `properties` while the properties panel is open, or the open plugin panel's id, as `name:id`. */
+	/** `properties` while the properties panel is open, or the open plugin panel's id, as `name:id`. A plugin that draws the properties panel itself says so with `showing`. */
 	readonly panel: string | null;
 	/** The canvas's layout tier, null without a canvas. */
 	readonly tier: LayoutTier | null;

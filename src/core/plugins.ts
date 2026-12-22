@@ -23,7 +23,8 @@ import {
 	type ViewItem,
 	appliesTo,
 	isViewArea,
-	toolbarCalls
+	toolbarCalls,
+	viewCalls
 } from "./areas";
 import type { DuckLevels } from "./audio/duck-levels";
 import { dragClip } from "./clip-drag";
@@ -135,47 +136,40 @@ export const viewOf = (copy: AreaItem): ViewItem["view"] | undefined => copiedVi
 const publicItem = (item: AreaItem): AreaItem => {
 	const copied = copies.get(item);
 	if (copied) return copied;
-	const { view, label, icon, types } = item as Partial<ToolItem>;
-	const made = Object.freeze(
-		view
-			? ({
-					id: item.id,
-					tiers: item.tiers,
-					label,
-					icon,
-					types,
-					mount: container => view.mount(container),
-					show: view.show && ((trackIndex, clipIndex) => view.show?.(trackIndex, clipIndex)),
-					hide: view.hide && (() => view.hide?.()),
-					dispose: () => view.dispose()
-				} as AreaTool)
-			: { ...item }
-	);
+	const { view, ...rest } = item as Partial<ViewItem> & AreaItem;
+	const made = Object.freeze({ ...rest, ...(view && viewCalls(view)) });
 	copies.set(item, made);
 	if (view) copiedViews.set(made, view);
 	return made;
 };
 
+/** Where the editor state names what shows in each */
+const SHOWN = { modes: "mode", "properties.tools": "tool", panels: "panel" } as const;
+type ShownArea = keyof typeof SHOWN;
+
 export interface PluginAreas {
-	/** Last, or before the item `before`. The id gets the plugin's name in front, as `name:id`. */
-	add(area: ButtonArea, item: AreaButton, before?: string): void;
-	add(area: ViewArea, item: AreaView, before?: string): void;
-	add(area: ToolArea, item: AreaTool, before?: string): void;
-	add(area: FieldArea, item: AreaDecoration, before?: string): void;
-	add(area: CompletionArea, item: AreaCompletion, before?: string): void;
-	remove(area: Area, id: string): void;
+	/** Last, or before the item `before`. The id gets the plugin's name in front, as `name:id`. Each change here returns a call that takes it back. */
+	add(area: ButtonArea, item: AreaButton, before?: string): () => void;
+	add(area: ViewArea, item: AreaView, before?: string): () => void;
+	add(area: ToolArea, item: AreaTool, before?: string): () => void;
+	add(area: FieldArea, item: AreaDecoration, before?: string): () => void;
+	add(area: CompletionArea, item: AreaCompletion, before?: string): () => void;
+	remove(area: Area, id: string): () => void;
 	/** Last, or before the item `before`. */
-	move(area: Area, id: string, before?: string): void;
+	move(area: Area, id: string, before?: string): () => void;
 	/** The new item takes the old one's id and place. */
-	replace(area: ButtonArea, id: string, item: Omit<AreaButton, "id">): void;
-	replace(area: ViewArea, id: string, item: Omit<AreaView, "id">): void;
-	replace(area: ToolArea, id: string, item: Omit<AreaTool, "id">): void;
-	replace(area: FieldArea, id: string, item: Omit<AreaDecoration, "id">): void;
-	replace(area: CompletionArea, id: string, item: Omit<AreaCompletion, "id">): void;
-	/** The area as it shows on the current tier. `own` is what the area starts from, and `type` keeps to the items that apply to that asset type. The items are frozen copies whose calls reach the plugin's own view: `===` never matches what was passed to `add` or `replace`, but matches the same item from an earlier read. */
-	items<Item extends AreaItem = AreaItem>(area: Area, options?: { own?: readonly AreaItem[]; type?: string }): Item[];
+	replace(area: ButtonArea, id: string, item: Omit<AreaButton, "id">): () => void;
+	replace(area: ViewArea, id: string, item: Omit<AreaView, "id">): () => void;
+	replace(area: ToolArea, id: string, item: Omit<AreaTool, "id">): () => void;
+	replace(area: FieldArea, id: string, item: Omit<AreaDecoration, "id">): () => void;
+	replace(area: CompletionArea, id: string, item: Omit<AreaCompletion, "id">): () => void;
+	/** The area as it shows on the current tier. `own` is what the area starts from, and `type` keeps to the items that apply to that asset type. `every` reads what plugins bring instead, on any tier and for any clip. The items are frozen copies whose calls reach the plugin's own view: `===` never matches what was passed to `add` or `replace`, but matches the same item from an earlier read. */
+	items<Item extends AreaItem = AreaItem>(area: Area | "panels", options?: { own?: readonly AreaItem[]; type?: string; every?: boolean }): Item[];
 	/** Called with the name of each area `items` reads that a plugin changes, and `"layout"` when a layout changes. Returns a function that stops listening, and listening ends with the plugin. */
-	on(listener: (area: Area | "layout") => void): () => void;
+	on(listener: (area: Area | "panels" | "layout") => void): () => void;
+	/** For a plugin that draws the modes, the tools or the properties panel itself: the id it shows, as `mode`, `tool` or `panel` in the editor state. Null once it shows none, which clears only what this plugin said last. */
+	showing(area: "modes" | "properties.tools", id: string | null): void;
+	showing(area: "panels", id: "properties" | null): void;
 }
 
 export interface PluginPanel {
@@ -284,8 +278,8 @@ export interface PluginClipRow {
 
 export interface PluginEditorState {
 	get(): EditorState;
-	/** Hears each change. */
-	on(listener: (state: EditorState) => void): void;
+	/** Hears each change until the returned call. */
+	on(listener: (state: EditorState) => void): () => void;
 }
 
 /** Times are seconds from the clip's start */
@@ -294,8 +288,8 @@ export interface PluginKeyframes {
 	get(clipId: string, path: string): Array<{ time: number; value: number; easing?: Tween["easing"] }> | null;
 	/** Null when the property isn't a number */
 	valueAt(clipId: string, path: string, time: number): number | null;
-	/** Hears each change to keyframes, a first one waiting outside the edit included */
-	on(listener: () => void): void;
+	/** Hears each change to keyframes, a first one waiting outside the edit included, until the returned call */
+	on(listener: () => void): () => void;
 }
 
 export interface PluginClipStatus {
@@ -351,7 +345,8 @@ export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
 	readonly signal: AbortSignal;
-	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): void;
+	/** Until the returned call, or the plugin's removal */
+	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): () => void;
 	registerButton(button: PluginButton): void;
 	unstable_onTransaction(hooks: TransactionHooks): void;
 	readonly unstable_actions: PluginActions;
@@ -439,8 +434,8 @@ export interface PluginContext {
 	unstable_getTemplateClip(clipId: string): Clip | null;
 	/** What our timeline shows on a clip besides its asset. Null for a clip not in the edit. */
 	unstable_getClipStatus(clipId: string): PluginClipStatus | null;
-	/** Runs when any clip's status may have changed */
-	unstable_onClipStatus(listener: () => void): void;
+	/** Runs when any clip's status may have changed, until the returned call */
+	unstable_onClipStatus(listener: () => void): () => void;
 	/** Ask once the edit has loaded, as nothing is measured before that. Waits for every file the edit's ducking needs, however long that takes: a plugin that can't wait sets its own limit. Null for a clip with no measured dip, and once the plugin goes. */
 	unstable_getDuckLevels(clipId: string): Promise<DuckLevels | null>;
 	readonly unstable_fonts: PluginFonts;
@@ -514,6 +509,8 @@ export class PluginHost extends Listeners {
 	readonly transactionHooks = new Registry<InstalledHooks>();
 	/** The plugin whose `clip.focus` highlights a clip, as its signal. The edit clears it at every focus and blur. */
 	focusOwner: AbortSignal | null = null;
+	/** What a plugin said last that it shows, with its signal */
+	private readonly showing: Partial<Record<"mode" | "tool" | "panel", { by: AbortSignal; id: string }>> = {};
 	private readonly installed = new Map<string, Installed>();
 	/** By the plugin each stands in for */
 	private readonly standIns = new Map<string, StandIn>();
@@ -638,7 +635,13 @@ export class PluginHost extends Listeners {
 					console.error(`[${name}]`, error);
 				}
 			};
-		const change = (area: string, areaChange: AreaChange): void => whileInstalled(() => areas.change(name, area, areaChange, setting()));
+		// An item sorts with its plugin whenever it was added, so a plugin ranked later still changes it
+		const change = (area: string, areaChange: AreaChange): (() => void) =>
+			untilGivenBack(() => areas.change(name, area, areaChange, areaChange.kind === "add" || setting()));
+		const changeArea = (area: string, areaChange: AreaChange): (() => void) => {
+			if (area === "panels") throw new Error(`Plugin "${name}" can only read "panels": add one with unstable_registerPanel`);
+			return change(area, areaChange);
+		};
 		const attempt = <Result>(call: () => Result): Result | undefined => {
 			try {
 				return call();
@@ -697,7 +700,7 @@ export class PluginHost extends Listeners {
 				return { id, tiers, paths, decorate: (path: string) => attempt(() => guarded(decorate(path))) ?? null };
 			}
 			if (area === "properties.tools" || area === "modes" || area === "sections" || area === "canvas.settings") {
-				const { label, icon, types, tiers, docked, except } = entry as AreaTool & ToolItem;
+				const { label, icon, types, tiers, docked, except } = entry as AreaTool;
 				return { id, tiers, label, icon, types, docked, except, view: guarded(entry as AreaView) };
 			}
 			return isViewArea(area) ? { id, tiers: entry.tiers, view: guarded(entry as AreaView) } : button(entry as AreaButton, id);
@@ -705,6 +708,15 @@ export class PluginHost extends Listeners {
 
 		const clearGuides = (): void => edit.getCanvas()?.clearAlignmentGuides();
 		let guided: (() => void) | undefined;
+		const showing = (area: ShownArea, id: string | null): void => {
+			const field = SHOWN[area];
+			const said = this.showing[field];
+			if (id === null ? said?.by !== signal : signal.aborted) return;
+			this.showing[field] = id === null ? undefined : { by: signal, id };
+			// A plugin's panel opened since keeps its place
+			if (id !== null || edit.editorState.get()[field] === said?.id) edit.editorState.set({ [field]: id });
+		};
+		whileInstalled(() => () => (Object.keys(SHOWN) as ShownArea[]).forEach(area => showing(area, null)));
 		const endFocus = (): void => {
 			if (this.focusOwner === signal) edit.blurClip();
 		};
@@ -726,8 +738,10 @@ export class PluginHost extends Listeners {
 		return {
 			edit: this.calls,
 			signal,
-			on: (event, listener) => whileInstalled(() => edit.events.on(event, logged(listener))),
-			registerButton: item => change("canvas.assets", { kind: "add", item: button({ ...item, label: item.tooltip }, `${name}:${item.id}`) }),
+			on: (event, listener) => untilGivenBack(() => edit.events.on(event, logged(listener))),
+			registerButton: item => {
+				change("canvas.assets", { kind: "add", item: button({ ...item, label: item.tooltip }, `${name}:${item.id}`) });
+			},
 			unstable_onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
 			unstable_actions: {
 				add: (action, definition) => whileInstalled(() => actions.add(action, definition)),
@@ -752,7 +766,7 @@ export class PluginHost extends Listeners {
 			},
 			unstable_state: {
 				get: () => edit.editorState.get(),
-				on: listener => whileInstalled(() => edit.editorState.on(logged(listener)))
+				on: listener => untilGivenBack(() => edit.editorState.on(logged(listener)))
 			},
 			unstable_beginTransaction: () => {
 				const transaction = edit.beginTransaction();
@@ -778,31 +792,25 @@ export class PluginHost extends Listeners {
 			unstable_keyframes: {
 				get: (clipId, path) => edit.keyframes.get(clipId, path),
 				valueAt: (clipId, path, time) => edit.keyframes.valueAt(clipId, path, time),
-				on: listener => whileInstalled(() => edit.keyframes.on(logged<void>(listener)))
+				on: listener => untilGivenBack(() => edit.keyframes.on(logged<void>(listener)))
 			},
 			unstable_areas: {
 				add: (area: Area, entry: AreaButton | AreaView | AreaTool | AreaDecoration | AreaCompletion, before?: string) =>
-					change(area, { kind: "add", item: areaItem(area, entry, `${name}:${entry.id}`), before }),
-				remove: (area, id) => change(area, { kind: "remove", id }),
-				move: (area, id, before) => change(area, { kind: "move", id, before }),
-				replace: (area: Area, id: string, entry: Entry) => change(area, { kind: "replace", item: areaItem(area, entry, id) }),
-				items: <Item extends AreaItem = AreaItem>(area: Area, options?: { own?: readonly AreaItem[]; type?: string }): Item[] => {
+					changeArea(area, { kind: "add", item: areaItem(area, entry, `${name}:${entry.id}`), before }),
+				remove: (area, id) => changeArea(area, { kind: "remove", id }),
+				move: (area, id, before) => changeArea(area, { kind: "move", id, before }),
+				replace: (area: Area, id: string, entry: Entry) => changeArea(area, { kind: "replace", item: areaItem(area, entry, id) }),
+				items: <Item extends AreaItem = AreaItem>(area: string, { own = [], type, every }: Parameters<PluginAreas["items"]>[1] = {}): Item[] => {
+					if (every) return areas.brought(area).map(publicItem) as Item[];
 					const { tier } = edit.editorState.get();
-					const own = options?.own ?? [];
-					const type = options?.type;
 					// `areas.items` keeps ours whatever their tier, so a plugin's item can anchor on one
 					return areas
 						.items(area, own, tier, type)
 						.filter(item => !own.includes(item) || appliesTo(item, tier, type))
 						.map(publicItem) as Item[];
 				},
-				on: listener =>
-					untilGivenBack(() =>
-						areas.on(area => {
-							// "panels" is not an area a plugin can read
-							if (area !== "panels") logged(listener)(area as Area | "layout");
-						})
-					)
+				on: listener => untilGivenBack(() => areas.on(logged(listener as (area: string) => void))),
+				showing
 			},
 			unstable_registerPanel: panel => {
 				const id = `${name}:${panel.id}`;
@@ -976,11 +984,14 @@ export class PluginHost extends Listeners {
 			},
 			unstable_onClipStatus: listener => {
 				const heard = logged(listener);
-				STATUS_EVENTS.forEach(event => whileInstalled(() => edit.events.on(event, heard)));
-				whileInstalled(() => edit.getInternalEvents().on(InternalEvent.CaptureProgressChanged, heard));
-				whileInstalled(() => {
-					edit.assetLoader.loadTracker.on("onAssetLoadInfoUpdated", heard);
-					return () => edit.assetLoader.loadTracker.off("onAssetLoadInfoUpdated", heard);
+				const { loadTracker } = edit.assetLoader;
+				return untilGivenBack(() => {
+					const offs = [...STATUS_EVENTS, InternalEvent.CaptureProgressChanged].map(event => edit.getInternalEvents().on(event, heard));
+					loadTracker.on("onAssetLoadInfoUpdated", heard);
+					return () => {
+						offs.forEach(off => off());
+						loadTracker.off("onAssetLoadInfoUpdated", heard);
+					};
 				});
 			},
 			unstable_getDuckLevels: clipId =>

@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import type { AreaButton, AreaTool } from "@core/areas";
+import type { AreaButton, AreaPanel, AreaTool } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
 import { AssetToolbar } from "@core/ui/asset-toolbar";
@@ -333,18 +333,224 @@ describe("areas", () => {
 			expect(read(listener)).toEqual(["listener:own"]);
 		});
 
-		it("does not hear a panel register, which is no area it can read", () => {
+		it("reads plugins' panels and hears them come and go, but adds none", () => {
 			const heard: string[] = [];
-			setUp("listener", areas => {
+			const listener = setUp("listener", areas => {
 				areas.on(area => heard.push(area));
 			});
+			const mount = jest.fn();
 
 			edit.use({
 				name: "panel",
-				setup: ({ unstable_registerPanel }) => unstable_registerPanel({ id: "p", title: "P", icon: "", mount: () => {}, dispose: () => {} })
+				setup: ({ unstable_registerPanel }) => unstable_registerPanel({ id: "p", title: "P", icon: "", mount, dispose: () => {} })
+			});
+			const [panel] = listener.items<AreaPanel>("panels");
+			const body = document.createElement("div");
+			panel?.mount(body);
+			edit.removePlugin("panel");
+
+			expect([panel?.id, panel?.title, mount.mock.calls, listener.items("panels"), heard]).toEqual([
+				"panel:p",
+				"P",
+				[[body]],
+				[],
+				["panels", "canvas.assets", "panels", "canvas.assets"]
+			]);
+			expect(() => listener.add("panels" as never, tool("x") as never)).toThrow("unstable_registerPanel");
+		});
+
+		it.each<[string, (areas: PluginContext["unstable_areas"]) => () => void]>([
+			["an add", areas => areas.add("properties.tools", tool("new", { id: "new" }))],
+			["a remove", areas => areas.remove("properties.tools", "b:y")],
+			["a move", areas => areas.move("properties.tools", "b:y", "a:x")],
+			["a replace", areas => areas.replace("properties.tools", "b:y", tool("why"))]
+		])("%s returns a call that takes back that change alone, once", (_, change) => {
+			const a = setUp("a", add("x"));
+			setUp("b", add("y"));
+			const labels = () => shown(a, "image", []);
+			const before = labels();
+
+			const undo = change(a);
+			const changed = labels();
+			const kept = a.add("properties.tools", tool("kept", { id: "kept" }));
+			undo();
+			undo();
+			const after = labels();
+			edit.removePlugin("a");
+			kept();
+			undo();
+
+			expect(changed).not.toEqual(before);
+			expect([
+				after,
+				shown(
+					setUp("c", () => {}),
+					"image",
+					[]
+				)
+			]).toEqual([[...before.slice(0, 1), "a:kept=kept", ...before.slice(1)], ["b:y=y"]]);
+		});
+
+		it("the undo of a replacement another plugin has replaced since takes back only its own", () => {
+			jest.spyOn(console, "warn").mockImplementation(() => {});
+			const a = setUp("a", add("x"));
+			const b = setUp("b", () => {});
+			const undo = a.replace("properties.tools", "a:x", tool("mine"));
+			const undoTheirs = b.replace("properties.tools", "a:x", tool("theirs"));
+
+			undo();
+			const theirs = shown(a, "image", []);
+			undoTheirs();
+
+			expect([theirs, shown(a, "image", [])]).toEqual([["a:x=theirs"], ["a:x=x"]]);
+		});
+
+		it("an item sorts with its plugin whenever it was added, so a plugin that set up earlier still changes it", () => {
+			let addLate!: () => void;
+			setUp("a", areas => {
+				add("x")(areas);
+				addLate = () => add("late")(areas);
+			});
+			const b = setUp("b", areas => {
+				add("y")(areas);
+				areas.replace("properties.tools", "a:late", tool("b's"));
 			});
 
-			expect(heard).toEqual(["canvas.assets"]);
+			addLate();
+
+			expect(shown(b, "image", [])).toEqual(["a:x=x", "a:late=b's", "b:y=y"]);
+		});
+
+		it.each<[string, (areas: PluginContext["unstable_areas"]) => () => void]>([
+			["took out", areas => areas.remove("properties.tools", "a:x")],
+			["replaced", areas => areas.replace("properties.tools", "a:x", tool("mine"))],
+			["moved", areas => areas.move("properties.tools", "a:x")]
+		])("an item a plugin %s starts over as the plugin adds it again, and the undo of what came before does nothing", (_, change) => {
+			const a = setUp("a", add("x"));
+			const b = setUp("b", add("y"));
+			const undo = change(a);
+			a.add("properties.tools", tool("again", { id: "x" }));
+			add("z")(b);
+			const added = shown(a, "image", []);
+
+			undo();
+
+			expect(added).toEqual(["a:x=again", "b:y=y", "b:z=z"]);
+			expect(shown(a, "image", [])).toEqual(added);
+		});
+
+		it("an item added again after its plugin took it out goes with that add's undo, and sits where the add puts it", () => {
+			const a = setUp("a", areas => ["x", "y"].forEach(id => add(id)(areas)));
+			a.remove("properties.tools", "a:x");
+
+			const undo = a.add("properties.tools", tool("again", { id: "x" }));
+			const added = shown(a, "image", []);
+			undo();
+
+			expect([added, shown(a, "image", [])]).toEqual([["a:y=y", "a:x=again"], ["a:y=y"]]);
+		});
+
+		it("another plugin's change still applies to an item its own plugin adds again", () => {
+			const a = setUp("a", add("x"));
+			setUp("b", () => {}).replace("properties.tools", "a:x", tool("theirs"));
+			a.remove("properties.tools", "a:x");
+			a.add("properties.tools", tool("again", { id: "x" }));
+
+			expect(shown(a, "image", [])).toEqual(["a:x=theirs"]);
+		});
+
+		it("`every` reads all that plugins bring to an area, on any tier and for any clip, and none of ours", () => {
+			const areas = setUp("a", add("x"));
+			areas.add("properties.tools", tool("phone", { id: "phone", tiers: ["compact"] }));
+			areas.add("properties.tools", tool("video", { id: "video", types: ["video"] }));
+			edit.editorState.set({ tier: "desktop" });
+			const own = [ownTool("position")] as never;
+
+			expect([
+				areas.items("properties.tools", { own, type: "image" }).map(({ id }) => id),
+				areas.items("properties.tools", { own, type: "image", every: true }).map(({ id }) => id),
+				areas.items("properties.tools", { every: true })[0] === areas.items("properties.tools")[0]
+			]).toEqual([["position", "a:x"], ["a:x", "a:phone", "a:video"], true]);
+		});
+
+		it("a tool can keep to where the layout docks a panel, or to where none does, and away from some clip types", () => {
+			const areas = setUp("a", tools => {
+				tools.add("properties.tools", tool("in", { id: "in", docked: true }));
+				tools.add("properties.tools", tool("out", { id: "out", docked: false }));
+				tools.add("properties.tools", tool("mute", { id: "mute", except: ["audio"] }));
+			});
+			const on = (tier: LayoutTier, type: string) => {
+				edit.editorState.set({ tier });
+				return read(areas, type);
+			};
+
+			expect([on("desktop", "image"), on("compact", "image"), on("compact", "audio")]).toEqual([["a:out", "a:mute"], ["a:in", "a:mute"], ["a:in"]]);
+			expect(areas.items<AreaTool>("properties.tools").map(({ docked, except }) => [docked, except])).toEqual([
+				[true, undefined],
+				[undefined, ["audio"]]
+			]);
+		});
+
+		describe("saying what shows", () => {
+			const states = () => {
+				const { mode, tool: current } = edit.editorState.get();
+				return [mode, current];
+			};
+
+			it("puts the mode and the tool a plugin draws in the editor state, until it clears them or goes", () => {
+				const areas = install("acme");
+				areas.showing("modes", "clip");
+				areas.showing("properties.tools", "acme:tidy");
+				const said = states();
+				areas.showing("modes", null);
+				const cleared = states();
+				edit.removePlugin("acme");
+				areas.showing("modes", "asset");
+
+				expect([said, cleared, states()]).toEqual([
+					["clip", "acme:tidy"],
+					[null, "acme:tidy"],
+					[null, null]
+				]);
+			});
+
+			it.each([
+				["first", ["a", "b"], ["b", null]],
+				["last", ["b", "a"], [null, null]]
+			])("only the plugin that said it last clears it, with the one before removed %s", (_, order, modes) => {
+				const [a, b] = [install("a"), install("b")];
+				a.showing("modes", "a");
+				b.showing("modes", "b");
+				a.showing("modes", null);
+				const kept = states()[0];
+				const seen = order.map(name => {
+					edit.removePlugin(name);
+					return states()[0];
+				});
+
+				expect([kept, seen]).toEqual(["b", modes]);
+			});
+
+			it("clears only what it said, so a panel opened since keeps its place", async () => {
+				const areas = install("kit");
+				edit.use({
+					name: "acme",
+					setup: ({ unstable_registerPanel }) => unstable_registerPanel({ id: "p", title: "P", icon: "", mount: () => {}, dispose: () => {} })
+				});
+				const panel = () => edit.editorState.get().panel;
+				areas.showing("panels", "properties");
+				const said = panel();
+				areas.showing("panels", null);
+				const cleared = panel();
+				areas.showing("panels", "properties");
+				await edit.actions.run("panel.open", { id: "acme:p" });
+				areas.showing("panels", null);
+				const kept = panel();
+				areas.showing("panels", "properties");
+				edit.removePlugin("kit");
+
+				expect([said, cleared, kept, panel()]).toEqual(["properties", null, "acme:p", null]);
+			});
 		});
 	});
 });

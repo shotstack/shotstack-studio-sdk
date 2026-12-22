@@ -50,6 +50,15 @@ export interface AreaTool extends AreaView {
 	icon: string;
 	/** The asset types of the clips it applies to. Left out, it applies to every clip. */
 	types?: readonly string[];
+	/** Asset types it never applies to, whatever its `types` */
+	except?: readonly string[];
+	/** True only where the layout docks a properties panel, false only where none docks. Left out, either. */
+	docked?: boolean;
+}
+
+/** A plugin's panel, as `items("panels")` reads it */
+export interface AreaPanel extends AreaView {
+	title: string;
 }
 
 /** A label or a menu on each of our fields whose property path it lists */
@@ -74,13 +83,7 @@ export interface ViewItem extends AreaItem {
 }
 
 /** @internal */
-export type ToolItem = ViewItem &
-	Pick<AreaTool, "label" | "icon" | "types"> & {
-		/** True only where the layout docks a properties panel, false only where none docks. Left out, either. */
-		docked?: boolean;
-		/** Asset types it never applies to, whatever its `types` */
-		except?: readonly string[];
-	};
+export type ToolItem = ViewItem & Pick<AreaTool, "label" | "icon" | "types" | "docked" | "except">;
 
 /** @internal What a toolbar gives beyond a view: its own mode switch, menus for sections, and text that waits for a pause in typing */
 export interface ToolbarView {
@@ -99,9 +102,17 @@ const TOOLBAR_CALLS = ["getContainer", "setSections", "moveTo", "flushTextEdit"]
 /** @internal */
 export const isToolbar = <View extends object>(view: View): view is View & ToolbarView => TOOLBAR_CALLS.every(name => name in view);
 
-/** @internal The view's toolbar calls bound to it, or none where it is a plain view */
-export const toolbarCalls = (view: object): Partial<ToolbarView> =>
-	isToolbar(view) ? Object.fromEntries(TOOLBAR_CALLS.map(name => [name, view[name].bind(view)])) : {};
+/** Bound to the view, as a spread drops what a class instance inherits */
+const bound = <View extends object, Name extends keyof View>(view: View, names: readonly Name[]): Pick<View, Name> => {
+	const calls = names.map(name => [name, (view[name] as (() => unknown) | undefined)?.bind(view)]);
+	return Object.fromEntries(calls);
+};
+
+/** @internal */
+export const viewCalls = (view: ViewItem["view"]): ViewItem["view"] => bound(view, ["mount", "show", "hide", "dispose"]);
+
+/** @internal None where it is a plain view */
+export const toolbarCalls = (view: object): Partial<ToolbarView> => (isToolbar(view) ? bound(view, TOOLBAR_CALLS) : {});
 
 /** @internal */
 export interface DecorationItem extends AreaItem {
@@ -135,11 +146,13 @@ export type AreaChange =
 	| { kind: "move"; id: string; before?: string }
 	| { kind: "replace"; item: AreaItem };
 
+const target = (change: AreaChange): string => ("item" in change ? change.item.id : change.id);
+
 interface Entry {
 	readonly owner: string;
 	readonly area: string;
 	readonly change: AreaChange;
-	/** Where it sorts: its owner's rank for a change made while that plugin sets up, else its own `seq` */
+	/** Where it sorts: its owner's rank for a plugin's item, or a change made while that plugin sets up, else its own `seq` */
 	readonly at: number;
 	readonly seq: number;
 }
@@ -172,20 +185,26 @@ export const OUR_OWNERS: readonly string[] = [
 	"clip-menu"
 ];
 
-/** @internal Each area starts from its host's own items and takes the plugins' changes in the order they were made, except those made as a plugin sets up, which take its rank, so removing a plugin drops only its own. */
+/** @internal Each area starts from its host's own items and takes the plugins' changes in the order they were made, except a plugin's items and what it changes as it sets up, which take its rank, so removing a plugin drops only its own. */
 export class Areas extends Listeners<string> {
-	private readonly entries: Entry[] = [];
+	private readonly entries = new Set<Entry>();
 	private seq = 0;
 	/** The `seq` of an owner's first change, kept when it leaves so what it sets up on return sorts where it did before. Ours sort before every other plugin's, so a kit installed first still changes them. */
 	private readonly ranks = new Map(OUR_OWNERS.map((owner, at) => [owner, at - OUR_OWNERS.length]));
 	private readonly layouts: PluginLayouts[] = [];
 
-	change(owner: string, area: string, change: AreaChange, setup = false): () => void {
+	change(owner: string, area: string, change: AreaChange, ranked = false): () => void {
 		const { seq } = this;
 		this.seq += 1;
 		if (!this.ranks.has(owner)) this.ranks.set(owner, seq);
-		const entry = { owner, area, change, seq, at: setup ? (this.ranks.get(owner) ?? seq) : seq };
-		this.entries.push(entry);
+		const entry = { owner, area, change, seq, at: ranked ? (this.ranks.get(owner) ?? seq) : seq };
+		// An item a plugin adds again starts over, so what it did to the last one can't reach it. "ui" is every UI on the edit, each with items of its own.
+		if (change.kind === "add" && owner !== "ui") {
+			const old = [...this.entries].filter(other => other.owner === owner && other.area === area && target(other.change) === change.item.id);
+			const removed = old.some(({ change: { kind } }) => kind === "remove");
+			old.filter(({ change: { kind } }) => removed || kind !== "add").forEach(other => this.entries.delete(other));
+		}
+		this.entries.add(entry);
 		if (change.kind === "replace") {
 			const replaced = this.ordered(area).filter(({ change: other }) => other.kind === "replace" && other.item.id === change.item.id);
 			const shown = replaced[replaced.length - 1];
@@ -196,8 +215,7 @@ export class Areas extends Listeners<string> {
 		}
 		this.emit(area);
 		return () => {
-			this.entries.splice(this.entries.indexOf(entry), 1);
-			this.emit(area);
+			if (this.entries.delete(entry)) this.emit(area);
 		};
 	}
 
@@ -218,7 +236,7 @@ export class Areas extends Listeners<string> {
 		const applies = ({ change }: Entry): boolean =>
 			!("item" in change) || (appliesTo(change.item, tier, type) && ((change.item as ToolItem).docked ?? docks) === docks);
 		for (const { change } of this.ordered(area).filter(applies)) {
-			const at = find("item" in change ? change.item.id : change.id);
+			const at = find(target(change));
 			if (change.kind === "add" && at < 0) insert(change.item, change.before);
 			else if (at >= 0 && "item" in change) list[at] = change.item;
 			else if (at >= 0) {
@@ -250,6 +268,6 @@ export class Areas extends Listeners<string> {
 	}
 
 	private ordered(area: string): Entry[] {
-		return this.entries.filter(entry => entry.area === area).sort((x, y) => x.at - y.at || x.seq - y.seq);
+		return [...this.entries].filter(entry => entry.area === area).sort((x, y) => x.at - y.at || x.seq - y.seq);
 	}
 }
