@@ -496,3 +496,22 @@ describe("a load that lands while another applies its changes", () => {
 		expect(state(edit)).toEqual(expected);
 	});
 });
+
+describe("a change made by place, once a clip has moved past another and kept its time", () => {
+	const [FIRST, SECOND] = [clip(2, { length: 2 }), clip(2, { length: 3, opacity: 0.5 })];
+
+	it.each<[string, () => unknown, Clip[]]>([
+		["updateClipTiming", () => edit.updateClipTiming(0, 0, { length: sec(4) }), [{ ...SECOND, length: 4 }, FIRST]],
+		["trimClipToPlayhead", () => edit.trimClipToPlayhead(0, 0, "end", 3), [{ ...SECOND, length: 1 }, FIRST]],
+		["an action on the clip selected there", () => [edit.selectClip(0, 0), edit.actions.run("selection.delete", undefined)], [FIRST]]
+	])("reaches the clip that the document has there: %s", async (_, act, expected) => {
+		await load([FIRST, SECOND]);
+		await edit.moveClipById(id(0), 0, sec(2));
+		expect(clips()).toEqual([SECOND, FIRST]);
+		await act();
+		await settled();
+
+		expect(clips()).toEqual(expected);
+		expect(edit.getTracks()[0]!.map(player => player.getLength())).toEqual(expected.map(({ length }) => length));
+	});
+});

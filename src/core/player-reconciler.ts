@@ -177,11 +177,8 @@ export class PlayerReconciler {
 				result.disposed.push(clipId);
 			}
 
-			// Rebuild tracks array ordering to match resolved order
-			// This handles both new/deleted players AND position changes within tracks
-			if (result.created.length > 0 || result.disposed.length > 0 || result.updated.length > 0) {
-				this.rebuildTracksOrdering(resolved);
-			}
+			// A clip can change its place in the document with no change to any player
+			this.rebuildTracksOrdering(resolved);
 
 			// Sync track containers AFTER players are disposed and tracks rebuilt
 			// This ensures empty tracks are correctly identified for removal
