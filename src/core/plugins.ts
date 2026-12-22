@@ -25,6 +25,7 @@ import {
 	isViewArea,
 	toolbarCalls
 } from "./areas";
+import type { DuckLevels } from "./audio/duck-levels";
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
@@ -437,6 +438,8 @@ export interface PluginContext {
 	unstable_getClipStatus(clipId: string): PluginClipStatus | null;
 	/** Runs when any clip's status may have changed */
 	unstable_onClipStatus(listener: () => void): void;
+	/** Ask once the edit has loaded, as nothing is measured before that. Waits for every file the edit's ducking needs, however long that takes: a plugin that can't wait sets its own limit. Null for a clip with no measured dip, and once the plugin goes. */
+	unstable_getDuckLevels(clipId: string): Promise<DuckLevels | null>;
 	readonly unstable_fonts: PluginFonts;
 	readonly unstable_mergeFields: PluginMergeFields;
 	/** One per edit. Removing the plugin cancels the generations under way, which fail. */
@@ -970,6 +973,15 @@ export class PluginHost extends Listeners {
 					return () => edit.assetLoader.loadTracker.off("onAssetLoadInfoUpdated", heard);
 				});
 			},
+			unstable_getDuckLevels: clipId =>
+				new Promise(resolve => {
+					const levels = edit.getDuckLevels();
+					const settle = undoWith(signal, () => {
+						const measured = signal.aborted ? undefined : levels.levelsFor(clipId);
+						resolve(measured ? new Map(measured) : null);
+					});
+					levels.whenSettled().then(settle);
+				}),
 			unstable_fonts: {
 				metadata: () => structuredClone(edit.getFontMetadata()),
 				supportsBold: clipId => edit.supportsBold(clipId),

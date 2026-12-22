@@ -172,10 +172,9 @@ export class DuckPanel extends UIComponent {
 	/** This clip's issues with `duck` as given, by the server's own rules, so Studio never writes what a render would reject. */
 	private issues(duck: Partial<Duck>) {
 		const { trackIdx, clipIdx } = this;
-		const { timeline } = this.edit.getResolvedEdit();
-		const tracks = timeline.tracks.map((track, t) =>
-			t !== trackIdx ? track : { ...track, clips: track.clips.map((clip, c) => (c !== clipIdx ? clip : { ...clip, asset: { ...clip.asset, duck } })) }
-		);
+		const tracks = this.context.unstable_getTracks().map((clips, t) => ({
+			clips: t !== trackIdx ? clips : clips.map((clip, c) => (c !== clipIdx ? clip : { ...clip, asset: { ...clip.asset, duck } }))
+		}));
 		// Paths run timeline.tracks[t].clips[c].asset.<key>.
 		return findDuckIssues({ timeline: { tracks } })
 			.filter(({ path }) => path[2] === trackIdx && path[4] === clipIdx)
@@ -275,14 +274,14 @@ export class DuckPanel extends UIComponent {
 	private async updateHint(): Promise<void> {
 		// A pending batch can take seconds, and the old hint may not apply to this clip or level.
 		if (this.hintNote) this.hintNote.textContent = "";
-		const levels = this.edit.getDuckLevels();
-		await levels.whenSettled();
-		const clipId = this.context.unstable_getClipId(this.trackIdx, this.clipIdx);
-		if (!this.container || !this.hintNote || !clipId) return;
+		const shown = () => this.context.unstable_getClipId(this.trackIdx, this.clipIdx);
+		const clipId = shown();
+		if (!clipId) return;
+		const measured = await this.context.unstable_getDuckLevels(clipId);
+		if (!this.container || !this.hintNote || clipId !== shown()) return;
 
-		const { aliases, ducking } = scanDucking(this.edit.getResolvedEdit());
+		const { aliases, ducking } = scanDucking({ timeline: { tracks: this.context.unstable_getTracks().map(clips => ({ clips })) } });
 		const entry = ducking.find(({ clip }) => (clip as ResolvedClip).id === clipId);
-		const measured = levels.levelsFor(clipId);
 		// Only planned refs count: a ref that doesn't overlap the clip has no dip.
 		const unmeasured = entry ? planDuckMeasurements(entry.clip, aliases).some(({ ref }) => !measured?.has(ref)) : false;
 		this.hintNote.textContent = unmeasured ? "Couldn't measure some clips' loudness, so their dips use the default level." : "";

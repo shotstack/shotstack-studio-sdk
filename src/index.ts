@@ -15,6 +15,7 @@ export { WebGLUnsupportedError } from "@core/webgl-support";
 
 export type { UIControllerOptions, ToolbarButtonConfig } from "@core/ui/ui-controller";
 export type { TimelineOptions } from "@timeline/index";
+export type { DuckLevels } from "@core/audio/duck-levels";
 export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptions, ClipGenerationState } from "@core/generation/asset-generator";
 export type { GenerationStatus } from "@core/generation/generation-status";
 export type { GenerationModelDefinition } from "@core/generation/model-catalogue";

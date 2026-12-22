@@ -78,6 +78,28 @@ describe("canvas overlays", () => {
 		logged.mockRestore();
 	});
 
+	it("read a clip's value as it is dragged, and as a cancelled drag puts it back", async () => {
+		await load();
+		const clipId = edit.getClipId(0, 0)!;
+		const drawn: unknown[] = [];
+		const drag = edit.use({
+			name: "acme-follow",
+			setup: ({ unstable_registerCanvasOverlay: register, unstable_getResolvedClip: read, unstable_beginTransaction: begin }) => {
+				register({ mount: () => {}, draw: () => drawn.push(read(clipId)?.offset?.x) });
+				return begin();
+			}
+		});
+		frames(1);
+		[0.1, 0.2].forEach(x => {
+			drag.update(clipId, { offset: { x } });
+			frames(1);
+		});
+		drag.cancel();
+		frames(1);
+
+		expect(drawn).toEqual([undefined, 0.1, 0.2, undefined]);
+	});
+
 	it("start drawing when their plugin is installed after the canvas loads", async () => {
 		const overlay = watched();
 		await load();

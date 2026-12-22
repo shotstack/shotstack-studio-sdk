@@ -210,6 +210,7 @@ describe("MediaToolbar on a ducked clip", () => {
 
 describe("MediaToolbar Duck control", () => {
 	afterEach(() => {
+		jest.useRealTimers();
 		document.body.innerHTML = "";
 		jest.clearAllMocks();
 	});
@@ -392,6 +393,49 @@ describe("MediaToolbar Duck control", () => {
 			settle();
 			await flush();
 			expect(q("[data-duck-hint]").textContent).toBe(HINT);
+			toolbar.dispose();
+		});
+
+		it.each([
+			["measured", [["alias://voice", 0.12]] as const, ""],
+			["impossible to measure", [], HINT]
+		])("waits for a file that takes 35 seconds and turns out %s", async (_case, dips, hint) => {
+			const { toolbar, open, q, levels, setSettled } = mount(createTracks({ duck: { under: ["alias://voice"] } }));
+			jest.useFakeTimers();
+			setSettled(
+				new Promise<void>(resolve => {
+					setTimeout(() => {
+						levels.set("clip-music-a1b2c3d4", new Map(dips));
+						resolve();
+					}, 35_000);
+				})
+			);
+			open();
+			await jest.advanceTimersByTimeAsync(31_000);
+			const waiting = q("[data-duck-hint]").textContent;
+			await jest.advanceTimersByTimeAsync(4_000);
+
+			expect([waiting, q("[data-duck-hint]").textContent]).toEqual(["", hint]);
+			toolbar.dispose();
+		});
+
+		it("never tells one clip what another's files did", async () => {
+			const [[ducked], ...others] = createTracks({ duck: { under: ["alias://voice"] } });
+			const { toolbar, open, q, setSettled } = mount([[ducked, { ...createTracks()[MUSIC][0], id: "clip-other" }], ...others]);
+			let settle!: () => void;
+			setSettled(
+				new Promise<void>(resolve => {
+					settle = resolve;
+				})
+			);
+			open();
+			setSettled(Promise.resolve());
+			toolbar.show(MUSIC, 1);
+			await flush();
+			settle();
+			await flush();
+
+			expect(q("[data-duck-hint]").textContent).toBe("");
 			toolbar.dispose();
 		});
 

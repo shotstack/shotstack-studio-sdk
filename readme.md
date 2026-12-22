@@ -979,7 +979,7 @@ const thirds: StudioPlugin = {
 };
 ```
 
-- `draw` runs each frame, so keep it cheap.
+- `draw` runs each frame, so keep it cheap. `unstable_getResolvedClip(clipId)` read there gives a value as it is dragged, and as a cancelled drag puts it back.
 - A canvas created later mounts the overlay again.
 
 ### Canvas tools
@@ -1251,11 +1251,12 @@ const outline: StudioPlugin = {
 - `preparing` runs from 0 to 1 while an html5 clip prepares to play smoothly.
 - `error` says why the clip can't show, worded for people. A failed generation's message comes first.
 
-Three more calls read one clip. Each gives a copy, or null for a clip that isn't in the edit.
+Four more calls read one clip. Each gives a copy, or null for a clip that isn't in the edit.
 
 - `unstable_getClipId(trackIndex, clipIndex)` gives the id of the clip in a place, for the calls that take one.
 - `unstable_getResolvedClip(clipId)` gives the clip as it plays: `start` and `length` in seconds, and merge fields filled with their values. Read it to draw or measure.
 - `unstable_getTemplateClip(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
+- `unstable_getDuckLevels(clipId)` resolves to the volumes a clip that ducks dips to, as a map from the `alias://` reference of the clip it dips under. The levels come from the files' loudness, and the call waits for every file the edit's ducking needs, however long that takes. A plugin that can't wait sets its own limit. Ask once the edit has loaded: nothing is measured before that, so an earlier call gives null at once. A dip with no entry plays at the default level. A clip with no measured dip gives null, and so does removing the plugin meanwhile.
 
 `unstable_timelineClipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where a bar, a menu or an element of yours covers the block, unless that element has `pointer-events: none`, and while a plugin fills the `timeline` area. During a drag it gives the clip under the pointer, never the one dragged.
 
