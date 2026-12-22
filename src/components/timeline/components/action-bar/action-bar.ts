@@ -1,5 +1,4 @@
 import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
-import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import type { CommandResult } from "@core/commands/types";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
@@ -82,7 +81,6 @@ export class ActionBar {
 	private readonly menu: MoreMenu;
 	/** The clip the menu was opened for, which it closes on losing */
 	private menuClip: string | null = null;
-	private pasting: Promise<void> | null = null;
 	private readonly row: HTMLElement;
 	/** Ours, by the ids a plugin names them by */
 	private readonly own: Map<AreaItem, HTMLElement>;
@@ -99,7 +97,7 @@ export class ActionBar {
 	private hasSelection = false;
 	private folded = false;
 	private tracksToggle: TracksToggle = "hidden";
-	private disposed = false;
+	private readonly stopped = new AbortController();
 
 	constructor(
 		private readonly edit: Edit,
@@ -223,7 +221,7 @@ export class ActionBar {
 
 	/** Shows `message` in the status line for a few seconds; the latest message replaces any earlier one */
 	public announce(message: string): void {
-		if (this.disposed) return;
+		if (this.stopped.signal.aborted) return;
 		if (this.announceTimer) clearTimeout(this.announceTimer);
 		this.status.textContent = message;
 		this.announceTimer = setTimeout(() => {
@@ -233,7 +231,7 @@ export class ActionBar {
 	}
 
 	public dispose(): void {
-		this.disposed = true;
+		this.stopped.abort();
 		this.stopListening.forEach(stop => stop());
 		this.edit.events.off(EditEvent.EditChanged, this.syncHistory);
 		this.edit.events.off(EditEvent.EditChanged, this.schedule);
@@ -284,7 +282,7 @@ export class ActionBar {
 
 	/** Events are bursty (a scrub seeks on every pointer move), so they share one pass per frame */
 	private readonly schedule = (): void => {
-		if (this.disposed || this.frame !== null) return;
+		if (this.stopped.signal.aborted || this.frame !== null) return;
 		this.frame = requestAnimationFrame(() => {
 			this.frame = null;
 			this.refresh();
@@ -391,17 +389,9 @@ export class ActionBar {
 		else if (activeElement === this.cancelButton) (this.moreButton.hidden ? this.undoButton : this.moreButton).focus({ preventScroll: true });
 	}
 
+	/** Started inside the tap: a browser only lets a gesture read the clipboard */
 	private paste(): void {
-		if (this.pasting) return;
-		// Started inside the tap: a browser only lets a gesture read the clipboard
-		this.pasting = pasteFromClipboard(this.edit, () => this.disposed)
-			.then(pasted => {
-				if (!pasted) this.announce("Nothing to paste");
-			})
-			.catch(err => console.warn("[shotstack-studio:action-bar] paste failed", err))
-			.finally(() => {
-				this.pasting = null;
-			});
+		this.send("clip.paste", { signal: this.stopped.signal });
 	}
 
 	/** Acts on the clip and playhead as they are at the tap, even for a button that looks dimmed */

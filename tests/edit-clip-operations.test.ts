@@ -1593,7 +1593,7 @@ describe("Edit Clip Operations", () => {
 			edit.copyClip(0, 1);
 			edit.playbackTime = sec(5);
 
-			await expect(edit.pasteClip()).resolves.toBeUndefined();
+			await expect(edit.pasteClip()).resolves.toEqual({ status: "success" });
 
 			const original = edit.getDocumentClip(0, 1) as { alias?: string } | null;
 			expect(original?.alias).toBe("VOICEOVER");
@@ -1613,7 +1613,7 @@ describe("Edit Clip Operations", () => {
 			payload.id = "should-be-stripped";
 			payload.start = 5;
 
-			await expect(edit.addClipFromJson(payload)).resolves.toBeUndefined();
+			await expect(edit.addClipFromJson(payload)).resolves.toEqual({ status: "success" });
 
 			const original = edit.getDocumentClip(0, 1) as { alias?: string } | null;
 			expect(original?.alias).toBe("VOICEOVER");
@@ -1999,6 +1999,25 @@ describe("Edit Clip Operations", () => {
 			await pasteFromClipboard(edit, () => false);
 			await paste.mock.results[0].value;
 			expect(edit.getClip(0, 1)?.start).toBe(3);
+		});
+
+		it.each<[string, () => void]>([
+			["clip JSON", () => readLate(readSystemClipboardText, JSON.stringify(image))],
+			[
+				"clip JSON over another clip",
+				() => {
+					edit.playbackTime = sec(0);
+					readLate(readSystemClipboardText, JSON.stringify(image));
+				}
+			],
+			["tracks JSON", () => readLate(readSystemClipboardText, JSON.stringify([{ clips: [image] }]))],
+			["an SVG", () => readLate(readSvgFromClipboardItems, '<svg xmlns="http://www.w3.org/2000/svg"/>')],
+			["the copied clip", () => edit.copyClip(0, 0)]
+		])("says why a plugin refused %s", async (_, copy) => {
+			copy();
+			edit.use({ name: "acme", setup: context => context.unstable_onTransaction({ veto: () => "Locked by Acme" }) });
+
+			expect(await pasteFromClipboard(edit, () => false)).toEqual({ status: "noop", message: 'Refused by plugin "acme": Locked by Acme' });
 		});
 	});
 

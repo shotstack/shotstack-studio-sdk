@@ -254,15 +254,18 @@ describe("clip.paste", () => {
 describe("pasteFromClipboard — what it reports", () => {
 	const tracks = [{ clips: [] }];
 
-	it.each<[string, (edit: ReturnType<typeof createMockEdit>) => void, boolean]>([
-		["an SVG blob", () => mockReadMime.mockResolvedValueOnce("<svg/>"), true],
+	const failed = { status: "noop", message: "Couldn't paste from the clipboard" };
+	const deny = (...reads: jest.Mock[]) => reads.forEach(read => read.mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError")));
+
+	it.each<[string, (edit: ReturnType<typeof createMockEdit>) => void, object | undefined]>([
+		["an SVG blob", () => mockReadMime.mockResolvedValueOnce("<svg/>"), undefined],
 		[
 			"an SVG blob that fails",
 			edit => {
 				mockReadMime.mockResolvedValueOnce("<svg/>");
 				edit.addSvgClip.mockRejectedValueOnce(new Error("bad svg"));
 			},
-			false
+			failed
 		],
 		[
 			"clip JSON",
@@ -270,7 +273,7 @@ describe("pasteFromClipboard — what it reports", () => {
 				mockReadText.mockResolvedValueOnce("{}");
 				mockParseClipJson.mockReturnValueOnce({});
 			},
-			true
+			undefined
 		],
 		[
 			"clip JSON that fails",
@@ -279,7 +282,7 @@ describe("pasteFromClipboard — what it reports", () => {
 				mockParseClipJson.mockReturnValueOnce({});
 				edit.addClipFromJson.mockRejectedValueOnce(new Error("bad clip"));
 			},
-			false
+			failed
 		],
 		[
 			"tracks JSON",
@@ -287,7 +290,7 @@ describe("pasteFromClipboard — what it reports", () => {
 				mockReadText.mockResolvedValueOnce("[]");
 				mockParseTracksJson.mockReturnValueOnce(tracks);
 			},
-			true
+			undefined
 		],
 		[
 			"tracks JSON that fails",
@@ -296,30 +299,48 @@ describe("pasteFromClipboard — what it reports", () => {
 				mockParseTracksJson.mockReturnValueOnce(tracks);
 				edit.addTracksFromJson.mockRejectedValueOnce(new Error("bad tracks"));
 			},
-			false
+			failed
 		],
-		["SVG text", () => mockReadText.mockResolvedValueOnce("<svg/>"), true],
-		["a clip copied inside the editor", () => undefined, true],
-		["nothing, with no clip copied", edit => edit.hasCopiedClip.mockReturnValue(false), false]
-	])("reports whether %s was pasted", async (source, setup, pasted) => {
+		["SVG text", () => mockReadText.mockResolvedValueOnce("<svg/>"), undefined],
+		["a clip copied inside the editor", () => undefined, undefined],
+		["nothing, with no clip copied", edit => edit.hasCopiedClip.mockReturnValue(false), { status: "noop", message: "Nothing to paste" }],
+		[
+			"a clipboard the browser denies, with no clip copied",
+			edit => {
+				deny(mockReadMime, mockReadText);
+				edit.hasCopiedClip.mockReturnValue(false);
+			},
+			failed
+		],
+		["a clip copied inside the editor, where the browser denies the clipboard", () => deny(mockReadMime, mockReadText), undefined],
+		[
+			"a clipboard whose text can be read and is empty",
+			edit => {
+				deny(mockReadMime);
+				mockReadText.mockResolvedValueOnce("");
+				edit.hasCopiedClip.mockReturnValue(false);
+			},
+			{ status: "noop", message: "Nothing to paste" }
+		]
+	])("reports what came of %s", async (source, setup, result) => {
 		const edit = createMockEdit();
 		setup(edit);
 		jest.spyOn(console, "warn").mockImplementation();
 
-		await expect(pasteFromClipboard(edit, () => false)).resolves.toBe(pasted);
+		await expect(pasteFromClipboard(edit, () => false)).resolves.toEqual(result);
 		expect(edit.pasteClip).toHaveBeenCalledTimes(source.startsWith("a clip copied") ? 1 : 0);
 	});
 
-	it("reports a clip copied inside the editor that fails as not pasted, and logs it", async () => {
+	it("reports a clip copied inside the editor that fails, and logs it", async () => {
 		const edit = createMockEdit();
 		edit.pasteClip.mockRejectedValueOnce(new Error("bad paste"));
 		const warn = jest.spyOn(console, "warn").mockImplementation();
 
-		await expect(pasteFromClipboard(edit, () => false)).resolves.toBe(false);
+		await expect(pasteFromClipboard(edit, () => false)).resolves.toEqual(failed);
 		expect(warn).toHaveBeenCalledWith("[shotstack-studio:controls] copied clip paste failed", expect.any(Error));
 	});
 
-	it.each([1, 2])("reports nothing pasted once cancelled, after read %d", async reads => {
+	it.each([1, 2])("reports nothing once cancelled, after read %d", async reads => {
 		const edit = createMockEdit();
 		let cancelled = false;
 		mockReadMime.mockImplementationOnce(async () => {
@@ -331,7 +352,7 @@ describe("pasteFromClipboard — what it reports", () => {
 			return "text";
 		});
 
-		await expect(pasteFromClipboard(edit, () => cancelled)).resolves.toBe(false);
+		await expect(pasteFromClipboard(edit, () => cancelled)).resolves.toBeUndefined();
 		expect(edit.pasteClip).not.toHaveBeenCalled();
 	});
 });

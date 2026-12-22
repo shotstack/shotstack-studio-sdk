@@ -769,7 +769,7 @@ Our fields with a property path ask `clip.set` with no `value`, so a wrapper tha
 
 `canvas.zoom` does what our zoom buttons do: it zooms by a factor of 1.2 about the stage's centre, or fits the frame to the stage. It refuses until the canvas loads. The wheel, a pinch and the canvas's own refits don't run it, so a wrapper changes only our buttons and whatever else sends it.
 
-The timeline's action bar and clip menu send these actions for each of their buttons, Undo, Redo and Play included, so a plugin that wraps one dims the button with its reason.
+The timeline's action bar and clip menu send these actions for each of their buttons, so a plugin that wraps one dims the button with its reason. In the bar, Undo, Redo, Paste, Play and Tracks don't dim for a plugin: they give its reason when pressed.
 
 `toolbar.mode` and `properties.tool` set the user's picks in the editor state, and our UI shows them. A pick the selected clip can't show waits for a clip that can. With `selection: true`, `properties.tool` holds the tool until a clip is selected, the same one included, or the selection clears. Our mode tabs, the backtick and the properties panel's tools send them, as do a double tap and selecting a clip still to generate, so a wrapper can steer or refuse each.
 

@@ -58,15 +58,11 @@ describe("readSvgFromClipboardItems", () => {
 		expect(await readSvgFromClipboardItems()).toBeNull();
 	});
 
-	it("logs a warning and returns null when clipboard.read() throws", async () => {
-		const warnSpy = jest.spyOn(console, "warn").mockImplementation();
-		setClipboard({
-			read: jest.fn().mockRejectedValue(new DOMException("denied", "NotAllowedError"))
-		} as unknown as Clipboard);
+	it("rejects when the browser denies the read, so a paste can tell it from an empty clipboard", async () => {
+		const denied = new DOMException("denied", "NotAllowedError");
+		setClipboard({ read: jest.fn().mockRejectedValue(denied) } as unknown as Clipboard);
 
-		expect(await readSvgFromClipboardItems()).toBeNull();
-		expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("clipboard.read()"), expect.any(Error));
-		warnSpy.mockRestore();
+		await expect(readSvgFromClipboardItems()).rejects.toBe(denied);
 	});
 });
 

@@ -201,16 +201,14 @@ export function addEditActions(edit: Edit): void {
 			if (clip) edit.copyClip(clip.trackIndex, clip.clipIndex);
 		}
 	});
-	let reading: { signal?: AbortSignal; life: AbortSignal; paste: Promise<CommandResult | undefined> } | null = null;
+	let reading: { signal?: AbortSignal; life: AbortSignal; paste: Promise<CommandResult | void> } | null = null;
 	add<{ signal?: AbortSignal } | void>("clip.paste", {
 		run: payload => {
 			// A key held down pastes once, though not into an edit loaded again since
 			if (reading && !reading.signal?.aborted && !reading.life.aborted) return reading.paste;
 			const signal = payload?.signal;
 			const life = edit.life.signal;
-			const paste = pasteFromClipboard(edit, () => signal?.aborted ?? false).then(pasted =>
-				pasted || life.aborted || signal?.aborted ? undefined : CommandNoop("Nothing to paste")
-			);
+			const paste = pasteFromClipboard(edit, () => signal?.aborted ?? false);
 			const mine = { signal, life, paste };
 			reading = mine;
 			return paste.finally(() => {

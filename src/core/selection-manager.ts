@@ -7,6 +7,7 @@ import type { Player } from "@canvas/players/player";
 import { clipToJsonString } from "@core/clipboard/clip-json";
 import { pasteClipAt } from "@core/clipboard/paste-dispatcher";
 import { writeSystemClipboardText } from "@core/clipboard/system-clipboard";
+import type { CommandResult } from "@core/commands/types";
 import { EditEvent } from "@core/events/edit-events";
 import type { ResolvedClip, Clip } from "@core/schemas";
 import { stripInternalProperties } from "@core/shared/clip-utils";
@@ -184,7 +185,7 @@ export class SelectionManager {
 	/**
 	 * Paste the copied clip at `start`.
 	 */
-	pasteClip(start: Seconds): Promise<void> {
+	pasteClip(start: Seconds): Promise<CommandResult | void> {
 		if (!this.copiedClip) return Promise.resolve();
 
 		return pasteClipAt(this.edit, this.copiedClip.trackIndex, this.copiedClip.clipConfiguration, start);

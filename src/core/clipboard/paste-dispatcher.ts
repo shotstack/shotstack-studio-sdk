@@ -1,6 +1,7 @@
 import { remintPastedClipIdentity } from "@core/clipboard/remint-pasted-alias";
 import { AddTrackCommand } from "@core/commands/add-track-command";
 import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/alias-reference-utils";
+import type { CommandResult } from "@core/commands/types";
 import type { Edit } from "@core/edit-session";
 import type { Seconds } from "@core/timing/types";
 import { ClipSchema, type Clip, type ResolvedClip, type Track } from "@schemas";
@@ -11,7 +12,7 @@ import { resolvePastePlacement } from "@timeline/interaction/interaction-calcula
  * clip's time range would overlap an existing clip on the preferred track.
  * @internal
  */
-export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx: number, clip: Clip): Promise<void> {
+export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx: number, clip: Clip): Promise<CommandResult> {
 	const desiredStart = typeof clip.start === "number" ? clip.start : 0;
 	const desiredLength = typeof clip.length === "number" ? clip.length : 0;
 	const tracks = edit.getTracks();
@@ -26,18 +27,17 @@ export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx:
 
 	if (action.type === "insert-track") {
 		ClipSchema.parse(clip);
-		await edit.executeEditCommand(new AddTrackCommand(action.insertionIndex, { clips: [clip] } as Track));
-		return;
+		return edit.executeEditCommand(new AddTrackCommand(action.insertionIndex, { clips: [clip] } as Track));
 	}
 
-	await edit.addClip(action.trackIndex, clip);
+	return edit.addClip(action.trackIndex, clip);
 }
 
 /**
  * Insert a copy of `source` as a new clip starting at `start`, on `preferredTrackIdx` or a new top track when it would overlap there.
  * @internal
  */
-export function pasteClipAt(edit: Edit, preferredTrackIdx: number, source: ResolvedClip, start: Seconds): Promise<void> {
+export function pasteClipAt(edit: Edit, preferredTrackIdx: number, source: ResolvedClip, start: Seconds): Promise<CommandResult> {
 	const pasted = structuredClone(source);
 	pasted.start = start;
 

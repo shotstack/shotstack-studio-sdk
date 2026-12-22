@@ -1,32 +1,44 @@
 import { tryParseClipJson, tryParseTracksJson } from "@core/clipboard/clip-json";
 import { readSvgFromClipboardItems, looksLikeSvg } from "@core/clipboard/svg-clipboard";
 import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
+import { CommandNoop, type CommandResult } from "@core/commands/types";
 import type { Edit } from "@core/edit-session";
 import type { Seconds } from "@core/timing/types";
 
-/** Runs a paste, logging a failure rather than throwing; true when it went through. */
-async function attempt(label: string, paste: () => Promise<unknown>): Promise<boolean> {
+const FAILED = "Couldn't paste from the clipboard";
+
+/** Runs a paste, logging what it throws */
+async function attempt(label: string, paste: () => Promise<CommandResult | void>): Promise<CommandResult | void> {
 	try {
-		await paste();
-		return true;
+		return await paste();
 	} catch (err) {
 		console.warn(`[shotstack-studio:controls] ${label} paste failed`, err);
-		return false;
+		return CommandNoop(FAILED);
 	}
 }
 
-/** Resolves true when something was pasted. An edit disposed meanwhile takes nothing. */
-export async function pasteFromClipboard(edit: Edit, isStopped: () => boolean): Promise<boolean> {
+/** Resolves with what came of the paste, a `noop` saying why there was none. One stopped, or whose edit is disposed as it reads, says nothing. */
+export async function pasteFromClipboard(edit: Edit, isStopped: () => boolean): Promise<CommandResult | void> {
 	const { signal } = edit.life;
 	const isCancelled = (): boolean => signal.aborted || isStopped();
 	// Reading the clipboard can wait on the system Paste prompt while playback runs on
 	const start = edit.playbackTime as Seconds;
-	const svgFromMime = await readSvgFromClipboardItems();
-	if (isCancelled()) return false;
+	let denied = false;
+	const read = async (from: () => Promise<string | null>): Promise<string | null> => {
+		try {
+			return await from();
+		} catch (err) {
+			console.warn("[shotstack-studio:controls] clipboard read failed", err);
+			denied = true;
+			return null;
+		}
+	};
+	const svgFromMime = await read(readSvgFromClipboardItems);
+	if (isCancelled()) return undefined;
 	if (svgFromMime) return attempt("SVG", () => edit.addSvgClip(svgFromMime, { start }));
 
-	const text = await readSystemClipboardText();
-	if (isCancelled()) return false;
+	const text = await read(readSystemClipboardText);
+	if (isCancelled()) return undefined;
 	if (text) {
 		const clip = tryParseClipJson(text);
 		if (clip) return attempt("clip JSON", () => edit.addClipFromJson(clip, { start }));
@@ -37,6 +49,7 @@ export async function pasteFromClipboard(edit: Edit, isStopped: () => boolean): 
 		if (looksLikeSvg(text)) return attempt("SVG", () => edit.addSvgClip(text, { start }));
 	}
 
-	if (!edit.hasCopiedClip()) return false;
+	// A text read that worked says there is nothing to paste, whatever became of the first read
+	if (!edit.hasCopiedClip()) return CommandNoop(denied && text === null ? FAILED : "Nothing to paste");
 	return attempt("copied clip", () => edit.pasteClip(start));
 }

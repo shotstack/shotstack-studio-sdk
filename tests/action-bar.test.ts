@@ -4,6 +4,7 @@
 
 import { EditorStateStore } from "@core/editor-state";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
+import type { CommandResult } from "@core/commands/types";
 import { ACTION_BAR_BUTTON_COUNT, ActionBar, fitsToolbar } from "@timeline/components/action-bar/action-bar";
 import { Timeline, type TimelineOptions } from "@timeline/timeline";
 
@@ -59,6 +60,7 @@ function createEdit() {
 		canDeleteClip: jest.fn().mockReturnValue(true),
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		editorState,
+		life: new AbortController(),
 		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
@@ -573,7 +575,7 @@ describe("ActionBar clip actions", () => {
 		it.each(["duplicate", "paste", "move-up", "move-down", "nudge-left", "nudge-right"])(
 			"after choosing %s the menu stays open only for a nudge",
 			name => {
-				mockPaste.mockResolvedValue(true);
+				mockPaste.mockResolvedValue({ status: "success" });
 				open();
 
 				item(name).click();
@@ -766,7 +768,7 @@ describe("ActionBar clip actions", () => {
 		});
 
 		it("closes the menu it was chosen from", () => {
-			mockPaste.mockResolvedValue(true);
+			mockPaste.mockResolvedValue({ status: "success" });
 
 			fromMenu().click();
 
@@ -775,7 +777,7 @@ describe("ActionBar clip actions", () => {
 
 		describe.each(taps)("from %s", (_label, target) => {
 			it("reads the clipboard in the tap itself, and says nothing when something was pasted", async () => {
-				mockPaste.mockResolvedValue(true);
+				mockPaste.mockResolvedValue({ status: "success" });
 
 				target().click();
 
@@ -784,12 +786,17 @@ describe("ActionBar clip actions", () => {
 				expect(status(bar.element).textContent).toBe("");
 			});
 
-			it("announces when there was nothing to paste, and warns when pasting fails", async () => {
+			it("announces why nothing was pasted, and warns when pasting fails", async () => {
 				const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
-				mockPaste.mockResolvedValueOnce(false);
+				mockPaste.mockResolvedValueOnce({ status: "noop", message: "Nothing to paste" });
 				target().click();
 				await settle();
 				expect(status(bar.element).textContent).toBe("Nothing to paste");
+
+				mockPaste.mockResolvedValueOnce({ status: "noop", message: "Locked by Acme" });
+				target().click();
+				await settle();
+				expect(status(bar.element).textContent).toBe("Locked by Acme");
 
 				mockPaste.mockRejectedValueOnce(new Error("denied"));
 				target().click();
@@ -798,10 +805,10 @@ describe("ActionBar clip actions", () => {
 			});
 
 			it("ignores a second Paste while one is still reading the clipboard", async () => {
-				let finish!: (pasted: boolean) => void;
-				mockPaste.mockResolvedValue(true);
+				let finish!: (result: CommandResult) => void;
+				mockPaste.mockResolvedValue({ status: "success" });
 				mockPaste.mockReturnValueOnce(
-					new Promise<boolean>(resolve => {
+					new Promise<CommandResult>(resolve => {
 						finish = resolve;
 					})
 				);
@@ -809,14 +816,14 @@ describe("ActionBar clip actions", () => {
 				target().click();
 				expect(mockPaste).toHaveBeenCalledTimes(1);
 
-				finish(true);
+				finish({ status: "success" });
 				await settle();
 				target().click();
 				expect(mockPaste).toHaveBeenCalledTimes(2);
 			});
 
 			it("stops a paste still reading once the bar is disposed", () => {
-				mockPaste.mockResolvedValue(true);
+				mockPaste.mockResolvedValue({ status: "success" });
 				target().click();
 				const isCancelled = mockPaste.mock.calls[0][1];
 

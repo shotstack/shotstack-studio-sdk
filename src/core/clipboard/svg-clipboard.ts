@@ -11,22 +11,19 @@ export function looksLikeSvg(text: string): boolean {
 	return SVG_HEAD.test(text);
 }
 
+/** Null where there is no SVG, or no clipboard to read. Rejects where the browser refuses the read. */
 export async function readSvgFromClipboardItems(): Promise<string | null> {
 	if (typeof navigator === "undefined" || !navigator.clipboard || typeof navigator.clipboard.read !== "function") {
 		return null;
 	}
 
-	try {
-		const items = await navigator.clipboard.read();
-		for (const item of items) {
-			if (item.types.includes(SVG_MIME)) {
-				const blob = await item.getType(SVG_MIME);
-				const text = await blob.text();
-				if (looksLikeSvg(text)) return text;
-			}
+	const items = await navigator.clipboard.read();
+	for (const item of items) {
+		if (item.types.includes(SVG_MIME)) {
+			const blob = await item.getType(SVG_MIME);
+			const text = await blob.text();
+			if (looksLikeSvg(text)) return text;
 		}
-	} catch (err) {
-		console.warn(`${LOG_PREFIX} clipboard.read() failed`, err);
 	}
 
 	return null;

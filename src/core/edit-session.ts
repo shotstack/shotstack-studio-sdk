@@ -1075,7 +1075,7 @@ export class Edit {
 		return this.executeCommand(command, document);
 	}
 
-	public addSvgClip(svgMarkup: string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<void> {
+	public addSvgClip(svgMarkup: string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<CommandResult> {
 		const sanitised = sanitiseSvg(svgMarkup);
 		const { width, height } = parseSvgIntrinsicSize(sanitised);
 		const preferredTrackIdx = opts.trackIndex ?? this.selectionManager.getSelectedClipInfo()?.trackIndex ?? 0;
@@ -1093,7 +1093,7 @@ export class Edit {
 	}
 
 	/** Add a clip to the timeline from a Clip object or JSON string. */
-	public addClipFromJson(clipOrJson: Clip | string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<void> {
+	public addClipFromJson(clipOrJson: Clip | string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<CommandResult> {
 		const parsed = typeof clipOrJson === "string" ? tryParseClipJson(clipOrJson) : (structuredClone(clipOrJson) as Clip);
 		if (!parsed) {
 			return Promise.reject(new Error("addClipFromJson: invalid clip JSON or schema validation failed"));
@@ -1115,7 +1115,7 @@ export class Edit {
 	}
 
 	/** Paste one or more Track JSONs onto the timeline as new top tracks. */
-	public async addTracksFromJson(tracksOrJson: Track[] | Track | string, opts: { start?: Seconds } = {}): Promise<void> {
+	public async addTracksFromJson(tracksOrJson: Track[] | Track | string, opts: { start?: Seconds } = {}): Promise<CommandResult> {
 		let tracks: Track[];
 		if (typeof tracksOrJson === "string") {
 			const parsed = tryParseTracksJson(tracksOrJson);
@@ -1158,7 +1158,7 @@ export class Edit {
 			})
 		}));
 
-		await this.executeCommand(new AddTracksCommand(0, prepared));
+		return this.executeCommand(new AddTracksCommand(0, prepared));
 	}
 
 	public getClip(trackIdx: number, clipIdx: number): Clip | null {
@@ -1588,7 +1588,7 @@ export class Edit {
 	/**
 	 * @internal Copy the clip at `(trackIdx, clipIdx)` to straight after its end, leaving the clipboard alone. Its luma matte isn't copied.
 	 */
-	public duplicateClip(trackIdx: number, clipIdx: number): Promise<void> {
+	public duplicateClip(trackIdx: number, clipIdx: number): Promise<CommandResult | void> {
 		const clip = this.getResolvedClip(trackIdx, clipIdx);
 		if (!clip) return Promise.resolve();
 
@@ -2952,7 +2952,7 @@ export class Edit {
 	 * Paste the copied clip at `start`, the playhead by default.
 	 * @internal
 	 */
-	public pasteClip(start = this.playbackTime as Seconds): Promise<void> {
+	public pasteClip(start = this.playbackTime as Seconds): Promise<CommandResult | void> {
 		return this.selectionManager.pasteClip(start);
 	}
 
