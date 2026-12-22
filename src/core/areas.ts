@@ -73,6 +73,30 @@ export type ToolItem = ViewItem &
 		except?: readonly string[];
 	};
 
+/** @internal What a toolbar gives beyond a view: its own mode switch, menus for sections, and text that waits for a pause in typing */
+export interface ToolbarView {
+	/** Holds its fields and its mode switch */
+	getContainer(): HTMLElement | null;
+	/** Returns a menu for each section's view */
+	setSections(sections: readonly ToolItem[]): HTMLElement[];
+	/** Its clip has a new place, and what is typed for it stays */
+	moveTo(trackIndex: number, clipIndex: number): void;
+	/** Applies text still waiting. Throws where the edit refuses it. */
+	flushTextEdit(): void;
+	cancelTextEdit(): void;
+}
+
+const TOOLBAR_CALLS = ["getContainer", "setSections", "moveTo", "flushTextEdit", "cancelTextEdit"] as const satisfies ReadonlyArray<
+	keyof ToolbarView
+>;
+
+/** @internal */
+export const isToolbar = <View extends object>(view: View): view is View & ToolbarView => TOOLBAR_CALLS.every(name => name in view);
+
+/** @internal The view's toolbar calls bound to it, or none where it is a plain view */
+export const toolbarCalls = (view: object): Partial<ToolbarView> =>
+	isToolbar(view) ? Object.fromEntries(TOOLBAR_CALLS.map(name => [name, view[name].bind(view)])) : {};
+
 /** @internal */
 export interface DecorationItem extends AreaItem {
 	paths?: readonly string[];

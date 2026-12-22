@@ -809,7 +809,7 @@ const tidy: StudioPlugin = {
 | `canvas.assets` | After `canvas.buttons` | None |
 | `timeline.actions` | The timeline's touch action bar | `undo`, `redo`, `play`, `time`, `paste`, `split`, `trim-start`, `trim-end`, `delete`, `more`, `tracks`, `cancel` |
 | `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
-| `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
+| `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text`; `generation:text-to-image` and `generation:text-to-speech` in theirs |
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
 | `canvas` | The canvas's container, over the stage | `canvas-settings:settings`, the canvas toolbar; `canvas-zoom:zoom`, on desktop; `asset-buttons:assets`, the left toolbar; `clip-toolbars:bars`, the selected clip's toolbars; `properties-panel:panel`, the properties panel; `panel-dock:dock`, plugins' panels |
 | `canvas.strip` | The canvas strip on a touch screen, after its settings and sections | `canvas-zoom:zoom` |
@@ -1194,7 +1194,7 @@ const acmeGenerator: StudioPlugin = {
 - Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
 - What a plugin's generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. `registerAssetGenerator` keeps the prompt beside `src`.
 
-Our generate bar, its segment in each toolbar's mode switch, and the Prompt tool show while the `generation(edit)` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`.
+Our generate bar, its segment in each toolbar's mode switch, the Prompt tool, and the toolbars of `text-to-image` and `text-to-speech` clips show while the `generation(edit)` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`. On desktop those two clip types then open with no toolbar, as a `shape` does, and the backtick brings the clip toolbar with its mode switch and Delete.
 
 ### Using another plugin
 

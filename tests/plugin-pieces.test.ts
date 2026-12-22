@@ -13,11 +13,24 @@ import type { Container } from "pixi.js";
 import standInCanvas from "./helpers/stand-in-canvas";
 import { frames, mountStudio } from "./helpers/studio-canvas";
 
+// The edit's clips
+const IMAGE = 0;
+const TEXT = 1;
+const TO_GENERATE = 2;
+
 /** Each of our pieces, and whether it shows. The handles draw on the canvas and the markers on a timeline, neither in the DOM here. */
 const PIECES: [name: string, shows: (root: HTMLElement, edit: Edit) => boolean][] = [
 	["selection-handles", (_root, edit) => edit.canvasOverlays.items().length > 0],
 	["keyframe-markers", (_root, edit) => edit.clipDecorations.items().length > 0],
 	["merge-fields", root => root.querySelector('[data-section="merge-fields:variables"]') !== null],
+	[
+		"generation",
+		(root, made) => {
+			made.editorState.set({ selection: [made.getClipId(0, TO_GENERATE)!] });
+			made.getInternalEvents().emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex: TO_GENERATE } as never);
+			return root.querySelector(".ss-generate-toolbar.visible") !== null;
+		}
+	],
 	["asset-buttons", root => root.querySelector(".ss-asset-toolbar") !== null],
 	["canvas-settings", root => root.querySelector(".ss-canvas-toolbar") !== null],
 	["canvas-zoom", root => root.querySelector(".ss-canvas-zoom") !== null],
@@ -57,11 +70,6 @@ afterEach(() => {
 	canvas = undefined;
 	document.body.innerHTML = "";
 });
-
-// The edit's clips
-const IMAGE = 0;
-const TEXT = 1;
-const TO_GENERATE = 2;
 
 describe("our pieces", () => {
 	let root: HTMLElement;
@@ -595,6 +603,98 @@ describe("our pieces", () => {
 		});
 	});
 
+	describe("generation", () => {
+		const modes = () => [...root.querySelectorAll<HTMLElement>(".visible .ss-toolbar-mode-btn:not([hidden])")].map(button => button.dataset["mode"]);
+		const toolIds = () => ids(edit.areas.items("properties.tools", [], "compact", "image"));
+		const ours = tools("fit", "animate", "position", "timing");
+		/** Puts a plugin's view in place of `generate`, for the types named or for every clip */
+		const make = (name: string, types?: string[]): StudioPlugin => ({
+			name,
+			setup: ({ unstable_areas: areas }) => areas.replace("modes", "generate", { label: "Make", icon: "", types, ...plainBar().view })
+		});
+
+		it("removing it hides the prompt tool and the generate mode", () => {
+			open({});
+			select(TO_GENERATE);
+			const before = [toolIds(), modes()];
+
+			edit.removePlugin("generation");
+
+			expect([before, toolIds(), modes()]).toEqual([
+				[
+					["generation:prompt", ...ours],
+					["asset", "clip", "generate"]
+				],
+				ours,
+				["asset", "clip"]
+			]);
+		});
+
+		it("prompt leads again after a kit that replaced it leaves", () => {
+			open({}, "compact");
+			select(TO_GENERATE);
+			const before = toolIds();
+			edit.use(kit("generation"));
+			const without = toolIds();
+			edit.removePlugin("acme-kit");
+
+			expect([before, without, toolIds(), panelRow()]).toEqual([
+				["generation:prompt", ...ours],
+				ours,
+				["generation:prompt", ...ours],
+				["Prompt", "Fit", "Animate", "Position", "Timing"]
+			]);
+		});
+
+		it("offers a kit's `generate` by its own rule, whichever came first", () => {
+			const offered = () =>
+				[IMAGE, TO_GENERATE].map(clip => {
+					select(clip);
+					return modes().includes("generate");
+				});
+			edit.use(make("acme-first"));
+			open({});
+			const first = offered();
+			edit.removePlugin("acme-first");
+			edit.use(make("acme-later"));
+
+			expect([first, offered()]).toEqual([
+				[false, true],
+				[false, true]
+			]);
+		});
+
+		it("once gone, leaves a kit's own `generate` to the clip types it names", () => {
+			open({});
+			select(IMAGE);
+			edit.removePlugin("generation");
+			edit.use(make("acme-make", ["image"]));
+			const image = modes();
+			select(TEXT);
+			const text = modes();
+			edit.actions.run("toolbar.mode", { mode: "generate" });
+			const picked = edit.editorState.get().mode;
+			select(IMAGE);
+
+			expect([image, text, picked, shownBars(), edit.editorState.get().mode]).toEqual([
+				["asset", "clip", "generate"],
+				["asset", "clip"],
+				"asset",
+				["ss-mode-toolbar visible"],
+				"generate"
+			]);
+		});
+
+		it("two kits that replace `generate` still warn, naming both", () => {
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+			open({});
+			edit.use(make("acme-make"));
+			edit.use(make("other-make"));
+
+			expect(warn.mock.calls).toEqual([[expect.stringMatching(/"other-make".*"generate".*"acme-make"/)]]);
+		});
+	});
+
 	it("a node that a plugin's view mounts elsewhere as it hides stays there", () => {
 		open();
 		const node = document.createElement("div");
@@ -670,7 +770,7 @@ describe("our pieces", () => {
 	it("`minimal()` installs none of our pieces", () => {
 		ui = UIController.minimal(edit);
 
-		expect(["generation", ...PIECES.map(([name]) => name)].filter(name => edit.plugins.has(name))).toEqual([]);
+		expect(PIECES.map(([name]) => name).filter(name => edit.plugins.has(name))).toEqual([]);
 	});
 
 	it("`selectionHandles: false` leaves the handles out", () => {

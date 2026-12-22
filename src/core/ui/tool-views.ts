@@ -68,23 +68,30 @@ const TOOL_ROWS: Record<string, ClipTool[]> = {
 
 type Bar = new (edit: Edit) => BaseToolbar;
 
-/** Each of our bars, with the clip types it serves */
-export const BARS: ReadonlyArray<[types: string[], Bar: Bar]> = [
+type Bars = ReadonlyArray<[types: string[], Bar: Bar]>;
+
+/** The canvas bars of the `clip-toolbars` plugin, with the clip types each serves */
+export const BARS: Bars = [
 	[["text"], TextToolbar],
 	[["rich-text"], RichTextToolbar],
 	[["rich-caption"], RichCaptionToolbar],
 	[["svg"], SvgToolbar],
 	[["video", "image"], MediaToolbar],
 	[["audio"], MediaToolbar],
+	[["image-to-video"], MediaToolbar]
+];
+
+/** Those of the `generation` plugin, whose tools other than Prompt are among ours */
+export const GENERATION_BARS: Bars = [
 	[["text-to-image"], TextToImageToolbar],
-	[["image-to-video"], MediaToolbar],
 	[["text-to-speech"], TextToSpeechToolbar]
 ];
 
 /** The bars a tool shows for a clip type, in order */
 function barsFor(tool: PropertiesTool, type: string): Bar[] {
-	const own = BARS.find(([types]) => types.includes(type))?.[1];
-	if (tool === "prompt") return own === TextToImageToolbar || own === TextToSpeechToolbar ? [GenerateToolbar, own] : [GenerateToolbar];
+	const generated = GENERATION_BARS.find(([types]) => types.includes(type))?.[1];
+	if (tool === "prompt") return generated ? [GenerateToolbar, generated] : [GenerateToolbar];
+	const own = generated ?? BARS.find(([types]) => types.includes(type))?.[1];
 	if (tool === "position") return [ClipToolbar];
 	if (tool === "timing") return own === MediaToolbar ? [ClipToolbar, MediaToolbar] : [ClipToolbar];
 	return own ? [own] : [];

@@ -217,6 +217,7 @@ export class UIController {
 
 	/**
 	 * Register a toolbar for one or more asset types, in place of ours for that type.
+	 * A `text-to-image` or `text-to-speech` clip shows it beside the `generation` plugin's.
 	 * When a clip of that type is selected, the toolbar will be shown.
 	 *
 	 * @param assetTypes - Single type or array of types (e.g., 'text', ['video', 'image'])

@@ -1,17 +1,16 @@
-import type { AreaItem, DecorationItem, ToolItem, ViewItem } from "@core/areas";
+import { type AreaItem, type DecorationItem, isToolbar, type ToolbarView, type ToolItem, type ViewItem } from "@core/areas";
 import { lockReason } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext, StudioPlugin } from "@core/plugins";
-import { isPendingAiAsset } from "@core/shared/ai-asset-utils";
 import { same } from "@core/transactions";
 
-import { BaseToolbar, iconButton } from "./base-toolbar";
+import { type BaseToolbar, iconButton } from "./base-toolbar";
 import { followLayout } from "./canvas-chrome";
 import { ClipToolbar } from "./clip-toolbar";
 import { blurWithin, isEditable, type LayoutTier } from "./layout-tier";
 import { ModeToolbar } from "./mode-toolbar";
-import { BARS, ownModes, PROMPT_TOOL, toolItems, ToolViews } from "./tool-views";
+import { BARS, ownModes, toolItems, ToolViews } from "./tool-views";
 
 type View = ViewItem["view"];
 
@@ -150,8 +149,8 @@ class ClipToolbars {
 	}
 
 	/** Ours and plugins', whose typed text waits for a pause */
-	private typedBars(): BaseToolbar[] {
-		return [...this.toolbars.values(), ...this.pluginViews.keys()].filter(view => view instanceof BaseToolbar);
+	private typedBars(): ToolbarView[] {
+		return [...this.toolbars.values(), ...this.pluginViews.keys()].filter(isToolbar);
 	}
 
 	/** Applies typed text still waiting, ahead of a redraw or a hide, which drop it */
@@ -170,6 +169,8 @@ class ClipToolbars {
 	/** Nothing hides first, as a hidden bar drops the text its dispose would apply. The edit can refuse that text by throwing, which keeps none of the others. */
 	private dispose(): void {
 		this.stop();
+		// Removing a field lets go of its focus with no word to the panel, which waits for it
+		this.blurBars();
 		const drop = (view: View | null): void => attempt(() => view?.dispose());
 		new Set([...this.toolbars.values(), this.clipToolbar, this.modeToolbar]).forEach(drop);
 		this.toolbars.clear();
@@ -186,17 +187,35 @@ class ClipToolbars {
 		this.updateToolbarVisibility();
 	};
 
-	/**
-	 * Shows each mode picked, ours or a plugin's. A pick that comes with a new selection waits for that selection's event, which has its place.
-	 * The same clip selected again gives no sign here that it moved, so a pick made then draws at its old place until the event.
-	 */
+	/** Shows each mode picked, ours or a plugin's. A pick that comes with a new selection waits for that selection's event, which has its place. */
 	private followPicks(): void {
 		let { mode } = this.edit.editorState.get().picked;
 		this.context.unstable_state.on(({ picked, selection }) => {
 			if (picked.mode === mode) return;
 			({ mode } = picked);
-			if (same(selection, this.shownFor)) this.redraw();
+			if (!same(selection, this.shownFor)) return;
+			this.follow();
+			this.redraw();
 		});
+	}
+
+	/** Takes up the selected clip's place where it moved. A pick or a change made on hearing of the move can come ahead of its event here. */
+	private follow(): void {
+		const clipId = this.edit.editorState.get().selection.at(-1);
+		const place = clipId && this.edit.getClipPositionById(clipId);
+		if (place) this.place(place);
+	}
+
+	/** What a hold keeps showing goes along, or the text typed in it would reach the clip that takes the old place */
+	private place({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
+		const moved = this.held && (trackIndex !== this.currentTrackIndex || clipIndex !== this.currentClipIndex);
+		this.currentAssetType = this.edit.getResolvedClip(trackIndex, clipIndex)?.asset?.type ?? null;
+		this.currentTrackIndex = trackIndex;
+		this.currentClipIndex = clipIndex;
+		this.shownFor = this.edit.editorState.get().selection;
+		if (!moved) return;
+		this.shownBars.forEach(bar => (isToolbar(bar) ? bar.moveTo(trackIndex, clipIndex) : bar.show?.(trackIndex, clipIndex)));
+		this.views.move(trackIndex, clipIndex);
 	}
 
 	/** Ours show in the panel, whose fields are decorated and locked as each shows */
@@ -276,7 +295,10 @@ class ClipToolbars {
 
 	private readonly onAreaChanged = (area: string): void => {
 		const holdsTools = area === "properties.tools" || area === "modes" || area === "sections";
-		if (area === "modes") this.syncModes();
+		// As with a pick, a change that comes with the selection waits for that selection's event
+		const waits = holdsTools && !same(this.edit.editorState.get().selection, this.shownFor);
+		if (holdsTools && !waits) this.follow();
+		if (area === "modes" && !waits) this.syncModes();
 		if (holdsTools) this.views.keep();
 		this.pluginViews.forEach(({ area: from, nodes }, view) => {
 			if (from !== area || this.edit.areas.brought<ViewItem>(area).some(item => item.view === view)) return;
@@ -285,6 +307,7 @@ class ClipToolbars {
 			this.pluginViews.delete(view);
 			this.shownBars = this.shownBars.filter(bar => bar !== view);
 		});
+		if (waits) return;
 		if (holdsTools || area === "fields" || area === "toolbar.clip" || area === `toolbar.${this.currentAssetType}`) this.updateToolbarVisibility();
 	};
 
@@ -351,7 +374,7 @@ class ClipToolbars {
 		const show = (toolbar: View | null): void => {
 			toolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
 			if (toolbar) this.shownBars.push(toolbar);
-			const root = toolbar instanceof BaseToolbar && toolbar.getContainer();
+			const root = toolbar && isToolbar(toolbar) && toolbar.getContainer();
 			if (root) roots.push(root);
 		};
 		if (mode === "clip") this.toolbarViews("clip").forEach(view => show(this.mountedView(view, "toolbar.clip")));
@@ -361,17 +384,17 @@ class ClipToolbars {
 		const sections = mode === "asset" ? this.sections() : [];
 		const views = new Map<View, HTMLElement>();
 		bars.forEach(bar => {
-			if (!(bar instanceof BaseToolbar)) return;
+			if (!isToolbar(bar)) return;
 			const menus = bar.setSections(sections);
 			sections.forEach((section, at) => views.set(section.view, menus[at]!));
 		});
 		const picked = modes.find(({ id }) => id === mode);
 		const modeView = picked && "view" in picked ? picked.view : null;
-		if (modeView && !(modeView instanceof BaseToolbar) && this.modeToolbar?.view) {
+		if (modeView && !isToolbar(modeView) && this.modeToolbar?.view) {
 			show(this.modeToolbar);
 			views.set(modeView, this.modeToolbar.view);
 		} else if (this.toolbarRoot) {
-			// A toolbar of ours carries the mode switch itself
+			// A toolbar carries the mode switch itself
 			if (modeView) show(this.mountedView(modeView, "modes"));
 			// Without the panel our tools are our toolbar's sections, so `items` holds only the ones plugins add, which show beside it
 			const tools = this.edit.areas.items<ToolItem>("properties.tools", [], this.layoutTier, type ?? "");
@@ -463,8 +486,7 @@ class ClipToolbars {
 			const indicator = toggle.querySelector(".ss-toolbar-mode-indicator");
 			const buttons = [...toggle.querySelectorAll<HTMLElement>(".ss-toolbar-mode-btn")];
 			for (const item of modes) {
-				const button =
-					buttons.find(btn => btn.dataset["mode"] === item.id) ?? ("view" in item && !(item.view instanceof BaseToolbar) ? modeButton(item) : null);
+				const button = buttons.find(btn => btn.dataset["mode"] === item.id) ?? ("view" in item && !isToolbar(item.view) ? modeButton(item) : null);
 				if (button) toggle.insertBefore(button, indicator);
 			}
 			toggle.querySelectorAll<HTMLElement>(".ss-toolbar-mode-btn").forEach(btn => {
@@ -517,30 +539,9 @@ class ClipToolbars {
 		if (mode) this.edit.actions.run("toolbar.mode", { mode });
 	};
 
-	private onClipSelected = ({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void => {
+	private onClipSelected = (clip: { trackIndex: number; clipIndex: number }): void => {
 		this.endHold();
-		const moved = this.held && (trackIndex !== this.currentTrackIndex || clipIndex !== this.currentClipIndex);
-		const clip = this.edit.getResolvedClip(trackIndex, clipIndex);
-		const assetType = clip?.asset?.type;
-
-		// Track current selection for mode toggle
-		this.currentAssetType = assetType ?? null;
-		this.currentTrackIndex = trackIndex;
-		this.currentClipIndex = clipIndex;
-		this.shownFor = this.edit.editorState.get().selection;
-		if (moved) {
-			this.shownBars.forEach(bar => (bar instanceof BaseToolbar ? bar.moveTo(trackIndex, clipIndex) : bar.show?.(trackIndex, clipIndex)));
-			this.views.move(trackIndex, clipIndex);
-		}
-
-		// A prompt-bearing clip with no output yet opens on generate: until it has been
-		// generated there is nothing for the other modes to act on.
-		if (isPendingAiAsset(clip?.asset)) {
-			this.edit.actions.run("properties.tool", { tool: PROMPT_TOOL, selection: true });
-			this.edit.actions.run("toolbar.mode", { mode: "generate" });
-		}
-
-		// Drawn here as well, since a pick that changed nothing, or that a plugin refused, draws nothing
+		this.place(clip);
 		this.redraw();
 	};
 

@@ -159,6 +159,22 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 				sync();
 			};
 
+			const select = (place: typeof selected): void => {
+				const moved = !same(selected, place);
+				selected = place;
+				render(moved);
+			};
+			/**
+			 * Shows a pick or a change, at the place its clip has: one made on hearing of a move can come ahead of the move's event here.
+			 * One that comes with a new selection waits for that selection's event, which shows the lot.
+			 */
+			const follow = (): void => {
+				const { selection } = edit.editorState.get();
+				if (!same(selection, shownFor)) return;
+				const clipId = selection.at(-1);
+				select((clipId && edit.getClipPositionById(clipId)) || selected);
+			};
+
 			/** The tap's compatibility mousedown, click and dblclick follow the double tap, and would blur what it focused or press or edit what the panel now covers. */
 			const swallowTapEcho = (): void => {
 				tapEcho?.abort();
@@ -196,15 +212,8 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			internal.on(InternalEvent.CanvasClipDoubleClicked, onDoubleTap);
 			signal.addEventListener("abort", () => internal.off(InternalEvent.CanvasClipDoubleClicked, onDoubleTap));
 
-			context.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => {
-				const before = selected;
-				selected = { trackIndex, clipIndex };
-				render(!same(before, selected));
-			});
-			context.on(EditEvent.SelectionCleared, () => {
-				selected = null;
-				render();
-			});
+			context.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => select({ trackIndex, clipIndex }));
+			context.on(EditEvent.SelectionCleared, () => select(null));
 			for (const name of [EditEvent.ClipGenerationStarted, EditEvent.ClipGenerationCompleted, EditEvent.ClipGenerationFailed] as const) {
 				context.on(name, syncGenerating);
 			}
@@ -216,13 +225,13 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 				if (state.panel !== before.panel && edit.areas.items<PanelItem>("panels", []).some(({ id }) => id === state.panel)) panel.close();
 				else if (state.panel !== before.panel && before.panel && before.panel !== "properties") render();
 				const picked = state.picked.mode !== before.picked.mode || state.picked.tool !== before.picked.tool || state.heldTool !== before.heldTool;
-				// A pick or a hold that changes with the selection waits for that selection's event, which shows the lot
-				if (picked && same(state.selection, shownFor)) render();
+				if (picked) follow();
 			});
 			areas.on(area => {
-				if (area === "properties.tools" || area === "modes" || area === "sections") views.keep();
-				else if (area !== "properties.settings") return;
-				render();
+				if (area === "properties.tools" || area === "modes" || area === "sections") {
+					views.keep();
+					follow();
+				} else if (area === "properties.settings") render();
 			});
 
 			const start = (): void => {

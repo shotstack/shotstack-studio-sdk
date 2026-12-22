@@ -6,6 +6,9 @@ import { EditEvent } from "@core/events/edit-events";
 import { generation } from "@core/generation/generation-plugin";
 import type { StudioPlugin } from "@core/plugins";
 import { sec } from "@core/timing/types";
+import { GenerateToolbar } from "@core/ui/generate-toolbar";
+import type { LayoutTier } from "@core/ui/layout-tier";
+import { PROMPT_TOOL } from "@core/ui/tool-views";
 import { UIController } from "@core/ui/ui-controller";
 import type { Clip } from "@schemas";
 import * as pixi from "pixi.js";
@@ -24,12 +27,16 @@ let edit: Edit;
 let ui: UIController;
 
 /** An image still to generate, with our UI */
-async function mount(asset: Clip["asset"] = { type: "image", prompt: "A harbour at dusk" }): Promise<void> {
+async function mount(asset: Clip["asset"] = { type: "image", prompt: "A harbour at dusk" }, before?: (made: Edit) => void): Promise<void> {
 	edit = new Edit({
 		timeline: { tracks: [{ clips: [{ asset, start: 0, length: 2 }] }] },
 		output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 	});
+	// jsdom decodes no images
+	jest.spyOn(edit.assetLoader, "load").mockResolvedValue(pixi.Texture.WHITE);
+	jest.spyOn(edit.assetLoader, "rejectAsset").mockResolvedValue(undefined);
 	await edit.load();
+	before?.(edit);
 	// Measuring text needs a DOM canvas; its size doesn't matter here.
 	jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
 	ui = UIController.create(edit, canvas, { selectionHandles: false });
@@ -55,6 +62,34 @@ const takeBarsOut = (): void => {
 	edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "clip-toolbars:bars") });
 };
 
+/** Takes a piece of ours out for a kit's, then brings it back, so it hears everything after the others do */
+const restore = (piece: string): void => {
+	edit.use({ name: "acme-kit", setup: ({ unstable_replace: replace }) => replace(piece, BARE) });
+	edit.removePlugin("acme-kit");
+};
+/** The pieces that Prompt and the generate bar show in, or come from */
+const PIECES = ["generation", "clip-toolbars", "properties-panel"];
+
+/** The clip's words, whichever property holds them */
+const words = (): string | undefined => {
+	const { prompt, text } = edit.getEdit().timeline.tracks[0]!.clips[0]!.asset as { prompt?: string; text?: string };
+	return prompt ?? text;
+};
+/** A bar of ours for each clip still to generate, with the field that holds the clip's words */
+const FIELDS: [name: string, asset: Clip["asset"], mode: string, field: string][] = [
+	["a prompt", { type: "image", prompt: "Before" }, "generate", ".ss-generate-toolbar.visible [data-prompt-input]"],
+	["an image prompt", { type: "text-to-image", prompt: "Before" }, "asset", ".visible [data-prompt-textarea]"],
+	["a speech prompt", { type: "text-to-speech", text: "Before", voice: "Matthew" }, "asset", ".visible [data-tts-textarea]"]
+];
+/** Where a panel docks, its Prompt tool holds each clip's words */
+const DOCKED_FIELD = ".ss-properties [data-prompt-input]";
+const NEIGHBOUR: Clip = { asset: { type: "text", text: "Neighbour" }, start: 2, length: 1 };
+
+const visibleBars = (): string[] => [...document.querySelectorAll(".visible")].map(({ className }) => className);
+const segments = (): string[] =>
+	[...document.querySelectorAll<HTMLElement>(".visible .ss-toolbar-mode-btn:not([hidden])")].map(button => button.dataset["mode"]!);
+const firstTool = (): string | undefined => document.querySelector<HTMLElement>(".ss-properties-tool")?.dataset["tool"];
+
 const GENERATING = { bar: true, segment: true, mode: "generate" };
 const WITHOUT = { bar: false, segment: false, mode: "asset" };
 
@@ -72,6 +107,65 @@ describe("the generation plugin", () => {
 		edit.selectClip(0, 0);
 
 		expect(shown()).toEqual(GENERATING);
+	});
+
+	describe("with a clip still to generate selected before our UI", () => {
+		it("opens it on the generate bar", async () => {
+			await mount(undefined, made => made.selectClip(0, 0));
+
+			expect(shown()).toEqual(GENERATING);
+		});
+
+		it("opens it on Prompt, held for the selection, where a panel docks", async () => {
+			await mount(undefined, made => {
+				made.editorState.set({ tier: "touch-wide" });
+				made.selectClip(0, 0);
+			});
+
+			const { tool, heldTool, picked } = edit.editorState.get();
+			expect([firstTool(), tool, heldTool, picked]).toEqual([PROMPT_TOOL, PROMPT_TOOL, PROMPT_TOOL, { mode: "generate", tool: null }]);
+		});
+
+		it("opens it on the generate bar as our UI is created again, with nothing picked", async () => {
+			const again = () => {
+				ui.dispose();
+				ui = UIController.create(edit, canvas, { selectionHandles: false });
+				ui.mount(document.body);
+				return shown();
+			};
+			await mount();
+			ui.dispose();
+			edit.selectClip(0, 0);
+
+			expect([again(), again()]).toEqual([GENERATING, GENERATING]);
+		});
+	});
+
+	it("keeps the asset mode a user went back to on a clip still to generate, as it is taken out and restored", async () => {
+		await mount();
+		edit.selectClip(0, 0);
+		edit.actions.run("toolbar.mode", { mode: "asset" });
+
+		restore("generation");
+
+		expect([shown(), edit.editorState.get().picked]).toEqual([
+			{ bar: false, segment: true, mode: "asset" },
+			{ mode: "asset", tool: null }
+		]);
+	});
+
+	it.each([
+		["mode", "toolbar.mode", { mode: "clip" }, { mode: "clip", tool: null }],
+		["tool", "properties.tool", { tool: "clip-toolbars:timing" }, { mode: "asset", tool: "clip-toolbars:timing" }]
+	])("keeps a %s picked for a clip still to generate while it was out", async (_, action, pick, picked) => {
+		await mount();
+		edit.removePlugin("generation");
+		edit.selectClip(0, 0);
+		edit.actions.run(action, pick);
+
+		edit.use(generation(edit));
+
+		expect([edit.editorState.get().picked, edit.editorState.get().heldTool]).toEqual([picked, null]);
 	});
 
 	it("taken out, leaves such a clip on its own bar, with no generate segment or mode", async () => {
@@ -193,11 +287,7 @@ describe("the generation plugin", () => {
 		]);
 	});
 
-	it.each<[string, Clip["asset"], string, string]>([
-		["a prompt", { type: "image", prompt: "Before" }, "generate", ".ss-generate-toolbar.visible [data-prompt-input]"],
-		["an image prompt", { type: "text-to-image", prompt: "Before" }, "asset", ".visible [data-prompt-textarea]"],
-		["a speech prompt", { type: "text-to-speech", text: "Before", voice: "Matthew" }, "asset", ".visible [data-tts-textarea]"]
-	])("lands %s typed just before its field lets go as a panel docks, as one undoable edit", async (_, asset, mode, selector) => {
+	it.each(FIELDS)("lands %s typed just before its field lets go as a panel docks, as one undoable edit", async (_, asset, mode, selector) => {
 		await mount(asset);
 		edit.selectClip(0, 0);
 		edit.actions.run("toolbar.mode", { mode });
@@ -209,14 +299,10 @@ describe("the generation plugin", () => {
 		field.blur();
 		await jest.advanceTimersByTimeAsync(1000);
 		jest.useRealTimers();
-		const prompt = () => {
-			const { prompt: words, text } = edit.getEdit().timeline.tracks[0]!.clips[0]!.asset as { prompt?: string; text?: string };
-			return words ?? text;
-		};
-		const typed = prompt();
+		const typed = words();
 		await edit.undo();
 
-		expect([document.querySelector(".ss-properties") !== null, typed, prompt(), edit.canUndo]).toEqual([true, "After", "Before", false]);
+		expect([document.querySelector(".ss-properties") !== null, typed, words(), edit.canUndo]).toEqual([true, "After", "Before", false]);
 	});
 
 	it("docks the panel though the edit refuses the prompt waiting in a held bar, and reports it", async () => {
@@ -247,6 +333,359 @@ describe("the generation plugin", () => {
 		expect([bars, document.querySelector(".ss-properties") !== null]).toEqual([0, true]);
 		await Promise.resolve();
 		expect(edit.getEdit().timeline.tracks[0]!.clips[0]!.asset).toMatchObject({ prompt: "A harbour at dawn" });
+	});
+
+	describe.each(["desktop", "touch-wide"] as const)("on %s", tier => {
+		it.each(
+			FIELDS.flatMap(([name, ...field]) =>
+				[
+					["is taken out", () => edit.removePlugin("generation")] as const,
+					["gives way to a kit", () => edit.use({ name: "acme-kit", setup: ({ unstable_replace: replace }) => replace("generation", BARE) })] as const
+				].map(([how, leave]) => [name, how, leave, ...field] as const)
+			)
+		)("applies %s typed and still waiting as it %s", async (_, __, leave, asset, mode, selector) => {
+			await mount(asset);
+			edit.editorState.set({ tier });
+			edit.selectClip(0, 0);
+			edit.actions.run("toolbar.mode", { mode });
+			jest.useFakeTimers();
+			type(document.querySelector<HTMLElement>(tier === "desktop" ? selector : DOCKED_FIELD)!, "After");
+			leave();
+			await jest.advanceTimersByTimeAsync(1000);
+
+			expect(words()).toBe("After");
+		});
+	});
+
+	it.each(FIELDS)("lands %s typed in a held bar on its own clip though that moves, and drops it for an undo", async (_, asset, mode, selector) => {
+		await mount(asset);
+		await edit.addClip(0, NEIGHBOUR);
+		const clipId = edit.getClipId(0, 0)!;
+		const typed = () => {
+			const { prompt, text } = edit.getResolvedClipById(clipId)!.asset as { prompt?: string; text?: string };
+			return prompt ?? text;
+		};
+		edit.selectClip(0, 0);
+		edit.actions.run("toolbar.mode", { mode });
+		const field = document.querySelector<HTMLElement>(selector)!;
+		field.focus();
+		edit.editorState.set({ tier: "touch-wide" });
+		jest.useFakeTimers();
+
+		type(field, "After");
+		await edit.moveClipById(clipId, 0, sec(5));
+		await jest.advanceTimersByTimeAsync(1000);
+		const moved = [edit.getClipId(0, 1) === clipId, typed(), edit.getResolvedClip(0, 0)?.asset];
+		type(field, "Later");
+		await edit.undo();
+		field.blur();
+		await jest.advanceTimersByTimeAsync(1000);
+
+		expect([moved, typed(), edit.canRedo]).toEqual([[true, "After", expect.objectContaining({ text: "Neighbour" })], "Before", true]);
+	});
+
+	it.each(FIELDS)("fills the field with %s as its clip shows on the canvas", async (_, asset, mode, selector) => {
+		await mount(asset);
+		edit.selectClip(0, 0);
+		edit.actions.run("toolbar.mode", { mode });
+
+		const field = document.querySelector<HTMLTextAreaElement>(selector)!;
+		expect(field.value ?? field.textContent).toBe("Before");
+	});
+
+	it("opens a clip still to generate on the generate bar again as it is selected again", async () => {
+		await mount();
+		edit.selectClip(0, 0);
+		edit.actions.run("toolbar.mode", { mode: "clip" });
+		const picked = shown();
+
+		edit.selectClip(0, 0);
+
+		expect([picked.bar, shown()]).toEqual([false, GENERATING]);
+	});
+
+	it("applies a prompt typed in the generate bar of a clip whose own bar leaves first", async () => {
+		await mount({ type: "text-to-image", prompt: "Before" });
+		edit.selectClip(0, 0);
+		jest.useFakeTimers();
+		typePrompt("After");
+		edit.removePlugin("generation");
+		await jest.advanceTimersByTimeAsync(1000);
+
+		expect(words()).toBe("After");
+	});
+
+	it.each(FIELDS)("docks the panel as our bars leave while %s has the focus", async (_, asset, mode, selector) => {
+		await mount(asset);
+		edit.selectClip(0, 0);
+		edit.actions.run("toolbar.mode", { mode });
+		document.querySelector<HTMLElement>(selector)!.focus();
+		edit.editorState.set({ tier: "touch-wide" });
+		const held = document.querySelector(".ss-properties") === null;
+
+		edit.removePlugin("clip-toolbars");
+
+		expect([held, document.querySelector(".ss-properties") !== null]).toEqual([true, true]);
+	});
+
+	it.each(FIELDS)("keeps a plugin's section, label and lock, and its own mode switch, on the bar with %s", async (_, asset, mode, selector) => {
+		await mount(asset);
+		edit.use({
+			name: "acme-extras",
+			setup: ({ unstable_areas: areas, unstable_actions: actions }) => {
+				areas.add("sections", { id: "more", label: "More", icon: "", mount: menu => menu.append("More of it"), dispose: () => {} });
+				areas.add("fields", { id: "mark", decorate: () => ({ mount: slot => slot.append("Marked"), dispose: () => {} }) });
+				actions.wrap<{ path: string }>("clip.set", action => ({
+					...action,
+					can: payload => (payload.path === "opacity" ? "Locked by Acme" : action.can?.(payload))
+				}));
+			}
+		});
+		edit.selectClip(0, 0);
+		edit.actions.run("toolbar.mode", { mode });
+		const bar = document.querySelector<HTMLElement>(selector)!.closest(".visible")!;
+		bar.insertAdjacentHTML("beforeend", '<span data-path="opacity"></span><input />');
+
+		edit.actions.run("toolbar.mode", { mode: "clip" });
+		edit.actions.run("toolbar.mode", { mode });
+
+		const field = bar.querySelector<HTMLElement>('[data-path="opacity"]')!;
+		const section = bar.querySelector('[data-section="acme-extras:more"]')?.nextElementSibling?.textContent;
+		const toggle = bar.querySelector<HTMLElement>(".ss-toolbar-mode-toggle");
+		expect([visibleBars().filter(name => name.includes("toolbar")), section, field.textContent, field.title, toggle?.dataset["mode"]]).toEqual([
+			[bar.className],
+			mode === "asset" ? "More of it" : undefined,
+			"Marked",
+			"Locked by Acme",
+			asset.type === "text-to-image" ? undefined : mode
+		]);
+	});
+
+	it.each<Clip["asset"]>([
+		{ type: "text-to-image", prompt: "A harbour at dusk" },
+		{ type: "text-to-speech", text: "Hello", voice: "Matthew" }
+	])("taken out, leaves a $type clip as any type without a bar of its own: the backtick brings the clip bar, its switch and Delete", async asset => {
+		await mount(asset);
+		edit.removePlugin("generation");
+		edit.selectClip(0, 0);
+		const own = [visibleBars(), edit.editorState.get().mode];
+
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "`" }));
+
+		const canDelete = document.querySelector<HTMLButtonElement>(".visible .ss-toolbar-delete-btn") !== null;
+		expect([own, visibleBars(), segments(), canDelete]).toEqual([[[], "asset"], ["ss-clip-toolbar visible"], ["asset", "clip"], true]);
+	});
+
+	describe.each(PIECES)("with %s restored last", piece => {
+		it.each(["desktop", "touch-wide"] as const)("on %s, a plugin's tool never shows for the old place as Prompt comes and goes", async tier => {
+			await mount();
+			await edit.addClip(0, NEIGHBOUR);
+			edit.editorState.set({ tier });
+			let places: number[] = [];
+			const took = (): number[] => {
+				const taken = [...new Set(places)];
+				places = [];
+				return taken;
+			};
+			edit.use({
+				name: "acme-tool",
+				setup: ({ unstable_areas: areas }) =>
+					areas.add("properties.tools", {
+						id: "own",
+						label: "Own",
+						icon: "",
+						mount: () => {},
+						show: (_, clipIndex) => places.push(clipIndex),
+						dispose: () => {}
+					})
+			});
+			edit.selectClip(0, 1);
+			edit.actions.run("properties.tool", { tool: "acme-tool:own" });
+			restore(piece);
+			took();
+
+			edit.selectClip(0, 0);
+			const there = took();
+			edit.selectClip(0, 1);
+
+			// Prompt takes the tool's place in the panel, and has none of its own on the canvas
+			expect([there, took()]).toEqual([tier === "desktop" ? [0] : [], [1]]);
+		});
+
+		it("a clip still to generate goes straight to the generate bar", async () => {
+			await mount();
+			await edit.addClip(0, NEIGHBOUR);
+			edit.selectClip(0, 1);
+			restore(piece);
+			const seen = new MutationObserver(() => {});
+			seen.observe(document.body, { subtree: true, attributeFilter: ["class"], attributeOldValue: true });
+
+			edit.selectClip(0, 0);
+
+			const shownMeanwhile = seen
+				.takeRecords()
+				.filter(({ target, oldValue }) => target.parentNode === document.body && `${oldValue} ${(target as Element).className}`.includes("visible"))
+				.map(({ target }) => (target as Element).className.replace(" visible", ""));
+			seen.disconnect();
+			expect([...new Set(shownMeanwhile)]).toEqual(["ss-toolbar ss-text-toolbar", "ss-generate-toolbar"]);
+		});
+
+		it("the mode and tool picked for the clip selected meanwhile stay", async () => {
+			await mount();
+			edit.selectClip(0, 0);
+			edit.actions.run("toolbar.mode", { mode: "clip" });
+			edit.actions.run("properties.tool", { tool: "clip-toolbars:timing" });
+
+			restore(piece);
+
+			const { picked, heldTool, mode } = edit.editorState.get();
+			expect([picked, heldTool, mode]).toEqual([{ mode: "clip", tool: "clip-toolbars:timing" }, null, "clip"]);
+		});
+	});
+
+	describe.each(["nothing", ...PIECES])("as the selected clip moves past its neighbour, with %s restored last", piece => {
+		const SRC = "https://example.com/a.jpg";
+		const OTHER: Clip = { asset: { type: "image", src: SRC, prompt: "Other" }, start: 2, length: 1 };
+		let own: string;
+		/** The clip at each place that a view was given, since this was emptied */
+		let given: string[] = [];
+		const give = (view: string, trackIndex: number, clipIndex: number) =>
+			given.push(`${view}: ${edit.getClipId(trackIndex, clipIndex) === own ? "own" : "other"}`);
+		const givenBy = async (act: () => Promise<unknown>): Promise<string[]> => {
+			given = [];
+			await act();
+			return [...new Set(given)].sort();
+		};
+
+		const start = async (tier: LayoutTier, asset?: Clip["asset"]): Promise<void> => {
+			const { moveTo } = GenerateToolbar.prototype;
+			jest.spyOn(GenerateToolbar.prototype, "moveTo").mockImplementation(function record(this: GenerateToolbar, ...place) {
+				give("prompt", ...place);
+				moveTo.apply(this, place);
+			});
+			await mount(asset);
+			await edit.addClip(0, OTHER);
+			own = edit.getClipId(0, 0)!;
+			edit.editorState.set({ tier });
+			edit.use({
+				name: "acme-tool",
+				setup: ({ unstable_areas: areas }) =>
+					areas.add("properties.tools", {
+						id: "own",
+						label: "Own",
+						icon: "",
+						mount: () => {},
+						show: (...place) => give("tool", ...place),
+						dispose: () => {}
+					})
+			});
+			if (piece !== "nothing") restore(piece);
+			edit.selectClip(0, 0);
+		};
+
+		it.each([
+			["desktop", "in the clip mode", () => edit.actions.run("toolbar.mode", { mode: "clip" }), ["prompt: own", "tool: own"]],
+			["touch-wide", "on Prompt", () => {}, ["prompt: own"]],
+			["touch-wide", "on a plugin's tool", () => edit.actions.run("properties.tool", { tool: "acme-tool:own" }), ["prompt: own"]]
+		] as const)("on %s %s, draws no other clip, nor as that is undone", async (tier, _, pick, drawn) => {
+			await start(tier);
+			pick();
+			const moved = await givenBy(() => edit.moveClipById(own, 0, sec(5)));
+			pick();
+			const undone = await givenBy(() => edit.undo());
+
+			// A tool the panel shows can be given the clip's own place before Prompt takes over
+			expect([moved, undone].map(all => all.filter(view => tier === "desktop" || view !== "tool: own"))).toEqual([drawn, drawn]);
+		});
+
+		it.each(["desktop", "touch-wide"] as const)("on %s, draws no other clip as its offer ends or returns with the move", async tier => {
+			await start(tier, { type: "image", src: SRC, prompt: "Own" });
+			edit.actions.run("properties.tool", { tool: "acme-tool:own" });
+			await edit.updateClip(0, 0, { asset: { type: "image", src: SRC, prompt: undefined } });
+			const ended = await givenBy(() => edit.moveClipById(own, 0, sec(5)));
+			await edit.updateClip(0, 1, { asset: { type: "image", src: SRC, prompt: "Own" } });
+			const returned = await givenBy(() => edit.moveClipById(own, 0, sec(0)));
+
+			expect([ended, returned]).toEqual([["tool: own"], ["tool: own"]]);
+		});
+	});
+
+	describe.each([
+		["a bar held as a panel docks", "desktop", "touch-wide"],
+		["a panel held as it goes", "touch-wide", "desktop"]
+	] as const)("with text waiting in %s", (_where, from, to) => {
+		const SRC = "https://example.com/a.jpg";
+		const cleared: (typeof FIELDS)[number] = [
+			"a prompt whose clip lost its own",
+			{ type: "image", src: SRC, prompt: "Before" },
+			FIELDS[0]![2],
+			FIELDS[0]![3]
+		];
+
+		it.each([...FIELDS, cleared])("keeps %s with its clip as that moves", async (name, asset, mode, selector) => {
+			await mount(asset);
+			await edit.addClip(0, { asset, start: 2, length: 1 });
+			const [own, other] = [edit.getClipId(0, 0)!, edit.getClipId(0, 1)!];
+			const texts = () =>
+				[own, other].map(id => {
+					const { prompt, text } = edit.getResolvedClipById(id)!.asset as { prompt?: string; text?: string };
+					return prompt ?? text;
+				});
+			edit.editorState.set({ tier: from });
+			edit.selectClip(0, 0);
+			edit.actions.run("toolbar.mode", { mode });
+			if (from === "touch-wide") edit.actions.run("properties.tool", { tool: PROMPT_TOOL });
+			const field = document.querySelector<HTMLTextAreaElement>(from === "desktop" ? selector : DOCKED_FIELD)!;
+			field.focus();
+			edit.editorState.set({ tier: to });
+			// Leaves the move a pick to make, or an offer to end
+			if (name === cleared[0]) await edit.updateClip(0, 0, { asset: { type: "image", src: SRC, prompt: undefined } });
+			else edit.actions.run("toolbar.mode", { mode: "clip" });
+			jest.useFakeTimers();
+
+			type(field, "After");
+			await edit.moveClipById(own, 0, sec(5));
+			const kept = [document.activeElement === field, field.value ?? field.textContent];
+			await jest.advanceTimersByTimeAsync(1000);
+			const landed = texts();
+			type(field, "Later");
+			await jest.advanceTimersByTimeAsync(1000);
+
+			expect([kept, landed, texts()]).toEqual([
+				[true, "After"],
+				["After", "Before"],
+				["Later", "Before"]
+			]);
+		});
+	});
+
+	it("keeps Prompt on a clip whose prompt is cleared in the docked panel until another is selected", async () => {
+		await mount({ type: "image", src: "https://example.com/a.jpg", prompt: "A harbour at dusk" });
+		await edit.addClip(0, NEIGHBOUR);
+		edit.editorState.set({ tier: "touch-wide" });
+		edit.selectClip(0, 0);
+		const before = firstTool();
+
+		await edit.updateClip(0, 0, { asset: { type: "image", src: "https://example.com/a.jpg", prompt: undefined } });
+		const cleared = [words(), firstTool()];
+		edit.selectClip(0, 1);
+		edit.selectClip(0, 0);
+
+		expect([before, cleared, firstTool()]).toEqual(["generation:prompt", [undefined, "generation:prompt"], "clip-toolbars:fit"]);
+	});
+
+	it("offers the generate mode once a clip given a prompt while selected starts to generate", async () => {
+		await mount({ type: "image", src: "https://example.com/a.jpg" });
+		edit.selectClip(0, 0);
+		await edit.updateClip(0, 0, { asset: { type: "image", src: "https://example.com/a.jpg", prompt: "A harbour at dusk" } });
+		const before = segments();
+
+		edit.getInternalEvents().emit(EditEvent.ClipGenerationStarted, { clipId: edit.getClipId(0, 0)! });
+
+		expect([before, segments()]).toEqual([
+			["asset", "clip"],
+			["asset", "clip", "generate"]
+		]);
 	});
 
 	it("leaves the bars alone when another plugin comes, so text typed and still to apply lands", async () => {

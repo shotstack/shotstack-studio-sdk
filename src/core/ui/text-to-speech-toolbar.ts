@@ -274,10 +274,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.setupOutsideClickHandler();
 		this.enableDrag();
 		this.appendDeleteButton();
-		this.followEditsInPanel(historyStep => {
-			if (historyStep) this.cancelTextEdit();
-			this.syncState();
-		});
+		this.followEditsInPanel(() => this.syncState());
 	}
 
 	private mountCompositeComponents(): void {

@@ -21,7 +21,8 @@ import {
 	type ViewArea,
 	type ViewItem,
 	appliesTo,
-	isViewArea
+	isViewArea,
+	toolbarCalls
 } from "./areas";
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
@@ -494,7 +495,9 @@ export class PluginHost extends Listeners {
 				mount: safe(view.mount),
 				show: view.show && safe(view.show),
 				hide: view.hide && safe(view.hide),
-				dispose: safe(view.dispose)
+				dispose: safe(view.dispose),
+				// Unguarded, as whoever applies waiting text reports what the edit refuses
+				...toolbarCalls(view)
 			};
 			views.set(view, made);
 			return made;
