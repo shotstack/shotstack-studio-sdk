@@ -1915,9 +1915,12 @@ export class Edit {
 		const shown = new Map<string, ResolvedClip | null>();
 		const written = new Map<string, Set<string>>();
 		let open = true;
-		// A start that is a word follows other clips: only the whole edit shows whether it closes a circle, and moves what follows it
-		const show = (clipId: string, start: unknown): void => {
-			if (typeof start === "string") this.resolve();
+		// Other clips follow this one's timing, and a start that is a word can close a circle with them
+		const show = (clipId: string): void => {
+			const keys = written.get(clipId);
+			const retimed = keys?.has("start") || keys?.has("length") || (keys?.has("asset") && this.document.getClipById(clipId)?.clip.length === "auto");
+			// A load makes the players itself, and waits for them
+			if (retimed && this.getPlayerByClipId(clipId)) this.resolve();
 			else this.resolveClip(clipId);
 		};
 		const restore = (clipId: string, state: ClipState): void => {
@@ -1926,7 +1929,11 @@ export class Edit {
 			// The clip binds its own placeholders again, and none that a preview wrote
 			this.document.clearClipBindings(clipId);
 			this.document.replaceClipProperties(found.trackIndex, found.clipIndex, structuredClone(state.clip));
-			show(clipId, found.clip.start);
+			try {
+				show(clipId);
+			} catch {
+				// Another open gesture can close a circle with this clip, and puts the whole edit back as it ends
+			}
 		};
 		// A generation can land on a clip mid-gesture, so cancel and undo put back only the keys the gesture wrote
 		const startStates = (): Map<string, ClipState> => {
@@ -1963,7 +1970,7 @@ export class Edit {
 				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, kept);
 				let refused = true;
 				try {
-					show(clipId, updates.start);
+					show(clipId);
 					if (hooks.length === 0) return true;
 					const now = readState(this.document, new Set(initial.keys()));
 					refused = Boolean(this.inHook(() => vetoOf(hooks, changeSince({ ...now, clips: startStates() }, now, "preview"))));
@@ -2070,6 +2077,11 @@ export class Edit {
 		let refusal: string | null = null;
 		try {
 			applied?.forEach((_, clipId) => this.assertClip(clipId));
+			if (applied) {
+				// Throws on a circle that two gestures close between them
+				this.lastResolved = null;
+				this.getResolvedEdit();
+			}
 			if (before && events) refusal = await this.holdingEvents(events, () => this.runHooks(hooks, before, appended));
 		} catch (error) {
 			if (!overtaken()) await this.rollBack(command, appended, before, mattes);

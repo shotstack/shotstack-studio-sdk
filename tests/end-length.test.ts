@@ -1,11 +1,13 @@
 import { Edit } from "@core/edit-session";
+import * as resolver from "@core/timing/resolver";
 import type { Seconds } from "@core/timing/types";
-import type { Clip } from "@schemas";
+import type { Clip, ResolvedClip } from "@schemas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 const image = { type: "image", src: "https://example.com/a.jpg" };
-type Timing = [start: number | "auto", length: number | "end"];
+const sound = (trim?: number) => ({ type: "audio", src: "https://example.com/a.mp3", ...(trim && { trim }) }) as Clip["asset"];
+type Timing = [start: number | string, length: number | string, more?: object];
 let edit: Edit;
 
 const load = async (config: ConstructorParameters<typeof Edit>[0]): Promise<Edit> => {
@@ -14,7 +16,7 @@ const load = async (config: ConstructorParameters<typeof Edit>[0]): Promise<Edit
 	return loaded;
 };
 const open = async (...tracks: Timing[][]) => {
-	const clips = (timings: Timing[]) => timings.map(([start, length]) => ({ asset: image, start, length }));
+	const clips = (timings: Timing[]) => timings.map(([start, length, more]) => ({ asset: image, start, length, ...more }));
 	edit = await load({
 		timeline: { tracks: tracks.map(timings => ({ clips: clips(timings) as Clip[] })) },
 		output: { size: { width: 1920, height: 1080 }, format: "mp4" }
@@ -89,5 +91,188 @@ describe('an "end" clip plays as a fresh load has it', () => {
 		const steps = [await step(act), await step(undo), await step(redo), await step(undo), await step(redo)];
 
 		expect(steps.map(({ seen }) => seen)).toEqual(steps.map(({ fresh }) => fresh));
+	});
+});
+
+describe("a drag that changes a clip's timing leaves every clip as a fresh load has it", () => {
+	const FOLLOWED: Timing[][] = [
+		[
+			[0, 3],
+			["auto", 2],
+			["auto", "end"]
+		],
+		[[0, "end"]],
+		[[1, 5]]
+	];
+	/** Runs each step, and gives how the edit plays after it beside how its JSON does */
+	const compared = async (...steps: Array<() => unknown>) => {
+		const shown: unknown[] = [];
+		const fresh: unknown[] = [];
+		await steps.reduce(async (before, step) => {
+			await before;
+			await step();
+			shown.push(timing(edit));
+			fresh.push(await reloaded());
+		}, Promise.resolve());
+		return { shown, fresh };
+	};
+	const previewed = (clipId: string, previews: object[]) => {
+		const gesture = edit.beginTransaction();
+		previews.forEach(updates => gesture.update(clipId, updates));
+		return gesture;
+	};
+	beforeEach(() => jest.spyOn(resolver, "probeMediaDuration").mockResolvedValue(10));
+	afterEach(() => jest.restoreAllMocks());
+	it.each<[string, number, Partial<ResolvedClip>[], Timing[][]?]>([
+		["longer", 0, [{ length: 4 as Seconds }, { length: 9 as Seconds }]],
+		["shorter", 0, [{ length: 1 as Seconds }]],
+		["later", 0, [{ start: 2 as Seconds }, { start: 6 as Seconds }]],
+		["later, then fainter", 0, [{ start: 2 as Seconds }, { opacity: 0.5 }]],
+		["longer than the rest", 2, [{ length: 20 as Seconds }]],
+		["as long as the edit", 2, [{ length: "end" as never }]],
+		["shorter by its trim", 0, [{ asset: sound(4) }], [[[0, "auto", { asset: sound() }], ...FOLLOWED[0]!.slice(1)], [[0, "end"]]]],
+		["longer, with another following it by alias", 0, [{ length: 5 as Seconds }], [[[1, 3, { alias: "lead" }]], [["alias://lead", "alias://lead"]]]],
+		[
+			"longer, as it starts with another by alias",
+			1,
+			[{ length: 5 as Seconds }],
+			[
+				[[1, 3, { alias: "lead" }]],
+				[
+					["alias://lead", 2],
+					["auto", 2]
+				]
+			]
+		]
+	])("%s", async (_, trackIndex, previews, tracks = FOLLOWED) => {
+		await open(...tracks);
+		const before = timing(edit);
+		const clipId = edit.getClipId(trackIndex, 0)!;
+		let gesture = previewed(clipId, previews);
+		const { shown, fresh } = await compared(
+			() => {},
+			() => gesture.cancel(),
+			() => {
+				gesture = previewed(clipId, previews);
+				return gesture.commit();
+			},
+			() => edit.undo(),
+			() => edit.redo()
+		);
+
+		expect(shown).toEqual(fresh);
+		expect(shown[1]).toEqual(before);
+	});
+
+	it("as a plugin refuses it", async () => {
+		await open(...FOLLOWED);
+		const before = timing(edit);
+		edit.use({ name: "acme-lock", setup: context => context.unstable_onTransaction({ veto: () => "Locked" }) });
+		const gesture = previewed(edit.getClipId(0, 0)!, [{ length: 9 }]);
+
+		expect([timing(edit), await reloaded()]).toEqual([before, before]);
+		gesture.cancel();
+	});
+
+	it.each(["cancel", "commit"] as const)("as two are open, the first to %s", async end => {
+		await open(...FOLLOWED);
+		const first = previewed(edit.getClipId(0, 0)!, [{ length: 4 }]);
+		const second = previewed(edit.getClipId(0, 1)!, [{ length: 6 }]);
+		const { shown, fresh } = await compared(
+			() => {},
+			() => first[end](),
+			() => second.commit(),
+			() => edit.undo()
+		);
+
+		expect(shown).toEqual(fresh);
+	});
+
+	describe("as two close a circle between them", () => {
+		let ends: Array<ReturnType<Edit["beginTransaction"]>>;
+		const third = () => previewed(edit.getClipId(1, 0)!, [{ length: 3 }]);
+		let warn: jest.SpyInstance;
+		beforeEach(async () => {
+			warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+			await open(
+				[
+					["alias://b", 1, { alias: "a" }],
+					[7, 2, { alias: "b" }]
+				],
+				[
+					[0, 2],
+					["auto", 1]
+				]
+			);
+			ends = [previewed(edit.getClipId(0, 0)!, [{ start: 5 }]), previewed(edit.getClipId(0, 1)!, [{ start: "alias://a" }])];
+			ends[0]!.cancel();
+		});
+
+		it("refuses the next, and a commit of what is left", async () => {
+			const gesture = edit.beginTransaction();
+			const refused = gesture.update(edit.getClipId(1, 0)!, { length: 3 as Seconds });
+			const committed = await ends[1]!.commit();
+
+			expect([refused, committed.status, warn.mock.calls.length]).toEqual([false, "noop", 2]);
+			expect(timing(edit)).toEqual(await reloaded());
+			expect(timing(edit).clips).toEqual([
+				[
+					[7, 1],
+					[7, 2]
+				],
+				[
+					[0, 2],
+					[2, 1]
+				]
+			]);
+		});
+
+		it("goes back to where it was once the other is cancelled", async () => {
+			ends[1]!.cancel();
+			await third().commit();
+
+			expect(timing(edit)).toEqual(await reloaded());
+			expect(timing(edit).clips).toEqual([
+				[
+					[7, 1],
+					[7, 2]
+				],
+				[
+					[0, 3],
+					[3, 1]
+				]
+			]);
+		});
+	});
+
+	it("leaves a load it lands in to wait for its clips", async () => {
+		const clips = [{ asset: image, start: 0, length: 3 } as Clip, { asset: image, start: "auto", length: 2 } as Clip];
+		edit = new Edit({ timeline: { tracks: [{ clips }] }, output: { size: { width: 1920, height: 1080 }, format: "mp4" } });
+		const texture = await edit.assetLoader.load("", {} as never);
+		let arrive = () => {};
+		const file = new Promise<typeof texture>(resolve => {
+			arrive = () => resolve(texture);
+		});
+		jest.mocked(edit.assetLoader.load).mockReturnValue(file);
+		const loaded = jest.fn();
+		const loading = edit.load().then(loaded);
+		const gesture = previewed(edit.getClipId(0, 0)!, [{ length: 5 }]);
+		await new Promise(resolve => {
+			setTimeout(resolve);
+		});
+		const early = loaded.mock.calls.length;
+		arrive();
+		await loading;
+		await gesture.commit();
+
+		expect([early, timing(edit).clips]).toEqual([
+			0,
+			[
+				[
+					[0, 5],
+					[5, 2]
+				]
+			]
+		]);
 	});
 });
