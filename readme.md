@@ -451,7 +451,7 @@ edit.use(mergeFields());
 const ui = UIController.create(edit, canvas);
 ```
 
-A UI that installed the plugin removes it when disposed.
+A UI that installed the plugin removes it when disposed, once no other UI on the edit asks for it.
 
 You can also subscribe to merge field events when integrations update merge data:
 
@@ -846,6 +846,7 @@ const tidy: StudioPlugin = {
 - `transport:bar` belongs to our plugin `transport`, which `new Timeline()` installs, so `edit.removePlugin("transport")` before `load()` leaves it out. A kit that replaces it marks one element of its header with `data-ss-area="timeline.transport"`, in place by the time its `mount` returns. Without that element, or with no header at all, the action bar shows under the tracks.
 - `action-bar:bar` and the clip menu belong to our plugins `action-bar` and `clip-menu`, which `new Timeline()` installs too. While `action-bar` is removed, or a plugin has its item out of the area it would show in, `actionBar` is `"hidden"` and the timeline never folds. A plugin that stands in for it, or replaces its item, keeps its place: it draws from `actionBar`, `folded` and `tracksOpen`, and works Tracks with `timeline.tracks`. Without our `clip-menu`, a right click on a clip opens no menu and the clip has no menu button.
 - With several timelines on one edit, the one loaded last shows the timeline areas, and the one before has them back once it is disposed.
+- With several UIs on one edit, as when a page makes its next one before it disposes the last, the one made last shows the `canvas` area once it mounts, and the one before has it back once that is disposed.
 - A tool in `properties.tools` applies to every clip, or to those whose asset type its `types` lists. Where the layout docks a properties panel it joins the panel's row, and picking it shows its view in place of our controls. Where none docks, as on desktop by default, an added tool's view shows on the canvas while a clip it applies to is selected. Ours are sections of our toolbars there, so `items` holds none of them, and removing or replacing one changes the panel only.
 - A mode in `modes` applies to the clips its `types` lists, or to every clip. It adds a button to the switch on our toolbars, and while picked its view shows in place of our toolbar, under the switch. Where the layout docks a properties panel, a plugin's mode leads the panel's tools. A clip without the picked mode shows the first one, and the next clip with it shows it again.
 - A section in `sections` applies to the clips its `types` lists, or to every clip. Where no properties panel docks it is a button at the end of our toolbar whose menu holds its view. Where one docks it follows our tools in the panel.

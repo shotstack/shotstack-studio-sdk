@@ -265,7 +265,7 @@ describe("properties sheet", () => {
 		editorState.set({ selection: options.selection ?? [] });
 		publish();
 		observer.subscribe(publish);
-		const installed = new Set<string>();
+		const ours = ["generation", "canvas-settings", "clip-toolbars", "properties-panel", "panel-dock"];
 		const edit = {
 			...uncalled(),
 			actions: new Actions(),
@@ -321,16 +321,8 @@ describe("properties sheet", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,
 			roomClaims,
-			// Our canvas settings, toolbars and panels set up. Our other plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
-			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
-			use: (plugin: StudioPlugin) => {
-				installed.add(plugin.name);
-				if (["generation", "canvas-settings", "clip-toolbars", "properties-panel", "panel-dock"].includes(plugin.name)) host.use(plugin);
-			},
-			removePlugin: (name: string) => {
-				installed.delete(name);
-				host.remove(name);
-			},
+			// Our canvas settings, toolbars and panels set up. Our other plugins stay out: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
+			plugins: { share: (piece: StudioPlugin) => (ours.includes(piece.name) ? host.share(piece) : () => {}), on: () => () => {} },
 			canDeleteClip: () => deletable,
 			deleteClip
 		};

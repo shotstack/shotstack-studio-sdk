@@ -29,6 +29,7 @@ const makeClip = (index: number): { getContainer: () => pixi.Container } => {
 
 const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}): Edit => {
 	const events = { on: () => {}, off: () => {}, emit };
+	let canvas: Canvas | null = null;
 	return {
 		areas: new Areas(),
 		canvasOverlays: new Registry(),
@@ -36,7 +37,10 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 		roomClaims: new Registry(),
 		editorState: new EditorStateStore(),
 		plugins: { has: () => true, on: () => () => {} },
-		setCanvas: () => {},
+		setCanvas: (made: Canvas) => {
+			canvas = made;
+		},
+		getCanvas: () => canvas,
 		size: { width: 1280, height: 720 },
 		events,
 		getInternalEvents: () => events,

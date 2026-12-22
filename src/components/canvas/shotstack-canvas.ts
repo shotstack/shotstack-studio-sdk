@@ -35,6 +35,12 @@ const TOUCH_FIT_PADDING = 16;
 
 type Side = RoomClaim["side"];
 
+/** The canvas showing each edit's overlays: the one loaded last, once the one before has let them go */
+const overlayHosts = new WeakMap<Edit, Canvas>();
+
+/** The canvas loaded last in each root, which alone marks the root with its claims, and clears those and its tier as it goes */
+const rootHosts = new WeakMap<HTMLElement, Canvas>();
+
 export class Canvas {
 	/** @internal */
 	public static readonly CanvasSelector = "[data-shotstack-studio]";
@@ -169,6 +175,7 @@ export class Canvas {
 		const publish = (): void => this.edit.editorState.set({ tier: layout.tier, orientation: layout.orientation });
 		publish();
 		layout.subscribe(publish);
+		rootHosts.set(root, this);
 		this.setupTouchHandling(root);
 		this.watchRoot(root);
 		// A claim made while the renderer started counts here, and a later one restages
@@ -180,6 +187,9 @@ export class Canvas {
 		root.appendChild(this.application.canvas);
 		this.bufferingNotice.mount(root);
 		this.stopOverlays = this.edit.canvasOverlays.on(this.syncOverlays);
+		const before = overlayHosts.get(this.edit);
+		overlayHosts.set(this.edit, this);
+		before?.syncOverlays();
 		this.syncOverlays();
 		this.tools = new CanvasTools(this.edit, this.application, this.viewportContainer);
 		this.stopDrops = this.edit.dropTargets.add({
@@ -193,7 +203,7 @@ export class Canvas {
 	}
 
 	private readonly syncOverlays = (): void => {
-		const overlays = this.edit.canvasOverlays.items();
+		const overlays = overlayHosts.get(this.edit) === this ? this.edit.canvasOverlays.items() : [];
 		this.overlayLayers.forEach((layer, overlay) => {
 			if (!overlays.includes(overlay)) this.unmountOverlay(overlay, layer);
 		});
@@ -397,10 +407,15 @@ export class Canvas {
 		this.stageLeft = claimed.left;
 		// The same measure restage compares, whichever one sized the viewport
 		this.rootWidth = contentSize(root).width;
+		if (!this.marks(root)) return true;
 		Object.entries(claimed).forEach(([side, px]) => root.style.setProperty(`--ss-stage-claim-${side}`, px ? `${px}px` : ""));
 		// The stylesheet holds plugins' room in the root's flow on any pointer, and leaves a root without any as it is
 		root.toggleAttribute("data-ss-claimed", claimed.left + claimed.right + claimed.bottom > 0);
 		return true;
+	}
+
+	private marks(root: HTMLElement): boolean {
+		return (rootHosts.get(root) ?? this) === this;
 	}
 
 	private watchRoot(root: HTMLElement): void {
@@ -912,16 +927,19 @@ export class Canvas {
 		this.tools?.dispose();
 		this.stopDrops?.();
 		this.tools = null;
-		this.layoutTier?.dispose();
+		const marked = this.canvasRoot && this.marks(this.canvasRoot) ? this.canvasRoot : null;
+		this.layoutTier?.dispose(!!marked);
 		this.layoutTier = undefined;
-		this.edit.editorState.set({ tier: null, orientation: "landscape" });
+		// A canvas made since has a tier of its own there
+		if (this.edit.getCanvas() === this) this.edit.editorState.set({ tier: null, orientation: "landscape" });
 		this.rootObserver?.disconnect();
 		document.removeEventListener("focusout", this.queueRefit);
 		cancelAnimationFrame(this.refitFrame);
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
-		["--ss-stage-claim-left", "--ss-stage-claim-right", "--ss-stage-claim-bottom"].forEach(name => this.canvasRoot?.style.removeProperty(name));
-		this.canvasRoot?.removeAttribute("data-ss-claimed");
+		["--ss-stage-claim-left", "--ss-stage-claim-right", "--ss-stage-claim-bottom"].forEach(name => marked?.style.removeProperty(name));
+		marked?.removeAttribute("data-ss-claimed");
+		if (marked) rootHosts.delete(marked);
 		this.stopClaims?.();
 		this.stageLeft = 0;
 		this.canvasRoot = null;

@@ -11,7 +11,7 @@ import { canvasSettings } from "./canvas-settings-plugin";
 import { canvasZoom } from "./canvas-zoom-plugin";
 import { clipToolbars } from "./clip-toolbars-plugin";
 import { keyframeMarkers } from "./keyframe-markers-plugin";
-import { blurWithin, type LayoutTier } from "./layout-tier";
+import { blurWithin, type LayoutTier, MAX_PASSES } from "./layout-tier";
 import { panelDock } from "./panel-dock-plugin";
 import { propertiesPanel } from "./properties-panel-plugin";
 import { selectionHandles } from "./selection-handles-plugin";
@@ -74,6 +74,14 @@ export interface UIControllerOptions {
 	maxPixels?: number;
 }
 
+/** The UIs on one edit in the order they were made, whose `canvas` views one pass places, so a view leaves one UI before it joins another */
+interface EditUIs {
+	readonly list: UIController[];
+	syncing: boolean;
+	stale: boolean;
+}
+const editUIs = new WeakMap<Edit, EditUIs>();
+
 /**
  * Controller for managing UI elements (toolbars, utilities) separately from Canvas.
  *
@@ -96,8 +104,8 @@ export class UIController {
 
 	/** Whether merge fields UI is enabled (the merge-fields plugin, autocomplete) */
 	readonly mergeFieldsEnabled: boolean;
-	/** Our plugins that this controller added, which leave with it */
-	private readonly installed: string[] = [];
+	/** Lets our plugins go. Null on a minimal UI, which holds none. */
+	private release: (() => void) | null = null;
 	/** Whether selection handles are enabled for drag/resize/rotate */
 	private readonly selectionHandlesEnabled: boolean;
 
@@ -113,8 +121,7 @@ export class UIController {
 	private readonly hiddenViews = new Set<UIRegistration>();
 	private toolbarRoot: HTMLElement | null = null;
 	private tier: LayoutTier | null = null;
-	private syncingCanvas = false;
-	private canvasStale = false;
+	private readonly uis: EditUIs;
 
 	/** The host's buttons, each with what undoes its changes to `canvas.buttons` */
 	private readonly hostButtons = new Map<string, Array<() => void>>();
@@ -140,7 +147,6 @@ export class UIController {
 	 */
 	static create(edit: Edit, canvas: Canvas, options: UIControllerOptions = {}): UIController {
 		const ui = new UIController(edit, canvas, options);
-		// A host that installs one of ours itself keeps it
 		const ours = [
 			ui.mergeFieldsEnabled && mergeFields(),
 			keyframeMarkers(),
@@ -153,11 +159,9 @@ export class UIController {
 			propertiesPanel(edit),
 			panelDock(edit)
 		];
-		ours.forEach(plugin => {
-			if (!plugin || edit.plugins.has(plugin.name)) return;
-			edit.use(plugin);
-			ui.installed.push(plugin.name);
-		});
+		const releases = ours.flatMap(piece => (piece ? edit.plugins.share(piece) : []));
+		// The last installed goes first, so none redraws for one it follows and hides a bar whose typed text is still to apply
+		ui.release = () => releases.reverse().forEach(release => release());
 		ui.subscribeToEvents();
 		canvas.setUIController(ui);
 
@@ -202,6 +206,8 @@ export class UIController {
 		this.canvas = canvas;
 		this.mergeFieldsEnabled = options.mergeFields ?? false;
 		this.selectionHandlesEnabled = options.selectionHandles ?? true;
+		this.uis = editUIs.get(edit) ?? { list: [], syncing: false, stale: false };
+		editUIs.set(edit, this.uis);
 	}
 
 	private readonly edit: Edit;
@@ -210,6 +216,7 @@ export class UIController {
 	 * Subscribe to edit events. Called by factory methods.
 	 */
 	private subscribeToEvents(): void {
+		this.uis.list.push(this);
 		this.stopListening.push(this.edit.areas.on(this.onAreaChanged), this.edit.editorState.on(this.onEditorState));
 	}
 
@@ -273,29 +280,45 @@ export class UIController {
 		if (area === "canvas") this.syncCanvasViews();
 	};
 
-	/** `canvas` as the plugins leave ours. A view mounts when it first shows and a plugin's is disposed when it leaves; until then, one not shown waits outside the container, told it is hidden. */
-	private syncCanvasViews(): void {
-		// A view can change what shows while it mounts, shows or hides, as a claim refitting the stage does. Such a change waits for the pass to end, so the nodes a mount adds are its own view's.
-		if (this.syncingCanvas) {
-			this.canvasStale = true;
-			return;
-		}
-		this.syncingCanvas = true;
-		try {
-			do {
-				this.canvasStale = false;
-				this.placeCanvasViews();
-			} while (this.canvasStale);
-		} finally {
-			this.syncingCanvas = false;
-		}
+	/** The UI that shows `canvas`: the last made of those mounted. A minimal one has it only while no full one is mounted. */
+	private get showing(): UIController | undefined {
+		const mounted = this.uis.list.filter(ui => ui.toolbarRoot);
+		return mounted.filter(ui => ui.release).at(-1) ?? mounted.at(-1);
 	}
 
+	/** Places every UI's views once `change` is made. A view can change what shows while it mounts, shows or hides, as a claim refitting the stage does. Such a change waits for the pass to end, so the nodes a mount adds are its own view's. */
+	private syncCanvasViews(change?: () => void): void {
+		const { uis } = this;
+		uis.stale = true;
+		if (uis.syncing) {
+			change?.();
+			return;
+		}
+		uis.syncing = true;
+		let passes = 0;
+		try {
+			change?.();
+			while (uis.stale && passes < MAX_PASSES) {
+				uis.stale = false;
+				passes += 1;
+				const { showing } = this;
+				uis.list.filter(ui => ui !== showing).forEach(ui => ui.placeCanvasViews());
+				showing?.placeCanvasViews();
+			}
+		} finally {
+			uis.syncing = false;
+		}
+		if (uis.stale) console.error("A view changes the `canvas` area each time it mounts, so the area stays as it is");
+	}
+
+	/** `canvas` as the plugins leave ours, or ours alone while another UI shows it. A view mounts when it first shows and a plugin's is disposed when it leaves; until then, one not shown waits outside the container, told it is hidden. */
 	private placeCanvasViews(): void {
 		const root = this.toolbarRoot;
 		if (!root) return;
-		const shown = this.edit.areas.items<ViewItem>("canvas", this.utilities, this.layoutTier).map(({ view }) => view);
-		const kept = [...this.utilities, ...this.edit.areas.brought<ViewItem>("canvas")].map(({ view }) => view);
+		const { areas } = this.edit;
+		const shows = this.showing === this;
+		const shown = (shows ? areas.items<ViewItem>("canvas", this.utilities, this.layoutTier) : this.utilities).map(({ view }) => view);
+		const kept = [...this.utilities, ...(shows ? areas.brought<ViewItem>("canvas") : [])].map(({ view }) => view);
 		this.canvasViews.forEach((nodes, view) => {
 			if (shown.includes(view)) return;
 			blurWithin(...nodes);
@@ -354,11 +377,15 @@ export class UIController {
 	dispose(): void {
 		if (this.isDisposed) return;
 		this.isDisposed = true;
+		// The UI that shows `canvas` next takes the views up once all of this one's have gone
+		this.syncCanvasViews(() => this.leave());
+	}
 
+	private leave(): void {
+		this.uis.list.splice(this.uis.list.indexOf(this), 1);
 		this.stopListening.forEach(stop => stop());
 		this.stopListening = [];
-		// The last installed goes first, so none redraws for one it follows and hides a bar whose typed text is still to apply
-		[...this.installed].reverse().forEach(name => this.edit.removePlugin(name));
+		this.release?.();
 
 		this.hostButtons.forEach(undo => undo.forEach(change => change()));
 		this.hostButtons.clear();

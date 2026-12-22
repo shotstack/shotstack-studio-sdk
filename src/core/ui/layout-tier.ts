@@ -72,12 +72,13 @@ export class LayoutTierObserver {
 		return () => this.listeners.delete(listener);
 	}
 
-	public dispose(): void {
+	/** `unmark` is false where another observer marks the root too */
+	public dispose(unmark = true): void {
 		this.resizeObserver.disconnect();
 		this.coarsePointer.removeEventListener("change", this.update);
 		window.removeEventListener("resize", this.update);
 		document.removeEventListener("focusout", this.leaveField);
-		delete this.root.dataset["ssTier"];
+		if (unmark) delete this.root.dataset["ssTier"];
 	}
 
 	private readonly update = (): void => this.refresh(document.activeElement);

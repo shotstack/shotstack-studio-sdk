@@ -90,8 +90,8 @@ describe("tool views", () => {
 			asset: { type: assetType, src: "https://cdn.example/a.png", ...ASSETS[assetType] },
 			id
 		});
-		const installed = new Set<string>();
-		let host: PluginHost | undefined;
+		const ours = ["generation", "clip-toolbars", "properties-panel", "panel-dock"];
+		let host: PluginHost;
 		const edit = {
 			...uncalled(),
 			actions: new Actions(),
@@ -138,13 +138,8 @@ describe("tool views", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => true,
 			roomClaims: new Registry<RoomClaim>(),
-			// Our panels and their tools set up, as the sheet is theirs. Our other plugins install without setting up
-			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
-			use: (plugin: StudioPlugin) => {
-				installed.add(plugin.name);
-				if (["generation", "clip-toolbars", "properties-panel", "panel-dock"].includes(plugin.name)) host?.use(plugin);
-			},
-			removePlugin: jest.fn(),
+			// Our panels and their tools set up, as the sheet is theirs. Our other plugins stay out
+			plugins: { share: (piece: StudioPlugin) => (ours.includes(piece.name) ? host.share(piece) : () => {}), on: () => () => {} },
 			canDeleteClip: () => true,
 			deleteClip: jest.fn()
 		};
