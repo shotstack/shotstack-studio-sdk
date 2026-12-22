@@ -35,7 +35,7 @@ const run = async (edit: Edit, action: string, payload: { path?: string; [key: s
 	return edit.actions.run(action, given);
 };
 
-/** The last column is what steps before the refused one have told by then. A watching plugin holds back all but the duration's. */
+/** The last column is what the steps before the refused one tell of. All but the duration waits for the last step. */
 const changes: [string, RegExp, (edit: Edit) => Promise<unknown>, string[]?][] = [
 	["updateClip, for an unknown start", UNKNOWN, edit => edit.updateClip(0, 1, NOPE)],
 	["updateClip, for an unknown length", UNKNOWN, edit => edit.updateClip(0, 1, clip(1, "alias://nope"))],
@@ -78,15 +78,10 @@ const changes: [string, RegExp, (edit: Edit) => Promise<unknown>, string[]?][] =
 		"addTracksFromJson",
 		UNKNOWN,
 		edit => edit.addTracksFromJson([{ clips: [clip(0, "alias://nope") as Clip] }, { clips: [clip(0, 50) as Clip] }]),
-		["duration:changed", "track:added", "clip:added", "clip:deleted", "track:removed", "duration:changed"]
+		["duration:changed", "duration:changed"]
 	],
 	// Without the clip between them, `last` follows `one`, whose length it sets
-	[
-		"a drag to a new track, for a circle",
-		CIRCULAR,
-		edit => edit.executeEditCommand(new CreateTrackAndMoveClipCommand(1, 0, 1, sec(1))),
-		["track:added"]
-	]
+	["a drag to a new track, for a circle", CIRCULAR, edit => edit.executeEditCommand(new CreateTrackAndMoveClipCommand(1, 0, 1, sec(1)))]
 ];
 
 describe.each([
@@ -113,10 +108,7 @@ describe.each([
 				.flat()
 				.map(player => players.indexOf(player))
 		).toEqual([0, 1, 2]);
-		expect([edit.canUndo, heard]).toEqual([
-			false,
-			edit.plugins.transactionHooks.items().length ? told.filter(name => name === EditEvent.DurationChanged) : told
-		]);
+		expect([edit.canUndo, heard]).toEqual([false, told]);
 
 		await edit.updateClip(0, 1, { opacity: 0.4 });
 		const next = [edit.getEdit().timeline.tracks[0]!.clips[1]!.opacity, edit.canUndo, heard];

@@ -9,6 +9,7 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
  */
 export class MoveAndAttachLumaCommand implements EditCommand {
 	readonly name = "moveAndAttachLuma";
+	readonly stepped = true;
 
 	private moveCommand?: MoveClipCommand;
 	private attachCommand?: AttachLumaCommand;

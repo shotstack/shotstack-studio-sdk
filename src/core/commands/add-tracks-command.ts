@@ -8,6 +8,7 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
  */
 export class AddTracksCommand implements EditCommand {
 	readonly name = "addTracks";
+	readonly stepped = true;
 
 	private readonly subCommands: AddTrackCommand[];
 	private executedCount = 0;

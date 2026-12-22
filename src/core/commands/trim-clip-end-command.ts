@@ -10,6 +10,7 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
  */
 export class TrimClipEndCommand implements EditCommand {
 	readonly name = "trimClipEnd";
+	readonly stepped = true;
 
 	private steps: EditCommand[] = [];
 

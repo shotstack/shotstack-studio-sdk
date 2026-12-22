@@ -22,6 +22,7 @@ import { PlayerType } from "@canvas/players/player";
 import type { EventEmitter } from "@core/events/event-emitter";
 import type { Clip, ResolvedClip } from "@schemas";
 import { ms, sec } from "@core/timing/types";
+import type { TransactionHooks } from "@core/transactions";
 
 // Stub the DOM-dependent svg-clipboard helpers — sanitisation is unit-tested
 // in svg-clipboard.test.ts. Here we verify addSvgClip's orchestration: clip
@@ -800,6 +801,12 @@ describe("Edit Clip Operations", () => {
 		describe("luma pairs on one track", () => {
 			const luma = (start: number, length: number): Clip => ({ asset: { type: "luma", src: "https://example.com/matte.mp4" }, start, length });
 			const clipIds = (trackIdx: number) => getEditState(edit).tracks[trackIdx].map(player => (player as { clipId: string }).clipId);
+			/** Every event from here on */
+			const hear = (): string[] => {
+				const heard: string[] = [];
+				Object.values(EditEvent).forEach(name => edit.events.on(name, () => heard.push(name)));
+				return heard;
+			};
 
 			it("deleting a content clip removes only its own luma, by relation", async () => {
 				// LB spans A and B equally, so only the relation says it belongs to B
@@ -821,6 +828,193 @@ describe("Edit Clip Operations", () => {
 				await edit.deleteClip(1, 2);
 
 				expect(clipIds(1)).toEqual([a, la]);
+			});
+
+			// The matte spans both clips equally, so only the relation says it belongs to the second
+			describe.each([
+				["before", 1, 2],
+				["after", 2, 1]
+			])("a matte %s its clip on the track", (_, matteAt, clipAt) => {
+				let ids: { clip: string; matte: string };
+				let heard: string[];
+				const state = () => ({ edit: edit.getEdit({ includeIds: true }), attached: edit.getLumaClipIdForContent(ids.clip) });
+
+				beforeEach(async () => {
+					const pair = [createVideoClip(2, 2), luma(0, 4)];
+					await edit.addTrack(1, { clips: [createImageClip(0, 2), ...(matteAt < clipAt ? pair.reverse() : pair)] });
+					ids = { clip: clipIds(1)[clipAt], matte: clipIds(1)[matteAt] };
+					edit.setLumaContentRelationship(ids.matte, ids.clip);
+					heard = [];
+					edit.events.on(EditEvent.ClipDeleted, () => heard.push("deleted"));
+					edit.events.on(EditEvent.EditChanged, ({ source }) => heard.push(source));
+				});
+
+				it("goes with it as one step, and comes back attached", async () => {
+					const before = state();
+
+					expect(await edit.deleteClip(1, clipAt)).toEqual({ status: "success" });
+					const after = state();
+					expect([clipIds(1).length, heard]).toEqual([1, ["deleted", "deleted", "deleteClip"]]);
+					expect(after.attached).toBeNull();
+
+					await edit.undo();
+					expect(state()).toEqual(before);
+					await edit.redo();
+					expect(state()).toEqual(after);
+					await edit.undo();
+					expect(state()).toEqual(before);
+				});
+
+				it.each(["clip", "matte"] as const)("stays with it when a plugin keeps the %s", async kept => {
+					edit.use({
+						name: "keeper",
+						setup: context =>
+							context.unstable_onTransaction({
+								veto: ({ clips }) => (clips.some(({ id, after }) => id === ids[kept] && !after) ? "Kept" : undefined)
+							})
+					});
+					const before = state();
+
+					expect(await edit.deleteClip(1, clipAt)).toEqual({ status: "noop", message: expect.stringContaining("Kept") });
+
+					expect(state()).toEqual(before);
+					expect(heard).toEqual([]);
+					// The last step is still the one before it
+					await edit.undo();
+					expect(edit.getEdit().timeline.tracks).toHaveLength(1);
+				});
+			});
+
+			it("a matte stays with its clip when the clip can't go", async () => {
+				// The matte ends last, so the edit is shorter once it's gone
+				const linked = [createImageClip(0, 2), createVideoClip(2, 2), luma(0, 9), createImageClip(0, 1)];
+				Object.assign(linked[0], { alias: "first", length: "alias://last" });
+				Object.assign(linked[3], { alias: "last", start: "auto" });
+				await edit.addTrack(1, { clips: linked });
+				const [, clip, matte] = clipIds(1);
+				edit.setLumaContentRelationship(matte, clip);
+				const { clipErrors } = edit as unknown as { clipErrors: Map<string, unknown> };
+				clipErrors.set("1-3", { error: "It has no picture", assetType: "image" });
+				const before = edit.getEdit({ includeIds: true });
+				const heard = hear();
+
+				await expect(edit.deleteClip(1, 1)).rejects.toThrow("Circular alias reference");
+
+				expect(edit.getEdit({ includeIds: true })).toEqual(before);
+				expect(edit.getLumaClipIdForContent(clip)).toBe(matte);
+				expect([edit.totalDuration, [...clipErrors.keys()]]).toEqual([9, ["1-3"]]);
+				// The duration is told as it changes, and the matte's new player is a stand-in that can't load
+				expect(heard.filter(name => name !== EditEvent.DurationChanged && name !== EditEvent.ClipLoadFailed)).toEqual([]);
+			});
+
+			describe("deleted from a busy queue", () => {
+				const fade = () => edit.updateClip(0, 0, { opacity: 0.5 });
+				const last = { status: "noop", message: "Cannot delete the last clip" };
+
+				it("a clip whose neighbour goes first stays, with its matte, as the last one", async () => {
+					await edit.loadEdit({
+						...edit.getEdit(),
+						timeline: { tracks: [{ clips: [createImageClip(0, 2), luma(0, 2), createVideoClip(2, 2)] }] }
+					});
+					const [clip, matte] = clipIds(0);
+					const heard = hear();
+
+					const results = await Promise.all([fade(), edit.deleteClip(0, 2), edit.deleteClip(0, 0)]);
+
+					expect(results).toEqual([{ status: "success" }, { status: "success" }, last]);
+					expect([clipIds(0), edit.getEdit().timeline.tracks[0]!.clips[0]!.opacity]).toEqual([[clip, matte], 0.5]);
+					expect(heard.filter(name => name !== EditEvent.DurationChanged)).toEqual([
+						EditEvent.ClipUpdated,
+						EditEvent.EditChanged,
+						EditEvent.ClipDeleted,
+						EditEvent.EditChanged
+					]);
+					await edit.undo();
+					await edit.undo();
+					expect([clipIds(0).length, edit.canUndo]).toEqual([3, false]);
+				});
+
+				it("a clip stays when it's a transaction hook that deletes it", async () => {
+					await edit.addClip(0, createImageClip(1, 1));
+					const deletes: Promise<unknown>[] = [];
+					edit.use({
+						name: "acme",
+						setup: context =>
+							context.unstable_onTransaction({
+								veto: () => {
+									deletes.push(edit.deleteClip(0, 1).catch(String));
+								}
+							})
+					});
+					await fade();
+
+					expect(await Promise.all(deletes)).toEqual([expect.stringContaining("A transaction hook can't change the edit")]);
+					expect(clipIds(0)).toHaveLength(2);
+				});
+
+				it("a clip deleted twice goes once, with its matte", async () => {
+					await edit.loadEdit({
+						...edit.getEdit(),
+						timeline: { tracks: [{ clips: [createImageClip(0, 9)] }, { clips: [createImageClip(0, 2), luma(0, 2)] }] }
+					});
+					const heard = hear();
+
+					const results = await Promise.all([fade(), edit.deleteClip(1, 0), edit.deleteClip(1, 0)]);
+
+					expect(results).toEqual([{ status: "success" }, { status: "success" }, { status: "noop", message: "No track at index 1" }]);
+					expect(edit.getEdit().timeline.tracks.map(({ clips }) => clips.length)).toEqual([1]);
+					expect(heard).toEqual([
+						EditEvent.ClipUpdated,
+						EditEvent.EditChanged,
+						EditEvent.ClipDeleted,
+						EditEvent.TrackRemoved,
+						EditEvent.ClipDeleted,
+						EditEvent.EditChanged
+					]);
+					await edit.undo();
+					await edit.undo();
+					expect([edit.getEdit().timeline.tracks.length, edit.canUndo]).toEqual([2, false]);
+				});
+			});
+
+			it("a matte that was another kind of clip for a while masks the clip it's over", async () => {
+				await edit.addTrack(1, { clips: [createImageClip(0, 2), luma(0, 2), createVideoClip(2, 2)] });
+				const [first, matte, second] = clipIds(1);
+				edit.setLumaContentRelationship(matte, first);
+
+				await edit.updateClip(1, 1, { asset: { type: "image", src: "https://example.com/image.jpg" } });
+				await edit.updateClip(1, 1, { start: 2 });
+				const { trackIndex, clipIndex } = edit.getClipPositionById(matte)!;
+				await edit.updateClip(trackIndex, clipIndex, { asset: { type: "luma", src: "https://example.com/matte.mp4" } });
+				expect([edit.getLumaClipIdForContent(first), edit.getLumaClipIdForContent(second)]).toEqual([null, null]);
+
+				await edit.deleteClip(1, clipIds(1).indexOf(second));
+
+				expect(clipIds(1)).toEqual([first]);
+			});
+
+			it.each<[string, (id: string) => TransactionHooks]>([
+				["a plugin", () => ({ veto: () => "Kept" })],
+				["the edit, for what a plugin adds,", id => ({ append: () => [{ id, updates: { start: "alias://nope" } as object }] })]
+			])("a matte that %s keeps from being another kind of clip stays with its own", async (_, hooks) => {
+				await edit.addTrack(1, { clips: [createImageClip(0, 2), createVideoClip(2, 2), luma(0, 4)] });
+				const [, clip, matte] = clipIds(1);
+				edit.setLumaContentRelationship(matte, clip);
+				edit.use({ name: "keeper", setup: context => context.unstable_onTransaction(hooks(clip)) });
+
+				await edit.updateClip(1, 2, { asset: { type: "image", src: "https://example.com/image.jpg" } }).catch(() => {});
+
+				expect([edit.getClip(1, 2)?.asset.type, edit.getLumaClipIdForContent(clip)]).toEqual(["luma", matte]);
+			});
+
+			it("a matte turned into another kind of clip isn't one", async () => {
+				await edit.addTrack(1, { clips: [createImageClip(0, 2), luma(0, 2)] });
+				const [clip, matte] = clipIds(1);
+				edit.setLumaContentRelationship(matte, clip);
+
+				await edit.updateClip(1, 1, { asset: { type: "image", src: "https://example.com/image.jpg" } });
+
+				expect(edit.getLumaClipIdForContent(clip)).toBeNull();
 			});
 		});
 	});

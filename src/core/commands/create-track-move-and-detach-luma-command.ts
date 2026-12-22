@@ -9,6 +9,7 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
  */
 export class CreateTrackMoveAndDetachLumaCommand implements EditCommand {
 	readonly name = "createTrackMoveAndDetachLuma";
+	readonly stepped = true;
 
 	private createTrackAndMoveCommand: CreateTrackAndMoveClipCommand;
 	private detachCommand: DetachLumaCommand;

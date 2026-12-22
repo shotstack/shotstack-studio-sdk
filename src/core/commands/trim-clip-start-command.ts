@@ -20,6 +20,7 @@ export interface StartTrimTarget {
  */
 export class TrimClipStartCommand implements EditCommand {
 	readonly name = "trimClipStart";
+	readonly stepped = true;
 
 	private steps: EditCommand[] = [];
 	private clipIds: (string | null)[] = [];

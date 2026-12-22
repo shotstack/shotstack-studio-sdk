@@ -10,6 +10,7 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
  */
 export class CreateTrackAndMoveClipCommand implements EditCommand {
 	readonly name = "createTrackAndMoveClip";
+	readonly stepped = true;
 
 	private addTrackCommand: AddTrackCommand;
 	private moveClipCommand: MoveClipCommand;

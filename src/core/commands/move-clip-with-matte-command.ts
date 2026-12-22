@@ -13,6 +13,7 @@ const microseconds = (seconds: number): Seconds => sec(Math.max(0, Math.round(se
  */
 export class MoveClipWithMatteCommand implements EditCommand {
 	readonly name = "moveClipWithMatte";
+	readonly stepped = true;
 
 	private steps: EditCommand[] = [];
 

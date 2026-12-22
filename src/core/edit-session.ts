@@ -1346,45 +1346,27 @@ export class Edit {
 	 * deletion was refused — the timeline always keeps at least one clip.
 	 */
 	public async deleteClip(trackIdx: number, clipIdx: number): Promise<CommandResult> {
-		const track = this.tracks[trackIdx];
-		if (!track) return CommandNoop(`No track at index ${trackIdx}`);
+		this.assertWritable();
+		// Looked up when the operation reaches the front of the queue, as the ones ahead of it can move or delete these clips
+		return this.commandQueue.enqueue(() => {
+			const track = this.tracks[trackIdx];
+			if (!track) return CommandNoop(`No track at index ${trackIdx}`);
 
-		// Get the clip being deleted
-		const clipToDelete = track[clipIdx];
-		if (!clipToDelete) return CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`);
+			const clipToDelete = track[clipIdx];
+			if (!clipToDelete) return CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`);
 
-		// Check if this is a content clip (not a luma)
-		const isContentClip = clipToDelete.playerType !== PlayerType.Luma;
+			const isContentClip = clipToDelete.playerType !== PlayerType.Luma;
+			const attachedLuma = isContentClip && findLumaForContent(track, clipToDelete, lumaClipId => this.getContentClipIdForLuma(lumaClipId));
+			if (!attachedLuma) return this.runCommand(new DeleteClipCommand(trackIdx, clipIdx));
 
-		if (isContentClip) {
-			// Find attached luma in the same track
-			const attachedLuma = findLumaForContent(track, clipToDelete, lumaClipId => this.getContentClipIdForLuma(lumaClipId));
-			const lumaIndex = attachedLuma ? track.indexOf(attachedLuma) : -1;
+			// With its luma gone the content would be the last clip, and a refused step doesn't stop a composite
+			if (this.document.getClipCount() <= 2) return CommandNoop("Cannot delete the last clip");
 
-			if (lumaIndex !== -1) {
-				// Refuse atomically up front: once the luma is gone the content deletion below
-				// would hit the last-clip rule, and a refusal must not half-apply by deleting the luma
-				if (this.document.getClipCount() <= 2) {
-					return CommandNoop("Cannot delete the last clip");
-				}
-
-				// Delete luma first (handles index shifting correctly)
-				// If luma comes before content clip, content clip index shifts after luma deletion
-				const adjustedContentIdx = lumaIndex < clipIdx ? clipIdx - 1 : clipIdx;
-
-				const lumaCommand = new DeleteClipCommand(trackIdx, lumaIndex);
-				await this.executeCommand(lumaCommand);
-
-				// Now delete content clip with adjusted index — this outcome is the one the
-				// caller asked about, so it is the one returned
-				const contentCommand = new DeleteClipCommand(trackIdx, adjustedContentIdx);
-				return this.executeCommand(contentCommand);
-			}
-		}
-
-		// No luma attachment or deleting a luma directly - just delete the clip
-		const command = new DeleteClipCommand(trackIdx, clipIdx);
-		return this.executeCommand(command);
+			const lumaIndex = track.indexOf(attachedLuma);
+			// The luma goes first, which shifts a content clip after it
+			const adjustedContentIdx = lumaIndex < clipIdx ? clipIdx - 1 : clipIdx;
+			return this.runCommand(new CompositeCommand([new DeleteClipCommand(trackIdx, lumaIndex), new DeleteClipCommand(trackIdx, adjustedContentIdx)]));
+		});
 	}
 
 	/**
@@ -2056,8 +2038,8 @@ export class Edit {
 	/**
 	 * Runs a command as one transaction, from inside the command queue. Plugins may refuse it or append
 	 * to it, and every clip a gesture or plugin wrote must pass the API's clip schema. While plugins watch
-	 * transactions, its events wait for the commit. Otherwise they go out as the command emits them, which
-	 * callers that don't await rely on.
+	 * transactions, its events wait for the commit, and those of a command in several steps for the last step.
+	 * Otherwise they go out as the command emits them, which callers that don't await rely on.
 	 * `applied` holds the clips' states before a transaction whose updates are already in the document.
 	 * Without `history`, undo leaves the change alone and the caller sends any edit:changed.
 	 */
@@ -2071,11 +2053,12 @@ export class Edit {
 			const now = readState(this.document);
 			before = applied ? { ...now, clips: new Map([...now.clips, ...applied]) } : now;
 		}
-		const events: Array<() => void> | null = before ? [] : null;
+		const events: Array<() => void> | null = before || command.stepped ? [] : null;
 		const execute = () => command.execute(this.createCommandContext());
 		const { document } = this;
 		const overtaken = (): boolean => this.document !== document;
 		const kept = document.clone();
+		const mattes = new Map(this.lumaContentRelations);
 		const held = this.editorState.get();
 		let result = CommandSuccess();
 		try {
@@ -2102,11 +2085,11 @@ export class Edit {
 			applied?.forEach((_, clipId) => this.assertClip(clipId));
 			if (before && events) refusal = await this.holdingEvents(events, () => this.runHooks(hooks, before, appended));
 		} catch (error) {
-			if (!overtaken()) await this.rollBack(command, appended, before);
+			if (!overtaken()) await this.rollBack(command, appended, before, mattes);
 			if (overtaken()) return CommandNoop(OVERTAKEN);
 			throw error;
 		}
-		if (refusal && !overtaken()) await this.rollBack(command, appended, before);
+		if (refusal && !overtaken()) await this.rollBack(command, appended, before, mattes);
 		if (overtaken()) return CommandNoop(OVERTAKEN);
 		if (refusal) return CommandNoop(refusal);
 
@@ -2135,7 +2118,7 @@ export class Edit {
 		return result;
 	}
 
-	/** While events are held, plugins can still refuse the change: what views follow waits with them */
+	/** While events are held, the change can still be refused: what views follow waits with them */
 	private onceKept(tell: () => void): void {
 		if (this.heldEvents) this.heldEvents.push(tell);
 		else tell();
@@ -2207,7 +2190,12 @@ export class Edit {
 		throw new Error(`The edit would fail the schema at ${path}${cause}: ${issue.message}`);
 	}
 
-	private async rollBack(command: EditCommand, appended: readonly EditCommand[], before: EditState | null): Promise<void> {
+	private async rollBack(
+		command: EditCommand,
+		appended: readonly EditCommand[],
+		before: EditState | null,
+		mattes: Map<string, string>
+	): Promise<void> {
 		await this.inThisEdit(
 			() =>
 				this.holdingEvents([], async () => {
@@ -2216,6 +2204,8 @@ export class Edit {
 					await command.undo?.(context);
 				}),
 			() => {
+				// A matte gives its clip up as it turns into another kind
+				this.lumaContentRelations = mattes;
 				// Disposing a clip prunes fonts outside the command's own undo
 				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
 				// Undoing a merge field on a property keeps a field it added, and puts back a removed one's value as text
@@ -2705,10 +2695,9 @@ export class Edit {
 		for (const clip of this.clipsToDispose) {
 			if (clip.playerType === PlayerType.Luma) {
 				this.lumaMaskController.cleanupForPlayer(clip);
-				// Remove the luma→content relationship when disposing
-				if (clip.clipId) {
-					this.lumaContentRelations.delete(clip.clipId);
-				}
+				// A deleted luma keeps its relation, for an undo to bring back. One that is another kind of clip gives it up.
+				const kept = this.document.getClipById(clip.clipId ?? "")?.clip;
+				if (clip.clipId && kept && kept.asset.type !== "luma") this.lumaContentRelations.delete(clip.clipId);
 			}
 		}
 
@@ -3444,7 +3433,8 @@ export class Edit {
 	 */
 	public getLumaClipIdForContent(contentClipId: string): string | null {
 		for (const [lumaId, contentId] of this.lumaContentRelations) {
-			if (contentId === contentClipId) return lumaId;
+			// The relation outlives a deleted luma, for an undo to bring back
+			if (contentId === contentClipId && this.playerByClipId.get(lumaId)?.playerType === PlayerType.Luma) return lumaId;
 		}
 		return null;
 	}

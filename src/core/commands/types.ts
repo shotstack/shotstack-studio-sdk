@@ -43,6 +43,8 @@ export type EditCommand = {
 	undo?(context?: CommandContext): CommandReturn;
 	dispose?(): void;
 	readonly name: string;
+	/** Runs several steps, and a later one can throw: the events of them all wait for the last */
+	readonly stepped?: true;
 };
 
 export type CommandContext = {
