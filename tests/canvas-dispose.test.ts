@@ -1240,6 +1240,76 @@ describe("Canvas dispose", () => {
 			canvas.dispose();
 		});
 
+		it.each<[string, (canvas: Canvas) => Promise<Canvas>]>([
+			[
+				"it loads again",
+				async canvas => {
+					await load(canvas);
+					await edit.load();
+					await load(canvas);
+					return canvas;
+				}
+			],
+			[
+				"another takes its place",
+				async canvas => {
+					await load(canvas);
+					await edit.load();
+					canvas.dispose();
+					const next = new Canvas(edit);
+					await load(next);
+					return next;
+				}
+			],
+			[
+				"it loads after the edit",
+				async canvas => {
+					await edit.load();
+					await load(canvas);
+					return canvas;
+				}
+			]
+		])("masks a clip with its matte as %s, before a frame is asked for", async (_, act) => {
+			edit.dispose();
+			const matte = { asset: { type: "luma", src: "https://example.com/matte.png" }, start: 0, length: 2 };
+			edit = new Edit({ timeline: { tracks: [{ clips: [shape, matte] }] }, output: { format: "mp4", size: { width: 1280, height: 720 } } } as never);
+			const source = new pixi.ImageSource({ resource: document.createElement("canvas"), width: 100, height: 100 });
+			jest.spyOn(edit.assetLoader, "load").mockResolvedValue(new pixi.Texture({ source }));
+			const failed = jest.fn();
+			edit.events.on("clip:loadFailed", failed);
+
+			const draw = jest.spyOn(pixi.AbstractRenderer.prototype, "render");
+			const canvas = await act(new Canvas(edit));
+			const [content, luma] = edit.getTracks()[0];
+			const { renderer } = canvas.application;
+			const { texture } = (content.getLumaWrapper().mask ?? {}) as pixi.Sprite;
+			const drawn = () =>
+				draw.mock.calls.flatMap(([options], call) => ("target" in options && draw.mock.contexts[call] === renderer ? [options.target] : []));
+
+			expect([drawn().length, drawn()[0] === texture, luma.getContainer().parent === null]).toEqual([1, true, true]);
+			for (let frame = 0; frame < 4; frame += 1) edit.update(0, 0 as never);
+			expect([drawn().length, texture.destroyed]).toEqual([1, false]);
+			expect(() => canvas.application.render()).not.toThrow();
+			expect(failed).not.toHaveBeenCalled();
+			draw.mockRestore();
+			canvas.dispose();
+		});
+
+		it.each<[string, (canvas: Canvas) => void]>([
+			["the canvas is", canvas => canvas.dispose()],
+			["the edit is", () => edit.dispose()]
+		])("lets go of the renderer that drew its mattes once %s disposed", async (_, dispose) => {
+			const canvas = new Canvas(edit);
+			await load(canvas);
+			edit.update(0, 0 as never);
+			const kept = () => Reflect.get(Reflect.get(edit, "lumaMaskController"), "renderer");
+			const before = kept();
+			dispose(canvas);
+
+			expect([before === null, kept()]).toEqual([false, null]);
+			canvas.dispose();
+		});
+
 		it("does nothing when moved or zoomed once disposed, and its edit then goes without a warning", async () => {
 			const canvas = new Canvas(edit);
 			await load(canvas);

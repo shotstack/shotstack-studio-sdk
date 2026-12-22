@@ -438,51 +438,31 @@ describe("LumaMaskController", () => {
 	});
 
 	describe("processPendingMaskCleanup (via update)", () => {
-		it("does NOT destroy until 3 frames elapsed", () => {
+		it("destroys a mask's sprite on the third frame after its luma goes", () => {
 			const canvas = createMockCanvas();
 			const lumaPlayer = createMockLumaPlayer();
 			const contentPlayer = createMockContentPlayer();
 			const tracks = [[lumaPlayer, contentPlayer]];
+			const events = createMockEventEmitter();
 
 			const controller = new LumaMaskController(
 				() => canvas as never,
 				() => tracks as never,
-				createMockEventEmitter() as never
+				events as never
 			);
 
 			controller.initialize();
+			events.emit("player:loaded", { player: lumaPlayer, trackIndex: 0, clipIndex: 0 });
+			const [[maskSprite]] = contentPlayer.getContainer().addChild.mock.calls;
 			controller.cleanupForPlayer(lumaPlayer as never);
+			tracks[0].shift();
 
-			// First two updates should not destroy
-			controller.update();
-			controller.update();
+			const destroyed = [1, 2, 3].map(() => {
+				controller.update();
+				return maskSprite.destroy.mock.calls.length;
+			});
 
-			// Mask sprite destroy should not have been called yet for cleanup
-			// (the mask is in pending cleanup, not yet destroyed)
-			expect(controller.getActiveMaskCount()).toBe(0);
-		});
-
-		it("destroys sprite after 3 frames", () => {
-			const canvas = createMockCanvas();
-			const lumaPlayer = createMockLumaPlayer();
-			const contentPlayer = createMockContentPlayer();
-			const tracks = [[lumaPlayer, contentPlayer]];
-
-			const controller = new LumaMaskController(
-				() => canvas as never,
-				() => tracks as never,
-				createMockEventEmitter() as never
-			);
-
-			controller.initialize();
-			controller.cleanupForPlayer(lumaPlayer as never);
-
-			// Three updates to reach cleanup threshold
-			controller.update();
-			controller.update();
-			controller.update();
-
-			// After 3 frames, cleanup should have occurred
+			expect(destroyed).toEqual([0, 0, 1]);
 			expect(controller.getActiveMaskCount()).toBe(0);
 		});
 	});
@@ -634,6 +614,32 @@ describe("LumaMaskController", () => {
 
 			expect((canvas.application.renderer.render as jest.Mock).mock.calls.length).toBe(callsAfterFirstUpdate);
 		});
+	});
+
+	it("masks every clip again on a new canvas, and only then", () => {
+		let canvas = createMockCanvas();
+		const lumas = [createMockLumaPlayer(), createMockLumaPlayer()];
+		const contents = [createMockContentPlayer(), createMockContentPlayer()];
+		const tracks = lumas.map((luma, index) => [luma, contents[index]]);
+		const controller = new LumaMaskController(
+			() => canvas as never,
+			() => tracks as never,
+			createMockEventEmitter() as never
+		);
+		const masks = () => {
+			controller.update();
+			return contents.map(content => content.getLumaWrapper().mask);
+		};
+		const first = masks();
+		const again = masks();
+		canvas = createMockCanvas();
+		const next = masks();
+
+		expect(again).toEqual(first);
+		expect(again.every((mask, index) => mask === first[index])).toBe(true);
+		expect(next.map((mask, index) => mask !== null && mask !== first[index])).toEqual([true, true]);
+		expect(canvas.application.renderer.render).toHaveBeenCalledTimes(2);
+		expect(controller.getActiveMaskCount()).toBe(2);
 	});
 
 	describe("event listeners trigger rebuild", () => {

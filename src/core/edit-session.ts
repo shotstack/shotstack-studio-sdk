@@ -2866,6 +2866,8 @@ export class Edit {
 	/** @internal */
 	public setCanvas(canvas: Canvas | null): void {
 		this.canvas = canvas;
+		// A capture can ask for a frame before the canvas's first tick
+		this.lumaMaskController.update();
 	}
 
 	/** @internal */

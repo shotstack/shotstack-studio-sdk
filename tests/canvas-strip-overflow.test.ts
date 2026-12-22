@@ -97,6 +97,7 @@ describe("canvas strip overflow", () => {
 		observer = new LayoutTierObserver(root, root);
 		zoomBy = jest.fn();
 		const canvas = {
+			application: {},
 			setUIController: jest.fn(),
 			getLayoutTier: () => observer,
 			getFrame: () => ({ frame: { left: 0, right: 400, top: 0, bottom: 300 }, stage: { left: 0, right: 400, top: 0, bottom: 300 } }),
