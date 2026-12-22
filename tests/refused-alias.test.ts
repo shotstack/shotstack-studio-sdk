@@ -461,7 +461,7 @@ describe("an edit loaded while a command waits on media", () => {
 			await edit.loadEdit(next(FOUR));
 
 			const done = (await called).status === "success";
-			expect([heard, call === "undo" ? edit.canRedo : edit.canUndo, edit.getEdit()]).toEqual([done ? [call, "load"] : ["load"], done, next(FOUR)]);
+			expect([heard, edit.canUndo, edit.canRedo, edit.getEdit()]).toEqual([done ? [call, "load"] : ["load"], false, false, next(FOUR)]);
 			edit.dispose();
 		}
 	);

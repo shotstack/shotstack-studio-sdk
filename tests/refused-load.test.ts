@@ -118,5 +118,37 @@ it("a load that fails with the clips already gone brings them back", async () =>
 			.flat()
 			.map(player => player.clipId)
 	).toEqual([edit.getClipId(0, 0), edit.getClipId(0, 1)]);
+	await edit.redo();
+	expect(edit.getEdit().timeline.tracks[0]!.clips[1]!.opacity).toBe(0.8);
+	await edit.undo();
 	await goesOn();
+});
+
+describe("a load of another edit starts a new history", () => {
+	const step = () => [edit.canUndo, edit.canRedo];
+	const other = () => changed(clips => clips.push(clip(3)));
+
+	it("which edit:changed finds empty, and which undo and redo leave alone", async () => {
+		const loaded = other();
+		const steps: boolean[][] = [];
+		edit.events.on(EditEvent.EditChanged, () => steps.push(step()));
+		await edit.loadEdit(loaded);
+
+		const results = [await edit.undo(), await edit.redo()];
+		expect([steps, results.map(({ message }) => message)]).toEqual([[[false, false]], ["Nothing to undo", "Nothing to redo"]]);
+		expect(edit.getEdit()).toEqual(loaded);
+	});
+
+	it("with the changes made to it while it loads", async () => {
+		const loaded = other();
+		// Its clips have their players by the time it pairs its mattes
+		jest.spyOn(edit, "normalizeLumaAttachments").mockImplementationOnce(async () => {
+			await edit.updateClip(0, 2, { opacity: 0.4 });
+		});
+		await edit.loadEdit(loaded);
+		expect(step()).toEqual([true, false]);
+
+		await edit.undo();
+		expect([edit.getEdit(), step()]).toEqual([loaded, [false, true]]);
+	});
 });

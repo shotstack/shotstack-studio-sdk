@@ -305,7 +305,7 @@ export class EditDocument {
 
 	// ─── Clip Mutations ───────────────────────────────────────────────────────
 
-	/** The id a clip comes with, unless one in the edit has it: an undo or a redo can bring back a clip that a load since has brought too */
+	/** The id a clip comes with, unless one in the edit has it, as when a host adds a copy of a clip */
 	private freeId(id?: string): string {
 		return id && !this.getClipById(id) ? id : generateUuid();
 	}

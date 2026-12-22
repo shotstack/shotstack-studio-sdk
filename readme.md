@@ -187,6 +187,8 @@ A mutation or `loadEdit()` the edit can't resolve, such as a `start` of `alias:/
 
 Changes run one at a time. `updateClip()` changes the clip that has that place when you call it, and `deleteClip()` the one that has it when its turn comes. A change whose edit another `loadEdit()` has replaced by then resolves `{ status: "noop", message }`.
 
+`loadEdit()` starts a new undo history. It keeps the one there only when the edit it loads has the same kinds of clip in the same places, and the same fonts, merge fields and soundtrack.
+
 When the editor leaves the page, dispose the UI, timeline, controls and canvas, then call `edit.dispose()`. It stops the edit's audio and video and removes its plugins. It goes last because disposing the UI can still save text the user has just typed.
 
 Each `html5` clip pre-renders all its frames when it loads, for smooth playback. An edit that is only captured with `edit.captureFrame()` can wait until it plays instead:

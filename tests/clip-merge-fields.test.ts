@@ -284,23 +284,9 @@ describe.each<[string, (clipId: string) => unknown]>([
 		]);
 	});
 
-	const S = { find: "S", replace: "s" };
 	const F = { find: "F", replace: "0.4" };
 	const N = { find: "N", replace: "3" };
-	const NEW = { find: "NEW", replace: "new" };
 	const loadWith = (merge: MergeField[]) => edit.loadEdit({ ...edit.getEdit({ includeIds: true }), merge });
-
-	it.each([
-		["one added", [S, N, NEW], [S, F, N, NEW]],
-		["one removed", [S], [S, F]]
-	])("comes back among the fields of an edit loaded since with %s", async (_name, loaded, after) => {
-		const clipId = await open({ S: S.replace, F: F.replace, N: N.replace }, [{ opacity: "{{ F }}" }]);
-		await remove(clipId);
-		await loadWith(loaded);
-		await edit.undo();
-
-		expect([edit.getEdit().merge, both("opacity")]).toEqual([after, ["{{ F }}", 0.4]]);
-	});
 
 	it("comes back with the other field of its name", async () => {
 		const clipId = await open({}, [{ opacity: "{{ F }}" }]);
@@ -661,29 +647,16 @@ describe("a clip with merge fields", () => {
 		expect(both("opacity", 1)).toEqual(["{{ OPACITY }}", 0.5]);
 	});
 
-	it.each<[string, "undo" | "redo", () => unknown]>([
-		["an added clip", "redo", () => edit.addClip(0, HI)],
-		["an added track", "redo", () => edit.addTrack(1, { clips: [HI] })],
-		["a split clip", "redo", () => edit.splitClip(0, 0, sec(2))],
-		["a deleted clip", "undo", () => edit.deleteClip(0, 0)],
-		["a deleted track", "undo", () => edit.deleteTrack(1)]
-	])("gives %s an id of its own on %s, in an edit loaded with the clip it was", async (_, back, change) => {
-		await open(FIELDS, [{}, {}], [HI]);
-		const ids = () => edit.getEdit({ includeIds: true }).timeline.tracks.map(({ clips }) => clips.map(({ id }: { id?: string }) => id));
-		let kept = edit.getEdit({ includeIds: true });
-		await change();
-		if (back === "redo") {
-			kept = edit.getEdit({ includeIds: true });
-			await edit.undo();
-		}
-		await edit.loadEdit(kept);
-		const loaded = ids();
+	it.each<[string, (copy: Clip) => unknown]>([
+		["a copy of a clip", copy => edit.addClip(0, copy)],
+		["the clip of an added track", copy => edit.addTrack(1, { clips: [copy] })]
+	])("gives %s an id of its own", async (_, add) => {
+		await open(FIELDS, [HI]);
+		const ids = () => edit.getEdit({ includeIds: true }).timeline.tracks.flatMap(({ clips }) => clips.map(({ id }: { id?: string }) => id));
+		const [copied] = ids();
+		await add(edit.getEdit({ includeIds: true }).timeline.tracks[0]!.clips[0]!);
+		const [first, second, ...more] = ids();
 
-		await edit[back]();
-		const more = ids().flat();
-		await edit[back === "undo" ? "redo" : "undo"]();
-
-		expect([more.length, new Set(more).size]).toEqual([loaded.flat().length + 1, loaded.flat().length + 1]);
-		expect(ids()).toEqual(loaded);
+		expect([first, typeof second, second === first, more]).toEqual([copied, "string", false, []]);
 	});
 });

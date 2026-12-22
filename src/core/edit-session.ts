@@ -610,12 +610,14 @@ export class Edit {
 		const prevLoad = this.latestLoad;
 		const prevSoundtrack = this.soundtrack;
 		const prevMattes = new Map(this.lumaContentRelations);
+		let keepsClips = false;
 
 		try {
 			this.lastResolved = null;
 
 			// A load still applying its changes leaves the players part-way to its edit, so this one builds its own
-			if (this.tracks.length > 0 && !this.isBatchingEvents && !this.hasStructuralChanges(edit)) {
+			keepsClips = this.tracks.length > 0 && !this.isBatchingEvents && !this.hasStructuralChanges(edit);
+			if (keepsClips) {
 				// Clone so preserveClipIdsForGranularUpdate doesn't mutate the caller's object
 				const cloned = structuredClone(edit);
 				this.preserveClipIdsForGranularUpdate(cloned);
@@ -630,6 +632,8 @@ export class Edit {
 			}
 
 			this.document = incoming;
+			this.commandHistory = [];
+			this.commandIndex = -1;
 			this.isBatchingEvents = false;
 
 			const resolution = this.document.getResolution();
@@ -642,13 +646,15 @@ export class Edit {
 			this.assetGenerator.abortAll();
 
 			await this.initializeFromDocument("loadEdit", signal);
+			for (const cmd of prevHistory) cmd.dispose?.();
 		} catch (error) {
 			if (signal.aborted) throw error;
 			// Restored so the session remains usable for a retry
 			this.document = prevDocument;
 			this.size = prevSize;
 			this.backgroundColor = prevBackgroundColor;
-			if (this.commandHistory !== prevHistory) this.commandHistory = prevHistory.slice(0, prevIndex + 1);
+			// A change made under a load that keeps the clips has disposed of what was to redo
+			this.commandHistory = keepsClips && this.commandHistory !== prevHistory ? prevHistory.slice(0, prevIndex + 1) : prevHistory;
 			this.commandIndex = prevIndex;
 			this.latestLoad = prevLoad;
 			this.lumaContentRelations = prevMattes;
