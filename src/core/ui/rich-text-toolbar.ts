@@ -598,7 +598,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	protected getCurrentAsset(): RichTextAsset | null {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip) return null;
 		return clip.asset as RichTextAsset;
 	}
@@ -780,9 +780,7 @@ export class RichTextToolbar extends BaseToolbar {
 
 	private fillTextEdit(): void {
 		if (this.textEditArea) {
-			const templateText = this.edit.getTemplateClipText(this.selectedTrackIdx, this.selectedClipIdx);
-			const asset = this.getCurrentAsset();
-			this.textEditArea.value = templateText ?? asset?.text ?? "";
+			this.textEditArea.value = this.getWrittenText("text");
 			this.textEditArea.setCustomValidity("");
 		}
 	}
@@ -920,8 +918,7 @@ export class RichTextToolbar extends BaseToolbar {
 		this.fontPickerFamily = currentFilename;
 
 		// Get timeline fonts for custom fonts section
-		const document = this.edit.getDocument();
-		const timelineFonts = document?.getFonts() ?? [];
+		const timelineFonts = this.context.edit.getEdit().timeline.fonts ?? [];
 
 		this.fontPicker = new FontPicker({
 			selectedFilename: currentFilename,
@@ -1235,7 +1232,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	protected override syncState(): void {
-		const currentClipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const currentClipId = this.getSelectedClipId();
 		const clipChanged = this.lastSyncedClipId !== currentClipId;
 
 		if (clipChanged) {

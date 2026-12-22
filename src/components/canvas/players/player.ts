@@ -520,8 +520,7 @@ export abstract class Player extends Entity {
 
 	/**
 	 * Get the clip configuration with timing intent applied.
-	 * Note: Placeholder restoration is handled by document.toJSON() for export,
-	 * or by EditSession.getTemplateClip() for API callers.
+	 * Note: The document restores merge field placeholders, in `toJSON()` and `getTemplateClip()`.
 	 */
 	public getExportableClip(): Clip {
 		const exported = structuredClone(this.clipConfiguration) as Record<string, unknown>;

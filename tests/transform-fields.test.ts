@@ -16,9 +16,6 @@ function createEdit(initial: { doc?: Doc; resolved?: Doc; bound?: Record<string,
 	const other: Doc = { start: 5, length: 5, asset: { type: "video", src: "b.mp4" } };
 	const docs: Record<string, Doc | undefined> = { clip: doc, other };
 	const state = { resolved: { id: "clip", ...doc, ...initial.resolved } as Doc };
-	const document = {
-		getClipById: (id: string) => (docs[id] ? { clip: docs[id], trackIndex: 0, clipIndex: id === "clip" ? 0 : 1 } : null)
-	};
 	// The undo entries the edit records: the clip's id, then its state at the transaction's first update and at the commit.
 	const historyEntry = jest.fn();
 	const transactions: Array<Record<"update" | "commit" | "cancel", jest.Mock>> = [];
@@ -29,7 +26,7 @@ function createEdit(initial: { doc?: Doc; resolved?: Doc; bound?: Record<string,
 			if (!docs[id]) return null;
 			return id === "clip" ? state.resolved : { id, ...docs[id] };
 		}),
-		getDocument: jest.fn(() => document),
+		getClipById: (id: string) => docs[id] ?? null,
 		resolveClip: jest.fn(),
 		// Like the edit's own: updates write in place and resolve the clip, and an ended transaction takes no more.
 		beginTransaction: jest.fn(() => {

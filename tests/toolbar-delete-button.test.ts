@@ -68,7 +68,7 @@ function createMockEdit(canDelete: boolean) {
 			const [trackIndex, clipIndex] = clipId.split(":").map(Number);
 			return { trackIndex, clipIndex };
 		},
-		getResolvedClip: jest.fn(),
+		getResolvedClipById: jest.fn(),
 		updateClip: jest.fn(),
 		resolveClip: jest.fn(),
 		deleteClip: jest.fn().mockResolvedValue(undefined),

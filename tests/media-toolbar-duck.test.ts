@@ -47,7 +47,7 @@ function createEdit(tracks: TestClip[][]) {
 	const listeners = new Map<string, Array<(payload: unknown) => void>>();
 	const levels = new Map<string, ReadonlyMap<string, number>>();
 	let settled: Promise<void> = Promise.resolve();
-	const clipAt = (t: number, c: number) => tracks[t]?.[c] ?? null;
+	const byId = (id: string) => tracks.flat().find(clip => clip.id === id) ?? null;
 	// A drag's preview, which reaches the clip without an edit or a history entry
 	const transaction = {
 		update: jest.fn((clipId: string, updates: Record<string, unknown>) => {
@@ -61,10 +61,10 @@ function createEdit(tracks: TestClip[][]) {
 
 	const edit = {
 		actions: { can: () => undefined },
-		getClipId: jest.fn((t: number, c: number) => clipAt(t, c)?.id ?? null),
-		getResolvedClip: jest.fn(clipAt),
-		getDocumentClip: jest.fn(clipAt),
-		getDocument: () => ({ getTrackCount: () => tracks.length, getClipsInTrack: (t: number) => tracks[t] }),
+		getClipId: jest.fn((t: number, c: number) => tracks[t]?.[c]?.id ?? null),
+		getResolvedClipById: byId,
+		getClipById: byId,
+		getEdit: () => ({ timeline: { tracks: tracks.map(clips => ({ clips })) } }),
 		getResolvedEdit: () => ({ timeline: { tracks: tracks.map(clips => ({ clips })) } }),
 		getDuckLevels: () => ({ levelsFor: (clipId: string) => levels.get(clipId), whenSettled: () => settled }),
 		// Applied a tick later, like the command queue, so writes land after the handler that made them.

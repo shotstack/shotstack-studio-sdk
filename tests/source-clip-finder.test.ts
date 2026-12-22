@@ -7,22 +7,17 @@ function makeClip(type: string, overrides: Record<string, unknown> = {}) {
 }
 
 function createMockEdit(tracks: Array<Array<Record<string, unknown>>>) {
-	const clipIds: Record<string, string> = {};
 	let counter = 0;
-	tracks.forEach((track, t) => {
-		track.forEach((_, c) => {
+	const identified = tracks.map(track =>
+		track.map(clip => {
 			counter += 1;
-			clipIds[`${t}-${c}`] = `clip-${String(counter).padStart(8, "0")}`;
-		});
-	});
+			return { ...clip, id: `clip-${String(counter).padStart(8, "0")}` };
+		})
+	);
 
 	return {
-		getDocument: () => ({
-			getTrackCount: () => tracks.length,
-			getClipsInTrack: (t: number) => tracks[t] ?? []
-		}),
-		getClipId: (t: number, c: number) => clipIds[`${t}-${c}`] ?? null,
-		getDocumentClip: (t: number, c: number) => tracks[t]?.[c] ?? null,
+		getEdit: () => ({ timeline: { tracks: identified.map(clips => ({ clips })) } }),
+		getClipById: (id: string) => identified.flat().find(clip => clip.id === id) ?? null,
 		updateClip: jest.fn()
 	};
 }
@@ -132,6 +127,14 @@ describe("findEligibleSourceClips", () => {
 		expect(result[0].displayLabel).toBe("VIDEO_URL · Video · Track 1 · Clip 1");
 	});
 
+	it("names a clip by the file its merge field stands for", () => {
+		const edit = createMockEdit([[makeClip("video", { asset: { type: "video", src: "https://cdn.example.com/intro.mp4" } })]]);
+		const written = { id: "clip-00000001", ...makeClip("video", { asset: { type: "video", src: "{{ VIDEO_URL }}" } }) };
+		edit.getEdit = () => ({ timeline: { tracks: [{ clips: [written] }] } });
+
+		expect(findEligibleSourceClips(edit as never)[0].displayLabel).toBe("intro · Video · Track 1 · Clip 1");
+	});
+
 	it("skips auto-generated alias and falls back to filename", () => {
 		const edit = createMockEdit([
 			[makeClip("video", { alias: "source_196fb550", asset: { type: "video", src: "https://cdn.example.com/ceremony-intro.mp4" } })]
@@ -157,7 +160,7 @@ describe("findCurrentSource", () => {
 			[makeClip("video", { alias: "my_source" })]
 		]);
 
-		const result = findCurrentSource(edit as never, 0, 0);
+		const result = findCurrentSource(edit as never, "clip-00000001");
 		expect(result).not.toBeNull();
 		expect(result!.trackIndex).toBe(1);
 		expect(result!.assetType).toBe("video");
@@ -169,7 +172,7 @@ describe("findCurrentSource", () => {
 			[makeClip("video")]
 		]);
 
-		const result = findCurrentSource(edit as never, 0, 0);
+		const result = findCurrentSource(edit as never, "clip-00000001");
 		expect(result).toBeNull();
 	});
 
@@ -179,14 +182,14 @@ describe("findCurrentSource", () => {
 			[makeClip("video", { alias: "different_alias" })]
 		]);
 
-		const result = findCurrentSource(edit as never, 0, 0);
+		const result = findCurrentSource(edit as never, "clip-00000001");
 		expect(result).toBeNull();
 	});
 
 	it("returns null for caption without src", () => {
 		const edit = createMockEdit([[makeClip("rich-caption", { asset: { type: "rich-caption" } })]]);
 
-		const result = findCurrentSource(edit as never, 0, 0);
+		const result = findCurrentSource(edit as never, "clip-00000001");
 		expect(result).toBeNull();
 	});
 
@@ -196,7 +199,7 @@ describe("findCurrentSource", () => {
 			[makeClip("video", { alias: "" })]
 		]);
 
-		const result = findCurrentSource(edit as never, 0, 0);
+		const result = findCurrentSource(edit as never, "clip-00000001");
 		expect(result).toBeNull();
 	});
 });

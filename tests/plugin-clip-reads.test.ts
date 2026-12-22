@@ -6,19 +6,24 @@ import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
+import { UIController } from "@core/ui/ui-controller";
 import type { Clip } from "@schemas";
 import { formatClipErrorMessage } from "@timeline/error-messages";
+import * as pixi from "pixi.js";
 
 import { mountStudio } from "./helpers/studio-canvas";
 
 let edit: Edit;
 let canvas: Canvas;
 let context: PluginContext;
+let ui: UIController | undefined;
 
 const SHAPE: Clip["asset"] = { type: "shape", shape: "rectangle", rectangle: { width: 100, height: 100 } };
 
 /** The studio's shape from 0 s to 2 s */
 async function mount(): Promise<void> {
+	// jsdom has no 2D context to measure text with
+	jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
 	({ edit, canvas } = await mountStudio(made =>
 		made.use({
 			name: "acme-reads",
@@ -30,6 +35,8 @@ async function mount(): Promise<void> {
 }
 
 afterEach(() => {
+	ui?.dispose();
+	ui = undefined;
 	jest.restoreAllMocks();
 	canvas.dispose();
 	edit.dispose();
@@ -140,5 +147,214 @@ describe("clip reads", () => {
 			{ generating: false, preparing: 0.4, error: null },
 			null
 		]);
+	});
+
+	it("find a clip's id by its place", async () => {
+		await mount();
+		await edit.addClip(0, { asset: SHAPE, start: 2, length: 3 });
+
+		expect([0, 1, 2].map(clipIndex => context.unstable_getClipId(0, clipIndex))).toEqual([
+			...context.unstable_getTracks()[0].map(({ id }) => id),
+			null
+		]);
+	});
+
+	it("give copies of a clip that can't change the edit, and null once it is gone", async () => {
+		await mount();
+		const clipId = edit.getClipId(0, 0)!;
+		const read = (id: string) => [context.unstable_getResolvedClip(id), context.unstable_getTemplateClip(id)];
+		const box = (clip: Clip | null) => (clip?.asset as { rectangle: { width: number } }).rectangle;
+		read(clipId).forEach(clip => {
+			Object.assign(clip!, { start: 99 });
+			box(clip).width = 99;
+		});
+
+		expect([read(clipId).map(clip => [clip?.start, box(clip).width]), read("gone")]).toEqual([
+			[
+				[0, 400],
+				[0, 400]
+			],
+			[null, null]
+		]);
+	});
+
+	it("give the clip as `getEdit()` writes it, with the placeholder the resolved clip fills", async () => {
+		await mount();
+		await edit.actions.run("merge.set", { find: "NAME", replace: "World" });
+		await edit.addTrack(0, { clips: [{ asset: { type: "text", text: "Hi" }, start: "auto", length: "end" }] });
+		await edit.updateClipTemplate(0, 0, "asset.text", "Yo {{ NAME }}");
+		const clipId = edit.getClipId(0, 0)!;
+		const template = context.unstable_getTemplateClip(clipId);
+
+		expect([template, (template?.asset as { text?: string })?.text, context.unstable_getResolvedClip(clipId)]).toEqual([
+			edit.getEdit().timeline.tracks[0].clips[0],
+			"Yo {{ NAME }}",
+			expect.objectContaining({ id: clipId, start: 0, length: 2, asset: expect.objectContaining({ text: "Yo World" }) })
+		]);
+	});
+
+	it("give a clip to write that adds back as another", async () => {
+		await mount();
+		await edit.actions.run("merge.set", { find: "NAME", replace: "World" });
+		await edit.addTrack(0, { clips: [{ asset: { type: "text", text: "Hi" }, start: 0, length: 1 }] });
+		await edit.updateClipTemplate(0, 0, "asset.text", "Yo {{ NAME }}");
+		const template = context.unstable_getTemplateClip(edit.getClipId(0, 0)!)!;
+		await context.edit.addClip(0, { ...template, start: 1 });
+		const { clips } = edit.getEdit().timeline.tracks[0];
+
+		expect([clips.map(({ asset }) => (asset as { text?: string }).text), new Set([0, 1].map(index => edit.getClipId(0, index))).size]).toEqual([
+			["Yo {{ NAME }}", "Yo {{ NAME }}"],
+			2
+		]);
+	});
+});
+
+describe("our own bars and panel", () => {
+	const typing = () =>
+		new Promise(resolve => {
+			setTimeout(resolve, 350);
+		});
+
+	it.each<[string, Clip["asset"], string, string]>([
+		["a text clip", { type: "text", text: "Yo {{ NAME }}" }, "text", "[data-text-edit-area]"],
+		["a rich-text clip", { type: "rich-text", text: "Yo {{ NAME }}" }, "text", "[data-text-edit-area]"],
+		["an image's prompt", { type: "image", prompt: "Yo {{ NAME }}" }, "prompt", "[data-prompt-input]"],
+		["a text-to-image prompt", { type: "text-to-image", prompt: "Yo {{ NAME }}", width: 100, height: 100 }, "prompt", "[data-prompt-textarea]"],
+		["a speech clip", { type: "text-to-speech", text: "Yo {{ NAME }}", voice: "Matthew" }, "text", "[data-tts-textarea]"]
+	])("show the placeholder a host wrote in %s, and keep it as more is typed", async (_, asset, property, field) => {
+		// The rich-text renderer's wasm can't start under jest, so pixi draws the text and says how it was asked to
+		(["error", "warn", "groupCollapsed"] as const).forEach(name => jest.spyOn(console, name).mockImplementation(() => undefined));
+		await mount();
+		ui = UIController.create(edit, canvas);
+		await edit.actions.run("merge.set", { find: "NAME", replace: "World" });
+		await edit.addClip(0, { asset, start: 2, length: 2 });
+		const open = async () => {
+			edit.selectClip(0, 1);
+			if (asset.type.startsWith("text-to-")) await edit.actions.run("toolbar.mode", { mode: "asset" });
+			document.querySelector<HTMLElement>('.visible [data-action="text-edit-toggle"]')?.click();
+			return document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`.visible ${field}`)!;
+		};
+		const input = await open();
+		const shown = input.value;
+		input.value += "!";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		await typing();
+
+		const written = edit.getEdit().timeline.tracks[0].clips[1].asset;
+		const drawn = edit.getPlayerClip(0, 1)!.clipConfiguration.asset;
+		edit.clearSelection();
+		const reopened = (await open()).value;
+		expect([shown, Reflect.get(written, property), Reflect.get(drawn, property), reopened]).toEqual([
+			"Yo {{ NAME }}",
+			"Yo {{ NAME }}!",
+			"Yo World!",
+			"Yo {{ NAME }}!"
+		]);
+	});
+
+	it("show a bound placeholder on the speech bar's Text button, and write only the text as more is typed", async () => {
+		await mount();
+		ui = UIController.create(edit, canvas);
+		await edit.actions.run("merge.set", { find: "NAME", replace: "World" });
+		await edit.actions.run("merge.set", { find: "VOICE", replace: "Matthew" });
+		await edit.addClip(0, { asset: { type: "text-to-speech", text: "Hi", voice: "{{ VOICE }}" }, start: 2, length: 2 });
+		await edit.updateClipTemplate(0, 1, "asset.text", "Yo {{ NAME }}");
+		edit.selectClip(0, 1);
+		await edit.actions.run("toolbar.mode", { mode: "asset" });
+		const label = document.querySelector(".visible [data-text-preview]")!;
+		const shown = label.textContent;
+		const input = document.querySelector<HTMLTextAreaElement>(".visible [data-tts-textarea]")!;
+		input.value += "!";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		await typing();
+
+		expect([shown, label.textContent, edit.getEdit().timeline.tracks[0].clips[1].asset]).toEqual([
+			"Yo {{ NAME }}",
+			"Yo {{ NAME }}!",
+			{ type: "text-to-speech", text: "Yo {{ NAME }}!", voice: "{{ VOICE }}" }
+		]);
+	});
+
+	it("drop speech typed as the clip's generation finishes, which leaves an audio clip", async () => {
+		await mount();
+		ui = UIController.create(edit, canvas);
+		await edit.addClip(0, { asset: { type: "text-to-speech", text: "Yo", voice: "Matthew" }, start: 2, length: 2 });
+		edit.selectClip(0, 1);
+		const audio = "https://cdn.example/yo.mp3";
+		let finish!: (result: { url: string }) => void;
+		context.unstable_registerGenerator({
+			generate: () =>
+				new Promise(resolve => {
+					finish = resolve;
+				})
+		});
+		const generation = edit.generateClip(edit.getClipId(0, 1)!);
+		await edit.actions.run("toolbar.mode", { mode: "asset" });
+		const input = document.querySelector<HTMLTextAreaElement>(".visible [data-tts-textarea]")!;
+		input.value = "Yo!";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		finish({ url: audio });
+		await generation;
+		await typing();
+
+		expect(edit.getEdit().timeline.tracks[0].clips[1].asset).toEqual({ type: "audio", src: audio });
+	});
+
+	it("list the edit's own fonts for a rich-text clip", async () => {
+		(["error", "warn", "groupCollapsed"] as const).forEach(name => jest.spyOn(console, name).mockImplementation(() => undefined));
+		await mount();
+		ui = UIController.create(edit, canvas);
+		await edit.addFont("https://cdn.example/Brand.ttf");
+		await edit.addClip(0, { asset: { type: "rich-text", text: "Hi" }, start: 2, length: 2 });
+		edit.selectClip(0, 1);
+		document.querySelector<HTMLElement>('.visible [data-action="font-toggle"]')!.click();
+
+		expect(document.querySelector(".visible .ss-font-picker-custom-item-name")?.textContent).toBe("Brand");
+	});
+
+	it("tell a canvas button that nothing is selected once the selected clip's track is deleted", async () => {
+		await mount();
+		const clicked: unknown[] = [];
+		context.registerButton({ id: "which", icon: "", tooltip: "Which clip", onClick: ({ selectedClip }) => clicked.push(selectedClip) });
+		ui = UIController.create(edit, canvas);
+		await edit.addTrack(0, { clips: [{ asset: SHAPE, start: 0, length: 1 }] });
+		const button = document.querySelector<HTMLElement>('[data-button-id="acme-reads:which"]')!;
+		edit.selectClip(0, 0);
+		button.click();
+		await edit.deleteTrack(0);
+		button.click();
+
+		expect(clicked).toEqual([{ trackIndex: 0, clipIndex: 0 }, null]);
+	});
+
+	it("delete the selected clip from the panel after its track's deletion is undone", async () => {
+		await mount();
+		ui = UIController.create(edit, canvas);
+		edit.areas.setLayout({ desktop: { properties: "right" } });
+		await edit.addTrack(0, { clips: [{ asset: SHAPE, start: 0, length: 1 }] });
+		edit.selectClip(0, 0);
+		const clipId = edit.getClipId(0, 0)!;
+		const button = document.querySelector<HTMLElement>(".ss-properties [data-action=delete]")!;
+		await edit.deleteTrack(0);
+		const without = button.getAttribute("aria-disabled");
+		await edit.undo();
+		const restored = [button.getAttribute("aria-disabled"), edit.getClipById(clipId) !== null];
+		button.click();
+		await tick();
+
+		expect([without, restored, edit.getClipById(clipId)]).toEqual(["true", ["false", true], null]);
+	});
+
+	it("delete the clip selected last from the panel", async () => {
+		await mount();
+		ui = UIController.create(edit, canvas);
+		edit.areas.setLayout({ desktop: { properties: "right" } });
+		await edit.addTrack(0, { clips: [{ asset: SHAPE, start: 0, length: 1 }] });
+		const clipIds = [0, 1].map(trackIndex => edit.getClipId(trackIndex, 0)!);
+		edit.selectClips(clipIds);
+		document.querySelector<HTMLElement>(".ss-properties [data-action=delete]")!.click();
+		await tick();
+
+		expect(clipIds.map(clipId => edit.getClipById(clipId) !== null)).toEqual([true, false]);
 	});
 });

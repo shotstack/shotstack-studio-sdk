@@ -3294,10 +3294,7 @@ export class Edit {
 	 * @internal
 	 */
 	public getMergeFieldForProperty(clipId: string, propertyPath: string): string | null {
-		const templateClip = this.getTemplateClipById(clipId);
-		if (!templateClip) return null;
-
-		const value = getNestedValue(templateClip, propertyPath);
+		const value = getNestedValue(this.document.getTemplateClip(clipId), propertyPath);
 		if (typeof value === "string") return this.mergeFieldService.extractFieldName(value);
 		return null;
 	}
@@ -3363,62 +3360,6 @@ export class Edit {
 	public getMergeFieldClipLocation(fieldName: string): { trackIndex: number; clipIndex: number } | null {
 		const [bound] = this.mergeFieldService.bindingsOf(this.document, fieldName);
 		return bound ? this.getClipPositionById(bound[0]) : null;
-	}
-
-	// ─── Template Edit Access (via document bindings) ──────────────────────────
-
-	/* @internal Get the exportable clip (with merge field placeholders restored) */
-	protected getTemplateClip(trackIndex: number, clipIndex: number): ResolvedClip | null {
-		const player = this.getPlayerClip(trackIndex, clipIndex);
-		if (!player) return null;
-
-		const clip = player.getExportableClip();
-		if (!clip) return null;
-
-		// Restore merge field placeholders from document bindings
-		const { clipId } = player;
-		if (clipId && this.document) {
-			const bindings = this.document.getClipBindings(clipId);
-			if (bindings) {
-				for (const [path, { placeholder }] of bindings) {
-					setNestedValue(clip as Record<string, unknown>, path, placeholder);
-				}
-			}
-		}
-
-		return clip as ResolvedClip;
-	}
-
-	/**
-	 * Get the exportable clip by its stable ID (with merge field placeholders restored).
-	 * @internal
-	 */
-	protected getTemplateClipById(clipId: string): ResolvedClip | null {
-		const player = this.getPlayerByClipId(clipId);
-		if (!player) return null;
-
-		const clip = player.getExportableClip();
-		if (!clip || !this.document) return null;
-
-		const bindings = this.document.getClipBindings(clipId);
-		if (bindings) {
-			for (const [path, { placeholder }] of bindings) {
-				setNestedValue(clip as Record<string, unknown>, path, placeholder);
-			}
-		}
-
-		return clip as ResolvedClip;
-	}
-
-	/**
-	 * Get the text content from the template clip (with merge field placeholders).
-	 * @internal
-	 */
-	public getTemplateClipText(trackIdx: number, clipIdx: number): string | null {
-		const templateClip = this.getTemplateClip(trackIdx, clipIdx);
-		if (!templateClip) return null;
-		const asset = templateClip.asset as { text?: string } | undefined;
-		return asset?.text ?? null;
 	}
 
 	// ─── Luma Mask API ──────────────────────────────────────────────────────────

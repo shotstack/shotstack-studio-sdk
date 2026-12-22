@@ -17,7 +17,7 @@ export function canvasSettings(edit: Edit, options: { maxPixels?: number } = {})
 		setup: context => {
 			const { edit: calls, unstable_areas: areas } = context;
 			const toolbar = new CanvasToolbar(edit, context, options);
-			const buttons = canvasButtons(edit);
+			const buttons = canvasButtons(edit, context);
 			let root: HTMLElement | null = null;
 			let placed: ReturnType<typeof placeBeside> | null = null;
 			let stop: (() => void) | null = null;

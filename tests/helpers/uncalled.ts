@@ -1,4 +1,4 @@
-/** The public calls a plugin host binds as it is built, for a stand-in edit whose plugins never make them */
+/** The public calls a plugin host binds as it is built, for a stand-in edit whose plugins never make them. A stub throws if one does, as undefined would pass for an empty edit. */
 export default (): Record<string, jest.Mock> =>
 	Object.fromEntries(
 		[
@@ -8,6 +8,7 @@ export default (): Record<string, jest.Mock> =>
 			"stop",
 			"getEdit",
 			"getClipById",
+			"getClipPositionById",
 			"getTrack",
 			"getPendingCaptures",
 			"addClip",
@@ -18,6 +19,9 @@ export default (): Record<string, jest.Mock> =>
 			"updateClipById",
 			"moveClipById",
 			"splitClip",
+			"generateClip",
+			"undo",
+			"redo",
 			"canSplitClip",
 			"deleteClipById",
 			"deleteTrack",
@@ -36,5 +40,10 @@ export default (): Record<string, jest.Mock> =>
 			"refreshMergeFields",
 			"captureFrame",
 			"captureViewport"
-		].map(name => [name, jest.fn()])
+		].map(name => [
+			name,
+			jest.fn(() => {
+				throw new Error(`The stand-in edit has no ${name}`);
+			})
+		])
 	);

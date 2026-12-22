@@ -41,6 +41,8 @@ import { absoluteToRelative } from "@layouts/position-builder";
 import type { ResolvedClip, SvgAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
+import { selectedClip } from "./clip-reads";
+
 type ScaleDirection = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
 type EdgeDirection = "left" | "right" | "top" | "bottom";
 type ClipChange = { offset?: Vector; width?: number; height?: number; transform?: ResolvedClip["transform"] };
@@ -305,7 +307,7 @@ export class SelectionHandles {
 		app.canvas.addEventListener("pointercancel", this.onPointerCancelBound);
 
 		// A clip selected before these handles existed sent its event before they listened
-		const selected = this.edit.getSelectedClipInfo();
+		const selected = selectedClip(this.context);
 		if (selected) this.onClipSelected(selected);
 	}
 

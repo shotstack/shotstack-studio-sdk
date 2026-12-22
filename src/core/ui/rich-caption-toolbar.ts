@@ -263,7 +263,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 
 		// ─── Source linked indicator ──────────────────────
 		if (this.sourceDot) {
-			const currentSource = findCurrentSource(this.edit, this.selectedTrackIdx, this.selectedClipIdx);
+			const currentSource = findCurrentSource(this.context.edit, this.getSelectedClipId());
 			this.sourceDot.classList.toggle("linked", !!currentSource);
 		}
 	}
@@ -276,7 +276,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 	// ─── Caption Asset Helper ──────────────────────────────────────────
 
 	private getCaptionAsset(): RichCaptionAsset | null {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		return clip ? (clip.asset as RichCaptionAsset) : null;
 	}
 
@@ -509,8 +509,8 @@ export class RichCaptionToolbar extends RichTextToolbar {
 	private populateSourceList(): void {
 		if (!this.sourceListContainer) return;
 
-		const eligible = findEligibleSourceClips(this.edit);
-		const current = findCurrentSource(this.edit, this.selectedTrackIdx, this.selectedClipIdx);
+		const eligible = findEligibleSourceClips(this.context.edit);
+		const current = findCurrentSource(this.context.edit, this.getSelectedClipId(), eligible);
 		// The panel fills the list on every edit, which a slider makes each step, so it rebuilds only when what it shows changes
 		const shown = JSON.stringify([this.inPanel, current?.clipId, eligible]);
 		if (this.inPanel && shown === this.sourceListShown) return;
@@ -555,7 +555,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 
 	private async selectSource(trackIdx: number, clipIdx: number): Promise<void> {
 		this.blurSourceClip();
-		const alias = await ensureClipAlias(this.edit, trackIdx, clipIdx);
+		const alias = await ensureClipAlias(this.context.edit, trackIdx, clipIdx);
 		this.updateClipProperty({ src: `alias://${alias}` });
 		this.closeAllPopups();
 	}

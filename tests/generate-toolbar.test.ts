@@ -39,8 +39,14 @@ function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn().mockReturnValue({ asset }),
 		getDocumentClip: jest.fn().mockReturnValue({ asset }),
+		getResolvedClipById() {
+			return this.getResolvedClip();
+		},
+		getClipById() {
+			return this.getDocumentClip();
+		},
 		getGenerationModels: jest.fn(),
-		getDocument: jest.fn(),
+		getDocument: jest.fn(() => ({ getTemplateClip: jest.fn(() => ({ asset })) })),
 		hasAssetGenerator: jest.fn().mockReturnValue(true),
 		getClipGenerationState: jest.fn(),
 		getGenerationStatus: jest.fn(),
@@ -397,7 +403,7 @@ describe("GenerateToolbar", () => {
 
 	it("keeps a merge-field prompt editable when using the base Edit class", () => {
 		const rawPrompt = "a calm image of {{ SUBJECT }}";
-		const document = { getClipBinding: jest.fn() };
+		const document = { getTemplateClip: jest.fn(() => ({ asset: { type: "image", prompt: "a cat" } })) };
 		const edit = createMockEdit();
 		edit.getDocument.mockReturnValue(document);
 		const { toolbar, container } = mountToolbar(edit);
@@ -408,7 +414,7 @@ describe("GenerateToolbar", () => {
 
 		expect(edit.updateClipTemplate).toHaveBeenCalledWith(0, 0, "asset.prompt", rawPrompt);
 
-		document.getClipBinding.mockReturnValue({ placeholder: rawPrompt, resolvedValue: "a calm image of a red apple" });
+		document.getTemplateClip.mockReturnValue({ asset: { type: "image", prompt: rawPrompt } });
 		input?.blur();
 		toolbar.show(0, 0);
 		expect(input?.value).toBe(rawPrompt);

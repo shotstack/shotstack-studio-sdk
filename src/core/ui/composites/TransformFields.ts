@@ -104,7 +104,7 @@ export class TransformFields {
 		this.clipId = clipId;
 		if (this.session) return;
 
-		const clip = this.edit.getResolvedClipById(clipId);
+		const clip = this.context.unstable_getResolvedClip(clipId);
 		if (!clip) return;
 		this.rows.forEach(row => {
 			row.field.setValue(row.read(clip, this.edit.size));
@@ -153,7 +153,7 @@ export class TransformFields {
 	}
 
 	private apply({ clipId, transaction }: Session, row: Row, value: number): void {
-		const doc = this.edit.getDocument()?.getClipById(clipId)?.clip;
+		const doc = this.context.edit.getClipById(clipId);
 		if (doc) transaction.update(clipId, row.write(doc, value, this.edit.size));
 	}
 
@@ -162,7 +162,7 @@ export class TransformFields {
 	}
 
 	private sync(row: Row): void {
-		const clip = this.clipId ? this.edit.getResolvedClipById(this.clipId) : null;
+		const clip = this.clipId ? this.context.unstable_getResolvedClip(this.clipId) : null;
 		if (clip) row.field.setValue(row.read(clip, this.edit.size));
 	}
 

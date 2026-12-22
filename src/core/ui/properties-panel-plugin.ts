@@ -6,6 +6,7 @@ import { promptProperty } from "@core/shared/ai-asset-utils";
 import { same } from "@core/transactions";
 
 import { followLayout } from "./canvas-chrome";
+import { clipAt, selectedClip } from "./clip-reads";
 import { blurWithin, isEditable } from "./layout-tier";
 import { dockRoom, placed, PropertiesPanel, type PropertiesLayout } from "./properties-panel";
 import { ownModes, PROMPT_TOOL, ToolViews } from "./tool-views";
@@ -40,10 +41,10 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			// The selection the panel shows
 			let shownFor: readonly string[] = [];
 			let tapEcho: AbortController | null = null;
-			const info = edit.getSelectedClipInfo();
+			const info = selectedClip(context);
 			let selected = info && { trackIndex: info.trackIndex, clipIndex: info.clipIndex };
 
-			const asset = () => (selected ? edit.getResolvedClip(selected.trackIndex, selected.clipIndex)?.asset : undefined);
+			const asset = () => (selected ? clipAt(context, selected.trackIndex, selected.clipIndex)?.asset : undefined);
 			const row = (): Row => {
 				if (!selected) return { tools: [], modes: [] };
 				const type = asset()?.type ?? "";
@@ -104,7 +105,7 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			};
 			// Prompt pulses while its clip generates, as the generate tab does
 			const syncGenerating = (): void => {
-				const clipId = selected && edit.getClipId(selected.trackIndex, selected.clipIndex);
+				const clipId = selected && context.unstable_getClipId(selected.trackIndex, selected.clipIndex);
 				panel.tools.toggleAttribute("data-generating", !!clipId && edit.getClipGenerationState(clipId)?.status === "generating");
 			};
 			/** The current tool's view shows in the panel. Where none docks, `tool` is null. */

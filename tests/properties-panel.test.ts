@@ -73,7 +73,7 @@ const TEXT_ASSET: Record<string, object> = {
 	"clip-0": { text: "Hello", src: "alias://interview", font: { family: "Brand Sans", weight: 700, size: 48, color: "#ff0000" } },
 	"clip-1": { text: "World", font: { family: "Brand Serif", weight: 300, size: 72, color: "#00ff00" } }
 };
-const SOURCE = { alias: "interview", asset: { type: "video", src: "https://cdn.example/interview.mp4" } };
+const SOURCE = { id: "source", alias: "interview", asset: { type: "video", src: "https://cdn.example/interview.mp4" } };
 // The stylesheet hides a locked section with this selector, which jsdom matches but doesn't apply
 const LOCKED = ".ss-properties .ss-media-toolbar-btn:disabled + .ss-media-toolbar-popup";
 // A generated clip's own bar on the canvas, once the pointer is a mouse
@@ -106,11 +106,10 @@ describe("properties sheet", () => {
 	let texts: Record<string, object>;
 	// What each SVG or generated clip holds now
 	let clips: Record<string, { asset?: object; offset?: object }>;
-	let sources: object[];
+	let sources: { id: string; [key: string]: unknown }[];
 	let history: { canUndo: boolean; canRedo: boolean };
 	let undo: jest.Mock;
 	let redo: jest.Mock;
-	let selected: number | null;
 	let deletable: boolean;
 	let deleteClip: jest.Mock;
 	// What the host's generator reports for the selected clip
@@ -146,7 +145,6 @@ describe("properties sheet", () => {
 	};
 	// The edit writes the selection, ending any held tool, before it tells anyone
 	const select = (clipIndex: number) => {
-		selected = clipIndex;
 		editorState.set({ selection: [`clip-${clipIndex}`], heldTool: null });
 		events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
 	};
@@ -192,7 +190,14 @@ describe("properties sheet", () => {
 	const textSections = () =>
 		[...textBar()!.querySelectorAll<HTMLButtonElement>('[data-action$="-toggle"]')].map(label => [label, label.nextElementSibling!] as const);
 
-	function start(options: { coarse: boolean; width?: number; height?: number; maxPixels?: number; mergeFields?: boolean }): void {
+	function start(options: {
+		coarse: boolean;
+		width?: number;
+		height?: number;
+		maxPixels?: number;
+		mergeFields?: boolean;
+		selection?: string[];
+	}): void {
 		coarse = options.coarse;
 		rootWidth = options.width ?? 390;
 		viewportHeight = options.height ?? 844;
@@ -230,7 +235,7 @@ describe("properties sheet", () => {
 		generateClip = jest.fn(async () => {});
 		// The delete command clears the selection before it removes the clip
 		deleteClip = jest.fn(async () => {
-			selected = null;
+			editorState.set({ selection: [], heldTool: null });
 			events.emit(EditEvent.SelectionCleared);
 		});
 		// The open drag's or field's transaction, whose cancel puts back what its first preview found
@@ -257,6 +262,7 @@ describe("properties sheet", () => {
 			asset: { type: assetType, src: "https://cdn.example/a.png", duck, ...(TEXT.includes(assetType) ? texts[id] : {}), ...clips[id]?.asset }
 		});
 		editorState = new EditorStateStore();
+		editorState.set({ selection: options.selection ?? [] });
 		publish();
 		observer.subscribe(publish);
 		const installed = new Set<string>();
@@ -273,7 +279,6 @@ describe("properties sheet", () => {
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
 			keyframes: { get: () => [], on: () => () => {} },
-			getSelectedClipInfo: () => (selected === null ? null : { trackIndex: 0, clipIndex: selected, player: {} }),
 			get canUndo() {
 				return history.canUndo;
 			},
@@ -286,11 +291,9 @@ describe("properties sheet", () => {
 			setOutputSize,
 			setOutputFps: jest.fn(),
 			setTimelineBackground: jest.fn(),
-			getResolvedClip: (_track: number, clipIndex: number) => clip(`clip-${clipIndex}`),
 			getResolvedClipById: clip,
-			// A caption's src in the document names its source clip, and a speech volume drag or an SVG radius snapshots the document's asset
-			getDocumentClip: (_track: number, clipIndex: number) =>
-				["rich-caption", "text-to-speech", "svg"].includes(assetType) ? clip(`clip-${clipIndex}`) : { start: 0, length: 4 },
+			getEdit: () => ({ timeline: { tracks: [{ clips: [] }, { clips: sources }] } }),
+			getClipById: (id: string) => sources.find(source => source.id === id) ?? clip(id),
 			getClipId: (_track: number, clipIndex: number) => `clip-${clipIndex}`,
 			getClipPositionById: (clipId: string) => ({ trackIndex: 0, clipIndex: Number(clipId.replace("clip-", "")) }),
 			getClipGenerationState: () => generation,
@@ -298,16 +301,7 @@ describe("properties sheet", () => {
 			getClip: () => null,
 			// No frame to place a sidebar beside
 			getCanvas: () => null,
-			getDocument: () => ({
-				getFonts: () => [],
-				getClipBinding: () => null,
-				removeClipBinding: jest.fn(),
-				getTrackCount: () => 2,
-				getClipsInTrack: (track: number) => (track === 1 ? sources : []),
-				// X, Y, Scale and Rotation write over the document's clip
-				getClipById: (id: string) => ({ clip: clip(id), trackIndex: 0, clipIndex: Number(id.slice("clip-".length)) })
-			}),
-			getTemplateClipText: () => undefined,
+			getDocument: () => ({ getTemplateClip: clip }),
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
 			getDuckLevels: () => ({ whenSettled: async () => {}, levelsFor: () => undefined }),
 			getGenerationModels: () => models,
@@ -383,7 +377,6 @@ describe("properties sheet", () => {
 		clips = {};
 		sources = [SOURCE];
 		history = { canUndo: false, canRedo: false };
-		selected = null;
 		deletable = true;
 		generator = false;
 		models = undefined;
@@ -1006,6 +999,7 @@ describe("properties sheet", () => {
 		});
 
 		it("rebuilds an audio clip's duck list on an edit but not on a seek, which a scrub sends every frame, even with the sheet closed", () => {
+			sources = [];
 			start({ coarse: true });
 			selectAsset("audio");
 			tool("Duck").click();
@@ -1183,8 +1177,7 @@ describe("properties sheet", () => {
 			[
 				"a selection made with no UI",
 				() => {
-					selected = 0;
-					start({ coarse: true });
+					start({ coarse: true, selection: ["clip-0"] });
 				}
 			]
 		])("shows the selected clip's tools after %s, and a double tap opens them", (_, mount) => {
@@ -1562,7 +1555,7 @@ describe("properties sheet", () => {
 			const unlinked = item();
 			expect(unlinked).not.toBe(listed);
 
-			sources.push({ asset: { type: "text-to-speech" } });
+			sources.push({ id: "speech", asset: { type: "text-to-speech" } });
 			events.emit(EditEvent.EditChanged, { source: "addClip" });
 			expect(item()).not.toBe(unlinked);
 		});
@@ -1649,8 +1642,6 @@ describe("properties sheet", () => {
 			["text-to-image", "opacity"],
 			["text-to-speech", "volume"]
 		])("commits a %s clip's %s drag in the pane as one history entry", (type, popup) => {
-			// The clip is JSON data; jsdom does not provide structuredClone.
-			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset(type);
 			const range = reach<HTMLInputElement>(`[data-popup="${popup}"] input[type="range"]`);
@@ -1667,7 +1658,6 @@ describe("properties sheet", () => {
 		});
 
 		it("drops an SVG corner radius being typed when an undo lands in the pane, showing the undone radius and committing nothing on blur", () => {
-			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("svg", 1);
 			const radius = assetBar()!.querySelector<HTMLInputElement>("[data-corner-radius-input]")!;
@@ -1683,7 +1673,6 @@ describe("properties sheet", () => {
 		});
 
 		it("puts back an SVG corner radius being typed when an undo of another clip lands in the pane, committing nothing on blur", () => {
-			globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("svg", 1);
 			const radius = assetBar()!.querySelector<HTMLInputElement>("[data-corner-radius-input]")!;
@@ -1702,6 +1691,7 @@ describe("properties sheet", () => {
 		});
 
 		it("keeps an audio clip's duck section current in the pane without opening it", () => {
+			sources = [];
 			start({ coarse: true, width: 1180, height: 820 });
 			selectAsset("audio");
 
@@ -2065,7 +2055,7 @@ describe("properties sheet", () => {
 		start({ coarse: true });
 		select(0);
 		tool("Timing").click();
-		selected = null;
+		editorState.set({ selection: [], heldTool: null });
 		events.emit(EditEvent.SelectionCleared);
 
 		coarse = false;
@@ -2244,7 +2234,6 @@ describe("properties sheet", () => {
 		it("goes at once as the selection clears", () => {
 			toMouse();
 
-			selected = null;
 			editorState.set({ selection: [], heldTool: null });
 			events.emit(EditEvent.SelectionCleared);
 
@@ -2262,7 +2251,6 @@ describe("properties sheet", () => {
 			changed(POINTER);
 		};
 		const clear = (): void => {
-			selected = null;
 			editorState.set({ selection: [], heldTool: null });
 			events.emit(EditEvent.SelectionCleared);
 		};

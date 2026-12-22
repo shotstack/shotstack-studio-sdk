@@ -1170,6 +1170,12 @@ const outline: StudioPlugin = {
 - `preparing` runs from 0 to 1 while an html5 clip prepares to play smoothly.
 - `error` says why the clip can't show, worded for people. A failed generation's message comes first.
 
+Three more calls read one clip. Each gives a copy, or null for a clip that isn't in the edit.
+
+- `unstable_getClipId(trackIndex, clipIndex)` gives the id of the clip in a place, for the calls that take one.
+- `unstable_getResolvedClip(clipId)` gives the clip as it plays: `start` and `length` in seconds, and merge fields filled with their values. Read it to draw or measure.
+- `unstable_getTemplateClip(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
+
 ### Generating assets
 
 `unstable_registerGenerator` gives the edit its generator, as `registerAssetGenerator` does, with two more parts for the generate bar. `status` writes a note beside Generate, such as the selected clip's price, and `onSettings` runs when Options is picked, to open your own settings for the model's options.

@@ -525,7 +525,7 @@ export class TextToolbar extends BaseToolbar {
 	}
 
 	private getCurrentAsset(): TextAsset | null {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || clip.asset.type !== "text") return null;
 		return clip.asset as TextAsset;
 	}
@@ -681,13 +681,8 @@ export class TextToolbar extends BaseToolbar {
 		const asset = this.getCurrentAsset();
 		if (!asset) return;
 
-		// Text - show merge field placeholder if present, otherwise resolved value
-		if (this.textEditArea) {
-			const document = this.edit.getDocument();
-			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-			const binding = clipId ? document?.getClipBinding(clipId, "asset.text") : undefined;
-			this.textEditArea.value = binding?.placeholder ?? asset.text ?? "";
-		}
+		// Text
+		if (this.textEditArea) this.textEditArea.value = this.getWrittenText("text");
 
 		// Size
 		if (this.sizeInput) {

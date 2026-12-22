@@ -49,7 +49,6 @@ import contextOf from "./helpers/plugin-context";
 // ─────────────────────────────────────────────────────────────────────────────
 
 function createMockEditSession() {
-	const mockDocument = { getClipBinding: jest.fn().mockReturnValue(undefined) };
 	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
 	const updateClip = jest.fn();
 	return {
@@ -57,7 +56,15 @@ function createMockEditSession() {
 		getClipId: jest.fn().mockReturnValue("clip-tti-1"),
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),
-		getDocument: jest.fn().mockReturnValue(mockDocument),
+		getResolvedClipById() {
+			return this.getResolvedClip();
+		},
+		getClipById() {
+			return this.getDocumentClip();
+		},
+		getDocument() {
+			return { getTemplateClip: () => this.getResolvedClip() };
+		},
 		resolveMergeFields: (text: string) => text,
 		updateClip,
 		// A real edit writes typed text as one clip update

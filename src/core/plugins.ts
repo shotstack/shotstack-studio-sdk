@@ -334,6 +334,12 @@ export interface PluginContext {
 	unstable_thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
 	/** Each track's clips with start and length worked out, the top track first */
 	unstable_getTracks(): ResolvedClip[][];
+	/** By track, the top one first, and by place on it. Null where no clip sits. */
+	unstable_getClipId(trackIndex: number, clipIndex: number): string | null;
+	/** With start and length worked out and placeholders filled */
+	unstable_getResolvedClip(clipId: string): ResolvedClip | null;
+	/** As `getEdit()` writes it, placeholders included */
+	unstable_getTemplateClip(clipId: string): Clip | null;
 	/** What our timeline shows on a clip besides its asset. Null for a clip not in the edit. */
 	unstable_getClipStatus(clipId: string): PluginClipStatus | null;
 	/** Runs when any clip's status may have changed */
@@ -687,6 +693,9 @@ export class PluginHost extends Listeners {
 			unstable_onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
 			unstable_thumbnail: (time, options) => edit.captureThumbnail(time, options),
 			unstable_getTracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
+			unstable_getClipId: (trackIndex, clipIndex) => edit.getClipId(trackIndex, clipIndex),
+			unstable_getResolvedClip: clipId => structuredClone(edit.getResolvedClipById(clipId)),
+			unstable_getTemplateClip: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
 			unstable_getClipStatus: clipId => {
 				const at = edit.getClipPositionById(clipId);
 				if (!at) return null;

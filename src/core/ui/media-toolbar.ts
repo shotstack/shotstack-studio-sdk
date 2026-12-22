@@ -6,6 +6,7 @@ import type { AudioAsset, Duck, ResolvedClip } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
 import { BaseToolbar } from "./base-toolbar";
+import { clipAt } from "./clip-reads";
 import { DuckPanel } from "./composites/DuckPanel";
 import { EffectPanel } from "./composites/EffectPanel";
 import { TransitionPanel } from "./composites/TransitionPanel";
@@ -697,7 +698,7 @@ export class MediaToolbar extends BaseToolbar {
 	}
 
 	protected override syncState(): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (clip) {
 			// Fit
 			this.currentFit = (clip.fit as FitValue) || "crop";
@@ -761,7 +762,7 @@ export class MediaToolbar extends BaseToolbar {
 		}
 
 		if (clip) {
-			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+			const clipId = this.getSelectedClipId();
 			const { volume } = clip.asset as { volume?: unknown };
 			const volumeKeyframed = Array.isArray(volume);
 			const volumeEnabled = !volumeKeyframed && !(clipId && lockReason(this.edit, clipId, "asset.volume"));
@@ -795,7 +796,7 @@ export class MediaToolbar extends BaseToolbar {
 	}
 
 	private syncOpacityState(clip: ResolvedClip): void {
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clipId = this.getSelectedClipId();
 		const localTime = this.getOpacityTime(clip);
 
 		// Read back at the same frame-snapped time keys are written to, so the
@@ -863,7 +864,7 @@ export class MediaToolbar extends BaseToolbar {
 		// and its listener must see the drag in progress to leave the slider alone.
 		if (controlId === "opacity") {
 			if (this.edit.isPlaying) this.edit.pause();
-			const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+			const clip = this.getSelectedClip();
 			this.opacityDragTime = clip ? this.getOpacityTime(clip) : null;
 		}
 	}
@@ -872,7 +873,7 @@ export class MediaToolbar extends BaseToolbar {
 	 * End a drag session and commit a single undo entry.
 	 */
 	private endSliderDrag(controlId: string): void {
-		const asset = controlId === "volume" ? this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset : null;
+		const asset = controlId === "volume" ? this.getSelectedDocumentClip()?.asset : null;
 		const duck = asset && MediaToolbar.autoDuckAt(asset as Record<string, unknown>);
 		if (duck) this.dragManager.update(controlId, { asset: { ...asset, duck } as ResolvedClip["asset"] });
 		this.dragManager.end(controlId);
@@ -893,8 +894,8 @@ export class MediaToolbar extends BaseToolbar {
 		this.updateOpacityDisplay();
 		if (this.edit.isPlaying) this.edit.pause();
 
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
+		const clipId = this.getSelectedClipId();
 		if (!clip || !clipId) return;
 
 		const points = this.opacityPoints(clipId);
@@ -928,8 +929,8 @@ export class MediaToolbar extends BaseToolbar {
 
 	private toggleOpacityKeyframe(): void {
 		if (this.edit.isPlaying) this.edit.pause();
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
+		const clipId = this.getSelectedClipId();
 		const time = clip ? this.getOpacityTime(clip) : null;
 		if (!clipId || time === null) return;
 		const points = this.opacityPoints(clipId) ?? [];
@@ -938,8 +939,8 @@ export class MediaToolbar extends BaseToolbar {
 	}
 
 	private navigateOpacityKeyframe(direction: -1 | 1): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
+		const clipId = this.getSelectedClipId();
 		if (!clip || !clipId) return;
 		const points = this.opacityPoints(clipId);
 		if (!points) return;
@@ -954,10 +955,10 @@ export class MediaToolbar extends BaseToolbar {
 
 		if (!VOLUME_ASSET_TYPES.has(this.assetType)) return;
 
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip) return;
 
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clipId = this.getSelectedClipId();
 		if (!clipId) return;
 		if (lockReason(this.edit, clipId, "asset.volume")) {
 			this.syncState();
@@ -1005,12 +1006,12 @@ export class MediaToolbar extends BaseToolbar {
 
 		if (!SPEED_ASSET_TYPES.has(this.assetType)) return;
 
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
+		const clipId = this.getSelectedClipId();
 		if (!clip || !clipId) return;
 
 		// Ducking needs normal speed, and a popup opened before duck was set outlives the Speed button's lock.
-		const docClip = this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const docClip = this.getSelectedDocumentClip();
 		if ((docClip?.asset as { duck?: unknown } | undefined)?.duck) {
 			this.syncState();
 			return;
@@ -1110,7 +1111,7 @@ export class MediaToolbar extends BaseToolbar {
 	}
 
 	private applyAudioFade(): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || !AUDIO_FADE_ASSET_TYPES.has(this.assetType)) return;
 
 		const asset = clip.asset as Record<string, unknown>;
@@ -1216,7 +1217,7 @@ export class MediaToolbar extends BaseToolbar {
 	 * Derives assetType from the clip's asset configuration.
 	 */
 	override show(trackIndex: number, clipIndex: number): void {
-		const clip = this.edit.getResolvedClip(trackIndex, clipIndex);
+		const clip = clipAt(this.context, trackIndex, clipIndex);
 		this.assetType = (clip?.asset?.type ?? "image") as MediaAssetType;
 		super.show(trackIndex, clipIndex);
 		this.syncPanelDuckList();

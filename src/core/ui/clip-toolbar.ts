@@ -92,7 +92,7 @@ export class ClipToolbar extends BaseToolbar {
 	}
 
 	protected override syncState(): void {
-		const docClip = this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const docClip = this.getSelectedDocumentClip();
 		if (!docClip) return;
 
 		// Check merge field bound state first — we need to know whether to read
@@ -104,7 +104,7 @@ export class ClipToolbar extends BaseToolbar {
 		// When a property is merge-field-bound, the document clip holds the placeholder
 		// string (e.g. "{{start}}") which isn't a valid timing value. Use the resolved
 		// clip instead — it has the merge field's default value applied.
-		const resolvedClip = clipId ? this.edit.getResolvedClipById(clipId) : null;
+		const resolvedClip = clipId ? this.context.unstable_getResolvedClip(clipId) : null;
 
 		const startIntent = startFieldName && resolvedClip ? (resolvedClip.start as number | "auto") : (docClip.start as number | "auto");
 		const lengthIntent =

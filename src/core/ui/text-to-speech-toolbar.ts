@@ -421,7 +421,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	// ─── Sync State ──────────────────────────────────────────────────────────────
 
 	protected override syncState(): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || clip.asset.type !== "text-to-speech") return;
 
 		const asset = clip.asset as TextToSpeechAsset;
@@ -433,10 +433,9 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.updateVoiceDisplay();
 
 		// Text
-		if (this.textArea && !this.textEditPending) {
-			this.textArea.value = asset.text ?? "";
-		}
-		this.updateTextPreview(asset.text ?? "");
+		const text = this.getWrittenText("text");
+		if (this.textArea && !this.textEditPending) this.textArea.value = text;
+		this.updateTextPreview(text);
 
 		// Volume
 		this.setVolumeEnabled(!Array.isArray(asset.volume));
@@ -475,7 +474,9 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.debounceTextEdit(() => {
 			const text = this.textArea?.value ?? "";
 			this.updateTextPreview(text);
-			this.updateAssetProperty({ text });
+			// Generating can leave an audio clip here, which takes no text
+			if (this.getSelectedClip()?.asset.type !== "text-to-speech") return;
+			this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", text);
 		}, TEXT_DEBOUNCE_MS);
 	}
 
@@ -494,7 +495,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	// ─── Volume Handlers ─────────────────────────────────────────────────────────
 
 	private handleVolumeChange(value: number): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || clip.asset.type !== "text-to-speech" || Array.isArray(clip.asset.volume)) {
 			if (clip?.asset.type === "text-to-speech") this.syncState();
 			return;
@@ -503,7 +504,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.currentVolume = value;
 		this.updateVolumeDisplay();
 
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clipId = this.getSelectedClipId();
 		if (!clipId) return;
 
 		const asset = clip.asset as Record<string, unknown>;
@@ -581,7 +582,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	// ─── Two-Phase Drag ──────────────────────────────────────────────────────────
 
 	private startSliderDrag(controlId: string): void {
-		const asset = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset;
+		const asset = this.getSelectedClip()?.asset;
 		if (controlId === "volume" && asset?.type === "text-to-speech" && Array.isArray(asset.volume)) return;
 		this.dragManager.start(controlId, this.getSelectedClipId());
 	}
@@ -589,7 +590,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 	// ─── Update Helpers ──────────────────────────────────────────────────────────
 
 	private updateAssetProperty(updates: Partial<TextToSpeechAsset>): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || clip.asset.type !== "text-to-speech") return;
 
 		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {

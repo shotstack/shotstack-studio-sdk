@@ -2,7 +2,9 @@ import type { ToolItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
+import type { Clip, ResolvedClip } from "@schemas";
 
+import { clipAt } from "./clip-reads";
 import { isEditable } from "./layout-tier";
 import type { PropertiesTool } from "./tool-views";
 import { makeToolbarDraggable, type ToolbarDragHandle } from "./toolbar-drag";
@@ -248,7 +250,25 @@ export abstract class BaseToolbar {
 
 	/** Resolve the stable clipId for the currently selected clip. */
 	getSelectedClipId(): string | null {
-		return this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		return this.context.unstable_getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+	}
+
+	protected getSelectedClip(): ResolvedClip | null {
+		return clipAt(this.context, this.selectedTrackIdx, this.selectedClipIdx);
+	}
+
+	/** The selected clip with its document values, such as "auto" timing */
+	protected getSelectedDocumentClip(): Clip | null {
+		const clipId = this.getSelectedClipId();
+		return clipId ? this.context.edit.getClipById(clipId) : null;
+	}
+
+	/** A text property of the selected clip's asset as the edit has it written, which keeps its placeholders */
+	protected getWrittenText(property: string): string {
+		const clipId = this.getSelectedClipId();
+		const asset = clipId ? this.context.unstable_getTemplateClip(clipId)?.asset : null;
+		const text: unknown = asset && Reflect.get(asset, property);
+		return typeof text === "string" ? text : "";
 	}
 
 	/**
@@ -372,7 +392,7 @@ export abstract class BaseToolbar {
 	/** @internal Typed text applies once typing pauses, or when the bar is disposed or leaves the canvas, so the last characters survive a host tearing down mid-word. */
 	protected debounceTextEdit(apply: () => void, delayMs: number): void {
 		this.cancelTextEdit();
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clipId = this.getSelectedClipId();
 		this.pendingTextEdit = { clipId, apply, timer: setTimeout(() => this.flushTextEdit(), delayMs) };
 	}
 
@@ -381,7 +401,7 @@ export abstract class BaseToolbar {
 		const pending = this.pendingTextEdit;
 		this.cancelTextEdit();
 		// A deleted or deselected clip's place may now hold another clip, which must not take its text
-		if (pending?.clipId && pending.clipId === this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx)) pending.apply();
+		if (pending?.clipId && pending.clipId === this.getSelectedClipId()) pending.apply();
 	}
 
 	/** @internal Drops typed text still waiting, as an undo or redo does: applied after one, it would clear the redo. */

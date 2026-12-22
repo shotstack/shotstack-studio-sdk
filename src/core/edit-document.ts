@@ -618,15 +618,7 @@ export class EditDocument {
 		// Restore placeholders from document bindings before optionally stripping IDs
 		for (const track of result.timeline.tracks) {
 			for (const clip of track.clips) {
-				const clipId = (clip as InternalClip).id;
-				if (clipId) {
-					const bindings = this.clipBindings.get(clipId);
-					if (bindings) {
-						for (const [path, { placeholder }] of bindings) {
-							setNestedValue(clip, path, placeholder);
-						}
-					}
-				}
+				this.restorePlaceholders(clip);
 				if (!includeIds) {
 					// Strip internal ID — render API ignores it; default keeps payloads clean.
 					delete (clip as InternalClip).id;
@@ -649,6 +641,22 @@ export class EditDocument {
 			delete result.merge;
 		}
 		return result;
+	}
+
+	/** A copy of the clip as `toJSON` writes it, or null if no clip has that id */
+	getTemplateClip(clipId: string): Clip | null {
+		const found = this.getClipById(clipId);
+		if (!found) return null;
+		const clip: InternalClip = structuredClone(found.clip);
+		this.restorePlaceholders(clip);
+		delete clip.id;
+		return clip;
+	}
+
+	/** Puts the placeholders bound to a clip back into a copy of it */
+	private restorePlaceholders(clip: InternalClip): void {
+		if (!clip.id) return;
+		this.clipBindings.get(clip.id)?.forEach(({ placeholder }, path) => setNestedValue(clip, path, placeholder));
 	}
 
 	/**

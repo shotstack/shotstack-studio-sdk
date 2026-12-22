@@ -37,6 +37,7 @@ const ASSETS: Record<string, object> = {
 	"text-to-image": { prompt: "A red fox", width: 1024, height: 768 },
 	"text-to-speech": { text: "Hello", voice: "Hala" }
 };
+const SOURCE = { id: "source", alias: "interview", asset: { type: "video", src: "https://cdn.example/interview.mp4" } };
 const TYPES = ["video", "image", "image-to-video", "text-to-image", "audio", "text-to-speech", "text", "rich-text", "rich-caption", "svg"];
 // What the stylesheet hides, which jsdom matches but doesn't apply
 const HIDDEN = "[hidden], .hidden, [style*='display: none'], .ss-toolbar-mode-toggle, .ss-toolbar-drag-handle, .ss-toolbar-delete-wrap";
@@ -49,7 +50,7 @@ describe("tool views", () => {
 	let events: EventEmitter;
 	let ui: UIController | undefined;
 	let assetType: string;
-	let selected: number | null;
+	let editorState: EditorStateStore;
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties")!;
 	const nameOfTool = (button: HTMLElement) => button.dataset["tool"]!.replace(/^.*:/, "");
@@ -59,7 +60,7 @@ describe("tool views", () => {
 			.find(button => nameOfTool(button) === name)!
 			.click();
 	const select = (clipIndex: number) => {
-		selected = clipIndex;
+		editorState.set({ selection: [`clip-${clipIndex}`] });
 		events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
 	};
 	const current = () =>
@@ -81,6 +82,7 @@ describe("tool views", () => {
 		observer?.dispose();
 		observer = new LayoutTierObserver(root, root);
 		events = new EventEmitter();
+		editorState = new EditorStateStore();
 		const clip = (id: string) => ({
 			start: 0,
 			length: 4,
@@ -93,7 +95,7 @@ describe("tool views", () => {
 		const edit = {
 			...uncalled(),
 			actions: new Actions(),
-			editorState: new EditorStateStore(),
+			editorState,
 			events,
 			getInternalEvents: () => events,
 			areas: new Areas(),
@@ -101,7 +103,6 @@ describe("tool views", () => {
 			getOutputFps: () => 25,
 			getTimelineBackground: () => "#000000",
 			keyframes: { get: () => [], on: () => () => {} },
-			getSelectedClipInfo: () => (selected === null ? null : { trackIndex: 0, clipIndex: selected, player: {} }),
 			canUndo: false,
 			canRedo: false,
 			undo: jest.fn(),
@@ -110,24 +111,15 @@ describe("tool views", () => {
 			setOutputSize: jest.fn(),
 			setOutputFps: jest.fn(),
 			setTimelineBackground: jest.fn(),
-			getResolvedClip: (_track: number, clipIndex: number) => clip(`clip-${clipIndex}`),
 			getResolvedClipById: clip,
-			getDocumentClip: (_track: number, clipIndex: number) => clip(`clip-${clipIndex}`),
+			getEdit: () => ({ timeline: { tracks: [{ clips: [] }, { clips: [SOURCE] }] } }),
+			getClipById: (id: string) => (id === SOURCE.id ? SOURCE : clip(id)),
 			getClipId: (_track: number, clipIndex: number) => `clip-${clipIndex}`,
 			getClipPositionById: (clipId: string) => ({ trackIndex: 0, clipIndex: Number(clipId.replace("clip-", "")) }),
 			getClipGenerationState: () => undefined,
 			getPlayerClip: () => null,
 			getClip: () => null,
-			getDocument: () => ({
-				getFonts: () => [],
-				getClipBinding: () => null,
-				removeClipBinding: jest.fn(),
-				getTrackCount: () => 2,
-				getClipsInTrack: (track: number) =>
-					track === 1 ? [{ alias: "interview", asset: { type: "video", src: "https://cdn.example/interview.mp4" } }] : [],
-				getClipById: (id: string) => ({ clip: clip(id), trackIndex: 0, clipIndex: Number(id.slice("clip-".length)) })
-			}),
-			getTemplateClipText: () => undefined,
+			getDocument: () => ({ getTemplateClip: clip }),
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
 			getDuckLevels: () => ({ whenSettled: async () => {}, levelsFor: () => undefined }),
 			getGenerationModels: () => undefined,
@@ -159,14 +151,13 @@ describe("tool views", () => {
 		addEditActions(edit as never);
 		host = new PluginHost(edit as never);
 		// Stands in for the canvas, which publishes its tier observer's tier and orientation: portrait here, as only the pointer query matches
-		edit.editorState.set({ tier: observer.tier, orientation: observer.orientation });
+		editorState.set({ tier: observer.tier, orientation: observer.orientation });
 		ui = UIController.create(edit as never, standInCanvas({ getLayoutTier: () => observer }), { selectionHandles: false });
 	}
 
 	beforeEach(() => {
 		coarse = true;
 		assetType = "image";
-		selected = null;
 		stubMatchMedia(media => media === POINTER && coarse);
 		Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, get: () => 844 });
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";

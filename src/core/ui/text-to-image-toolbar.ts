@@ -333,19 +333,15 @@ export class TextToImageToolbar extends BaseToolbar {
 	// ─── Sync State ──────────────────────────────────────────────────────────────
 
 	protected override syncState(): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || clip.asset.type !== "text-to-image") return;
 
 		const asset = clip.asset as TextToImageAsset;
 
-		// Prompt - show merge field placeholder if present, otherwise resolved value
-		if (this.promptTextarea && !this.textEditPending) {
-			const document = this.edit.getDocument();
-			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-			const binding = clipId ? document?.getClipBinding(clipId, "asset.prompt") : undefined;
-			this.promptTextarea.value = binding?.placeholder ?? asset.prompt ?? "";
-		}
-		this.updatePromptDisplay(clip.asset as TextToImageAsset);
+		// Prompt
+		const prompt = this.getWrittenText("prompt");
+		if (this.promptTextarea && !this.textEditPending) this.promptTextarea.value = prompt;
+		this.updatePromptButtonText(prompt);
 
 		// Dimensions
 		this.currentWidth = asset.width ?? this.edit.size.width;
@@ -386,14 +382,6 @@ export class TextToImageToolbar extends BaseToolbar {
 			this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.prompt", rawText);
 			this.updatePromptButtonText(rawText);
 		}, PROMPT_DEBOUNCE_MS);
-	}
-
-	private updatePromptDisplay(asset: TextToImageAsset): void {
-		const document = this.edit.getDocument();
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-		const binding = clipId ? document?.getClipBinding(clipId, "asset.prompt") : undefined;
-		const displayText = binding?.placeholder ?? asset.prompt ?? "";
-		this.updatePromptButtonText(displayText);
 	}
 
 	private updatePromptButtonText(text: string): void {
@@ -465,7 +453,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	 * Start a drag session for a slider control.
 	 */
 	private startSliderDrag(controlId: string): void {
-		if (controlId === "opacity" && Array.isArray(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.opacity)) return;
+		if (controlId === "opacity" && Array.isArray(this.getSelectedClip()?.opacity)) return;
 		this.dragManager.start(controlId, this.getSelectedClipId());
 	}
 
@@ -480,14 +468,14 @@ export class TextToImageToolbar extends BaseToolbar {
 	}
 
 	private handleOpacityChange(value: number): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || Array.isArray(clip.opacity)) {
 			if (clip) this.syncState();
 			return;
 		}
 		this.updateOpacityDisplay();
 
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clipId = this.getSelectedClipId();
 		if (!clipId) return;
 
 		const updates = { opacity: value / 100 };
@@ -539,7 +527,7 @@ export class TextToImageToolbar extends BaseToolbar {
 	// ─── Update Helpers ───────────────────────────────────────────────────────────
 
 	private updateAssetProperty(updates: Partial<TextToImageAsset>): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || clip.asset.type !== "text-to-image") return;
 
 		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {

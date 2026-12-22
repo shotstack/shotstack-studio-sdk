@@ -79,9 +79,6 @@ interface Panel {
 }
 
 const fieldsOf = (edit: PluginEdit) => (edit.getEdit().merge ?? []).map(fromSerialized);
-/** The clip as the edit saves it, with its id and the placeholders of the fields it holds */
-const savedClip = (edit: PluginEdit, trackIndex: number, clipIndex: number) =>
-	edit.getEdit({ includeIds: true }).timeline.tracks[trackIndex]?.clips[clipIndex];
 /** The field a property holds whole */
 const heldField = (value: unknown) => (typeof value === "string" ? /^\{\{\s*([A-Z_0-9]+)\s*\}\}$/i.exec(value)?.[1] : undefined);
 const uniqueName = (edit: PluginEdit, prefix: string) => {
@@ -92,13 +89,14 @@ const uniqueName = (edit: PluginEdit, prefix: string) => {
 };
 
 /** On a video or image clip, a switch that puts the clip's source in a merge field, and the URL that fills the field */
-function addDynamicSource({ edit, on, unstable_actions: actions, unstable_areas: areas }: PluginContext): void {
+function addDynamicSource(context: PluginContext): void {
+	const { edit, on, unstable_actions: actions, unstable_areas: areas } = context;
 	let parts: { toggle: HTMLInputElement; panel: HTMLElement; url: HTMLInputElement } | null = null;
 	let clip: { clipId: string; find?: string } | null = null;
 
-	const read = (trackIndex: number, clipIndex: number) => {
-		const found = savedClip(edit, trackIndex, clipIndex);
-		return found?.id ? { clipId: found.id, find: heldField("src" in found.asset ? found.asset.src : undefined) } : null;
+	const read = (clipId: string | null) => {
+		const asset = clipId && context.unstable_getTemplateClip(clipId)?.asset;
+		return asset ? { clipId, find: heldField("src" in asset ? asset.src : undefined) } : null;
 	};
 	const valueOf = (find?: string) => fieldsOf(edit).find(({ name }) => name === find)?.defaultValue;
 
@@ -111,10 +109,6 @@ function addDynamicSource({ edit, on, unstable_actions: actions, unstable_areas:
 		url.value = valueOf(clip?.find) ?? "";
 		url.classList.remove("error");
 		url.title = "";
-	};
-	const byId = (clipId?: string) => {
-		const at = clipId && edit.getClipPositionById(clipId);
-		return at ? read(at.trackIndex, at.clipIndex) : null;
 	};
 
 	// A click on another clip selects it before the input's blur, which applies the URL typed for this one
@@ -160,7 +154,7 @@ function addDynamicSource({ edit, on, unstable_actions: actions, unstable_areas:
 			parts = { toggle, panel, url };
 		},
 		show: (trackIndex, clipIndex) => {
-			const next = read(trackIndex, clipIndex);
+			const next = read(context.unstable_getClipId(trackIndex, clipIndex));
 			if (next?.clipId !== clip?.clipId) leave();
 			clip = next;
 			sync();
@@ -176,13 +170,14 @@ function addDynamicSource({ edit, on, unstable_actions: actions, unstable_areas:
 	});
 	on(EditEvent.EditChanged, () => {
 		if (!clip) return;
-		clip = byId(clip.clipId);
+		clip = read(clip.clipId);
 		sync();
 	});
 }
 
 /** On each of our fields a merge field can hold, a label that binds the property to a field, makes a field at its value, or clears it */
-function addFieldLabels({ edit, on, unstable_actions: actions, unstable_areas: areas }: PluginContext): void {
+function addFieldLabels(context: PluginContext): void {
+	const { edit, on, unstable_actions: actions, unstable_areas: areas } = context;
 	const shown = new Set<() => void>();
 	areas.add("fields", {
 		id: "labels",
@@ -191,14 +186,9 @@ function addFieldLabels({ edit, on, unstable_actions: actions, unstable_areas: a
 			const [prefix, unset] = LABELLED[path]!;
 			const label = new MergeFieldLabel({ label: "", propertyPath: path, namePrefix: prefix });
 			let clipId = "";
-			const at = () => edit.getClipPositionById(clipId);
-			const value = () => {
-				const where = at();
-				return where ? getNestedValue(edit.getClip(where.trackIndex, where.clipIndex), path) : undefined;
-			};
+			const value = () => getNestedValue(context.unstable_getResolvedClip(clipId), path);
 			const sync = () => {
-				const where = at();
-				const held = where ? heldField(getNestedValue(savedClip(edit, where.trackIndex, where.clipIndex), path)) : undefined;
+				const held = heldField(getNestedValue(context.unstable_getTemplateClip(clipId), path));
 				const all = fieldsOf(edit);
 				const takes = all.filter(({ name }) => !actions.can("merge.bind", { clipId, path, find: name }));
 				label.setEnabled(!Array.isArray(value()), "Remove keyframes before using a merge field");
@@ -217,7 +207,7 @@ function addFieldLabels({ edit, on, unstable_actions: actions, unstable_areas: a
 			return {
 				mount: slot => label.mount(slot),
 				show: (trackIndex, clipIndex) => {
-					clipId = savedClip(edit, trackIndex, clipIndex)?.id ?? "";
+					clipId = context.unstable_getClipId(trackIndex, clipIndex) ?? "";
 					shown.add(sync);
 					sync();
 				},

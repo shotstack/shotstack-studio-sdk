@@ -150,7 +150,7 @@ export class SvgToolbar extends BaseToolbar {
 			// The radius field keeps focus through a tap on Undo, and its blur would commit the drag over the undone clip
 			const corner = historyStep ? this.dragManager.abandon("corner") : null;
 			// An undo that left this clip alone leaves the typed preview in the document, where no history entry would remove it
-			if (corner && (this.edit.getResolvedClipById(corner.clipId)?.asset as SvgAsset | undefined)?.src === this.radiusPreviewSrc) {
+			if (corner && (this.context.unstable_getResolvedClip(corner.clipId)?.asset as SvgAsset | undefined)?.src === this.radiusPreviewSrc) {
 				corner.transaction.cancel();
 			}
 			this.syncState();
@@ -168,8 +168,8 @@ export class SvgToolbar extends BaseToolbar {
 
 		this.fillColorInput.addEventListener("input", e => {
 			this.currentFill = (e.target as HTMLInputElement).value;
-			const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-			const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+			const clipId = this.getSelectedClipId();
+			const clip = this.getSelectedClip();
 			if (!clipId || !clip || clip.asset?.type !== "svg") return;
 
 			const svgAsset = clip.asset as SvgAsset;
@@ -204,8 +204,8 @@ export class SvgToolbar extends BaseToolbar {
 					return;
 				}
 
-				const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
-				const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+				const clipId = this.getSelectedClipId();
+				const clip = this.getSelectedClip();
 
 				if (!clipId || !clip || clip.asset?.type !== "svg") {
 					return;
@@ -329,7 +329,7 @@ export class SvgToolbar extends BaseToolbar {
 	// ─── Sync State ──────────────────────────────────────────────────────────────
 
 	protected override syncState(): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || clip.asset?.type !== "svg") {
 			return;
 		}
@@ -388,21 +388,21 @@ export class SvgToolbar extends BaseToolbar {
 
 	/** Start a drag session for any control (asset or clip-level). */
 	private startAssetDrag(controlId: string): void {
-		if (controlId === "opacity" && Array.isArray(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.opacity)) return;
+		if (controlId === "opacity" && Array.isArray(this.getSelectedClip()?.opacity)) return;
 		this.dragManager.start(controlId, this.getSelectedClipId());
 	}
 
 	// ─── Value Change Handlers ───────────────────────────────────────────────────
 
 	private handleOpacityChange(value: number): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		if (!clip || Array.isArray(clip.opacity)) {
 			if (clip) this.syncState();
 			return;
 		}
 		this.updateOpacityDisplay();
 
-		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
+		const clipId = this.getSelectedClipId();
 		if (!clipId) return;
 
 		const updates = { opacity: value / 100 };

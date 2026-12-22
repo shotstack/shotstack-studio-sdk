@@ -154,9 +154,14 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		getClipId: jest.fn(() => "mock-clip-id"),
 		getClipGenerationState: jest.fn(() => undefined),
 		getResolvedClip: jest.fn(() => null),
-		getResolvedClipById: jest.fn(() => null),
+		getResolvedClipById() {
+			return this.getResolvedClip();
+		},
 		getResolvedEdit: jest.fn(() => ({ timeline: { tracks: [] } })),
 		getDocumentClip: jest.fn(() => ({ start: 0, length: 1 })),
+		getClipById() {
+			return this.getDocumentClip();
+		},
 		getCurrentTime: jest.fn(() => 0),
 		getEdit: jest.fn(() => ({
 			timeline: {
@@ -164,10 +169,9 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 				tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/image.jpg" }, start: 0, length: 1 }] }]
 			}
 		})),
-		getDocument: jest.fn(() => ({
-			getFonts: jest.fn(() => []),
-			getClipBinding: jest.fn(() => null)
-		})),
+		getDocument() {
+			return { getTemplateClip: () => this.getResolvedClip() };
+		},
 		getFontMetadata: jest.fn(() => new Map()),
 		getMergeFieldForProperty: jest.fn(() => null),
 		updateClip: jest.fn(() => Promise.resolve()),
@@ -1855,10 +1859,7 @@ describe("getSelectedClipId (BaseToolbar)", () => {
 
 /** A controller over the mock edit with our clip toolbars, which run the mode switches, and the generation they offer */
 function uiWithToolbars(mockEdit: ReturnType<typeof createMockEdit>): UIController {
-	const calls = Object.fromEntries(["getClipPositionById", "generateClip", "undo", "redo"].map(name => [name, jest.fn()]));
-	// The one clip the mock has, by its id too
-	mockEdit.getResolvedClipById.mockImplementation(() => mockEdit.getResolvedClip());
-	const host = new PluginHost({ ...uncalled(), ...calls, ...mockEdit } as never);
+	const host = new PluginHost({ ...uncalled(), ...mockEdit } as never);
 	host.use(generation(mockEdit as never));
 	host.use(clipToolbars(mockEdit as never));
 	return UIController.minimal(mockEdit as never);

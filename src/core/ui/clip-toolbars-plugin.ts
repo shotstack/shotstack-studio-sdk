@@ -7,6 +7,7 @@ import { same } from "@core/transactions";
 
 import { type BaseToolbar, iconButton } from "./base-toolbar";
 import { followLayout } from "./canvas-chrome";
+import { clipAt, selectedClip } from "./clip-reads";
 import { ClipToolbar } from "./clip-toolbar";
 import { blurWithin, isEditable, type LayoutTier } from "./layout-tier";
 import { ModeToolbar } from "./mode-toolbar";
@@ -87,7 +88,7 @@ class ClipToolbars {
 		this.followPicks();
 
 		// A clip selected before these listened sent its event already
-		const selected = edit.getSelectedClipInfo();
+		const selected = selectedClip(context);
 		if (selected) this.onClipSelected(selected);
 
 		toolItems(edit, context).forEach(({ view, ...tool }) => areas.add("properties.tools", { ...tool, ...this.decorated(view) }));
@@ -201,15 +202,14 @@ class ClipToolbars {
 
 	/** Takes up the selected clip's place where it moved. A pick or a change made on hearing of the move can come ahead of its event here. */
 	private follow(): void {
-		const clipId = this.edit.editorState.get().selection.at(-1);
-		const place = clipId && this.edit.getClipPositionById(clipId);
+		const place = selectedClip(this.context);
 		if (place) this.place(place);
 	}
 
 	/** What a hold keeps showing goes along, or the text typed in it would reach the clip that takes the old place */
 	private place({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
 		const moved = this.held && (trackIndex !== this.currentTrackIndex || clipIndex !== this.currentClipIndex);
-		this.currentAssetType = this.edit.getResolvedClip(trackIndex, clipIndex)?.asset?.type ?? null;
+		this.currentAssetType = clipAt(this.context, trackIndex, clipIndex)?.asset?.type ?? null;
 		this.currentTrackIndex = trackIndex;
 		this.currentClipIndex = clipIndex;
 		this.shownFor = this.edit.editorState.get().selection;
@@ -408,7 +408,7 @@ class ClipToolbars {
 
 	/** A field is a `[data-path]` label and the control after it, which stays locked while `clip.set` refuses its path */
 	private lockFields(): void {
-		const clipId = this.edit.getClipId(this.currentTrackIndex, this.currentClipIndex);
+		const clipId = this.context.unstable_getClipId(this.currentTrackIndex, this.currentClipIndex);
 		this.fieldRoots.forEach(root =>
 			root.querySelectorAll<HTMLElement>("[data-path]").forEach(field => {
 				const reason = clipId ? lockReason(this.edit, clipId, field.dataset["path"] ?? "") : null;
@@ -476,7 +476,7 @@ class ClipToolbars {
 		const modes = this.modes();
 		const generative = modes.some(({ id }) => id === "generate");
 		const mode = this.effectiveMode(modes);
-		const clipId = this.edit.getClipId(this.currentTrackIndex, this.currentClipIndex);
+		const clipId = this.context.unstable_getClipId(this.currentTrackIndex, this.currentClipIndex);
 		const generating = clipId ? this.edit.getClipGenerationState(clipId)?.status === "generating" : false;
 		const { held, toolbarRoot } = this;
 		toolbarRoot?.querySelectorAll<HTMLElement>(".ss-toolbar-mode-toggle").forEach(toggle => {

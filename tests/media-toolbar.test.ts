@@ -56,6 +56,12 @@ function createMockEditSession() {
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getResolvedClip: jest.fn(),
 		getDocumentClip: jest.fn(),
+		getResolvedClipById() {
+			return this.getResolvedClip();
+		},
+		getClipById() {
+			return this.getDocumentClip();
+		},
 		getResolvedEdit: jest.fn(() => ({ timeline: { tracks: [] } })),
 		updateClip: jest.fn(),
 		transaction,

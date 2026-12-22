@@ -3,6 +3,7 @@ import type { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
 
 import { type BaseToolbar, TOOLBAR_ICONS } from "./base-toolbar";
+import { clipAt, selectedClip } from "./clip-reads";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
 import { blurWithin, type LayoutTier } from "./layout-tier";
@@ -120,8 +121,8 @@ export function toolView(edit: Edit, context: PluginContext, tool: PropertiesToo
 			parent = container;
 		},
 		show(trackIndex, clipIndex) {
-			const type = edit.getResolvedClip(trackIndex, clipIndex)?.asset?.type ?? "";
-			const key = `${edit.getClipId(trackIndex, clipIndex)}:${type}`;
+			const type = clipAt(context, trackIndex, clipIndex)?.asset?.type ?? "";
+			const key = `${context.unstable_getClipId(trackIndex, clipIndex)}:${type}`;
 			const wanted = barsFor(tool, type).map(Bar => bars.get(Bar) ?? build(Bar));
 			bars.forEach(bar => {
 				if (wanted.includes(bar)) return;
@@ -139,8 +140,7 @@ export function toolView(edit: Edit, context: PluginContext, tool: PropertiesToo
 		},
 		// A tool switch leaves the bars on the selected clip, so text still waiting to apply and a font search outlast it
 		hide() {
-			const selected = edit.getSelectedClipInfo();
-			const clipId = selected && edit.getClipId(selected.trackIndex, selected.clipIndex);
+			const clipId = selectedClip(context)?.clipId ?? null;
 			bars.forEach(bar => {
 				if (bar instanceof GenerateToolbar) bar.showModels(false);
 				if (bar.getSelectedClipId() === clipId) return;

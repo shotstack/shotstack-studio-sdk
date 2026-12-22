@@ -162,7 +162,7 @@ export class GenerateToolbar extends BaseToolbar {
 			e => {
 				e.stopPropagation();
 				const clipId = this.getSelectedClipId();
-				const { model } = record(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset);
+				const { model } = record(this.getSelectedClip()?.asset);
 				if (!clipId || typeof model !== "string") return;
 				this.closeAllPopups();
 				this.edit.generationSettings?.({ clipId, model });
@@ -181,7 +181,7 @@ export class GenerateToolbar extends BaseToolbar {
 	}
 
 	private requestGeneration(): void {
-		const asset = record(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset);
+		const asset = record(this.getSelectedClip()?.asset);
 		const type = GENERATION_TYPE[String(asset["type"])];
 		const model = type ? this.edit.getGenerationModels(type)?.find(entry => entry.model === asset["model"]) : undefined;
 		if (model && missingGenerationOptions(model, record(asset["options"])).length > 0) return;
@@ -231,7 +231,7 @@ export class GenerateToolbar extends BaseToolbar {
 	private commitPrompt(): void {
 		this.cancelTextEdit();
 
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		const rawText = this.promptInput?.value ?? "";
 		// Empty/undefined prompt fails Zod (required string, or src-or-prompt refine). Skip
 		// the clip update rather than writing invalid asset state.
@@ -240,8 +240,8 @@ export class GenerateToolbar extends BaseToolbar {
 	}
 
 	private selectModel(model: GenerationModelDefinition): void {
-		const rawAsset = record(this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset);
-		const resolvedAsset = record(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset);
+		const rawAsset = record(this.getSelectedDocumentClip()?.asset);
+		const resolvedAsset = record(this.getSelectedClip()?.asset);
 		const options = reconcileGenerationOptions(model, record(rawAsset["options"]), record(resolvedAsset["options"]));
 		if (
 			this.edit.generationSettings &&
@@ -313,18 +313,13 @@ export class GenerateToolbar extends BaseToolbar {
 	}
 
 	protected override syncState(): void {
-		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
+		const clip = this.getSelectedClip();
 		const asset = clip?.asset;
 		if (!canCarryPrompt(asset) || !this.generateBtn) return;
 		// While a commit is pending the field holds newer text than the asset, so the field
 		// wins. The enabled state below reads the field, so it must not be overwritten here.
 		if (this.promptInput && !this.textEditPending) {
-			const property = promptProperty(asset);
-			const document = this.edit.getDocument();
-			const clipId = this.getSelectedClipId();
-			const binding = clipId ? document?.getClipBinding(clipId, `asset.${property}`) : undefined;
-			const value = (asset as unknown as Record<string, unknown>)[property];
-			this.promptInput.value = binding?.placeholder ?? (typeof value === "string" ? value : "");
+			this.promptInput.value = this.getWrittenText(promptProperty(asset));
 		}
 
 		const missing = this.syncCatalogueControls(record(asset));

@@ -5,6 +5,7 @@ import { same } from "@core/transactions";
 
 import { TOOLBAR_ICONS } from "./base-toolbar";
 import { holdRoom } from "./canvas-chrome";
+import { selectedClip } from "./clip-reads";
 import { contentSize, type LayoutTier } from "./layout-tier";
 import { PROMPT_TOOL } from "./tool-views";
 
@@ -241,9 +242,8 @@ export class PropertiesPanel {
 	}
 
 	private deleting(): { clipId: string } | null {
-		const info = this.edit.getSelectedClipInfo();
-		const clipId = info && this.edit.getClipId(info.trackIndex, info.clipIndex);
-		return clipId ? { clipId } : null;
+		const selected = selectedClip(this.context);
+		return selected && { clipId: selected.clipId };
 	}
 
 	private readonly syncActions = (): void => {

@@ -5,6 +5,7 @@ import { same } from "@core/transactions";
 
 import type { ButtonSource } from "./asset-toolbar";
 import type { CanvasToolbarLayout } from "./canvas-toolbar";
+import { selectedClip } from "./clip-reads";
 import { isEditable, MAX_PASSES } from "./layout-tier";
 import type { ToolbarDragState } from "./toolbar-drag";
 import type { ToolbarButtonConfig } from "./ui-controller";
@@ -121,7 +122,7 @@ export function placeBeside(
 }
 
 /** The host's buttons, then plugins', on the current tier: the asset bar lists them on desktop, and the strip's More on a touch screen */
-export function canvasButtons(edit: Edit): ButtonSource {
+export function canvasButtons(edit: Edit, context: PluginContext): ButtonSource {
 	const listed = (): Button[] => {
 		const { tier } = edit.editorState.get();
 		return [...edit.areas.items<Button>("canvas.buttons", [], tier), ...edit.areas.items<Button>("canvas.assets", [], tier)];
@@ -145,6 +146,6 @@ export function canvasButtons(edit: Edit): ButtonSource {
 		emitButtonClick: id =>
 			listed()
 				.find(button => button.id === id)
-				?.onClick(clickPayload(edit.playbackTime, edit.getSelectedClipInfo()))
+				?.onClick(clickPayload(edit.playbackTime, selectedClip(context)))
 	};
 }

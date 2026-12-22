@@ -31,12 +31,9 @@ function createMockEdit(asset: Record<string, unknown>) {
 		getClipId: jest.fn().mockReturnValue("clip-1"),
 		getClip: jest.fn().mockReturnValue(clip),
 		getPlayerClip: jest.fn().mockReturnValue(null),
-		getResolvedClip: jest.fn().mockReturnValue(clip),
-		getDocumentClip: jest.fn().mockReturnValue(clip),
-		getDocument: jest.fn(() => ({
-			getFonts: jest.fn(() => []),
-			getClipBinding: jest.fn(() => null)
-		})),
+		getResolvedClipById: jest.fn().mockReturnValue(clip),
+		getClipById: jest.fn().mockReturnValue(clip),
+		getDocument: () => ({ getTemplateClip: () => clip }),
 		updateClip: jest.fn(),
 		transaction,
 		beginTransaction: jest.fn(() => transaction),
@@ -195,7 +192,7 @@ describe("RichTextToolbar stroke", () => {
 		width.dispatchEvent(new Event("change"));
 
 		expect(edit.transaction.commit).toHaveBeenCalledTimes(1);
-		const { asset } = edit.getDocumentClip();
+		const { asset } = edit.getClipById();
 		expect(asset.stroke).toEqual({ ...fontStroke, width: 8 });
 		expect(asset.font.stroke).toBeUndefined();
 	});
@@ -210,7 +207,7 @@ describe("RichTextToolbar stroke", () => {
 		padding.dispatchEvent(new Event("change"));
 
 		expect(edit.transaction.commit).toHaveBeenCalledTimes(1);
-		const { asset } = edit.getDocumentClip();
+		const { asset } = edit.getClipById();
 		expect(asset.padding.top).toBe(10);
 		expect(asset.font.stroke).toEqual(fontStroke);
 		expect(asset.stroke).toEqual(assetStroke);

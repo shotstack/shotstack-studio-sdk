@@ -78,18 +78,22 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		actions: { can: () => undefined },
 		getClipId: jest.fn<string, [number, number]>().mockReturnValue("mock-clip-id"),
 		getResolvedClip: jest.fn(() => null),
-		getResolvedClipById: jest.fn(() => null),
+		getResolvedClipById() {
+			return this.getResolvedClip();
+		},
 		getDocumentClip: jest.fn<Record<string, unknown> | null, [number, number?]>().mockReturnValue({ start: 0, length: 1 }),
 		getCurrentTime: jest.fn(() => 0),
-		getEdit: jest.fn(() => ({
-			timeline: {
-				fonts: [],
-				tracks: [{ clips: [{ asset: { type: "rich-caption" }, start: 0, length: 5 }] }]
-			}
-		})),
+		getEdit() {
+			const { getTrackCount, getClipsInTrack } = this.getDocument();
+			const clips = (t: number) => (getClipsInTrack as (track: number) => object[])(t).map((clip, c) => ({ ...clip, id: this.getClipId(t, c) }));
+			return { timeline: { fonts: [], tracks: Array.from({ length: getTrackCount() }, (_, t) => ({ clips: clips(t) })) } };
+		},
+		getClipById(clipId: string) {
+			const clips = this.getEdit().timeline.tracks.flatMap(track => track.clips);
+			return clips.find(({ id }) => id === clipId) ?? this.getDocumentClip(0);
+		},
 		getDocument: jest.fn(() => ({
-			getFonts: jest.fn(() => []),
-			getClipBinding: jest.fn(() => null),
+			getTemplateClip: jest.fn(() => null),
 			getTrackCount: jest.fn(() => 0),
 			getClipsInTrack: jest.fn(() => [])
 		})),

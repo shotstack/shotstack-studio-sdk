@@ -4,6 +4,7 @@ import { ensureClipAlias, findEligibleSourceClips } from "@core/shared/source-cl
 import type { AudioAsset, Duck, ResolvedClip } from "@schemas";
 import { DUCK_DEFAULT_VOLUME, findDuckIssues, planDuckMeasurements, scanDucking } from "@shotstack/shotstack-canvas/duck";
 
+import { clipAt } from "../clip-reads";
 import { UIComponent } from "../primitives/UIComponent";
 
 /**
@@ -128,7 +129,7 @@ export class DuckPanel extends UIComponent {
 	}
 
 	sync(): void {
-		const clipId = this.edit.getClipId(this.trackIdx, this.clipIdx);
+		const clipId = this.context.unstable_getClipId(this.trackIdx, this.clipIdx);
 		if (!this.container || !clipId) return;
 
 		const duck = this.documentDuck();
@@ -159,11 +160,13 @@ export class DuckPanel extends UIComponent {
 	}
 
 	private documentDuck(trackIdx = this.trackIdx, clipIdx = this.clipIdx): Duck | undefined {
-		return (this.edit.getDocumentClip(trackIdx, clipIdx)?.asset as AudioAsset | undefined)?.duck;
+		const clipId = this.context.unstable_getClipId(trackIdx, clipIdx);
+		const clip = clipId ? this.context.edit.getClipById(clipId) : null;
+		return (clip?.asset as AudioAsset | undefined)?.duck;
 	}
 
 	private resolvedDuck(): Duck | undefined {
-		return (this.edit.getResolvedClip(this.trackIdx, this.clipIdx)?.asset as AudioAsset | undefined)?.duck;
+		return (clipAt(this.context, this.trackIdx, this.clipIdx)?.asset as AudioAsset | undefined)?.duck;
 	}
 
 	/** This clip's issues with `duck` as given, by the server's own rules, so Studio never writes what a render would reject. */
@@ -186,7 +189,7 @@ export class DuckPanel extends UIComponent {
 		const list = this.clipList;
 		if (!list) return;
 		const focused = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset["duckClip"] : undefined;
-		const others = findEligibleSourceClips(this.edit).filter(info => info.clipId !== clipId);
+		const others = findEligibleSourceClips(this.context.edit).filter(info => info.clipId !== clipId);
 
 		list.replaceChildren(
 			...others.map(info => {
@@ -218,12 +221,12 @@ export class DuckPanel extends UIComponent {
 			return;
 		}
 
-		const clip = this.edit.getResolvedClip(trackIdx, clipIdx);
-		const clipId = this.edit.getClipId(trackIdx, clipIdx);
+		const clip = clipAt(this.context, trackIdx, clipIdx);
+		const clipId = this.context.unstable_getClipId(trackIdx, clipIdx);
 		if (!clip) return;
-		const others = findEligibleSourceClips(this.edit).filter(info => info.clipId !== clipId);
+		const others = findEligibleSourceClips(this.context.edit).filter(info => info.clipId !== clipId);
 		const targets = others.filter(info => {
-			const other = info.assetType !== "video" && this.edit.getResolvedClip(info.trackIndex, info.clipIndex);
+			const other = info.assetType !== "video" && clipAt(this.context, info.trackIndex, info.clipIndex);
 			return other && other.start < clip.start + clip.length && clip.start < other.start + other.length;
 		});
 		if (targets.length === 0) {
@@ -235,16 +238,16 @@ export class DuckPanel extends UIComponent {
 			return;
 		}
 
-		const aliases = await Promise.all(targets.map(info => ensureClipAlias(this.edit, info.trackIndex, info.clipIndex)));
+		const aliases = await Promise.all(targets.map(info => ensureClipAlias(this.context.edit, info.trackIndex, info.clipIndex)));
 		this.write(trackIdx, clipIdx, { under: aliases.map(alias => `alias://${alias}`) });
 	}
 
 	private async toggleClip(targetId: string, ticked: boolean): Promise<void> {
 		const { trackIdx, clipIdx } = this;
-		const target = findEligibleSourceClips(this.edit).find(info => info.clipId === targetId);
+		const target = findEligibleSourceClips(this.context.edit).find(info => info.clipId === targetId);
 		if (!target) return;
 
-		const ref = `alias://${ticked ? await ensureClipAlias(this.edit, target.trackIndex, target.clipIndex) : target.currentAlias}`;
+		const ref = `alias://${ticked ? await ensureClipAlias(this.context.edit, target.trackIndex, target.clipIndex) : target.currentAlias}`;
 		const duck = this.documentDuck(trackIdx, clipIdx);
 		const under = [duck?.under ?? []].flat().filter(existing => existing !== ref);
 		if (ticked) under.push(ref);
@@ -274,7 +277,7 @@ export class DuckPanel extends UIComponent {
 		if (this.hintNote) this.hintNote.textContent = "";
 		const levels = this.edit.getDuckLevels();
 		await levels.whenSettled();
-		const clipId = this.edit.getClipId(this.trackIdx, this.clipIdx);
+		const clipId = this.context.unstable_getClipId(this.trackIdx, this.clipIdx);
 		if (!this.container || !this.hintNote || !clipId) return;
 
 		const { aliases, ducking } = scanDucking(this.edit.getResolvedEdit());

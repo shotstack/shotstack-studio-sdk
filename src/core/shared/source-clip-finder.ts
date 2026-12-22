@@ -1,4 +1,4 @@
-import type { Edit } from "@core/edit-session";
+import type { PluginEdit } from "@core/plugins";
 import { isAliasReference, parseAliasName } from "@core/timing/types";
 
 export const UNLINKED_SOURCE = "alias://";
@@ -85,22 +85,19 @@ function buildDisplayLabel(clip: Record<string, unknown>, assetType: string, tra
  * Scan all tracks for video/audio/TTS clips eligible as caption sources.
  * Returns results in bottom-to-top order (highest track index first).
  */
-export function findEligibleSourceClips(edit: Edit): SourceClipInfo[] {
-	const doc = edit.getDocument();
-	if (!doc) return [];
-
+export function findEligibleSourceClips(edit: PluginEdit): SourceClipInfo[] {
+	const { tracks } = edit.getEdit({ includeIds: true }).timeline;
 	const results: SourceClipInfo[] = [];
-	const trackCount = doc.getTrackCount();
 
 	// Bottom-to-top: iterate from last track to first
-	for (let t = trackCount - 1; t >= 0; t -= 1) {
-		const clips = doc.getClipsInTrack(t);
-		clips.forEach((clip, c) => {
-			const assetType = (clip.asset as { type?: string })?.type;
-			if (!assetType || !ELIGIBLE_TYPES.has(assetType)) return;
+	for (let t = tracks.length - 1; t >= 0; t -= 1) {
+		tracks[t].clips.forEach(({ id: clipId, asset }, c) => {
+			const assetType = (asset as { type?: string })?.type;
+			if (!clipId || !assetType || !ELIGIBLE_TYPES.has(assetType)) return;
 
-			const clipId = edit.getClipId(t, c);
-			if (!clipId) return;
+			// The label shows the values that `getEdit` writes as placeholders
+			const clip = edit.getClipById(clipId);
+			if (!clip) return;
 
 			results.push({
 				trackIndex: t,
@@ -118,9 +115,10 @@ export function findEligibleSourceClips(edit: Edit): SourceClipInfo[] {
 
 /**
  * Find which source clip a caption is currently linked to by parsing its asset.src alias.
+ * A scan copies the whole edit, so a caller that has made one passes it.
  */
-export function findCurrentSource(edit: Edit, captionTrackIdx: number, captionClipIdx: number): SourceClipInfo | null {
-	const captionClip = edit.getDocumentClip(captionTrackIdx, captionClipIdx);
+export function findCurrentSource(edit: PluginEdit, captionId: string | null, scanned?: SourceClipInfo[]): SourceClipInfo | null {
+	const captionClip = captionId ? edit.getClipById(captionId) : null;
 	if (!captionClip) return null;
 
 	const src = (captionClip.asset as { src?: string })?.src;
@@ -128,7 +126,7 @@ export function findCurrentSource(edit: Edit, captionTrackIdx: number, captionCl
 
 	const aliasName = parseAliasName(src);
 	if (!aliasName) return null;
-	const eligible = findEligibleSourceClips(edit);
+	const eligible = scanned ?? findEligibleSourceClips(edit);
 	return eligible.find(info => info.currentAlias === aliasName) ?? null;
 }
 
@@ -144,13 +142,11 @@ export function generateAlias(clipId: string): string {
  * Ensure a target clip has an alias. If it already has one, return it.
  * Otherwise generate one and apply it via edit.updateClip().
  */
-export async function ensureClipAlias(edit: Edit, trackIdx: number, clipIdx: number): Promise<string> {
-	const clip = edit.getDocumentClip(trackIdx, clipIdx);
-	const existing = (clip as { alias?: string } | null)?.alias;
-	if (existing) return existing;
-
-	const clipId = edit.getClipId(trackIdx, clipIdx);
+export async function ensureClipAlias(edit: PluginEdit, trackIdx: number, clipIdx: number): Promise<string> {
+	const clipId = edit.getEdit({ includeIds: true }).timeline.tracks[trackIdx]?.clips[clipIdx]?.id;
 	if (!clipId) throw new Error(`No clip ID at track ${trackIdx}, clip ${clipIdx}`);
+	const existing = edit.getClipById(clipId)?.alias;
+	if (existing) return existing;
 
 	const alias = generateAlias(clipId);
 	await edit.updateClip(trackIdx, clipIdx, { alias } as Record<string, unknown>);

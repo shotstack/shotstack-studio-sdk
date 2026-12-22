@@ -17,7 +17,7 @@ export function generation(edit: Edit): StudioPlugin {
 			// What undoes the changes that take Prompt and the generate mode out, while the clip can't be generated
 			const hides: Array<() => void> = [];
 
-			const asset = () => (clipId ? edit.getResolvedClipById(clipId)?.asset : undefined);
+			const asset = () => (clipId ? context.unstable_getResolvedClip(clipId)?.asset : undefined);
 			const offer = (): void => {
 				const clip = asset();
 				const offered = isAiAsset(clip) || (edit.hasAssetGenerator() && canCarryPrompt(clip));
@@ -44,7 +44,7 @@ export function generation(edit: Edit): StudioPlugin {
 				open();
 			});
 			context.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => {
-				clipId = edit.getClipId(trackIndex, clipIndex);
+				clipId = context.unstable_getClipId(trackIndex, clipIndex);
 				offer();
 				// The same clip selected again changes no selection, but ends the held tool as every select does. One held by this point was picked for this select.
 				if (state.get().heldTool === null) open();

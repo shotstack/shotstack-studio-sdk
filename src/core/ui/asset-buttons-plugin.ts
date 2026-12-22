@@ -9,7 +9,7 @@ export function assetButtons(edit: Edit): StudioPlugin {
 	return {
 		name: "asset-buttons",
 		setup: context => {
-			const bar = new AssetToolbar(canvasButtons(edit));
+			const bar = new AssetToolbar(canvasButtons(edit, context));
 			let root: HTMLElement | null = null;
 			let placed: ReturnType<typeof placeBeside> | null = null;
 			const start = (): void => {

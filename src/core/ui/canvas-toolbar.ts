@@ -6,6 +6,7 @@ import { injectShotstackStyles } from "@styles/inject";
 import { MoreMenu, type MoreMenuItem, type MoreMenuPlacement } from "@timeline/components/action-bar/more-menu";
 
 import { iconButton } from "./base-toolbar";
+import { selectedClip } from "./clip-reads";
 import { makeToolbarDraggable, type ToolbarDragHandle, type ToolbarDragState } from "./toolbar-drag";
 
 interface CanvasToolbarOptions {
@@ -625,7 +626,7 @@ export class CanvasToolbar {
 			target.popup?.classList.add("visible");
 			target.btn?.classList.add("active");
 			this.fitPopup(target.popup);
-			const selected = this.edit?.getSelectedClipInfo();
+			const selected = selectedClip(this.context);
 			section?.view.show?.(selected?.trackIndex ?? -1, selected?.clipIndex ?? -1);
 
 			// Sync custom inputs when opening resolution popup

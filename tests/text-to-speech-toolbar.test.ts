@@ -23,8 +23,9 @@ function createMockEdit(clip: ResolvedClip) {
 	return {
 		actions: { can: () => undefined },
 		getClipId: jest.fn(() => "clip-tts-1"),
-		getResolvedClip: jest.fn(() => clip),
-		getDocumentClip: jest.fn(() => undefined),
+		getResolvedClipById: jest.fn(() => clip),
+		getClipById: jest.fn(() => undefined),
+		getDocument: () => ({ getTemplateClip: () => clip }),
 		updateClip: jest.fn(),
 		transaction,
 		beginTransaction: jest.fn(() => transaction),

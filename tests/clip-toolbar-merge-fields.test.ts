@@ -548,7 +548,7 @@ describe("TimingControl scrub and steppers", () => {
 			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(),
 			getClipId: jest.fn(() => "clip"),
-			getDocumentClip: jest.fn(() => ({ start: 1, length: "alias://a" })),
+			getClipById: jest.fn(() => ({ start: 1, length: "alias://a" })),
 			getResolvedClipById: jest.fn(() => ({ start: 1, length: 4 })),
 			getMergeFieldForProperty: jest.fn(() => null),
 			updateClipTiming: jest.fn(),
@@ -592,7 +592,7 @@ describe("ClipToolbar merge field integration", () => {
 			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(() => events),
 			getClipId: jest.fn(() => "test-clip-id"),
-			getDocumentClip: jest.fn(() => ({ start: 0, length: 5 })),
+			getClipById: jest.fn(() => ({ start: 0, length: 5 })),
 			getResolvedClipById: jest.fn(() => ({ start: 0, length: 5 })),
 			updateClipTiming: jest.fn(),
 			deleteClip: jest.fn(),
@@ -700,7 +700,7 @@ describe("ClipToolbar merge field integration", () => {
 
 		const edit = createMockEdit({
 			// Document clip has placeholder strings (not valid timing values)
-			getDocumentClip: jest.fn(() => ({ start: "{{START_TIME}}", length: "{{CLIP_LENGTH}}" })),
+			getClipById: jest.fn(() => ({ start: "{{START_TIME}}", length: "{{CLIP_LENGTH}}" })),
 			// Resolved clip has the merge field default values applied (10s, 20s)
 			getResolvedClipById: jest.fn(() => ({ start: 10, length: 20 }))
 		});
@@ -751,7 +751,7 @@ describe("ClipToolbar merge field integration", () => {
 
 		const edit = createMockEdit({
 			// Document has placeholder for start, normal value for length
-			getDocumentClip: jest.fn(() => ({ start: "{{MY_START}}", length: 8 })),
+			getClipById: jest.fn(() => ({ start: "{{MY_START}}", length: 8 })),
 			// Resolved has merge field default applied for start
 			getResolvedClipById: jest.fn(() => ({ start: 15, length: 8 }))
 		});
@@ -811,7 +811,7 @@ describe("ClipToolbar timing updates", () => {
 			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(),
 			getClipId: jest.fn(() => "clip"),
-			getDocumentClip: jest.fn(() => ({ start: 1, length: "alias://a" })),
+			getClipById: jest.fn(() => ({ start: 1, length: "alias://a" })),
 			getResolvedClipById: jest.fn(() => ({ start: 1, length: 4 })),
 			getMergeFieldForProperty: jest.fn(() => null),
 			updateClipTiming: jest.fn(),
@@ -857,7 +857,7 @@ describe("ClipToolbar transform fields", () => {
 			size: { width: 1920, height: 1080 },
 			getInternalEvents: jest.fn(() => events),
 			getClipId: jest.fn(() => "test-clip-id"),
-			getDocumentClip: jest.fn(() => ({ start: 0, length: 5 })),
+			getClipById: jest.fn(() => ({ start: 0, length: 5 })),
 			getResolvedClipById: jest.fn(() => ({ id: "test-clip-id", start: 0, length: 5, ...state })),
 			getMergeFieldForProperty: mockGetMergeFieldForProperty,
 			canDeleteClip: jest.fn(() => true),
