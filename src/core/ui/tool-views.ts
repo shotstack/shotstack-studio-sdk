@@ -5,7 +5,7 @@ import { type BaseToolbar, TOOLBAR_ICONS } from "./base-toolbar";
 import { clipAt, selectedClip } from "./clip-reads";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
-import { blurWithin, type LayoutTier } from "./layout-tier";
+import { blurWithin } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
@@ -173,10 +173,10 @@ export function toolItems(context: PluginContext): AreaTool[] {
 	});
 }
 
-/** Our modes for a clip type, which `modes` starts from. Generate is one while a view for it applies among those `brought` by plugins, on a tier that docks the panel too, where Prompt stands for it. */
-export function ownModes(brought: readonly AreaItem[], tier: LayoutTier | null, type: string): AreaItem[] {
-	const generates = brought.some(item => item.id === "generate" && appliesTo(item, tier, type));
-	return ["asset", "clip", ...(generates ? ["generate"] : [])].map(id => ({ id }));
+/** A clip type's modes: ours, as the plugins leave them, with theirs. Generate is one of ours while a plugin brings a view for it, on a tier that docks the panel too, where Prompt stands for it. */
+export function modesFor({ unstable_areas: areas, unstable_state: state }: PluginContext, type: string): Array<AreaItem | AreaTool> {
+	const generates = areas.items("modes", { every: true }).some(item => item.id === "generate" && appliesTo(item, state.get().tier, type));
+	return areas.items("modes", { own: ["asset", "clip", ...(generates ? ["generate"] : [])].map(id => ({ id })), type });
 }
 
 /** Tools', modes' and sections' views, each mounted in a wrapper of ours the first time it shows */

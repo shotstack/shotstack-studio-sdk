@@ -679,6 +679,63 @@ describe("our pieces", () => {
 				expect([text, image, bar.element.isConnected, dispose.mock.calls.length]).toEqual([[PLUGIN_BAR], [IMAGE_BAR], false, 1]);
 			});
 
+			it("mounts its toolbar once, through redraws and from one of its types to another", () => {
+				open({});
+				const bar = plainBar();
+				const mount = jest.spyOn(bar.view, "mount");
+				ui!.registerToolbar(["text", "image"], bar.view);
+				[TEXT, IMAGE, TEXT].forEach(clip => {
+					select(clip);
+					edit.actions.run("toolbar.mode", { mode: "clip" });
+					edit.actions.run("toolbar.mode", { mode: "asset" });
+				});
+
+				expect([mount.mock.calls.length, shownBars()]).toEqual([1, [PLUGIN_BAR]]);
+			});
+
+			it("locks its toolbar's fields for each of its types", () => {
+				open({});
+				edit.use({
+					name: "acme-lock",
+					setup: ({ unstable_actions: actions }) =>
+						actions.wrap<{ path: string }>("clip.set", action => ({
+							...action,
+							can: ({ path }) => (path === "opacity" ? "Locked by Acme" : undefined)
+						}))
+				});
+				const bar = plainBar();
+				bar.element.innerHTML = '<div><label data-path="opacity"></label><input /></div>';
+				ui!.registerToolbar(["text", "image"], bar.view);
+
+				const locks = [TEXT, IMAGE, TEXT].map(clip => {
+					select(clip);
+					return [bar.element.querySelector("label")!.title, bar.element.querySelector("input")!.hasAttribute("inert")];
+				});
+
+				expect(locks).toEqual(Array(3).fill(["Locked by Acme", true]));
+			});
+
+			it.each<[string, (view: Parameters<UIController["registerToolbar"]>[1]) => void]>([
+				["in two calls", view => ["text", "image"].forEach(type => ui!.registerToolbar(type, view))],
+				["twice for one type", view => ["text", "text"].forEach(type => ui!.registerToolbar(type, view))]
+			])("mounts a toolbar given %s once, and leaves none of it in the page", (_, register) => {
+				open({});
+				const copies: HTMLElement[] = [];
+				const bar = {
+					mount: (container: HTMLElement) => {
+						copies.push(container.appendChild(document.createElement("div")));
+					},
+					dispose: () => copies.at(-1)!.remove()
+				};
+				select(TEXT);
+				register(bar);
+				[IMAGE, TEXT].forEach(select);
+				const mounted = copies.filter(({ isConnected }) => isConnected).length;
+				ui!.dispose();
+
+				expect([copies.length, mounted, copies.filter(({ isConnected }) => isConnected)]).toEqual([1, 1, []]);
+			});
+
 			it("adds a toolbar for a type we have none for", () => {
 				edit = new Edit({
 					timeline: { tracks: [{ clips: [{ asset: { type: "html", html: "<p>Hi</p>" }, start: 0, length: 1 }] }] },
@@ -750,6 +807,52 @@ describe("our pieces", () => {
 				[false, false],
 				[true, true],
 				[false, false]
+			]);
+		});
+
+		it.each([
+			["before `create()`", true],
+			["after it", false]
+		])("a kit's tool and mode anchored on ours keep their places for the same clip, with the kit installed %s", (_, first) => {
+			const install = () =>
+				edit.use({
+					name: "acme",
+					setup: ({ unstable_areas: own }) => {
+						const item = () => ({ label: "Mine", icon: "", ...plainBar().view });
+						own.add("properties.tools", { ...item(), id: "tool" }, "generation:prompt");
+						own.add("modes", { ...item(), id: "last" });
+						own.add("modes", { ...item(), id: "anchored" }, "generate");
+					}
+				});
+			if (first) install();
+			open({}, "touch-wide");
+			if (!first) install();
+			const orders = [IMAGE, TO_GENERATE, IMAGE].map(clip => {
+				select(clip);
+				return [
+					ids(edit.areas.items("properties.tools", [], "touch-wide", "image")),
+					ids(
+						edit.areas.items(
+							"modes",
+							["asset", "clip", "generate"].map(id => ({ id })),
+							"touch-wide",
+							"image"
+						)
+					)
+				];
+			});
+
+			const plain = [
+				[...ours, "acme:tool"],
+				["asset", "clip", "acme:last", "acme:anchored"]
+			];
+			expect(orders).toEqual([
+				plain,
+				[
+					["acme:tool", "generation:prompt", ...ours],
+					["asset", "clip", "acme:anchored", "generate", "acme:last"]
+				],
+				plain
 			]);
 		});
 

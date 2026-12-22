@@ -1694,8 +1694,8 @@ describe("getSelectedClipId (BaseToolbar)", () => {
 /** A controller over the mock edit with our clip toolbars, which run the mode switches, and the generation they offer */
 function uiWithToolbars(mockEdit: ReturnType<typeof createMockEdit>): UIController {
 	const host = new PluginHost({ ...uncalled(), ...mockEdit } as never);
-	host.use(generation(mockEdit as never));
-	host.use(clipToolbars(mockEdit as never));
+	host.use(generation());
+	host.use(clipToolbars());
 	return UIController.minimal(mockEdit as never);
 }
 

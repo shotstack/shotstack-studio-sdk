@@ -105,6 +105,8 @@ export abstract class BaseToolbar {
 	protected readonly edit: PluginEdit;
 	protected selectedTrackIdx = -1;
 	protected selectedClipIdx = -1;
+	/** The clip shown, which its place no longer finds once it has moved */
+	private shownClipId: string | null = null;
 	protected clickOutsideHandler: ((e: MouseEvent) => void) | null = null;
 	protected dragResult: ToolbarDragHandle | null = null;
 	private deleteBtn: HTMLButtonElement | null = null;
@@ -304,7 +306,11 @@ export abstract class BaseToolbar {
 	 * Subclasses can override to add custom behavior.
 	 */
 	show(trackIndex: number, clipIndex: number): void {
+		const shown = this.shownClipId;
+		const focused = document.activeElement;
 		this.moveTo(trackIndex, clipIndex);
+		// The same clip in a new place, and a field being typed in keeps what it holds
+		if (shown && shown === this.shownClipId && isEditable(focused) && this.container?.contains(focused)) return;
 		this.syncState();
 		this.refreshDeleteState();
 		if (this.container) {
@@ -317,6 +323,7 @@ export abstract class BaseToolbar {
 	moveTo(trackIndex: number, clipIndex: number): void {
 		this.selectedTrackIdx = trackIndex;
 		this.selectedClipIdx = clipIndex;
+		this.shownClipId = this.getSelectedClipId();
 	}
 
 	/**
@@ -330,6 +337,7 @@ export abstract class BaseToolbar {
 		this.closeAllPopups();
 		this.selectedTrackIdx = -1;
 		this.selectedClipIdx = -1;
+		this.shownClipId = null;
 	}
 
 	/** @internal Removes another tool's `data-tool` sections at any depth, then each top-level child left holding none of this tool's. */

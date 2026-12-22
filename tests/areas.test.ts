@@ -847,6 +847,7 @@ describe("toolbar areas", () => {
 	});
 
 	it("keeps a replacement for one tier mounted beside the plugin's replacement for another as the area changes", () => {
+		setTier("desktop");
 		const desktop = view();
 		edit.use({
 			name: "acme",

@@ -311,6 +311,27 @@ describe("plugins adding to our toolbars", () => {
 			expect([unmounted, mounted, heard.length]).toEqual([[], ["mount", "sections acme:fields"], 2]);
 		});
 
+		it("shows a plugin's toolbar again once another plugin has shown it elsewhere", async () => {
+			await start();
+			const bar = view("Bar");
+			let theirs!: PluginAreas;
+			install(areas => areas.replace("toolbar.text", "text", bar.item));
+			edit.use({
+				name: "other",
+				setup: ({ unstable_areas: areas }) => {
+					theirs = areas;
+				}
+			});
+			edit.selectClip(0, 0);
+			const elsewhere = document.body.appendChild(document.createElement("div"));
+			const [borrowed] = theirs.items<AreaView>("toolbar.text", { every: true });
+			borrowed!.mount(elsewhere);
+			const taken = elsewhere.contains(bar.element);
+			edit.selectClip(0, 1);
+
+			expect([taken, elsewhere.contains(bar.element), visible(bar.element), bar.item.show.mock.calls.at(-1)]).toEqual([true, false, true, [0, 1]]);
+		});
+
 		it("shows a plugin's toolbar whose `setSections` throws, and names the plugin", async () => {
 			await start();
 			const error = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -456,6 +477,32 @@ describe("plugins adding to our toolbars", () => {
 			press("clip-toolbars:style");
 
 			expect(text.made.map(({ element }) => !!element.closest('.ss-properties [data-path="asset.font.lineHeight"]'))).toEqual([true]);
+		});
+
+		it("decorates and locks the fields of a plugin's toolbar as it does ours", async () => {
+			await start();
+			edit.use({
+				name: "acme-bar",
+				setup: ({ unstable_areas: areas, unstable_actions: actions }) => {
+					const bar = document.createElement("div");
+					bar.innerHTML = '<label class="acme" data-path="opacity"></label><input />';
+					areas.replace("toolbar.text", "text", { mount: container => container.append(bar), dispose: () => bar.remove() });
+					actions.wrap<{ path: string }>("clip.set", action => ({
+						...action,
+						can: ({ path }) => (path === "opacity" ? "Locked by Acme" : undefined)
+					}));
+				}
+			});
+			const every = decoration("every");
+			install(areas => areas.add("fields", every.item));
+			edit.selectClip(0, 0);
+
+			const field = document.querySelector<HTMLElement>(".acme")!;
+			expect([
+				every.made.map(({ element, path }) => [path, field.contains(element)]),
+				field.title,
+				field.nextElementSibling?.hasAttribute("inert")
+			]).toEqual([[["opacity", true]], "Locked by Acme", true]);
 		});
 
 		it("takes a removed plugin's decorations off our fields, disposing their views", async () => {

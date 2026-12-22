@@ -82,6 +82,33 @@ interface EditUIs {
 }
 const editUIs = new WeakMap<Edit, EditUIs>();
 
+/** Each registered toolbar's one view, which mounts it once, whatever types show it and however often the bars redraw */
+const toolbarViews = new WeakMap<UIRegistration, ViewItem["view"]>();
+function toolbarView(toolbar: ViewItem["view"]): ViewItem["view"] {
+	const found = toolbarViews.get(toolbar);
+	if (found) return found;
+	let mounted: HTMLElement | null = null;
+	const dispose = (): void => {
+		if (mounted) toolbar.dispose();
+		mounted = null;
+	};
+	// Bound to the toolbar, as a spread drops what a class instance inherits
+	const view: ViewItem["view"] = {
+		mount: container => {
+			if (mounted === container) return;
+			dispose();
+			mounted = container;
+			toolbar.mount(container);
+		},
+		show: toolbar.show?.bind(toolbar),
+		hide: toolbar.hide?.bind(toolbar),
+		dispose,
+		setSections: toolbar.setSections?.bind(toolbar)
+	};
+	toolbarViews.set(toolbar, view);
+	return view;
+}
+
 /**
  * Controller for managing UI elements (toolbars, utilities) separately from Canvas.
  *
@@ -152,12 +179,12 @@ export class UIController {
 		const ours = [
 			ui.mergeFieldsEnabled && mergeFields(),
 			keyframeMarkers(),
-			generation(edit),
+			generation(),
 			ui.selectionHandlesEnabled && selectionHandles(),
 			assetButtons(),
 			canvasSettings({ maxPixels: options.maxPixels }),
 			canvasZoom(),
-			clipToolbars(edit),
+			clipToolbars(),
 			propertiesPanel(),
 			panelDock()
 		];
@@ -238,7 +265,7 @@ export class UIController {
 		if (this.isDisposed) return this;
 		const types = Array.isArray(assetTypes) ? assetTypes : [assetTypes];
 		for (const type of types) {
-			const item: ViewItem = { id: type, view: toolbar };
+			const item: ViewItem = { id: type, view: toolbarView(toolbar) };
 			this.uiItems.push(this.edit.areas.change("ui", `toolbar.${type}`, { kind: "add", item }, true));
 		}
 		return this;

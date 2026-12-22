@@ -1332,7 +1332,7 @@ const generateButton: StudioPlugin = {
 - `openSettings(clipId)` opens the generator's settings on the clip and its model. It returns false when nothing opens. Ask `hasSettings()` before you show a button for it.
 - `on(listener)` runs `listener` when any of these may have changed, with the clip's id, or with none when the generator or its settings changed. One generation can run it a few times, as the note is asked for again once the result lands.
 
-Our generate bar, its segment in each toolbar's mode switch, the Prompt tool, and the toolbars of `text-to-image` and `text-to-speech` clips show while the `generation(edit)` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`. On desktop those two clip types then open with no toolbar, as a `shape` does, and the backtick brings the clip toolbar with its mode switch and Delete.
+Our generate bar, its segment in each toolbar's mode switch, the Prompt tool, and the toolbars of `text-to-image` and `text-to-speech` clips show while the `generation()` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`. On desktop those two clip types then open with no toolbar, as a `shape` does, and the backtick brings the clip toolbar with its mode switch and Delete.
 
 ### Using another plugin
 

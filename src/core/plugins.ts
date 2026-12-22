@@ -22,9 +22,7 @@ import {
 	type ViewArea,
 	type ViewItem,
 	appliesTo,
-	isViewArea,
-	toolbarCalls,
-	viewCalls
+	isViewArea
 } from "./areas";
 import type { DuckLevels } from "./audio/duck-levels";
 import { dragClip } from "./clip-drag";
@@ -652,7 +650,7 @@ export class PluginHost extends Listeners {
 			const copied = copies.get(item);
 			if (copied) return copied;
 			const { view, decorate, ...rest } = item as Partial<ViewItem & DecorationItem> & AreaItem;
-			const mine = (theirs: ViewItem["view"]): Omit<AreaView, "id"> => theirs.heldBy?.(signal) ?? viewCalls(theirs);
+			const mine = (theirs: ViewItem["view"]): Omit<AreaView, "id"> => theirs.heldBy?.(signal) ?? theirs;
 			const decorated = (path: string): Omit<AreaView, "id"> | null => {
 				const decoration = decorate?.(path);
 				return decoration ? mine(decoration) : null;
@@ -706,8 +704,7 @@ export class PluginHost extends Listeners {
 					setSections: view.setSections && (sections => (holds() && attempt(() => view.setSections?.(sections.map(publicItem) as AreaTool[]))) || [])
 				};
 			};
-			// Our toolbars' calls are unguarded, as whoever applies waiting text reports what the edit refuses
-			const made = { ...held(), ...toolbarCalls(view), heldBy: held };
+			const made = { ...held(), heldBy: held };
 			views.set(view, made);
 			return made;
 		};

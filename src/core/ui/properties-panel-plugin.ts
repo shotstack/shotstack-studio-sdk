@@ -8,7 +8,7 @@ import { followLayout } from "./canvas-chrome";
 import { clipAt, selectedClip } from "./clip-reads";
 import { blurWithin, isEditable } from "./layout-tier";
 import { dockRoom, placed, PropertiesPanel, type PropertiesLayout } from "./properties-panel";
-import { ownModes, PROMPT_TOOL, TOOL_AREAS, ToolViews } from "./tool-views";
+import { modesFor, PROMPT_TOOL, TOOL_AREAS, ToolViews } from "./tool-views";
 
 interface Row {
 	/** Plugins' modes with a view, then the tools and the sections */
@@ -43,7 +43,7 @@ export function propertiesPanel(): StudioPlugin {
 			const row = (): Row => {
 				if (!selected) return { tools: [], modes: [] };
 				const type = asset()?.type ?? "";
-				const modes = areas.items("modes", { own: ownModes(areas.items("modes", { every: true }), editorState.get().tier, type), type });
+				const modes = modesFor(context, type);
 				const tools = [
 					...modes.filter((mode): mode is AreaTool => "mount" in mode),
 					...areas.items<AreaTool>("properties.tools", { type }),

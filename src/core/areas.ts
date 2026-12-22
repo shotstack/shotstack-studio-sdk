@@ -90,33 +90,6 @@ export interface ViewItem extends AreaItem {
 /** @internal */
 export type ToolItem = ViewItem & Pick<AreaTool, "label" | "icon" | "types" | "docked" | "except">;
 
-/** @internal What our own toolbars give beyond `setSections`: fields to decorate, and text that waits for a pause in typing */
-export interface ToolbarView {
-	/** Takes the area's own items, which a plugin's toolbar gets as copies */
-	setSections(sections: readonly AreaItem[]): HTMLElement[];
-	/** Holds its fields and its mode switch */
-	getContainer?(): HTMLElement | null;
-	/** Its clip has a new place, and what is typed for it stays */
-	moveTo?(trackIndex: number, clipIndex: number): void;
-	/** Applies text still waiting. Throws where the edit refuses it. */
-	flushTextEdit?(): void;
-}
-
-/** @internal */
-export const isToolbar = <View extends object>(view: View): view is View & ToolbarView => "setSections" in view && view.setSections !== undefined;
-
-/** Bound to the view, as a spread drops what a class instance inherits */
-const bound = <View extends object, Name extends keyof View>(view: View, names: readonly Name[]): Pick<View, Name> => {
-	const calls = names.map(name => [name, (view[name] as (() => unknown) | undefined)?.bind(view)]);
-	return Object.fromEntries(calls);
-};
-
-/** @internal */
-export const viewCalls = (view: ViewItem["view"]): ViewItem["view"] => bound(view, ["mount", "show", "hide", "dispose", "setSections"]);
-
-/** @internal What one of our toolbars gives beyond a view's calls */
-export const toolbarCalls = (view: object): Partial<ToolbarView> => (isToolbar(view) ? bound(view, ["getContainer", "moveTo", "flushTextEdit"]) : {});
-
 /** @internal */
 export interface DecorationItem extends AreaItem {
 	paths?: readonly string[];

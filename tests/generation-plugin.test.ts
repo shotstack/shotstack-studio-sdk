@@ -165,7 +165,7 @@ describe("the generation plugin", () => {
 		edit.selectClip(0, 0);
 		edit.actions.run(action, pick);
 
-		edit.use(generation(edit));
+		edit.use(generation());
 
 		expect([edit.editorState.get().picked, edit.editorState.get().heldTool]).toEqual([picked, null]);
 	});
@@ -223,7 +223,7 @@ describe("the generation plugin", () => {
 		edit.selectClip(0, 0);
 		edit.removePlugin("generation");
 		const without = shown();
-		edit.use(generation(edit));
+		edit.use(generation());
 
 		expect([without, shown()]).toEqual([WITHOUT, GENERATING]);
 	});
@@ -443,6 +443,28 @@ describe("the generation plugin", () => {
 		await jest.advanceTimersByTimeAsync(1000);
 
 		expect([moved, typed(), edit.canRedo]).toEqual([[true, "After", expect.objectContaining({ text: "Neighbour" })], "Before", true]);
+	});
+
+	// Not the generate bar, which fills its field from the clip on every edit, a move included
+	it.each(FIELDS.slice(1))("leaves %s the edit refused in a held bar's field as its clip moves", async (_, asset, mode, selector) => {
+		await mount(asset);
+		await edit.addClip(0, NEIGHBOUR);
+		edit.use({
+			name: "acme-lock",
+			setup: ({ unstable_actions: actions }) => actions.wrap("clip.template", action => ({ ...action, can: () => "Locked" }))
+		});
+		jest.spyOn(console, "error").mockImplementation(() => {});
+		edit.selectClip(0, 0);
+		edit.actions.run("toolbar.mode", { mode });
+		const field = document.querySelector<HTMLTextAreaElement>(selector)!;
+		field.focus();
+		edit.editorState.set({ tier: "touch-wide" });
+		jest.useFakeTimers();
+		type(field, "After");
+		await jest.advanceTimersByTimeAsync(1000);
+		await edit.moveClipById(edit.getClipId(0, 0)!, 0, sec(5));
+
+		expect([field.value, words(), document.activeElement === field]).toEqual(["After", "Neighbour", true]);
 	});
 
 	it.each(FIELDS)("fills the field with %s as its clip shows on the canvas", async (_, asset, mode, selector) => {
@@ -816,6 +838,38 @@ describe("the generation plugin", () => {
 				["Later", "Before"]
 			]);
 		});
+	});
+
+	it.each(["before", "after"])("a kit's own Prompt and generate mode, installed %s ours, show only for a clip that can be generated", async when => {
+		const view = { label: "Ask", icon: "", mount: () => {}, dispose: () => {} };
+		const kit: StudioPlugin = {
+			name: "acme-kit",
+			setup: ({ unstable_areas: areas }) => {
+				areas.replace("modes", "generate", { ...view, docked: false });
+				areas.replace("properties.tools", "generation:prompt", view);
+			}
+		};
+		await mount(undefined, made => when === "before" && made.use(kit));
+		if (when === "after") edit.use(kit);
+		await edit.addClip(0, NEIGHBOUR);
+		const labels = (tier: LayoutTier, clip: number): (string | undefined)[] => {
+			edit.editorState.set({ tier });
+			edit.selectClip(0, clip);
+			return [...document.querySelectorAll<HTMLElement>('.ss-properties-tool[data-tool="generation:prompt"]')].map(({ textContent }) =>
+				textContent?.trim()
+			);
+		};
+		const offered = (clip: number) => {
+			const prompt = labels("touch-wide", clip);
+			labels("desktop", clip);
+			return [prompt, segments().includes("generate")];
+		};
+
+		expect([0, 1, 0].map(offered)).toEqual([
+			[["Ask"], true],
+			[[], false],
+			[["Ask"], true]
+		]);
 	});
 
 	it("keeps Prompt on a clip whose prompt is cleared in the docked panel until another is selected", async () => {
