@@ -447,9 +447,6 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 	// Track resolved aliases
 	const resolvedAliases = new Map<string, AliasValue>();
 
-	// Track previous clip end per track for "auto" start resolution
-	const previousClipEndByTrack = new Map<number, Seconds>();
-
 	// Resolve clips in topological order
 	for (const clipId of resolveOrder) {
 		const clipInfo = clipById.get(clipId);
@@ -459,21 +456,15 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 			// Pre-process merge fields in entire clip
 			const processedClip = resolveMergeFieldsInClip(clip, context.mergeFields);
 
-			// Get previous clip end for this track (for "auto" start)
-			const previousClipEnd = previousClipEndByTrack.get(trackIndex) ?? sec(0);
+			// An "auto" clip depends on the clip before it, which is resolved by its turn
+			const previous = resolvedClipsByPosition.get(`${trackIndex}-${clipIndex - 1}`);
+			const previousClipEnd = previous ? sec(previous.start + previous.length) : sec(0);
 
 			// Resolve the clip with alias support
 			const resolvedClip = resolveClipWithAliases(processedClip, previousClipEnd, resolvedAliases, context.mediaDurations);
 
 			// Store in map by position key
 			resolvedClipsByPosition.set(`${trackIndex}-${clipIndex}`, resolvedClip);
-
-			// Update previous clip end for this track
-			const clipEnd = sec(resolvedClip.start + resolvedClip.length);
-			const existingEnd = previousClipEndByTrack.get(trackIndex) ?? sec(0);
-			if (clipEnd > existingEnd) {
-				previousClipEndByTrack.set(trackIndex, clipEnd);
-			}
 
 			// Store resolved alias value if this clip has an alias
 			if (clip.alias) {

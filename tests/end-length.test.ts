@@ -94,6 +94,63 @@ describe('an "end" clip plays as a fresh load has it', () => {
 	});
 });
 
+describe('an "auto" clip starts where the clip before it ends', () => {
+	it.each<[string, number[], ...Timing[][]]>([
+		[
+			"first, with a later one that follows a set start",
+			[0, 6, 8],
+			[
+				["auto", 2],
+				[6, 2],
+				["auto", 1]
+			]
+		],
+		[
+			"first, with a later one that follows an alias",
+			[0, 6, 8],
+			[
+				["auto", 2],
+				["alias://intro", 2],
+				["auto", 1]
+			],
+			[[6, 3, { alias: "intro" }]]
+		],
+		[
+			'after an "end" clip, and first',
+			[0, 6, 7],
+			[
+				["auto", 2],
+				[6, "end"],
+				["auto", 1]
+			]
+		],
+		[
+			"after a clip that ends inside another",
+			[0, 5, 1, 3],
+			[
+				[0, 5],
+				["auto", 1],
+				[1, 2],
+				["auto", 2]
+			]
+		],
+		[
+			"first, with a set start after it",
+			[0, 6],
+			[
+				["auto", 2],
+				[6, 2]
+			]
+		]
+	])("%s", async (_, starts, ...tracks) => {
+		await open(...tracks);
+		expect(timing(edit).clips[0]!.map(([start]) => start)).toEqual(starts);
+
+		await setLength(0, 0, 3);
+		expect(await reloaded()).toEqual(timing(edit));
+	});
+});
+
 describe("a drag that changes a clip's timing leaves every clip as a fresh load has it", () => {
 	const FOLLOWED: Timing[][] = [
 		[
