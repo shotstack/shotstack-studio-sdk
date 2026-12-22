@@ -311,7 +311,7 @@ describe("opacity keyframes", () => {
 		await selectClip({}, 0, true);
 		keyframe().click();
 		const armed = keyframe().dataset["state"];
-		await edit.applyMergeField(edit.getClipId(0, 0)!, "opacity", "OPACITY", "0.5");
+		await edit.actions.run("merge.bind", { clipId: edit.getClipId(0, 0), path: "opacity", find: "OPACITY" });
 
 		expect([armed, keyframe().dataset["state"], keyframe().disabled]).toEqual(["keyframe", "static", true]);
 	});

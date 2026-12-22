@@ -720,13 +720,11 @@ describe("Edit Clip Operations", () => {
 
 			const completed: string[] = [];
 			refusedEdit.getInternalEvents().on(EditEvent.ClipGenerationCompleted, ({ clipId }) => completed.push(clipId));
-			jest
-				.spyOn(refusedEdit as unknown as { executeCommand: () => Promise<unknown> }, "executeCommand")
-				.mockResolvedValue({ status: "noop", message: "Invalid clip at 0/0" });
+			refusedEdit.use({ name: "lock", setup: context => context.unstable_onTransaction({ veto: () => "The edit is locked" }) });
 
 			await refusedEdit.generateClip(clip.id);
 
-			expect(refusedEdit.getClipGenerationState(clip.id)).toEqual({ status: "failed", error: "Invalid clip at 0/0" });
+			expect(refusedEdit.getClipGenerationState(clip.id)).toEqual({ status: "failed", error: 'Refused by plugin "lock": The edit is locked' });
 			expect(completed).toEqual([]);
 			refusedEdit.dispose();
 		});

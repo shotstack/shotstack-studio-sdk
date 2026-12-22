@@ -9,7 +9,7 @@
  * Covers:
  *   - Delete item is enabled when Edit.canDeleteClip returns true
  *   - Delete item is disabled (with explanatory title) when canDeleteClip returns false
- *   - Clicking enabled Delete invokes edit.deleteClip and closes the menu
+ *   - Clicking enabled Delete invokes edit.deleteClipById and closes the menu
  *   - Split sits before Delete, carries the split refusal as its title, and splits at the playhead it opened with
  *   - Escape, outside click, scroll, and resize all close the menu
  *   - Asked again for the same clip it closes, and for a different one it switches
@@ -42,7 +42,7 @@ function createMockEdit(canDelete = true, splitRefusal: string | null = null) {
 		areas: new Areas(),
 		editorState: new EditorStateStore(),
 		canDeleteClip: jest.fn(() => canDelete),
-		deleteClip: jest.fn().mockResolvedValue(undefined),
+		deleteClipById: jest.fn().mockResolvedValue(undefined),
 		getClipId: (trackIndex: number, clipIndex: number) => `${trackIndex}:${clipIndex}`,
 		getClipPositionById: (clipId: string) => {
 			const [trackIndex, clipIndex] = clipId.split(":").map(Number);
@@ -150,22 +150,22 @@ describe("clip menu", () => {
 	});
 
 	describe("clicking Delete", () => {
-		it("calls edit.deleteClip with the indices of the clip it opened for and closes the menu", () => {
+		it("calls edit.deleteClipById with the clip it opened for and closes the menu", () => {
 			const { open, mockEdit, getDeleteItem, getMenuEl } = setup(true);
 			open(3, 7);
 			getDeleteItem()!.click();
 
-			expect(mockEdit.deleteClip).toHaveBeenCalledWith(3, 7);
+			expect(mockEdit.deleteClipById).toHaveBeenCalledWith("3:7");
 			expect(getMenuEl()).toBeNull();
 		});
 
-		it("does not call deleteClip when the item is disabled", () => {
+		it("does not call deleteClipById when the item is disabled", () => {
 			const { open, mockEdit, getDeleteItem } = setup(false);
 			open(0, 0);
 			// Browser blocks click on disabled buttons; the click event never reaches handlers.
 			getDeleteItem()!.click();
 
-			expect(mockEdit.deleteClip).not.toHaveBeenCalled();
+			expect(mockEdit.deleteClipById).not.toHaveBeenCalled();
 		});
 	});
 
@@ -229,9 +229,9 @@ describe("clip menu", () => {
 
 			expect(getMenuEl()).toBeTruthy();
 			expect(getDeleteItem()).toBeTruthy();
-			// Verify the right indices were used
+			// Verify the right clip was used
 			getDeleteItem()!.click();
-			expect(mockEdit.deleteClip).toHaveBeenCalledWith(2, 4);
+			expect(mockEdit.deleteClipById).toHaveBeenCalledWith("2:4");
 		});
 
 		it("closes for the same clip", () => {
@@ -254,7 +254,7 @@ describe("clip menu", () => {
 			expect(getMenuEl()).toBeTruthy();
 
 			getDeleteItem()!.click();
-			expect(mockEdit.deleteClip).toHaveBeenLastCalledWith(1, 0);
+			expect(mockEdit.deleteClipById).toHaveBeenLastCalledWith("1:0");
 		});
 	});
 });

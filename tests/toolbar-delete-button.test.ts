@@ -71,7 +71,7 @@ function createMockEdit(canDelete: boolean) {
 		getResolvedClipById: jest.fn(),
 		updateClip: jest.fn(),
 		resolveClip: jest.fn(),
-		deleteClip: jest.fn().mockResolvedValue(undefined),
+		deleteClipById: jest.fn().mockResolvedValue(undefined),
 		canDeleteClip: jest.fn(() => canDelete),
 		keyframes: { get: () => [], on: () => () => {} },
 		size: { width: 1920, height: 1080 }
@@ -211,17 +211,17 @@ describe("Toolbar delete button", () => {
 	});
 
 	describe("click behaviour", () => {
-		it("calls deleteClip with the selected indices when enabled", () => {
+		it("calls deleteClipById with the selected clip when enabled", () => {
 			const mockEdit = createMockEdit(true);
 			const { toolbar, getDeleteBtn } = mountToolbar(mockEdit);
 
 			toolbar.show(1, 2);
 			getDeleteBtn().click();
 
-			expect(mockEdit.deleteClip).toHaveBeenCalledWith(1, 2);
+			expect(mockEdit.deleteClipById).toHaveBeenCalledWith("1:2");
 		});
 
-		it("does not call deleteClip when canDeleteClip returns false even if the click handler fires", () => {
+		it("does not call deleteClipById when canDeleteClip returns false even if the click handler fires", () => {
 			const mockEdit = createMockEdit(false);
 			const { toolbar, getDeleteBtn } = mountToolbar(mockEdit);
 
@@ -230,17 +230,17 @@ describe("Toolbar delete button", () => {
 			// rejects the call even if the browser-level disabled didn't (defence in depth).
 			getDeleteBtn().dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
-			expect(mockEdit.deleteClip).not.toHaveBeenCalled();
+			expect(mockEdit.deleteClipById).not.toHaveBeenCalled();
 		});
 
-		it("does not call deleteClip when no selection exists", () => {
+		it("does not call deleteClipById when no selection exists", () => {
 			const mockEdit = createMockEdit(true);
 			const { getDeleteBtn } = mountToolbar(mockEdit);
 
 			// No show() — selection is -1/-1 sentinel
 			getDeleteBtn().dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
-			expect(mockEdit.deleteClip).not.toHaveBeenCalled();
+			expect(mockEdit.deleteClipById).not.toHaveBeenCalled();
 		});
 	});
 

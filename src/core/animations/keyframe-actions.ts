@@ -90,7 +90,21 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 		return first === undefined || current === null ? [] : [{ time: first.time, value: current }];
 	};
 
-	const write = (clipId: string, path: string, value: number | Tween[]) => edit.updateClipById(clipId, changeAt(edit, clipId, path, value));
+	/** Writes what `change` leaves of the keyframes there are when its turn comes, as the changes ahead of it can write some */
+	const write = ({ clipId, path }: KeyframeAt, change: (points: Keyframe[]) => Keyframe[]) => {
+		const asked = get(clipId, path)!;
+		const animated = Array.isArray(saved(clipId, path));
+		return edit.updateClipAt(clipId, path, () => {
+			const points =
+				animated || Array.isArray(saved(clipId, path))
+					? get(clipId, path)
+					: asked.map(point => ({ ...point, value: valueAt(clipId, path, point.time) ?? point.value }));
+			// One that keyframes can't show stays as it is
+			if (!points) return saved(clipId, path);
+			const left = change(points);
+			return encodeKeyframes(left, edit.getResolvedClipById(clipId)!.length) ?? left[0]?.value ?? saved(clipId, path);
+		});
+	};
 	// The check every write faces, so a field the template can't animate is refused before anything changes
 	const animatable = (clipId: string, path: string) => {
 		const clip = structuredClone(edit.getDocumentClipById(clipId) ?? edit.getResolvedClipById(clipId)) as ResolvedClip;
@@ -122,17 +136,14 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 			const { clipId, path } = at;
 			const { length, points } = located(at);
 			const time = snapKeyframeTime(at.time, length, fps());
-			const current = valueAt(clipId, path, time)!;
-			const value = at.value ?? current;
-			const tweens = encodeKeyframes(upsertKeyframe(points, time, value, length, fps()), length);
-			if (tweens) {
-				firsts.delete(keyOf(clipId, path));
-				await write(clipId, path, tweens);
-				return;
+			const current = () => valueAt(clipId, path, time)!;
+			const add = (to: Keyframe[]) => upsertKeyframe(to, time, at.value ?? current(), length, fps());
+			if (add(points).length < 2) {
+				firsts.set(keyOf(clipId, path), { clipId, path, time });
+				changes.emit();
+				if (at.value === undefined || at.value === current()) return;
 			}
-			firsts.set(keyOf(clipId, path), { clipId, path, time });
-			changes.emit();
-			if (value !== current) await write(clipId, path, value);
+			await write(at, add);
 		}
 	});
 
@@ -147,15 +158,13 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 		},
 		run: async at => {
 			const { clipId, path } = at;
-			const { length, points } = located(at);
-			const left = removeKeyframe(points, at.time, fps());
-			if (left.length > 1) {
-				await write(clipId, path, encodeKeyframes(left, length)!);
-				return;
+			const remove = (from: Keyframe[]) => removeKeyframe(from, at.time, fps());
+			const left = remove(located(at).points);
+			if (left.length < 2) {
+				firsts.delete(keyOf(clipId, path));
+				changes.emit();
 			}
-			firsts.delete(keyOf(clipId, path));
-			changes.emit();
-			if (left.length === 1) await write(clipId, path, left[0]!.value);
+			if (left.length) await write(at, remove);
 		}
 	});
 
@@ -170,15 +179,19 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 		},
 		run: async at => {
 			const { clipId, path } = at;
-			const { length, points, point } = located(at);
+			const { length, points } = located(at);
 			const time = snapKeyframeTime(at.to, length, fps());
 			if (points.length === 1) {
 				firsts.set(keyOf(clipId, path), { clipId, path, time });
 				changes.emit();
 				return;
 			}
-			const moved = [...points.filter(other => other !== point), { ...point!, time }].sort((a, b) => a.time - b.time);
-			await write(clipId, path, encodeKeyframes(moved, length)!);
+			await write(at, from => {
+				const point = findKeyframe(from, at.time, fps());
+				const there = findKeyframe(from, time, fps());
+				if (there && there !== point) return from;
+				return from.map(other => (other === point ? { ...other, time } : other)).sort((a, b) => a.time - b.time);
+			});
 		}
 	});
 
@@ -192,9 +205,10 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 			return at.easing === undefined || TweenSchema.shape.easing.safeParse(at.easing).success ? undefined : "Unknown easing";
 		},
 		run: async ({ easing, ...at }) => {
-			const { length, points, point } = located(at);
-			const eased = points.map(other => (other === point ? { time: other.time, value: other.value, ...(easing && { easing }) } : other));
-			await write(at.clipId, at.path, encodeKeyframes(eased, length)!);
+			await write(at, points => {
+				const point = findKeyframe(points, at.time, fps());
+				return points.map(other => (other === point ? { time: other.time, value: other.value, ...(easing && { easing }) } : other));
+			});
 		}
 	});
 

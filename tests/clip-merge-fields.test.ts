@@ -468,7 +468,7 @@ describe("a clip with merge fields", () => {
 
 	it("is split with each field on the half that keeps it", async () => {
 		const clipId = await open(FIELDS, [{ ...HI, transition: { in: "fade", out: "fade" } }]);
-		await edit.applyMergeField(clipId, "transition.out", "FADE", "fade");
+		await edit.actions.run("merge.bind", { clipId, path: "transition.out", find: "FADE", replace: "fade" });
 		await edit.splitClip(0, 0, 7);
 		const split = ["opacity", "transition.in", "transition.out"].map(path => [both(path)[0], both(path, 1)[0]]);
 		await edit.updateClip(0, 0, { transition: { in: "fade", out: "fade" } });

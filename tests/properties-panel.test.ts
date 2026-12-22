@@ -322,7 +322,8 @@ describe("properties sheet", () => {
 			// Our canvas settings, toolbars and panels set up. Our other plugins stay out: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
 			plugins: { share: (piece: StudioPlugin) => (ours.includes(piece.name) ? host.share(piece) : () => {}), on: () => () => {} },
 			canDeleteClip: () => deletable,
-			deleteClip
+			deleteClip,
+			deleteClipById: deleteClip
 		};
 		addEditActions(edit as never);
 		// These clips hold what the sheet shows, which their schema doesn't take
@@ -570,7 +571,7 @@ describe("properties sheet", () => {
 
 			headerButton("delete").click();
 
-			expect(deleteClip).toHaveBeenCalledWith(0, 0);
+			expect(deleteClip).toHaveBeenCalledWith("clip-0");
 			expect([sheet()?.hidden, launcher()?.hidden]).toEqual([true, true]);
 			expect(root.querySelector(".ss-clip-toolbar.visible")).toBeNull();
 		});
@@ -699,7 +700,7 @@ describe("properties sheet", () => {
 
 			headerButton("delete").click();
 
-			expect(deleteClip).toHaveBeenCalledWith(0, 0);
+			expect(deleteClip).toHaveBeenCalledWith("clip-0");
 			expect([sheet()?.hidden, headerButton("delete").hidden]).toEqual([false, false]);
 		});
 
@@ -1954,7 +1955,7 @@ describe("properties sheet", () => {
 
 		expect(document.querySelector(".ss-properties-action")).toBeNull();
 		root.querySelector<HTMLButtonElement>(".ss-clip-toolbar.visible .ss-toolbar-delete-btn")!.click();
-		expect(deleteClip).toHaveBeenCalledWith(0, 0);
+		expect(deleteClip).toHaveBeenCalledWith("clip-0");
 	});
 
 	it("with a mouse, keeps X's typed text through an undo and commits it on blur", () => {

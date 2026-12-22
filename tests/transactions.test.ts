@@ -395,7 +395,7 @@ describe("transactions", () => {
 				const seen = watchMerge();
 				fixMerge();
 
-				await merged.applyMergeField(clipId, "scale", "SCALE", "2");
+				await merged.actions.run("merge.bind", { clipId, path: "scale", find: "SCALE", replace: "2" });
 
 				expect([seen, merged.getEdit().merge]).toEqual([[{ before: [opacity], after: [opacity, { find: "SCALE", replace: "2" }] }], [opacity]]);
 			});
@@ -403,7 +403,7 @@ describe("transactions", () => {
 			it("keeps a field's value, its type and the picture when a plugin refuses taking it off a property", async () => {
 				fixMerge();
 
-				await merged.removeMergeField(clipId, "opacity", "0.7");
+				await merged.actions.run("merge.unbind", { clipId, path: "opacity" });
 
 				expect([merged.getEdit().merge, merged.getResolvedClipById(clipId)?.opacity]).toEqual([[opacity], 0.5]);
 			});

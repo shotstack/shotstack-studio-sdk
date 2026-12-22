@@ -55,7 +55,7 @@ function createEdit() {
 		getSplitRefusal: jest.fn().mockReturnValue(null),
 		trimClipToPlayhead: jest.fn().mockResolvedValue({ status: "success" }),
 		getTrimRefusal: jest.fn().mockReturnValue(null),
-		deleteClip: jest.fn().mockResolvedValue({ status: "success" }),
+		deleteClipById: jest.fn().mockResolvedValue({ status: "success" }),
 		canDeleteClip: jest.fn().mockReturnValue(true),
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		editorState,
@@ -404,7 +404,7 @@ describe("ActionBar clip actions", () => {
 		["split", target => target.splitClip, [1, 2, 4.2]],
 		["trim-start", target => target.trimClipToPlayhead, [1, 2, "start", 4.2]],
 		["trim-end", target => target.trimClipToPlayhead, [1, 2, "end", 4.2]],
-		["delete", target => target.deleteClip, [1, 2]]
+		["delete", target => target.deleteClipById, ["clip-1"]]
 	])("%s calls the Edit with the selected clip and the playhead", (name, method, args) => {
 		select();
 
@@ -489,11 +489,11 @@ describe("ActionBar clip actions", () => {
 
 		expect(status(bar.element).textContent).toBe("Can't delete the only clip on the timeline");
 		expect(status(bar.element).textContent).toBe(DELETE_DISABLED_REASON);
-		expect(edit.deleteClip).not.toHaveBeenCalled();
+		expect(edit.deleteClipById).not.toHaveBeenCalled();
 	});
 
 	it("announces the message of an action the Edit refused after the check passed, and nothing for one that worked", async () => {
-		edit.deleteClip.mockResolvedValue({ status: "noop", message: "Cannot delete the last clip" });
+		edit.deleteClipById.mockResolvedValue({ status: "noop", message: "Cannot delete the last clip" });
 		select();
 
 		action("split").click();

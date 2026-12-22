@@ -96,11 +96,7 @@ export function addEditActions(edit: Edit): void {
 			// A move writes a plain position over an animated or bound one
 			return isKeyframedValue(offset?.x) || isKeyframedValue(offset?.y) ? "Position is keyframed" : undefined;
 		},
-		run: ({ clipId, x, y }) => {
-			const player = edit.getPlayerByClipId(clipId);
-			const clip = edit.getResolvedClipById(clipId);
-			if (player && clip) edit.setUpdatedClip(player, structuredClone(clip), { ...structuredClone(clip), offset: player.calculateMoveOffset(x, y) });
-		}
+		run: ({ clipId, x, y }) => edit.moveOnCanvas(clipId, x, y)
 	});
 	add<{ clipId: string; path: string; value?: unknown; template?: string }>("clip.set", {
 		can: ({ clipId, path, template }) => {
@@ -112,7 +108,10 @@ export function addEditActions(edit: Edit): void {
 			const name = template === undefined && edit.getMergeFieldForProperty(clipId, path);
 			return name ? `Merge field: {{ ${name} }}` : undefined;
 		},
-		run: ({ clipId, path, value }) => edit.updateClipById(clipId, changeAt(edit, clipId, path, value))
+		run: ({ clipId, path, value }) => {
+			const given = structuredClone(deepMerge({}, { value }));
+			return edit.updateClipAt(clipId, path, () => given.value);
+		}
 	});
 	add<{ clipId: string; path: string; template: string }>("clip.template", {
 		can: ({ clipId, path, template }) =>
@@ -139,7 +138,7 @@ export function addEditActions(edit: Edit): void {
 	});
 	add<{ clipId: string }>("clip.delete", {
 		can: ({ clipId }) => atClip(clipId, (track, index) => (edit.canDeleteClip(track, index) ? undefined : DELETE_DISABLED_REASON)),
-		run: ({ clipId }) => atClip(clipId, (track, index) => edit.deleteClip(track, index))
+		run: ({ clipId }) => edit.deleteClipById(clipId)
 	});
 	add("selection.delete", {
 		can: needsClip,
@@ -156,27 +155,39 @@ export function addEditActions(edit: Edit): void {
 		can: ({ find }) => (mergeValue(find) === undefined ? `No merge field "${find}"` : undefined),
 		run: ({ find }) => edit.changeMergeValue(find, null)
 	});
+	// Both are asked again when the change's turn comes, as the ones ahead of it can change the property or the field
+	const bindRefusal = (clipId: string, path: string, find: string, value: string): string | undefined => {
+		const clip = edit.getResolvedClipById(clipId);
+		if (!clip) return `No clip with id ${clipId}`;
+		if (path === "alias") return ALIAS_REFUSAL;
+		if (Array.isArray(getNestedValue(clip, path))) return `${path} is keyframed`;
+		return edit.isValueCompatibleWithClipProperty(clipId, path, value) ? undefined : `${path} can't take ${find}'s value`;
+	};
+	const unbindRefusal = (clipId: string, path: string) => (edit.getMergeFieldForProperty(clipId, path) ? undefined : `${path} holds no merge field`);
 	add<{ clipId: string; path: string; find: string; replace?: string }>("merge.bind", {
 		can: ({ clipId, path, find, replace }) => {
 			const existing = mergeValue(find);
 			const value = replace ?? existing;
-			const clip = edit.getResolvedClipById(clipId);
 			if (replace !== undefined && existing !== undefined) return `Merge field "${find}" exists`;
-			if (value === undefined) return `No merge field "${find}"`;
-			if (!clip) return `No clip with id ${clipId}`;
-			if (path === "alias") return ALIAS_REFUSAL;
-			if (Array.isArray(getNestedValue(clip, path))) return `${path} is keyframed`;
-			return edit.isValueCompatibleWithClipProperty(clipId, path, value) ? undefined : `${path} can't take ${find}'s value`;
+			return value === undefined ? `No merge field "${find}"` : bindRefusal(clipId, path, find, value);
 		},
 		run: ({ clipId, path, find, replace }) => {
-			const value = replace ?? mergeValue(find);
-			return value === undefined ? undefined : edit.applyMergeField(clipId, path, find, value);
+			const given = replace ?? mergeValue(find);
+			if (given === undefined) return undefined;
+			return edit.changeMergeBinding(clipId, path, find, () => {
+				const value = mergeValue(find) ?? given;
+				return { value, refused: bindRefusal(clipId, path, find, value) };
+			});
 		}
 	});
 	add<{ clipId: string; path: string }>("merge.unbind", {
-		can: ({ clipId, path }) => (edit.getMergeFieldForProperty(clipId, path) ? undefined : `${path} holds no merge field`),
-		// The property keeps the value it shows
-		run: ({ clipId, path }) => edit.removeMergeField(clipId, path, String(getNestedValue(edit.getResolvedClipById(clipId), path)))
+		can: ({ clipId, path }) => unbindRefusal(clipId, path),
+		run: ({ clipId, path }) =>
+			edit.changeMergeBinding(clipId, path, null, () => ({
+				// The property keeps the value it shows
+				value: String(getNestedValue(edit.getResolvedClipById(clipId), path)),
+				refused: unbindRefusal(clipId, path)
+			}))
 	});
 	add("clip.copy", {
 		// Text selected anywhere on the page is the browser's to copy

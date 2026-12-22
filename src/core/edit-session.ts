@@ -30,7 +30,7 @@ import { TrimClipEndCommand } from "@core/commands/trim-clip-end-command";
 import { TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import { type TimingUpdateParams, UpdateClipTimingCommand } from "@core/commands/update-clip-timing-command";
 import { UpdateTextContentCommand } from "@core/commands/update-text-content-command";
-import type { MergeFieldBinding } from "@core/edit-document";
+import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
@@ -594,7 +594,8 @@ export class Edit {
 		try {
 			this.lastResolved = null;
 
-			if (this.tracks.length > 0 && !this.hasStructuralChanges(edit)) {
+			// A load still applying its changes leaves the players part-way to its edit, so this one builds its own
+			if (this.tracks.length > 0 && !this.isBatchingEvents && !this.hasStructuralChanges(edit)) {
 				// Clone so preserveClipIdsForGranularUpdate doesn't mutate the caller's object
 				const cloned = structuredClone(edit);
 				this.preserveClipIdsForGranularUpdate(cloned);
@@ -609,6 +610,7 @@ export class Edit {
 			}
 
 			this.document = incoming;
+			this.isBatchingEvents = false;
 
 			const resolution = this.document.getResolution();
 			const aspectRatio = this.document.getAspectRatio();
@@ -765,23 +767,26 @@ export class Edit {
 	}
 
 	private async applyGeneratedSrc(clipId: string, url: string): Promise<void> {
-		const found = this.document.getClipById(clipId);
-		if (!found) return;
-		const initialConfig = structuredClone(found.clip) as ResolvedClip;
-		const migration = migrateLegacyGeneratedAsset(initialConfig.asset, url);
-		const asset = migration?.asset ?? { ...initialConfig.asset, src: url };
-		// Rendering generates a prompt again, with Shotstack's models only, so a plugin's result drops what generated it
-		const plain = this.generatorPlugin !== undefined;
-		const { prompt, model, options, ...file } = asset as Record<string, unknown>;
-		const finalConfig = { ...initialConfig, asset: plain ? file : asset } as ResolvedClip;
-		ResolvedClipSchema.parse(finalConfig);
-		const command = new SetUpdatedClipCommand(initialConfig, finalConfig, {
-			trackIndex: found.trackIndex,
-			clipIndex: found.clipIndex,
-			bindingPathMoves: plain ? undefined : migration?.bindingPathMoves
+		if (!this.document.getClipById(clipId)) return;
+		const result = await this.changeClip(clipId, ({ clip, trackIndex, clipIndex }) => {
+			const initialConfig = structuredClone(clip) as ResolvedClip;
+			const migration = migrateLegacyGeneratedAsset(initialConfig.asset, url);
+			const asset = migration?.asset ?? { ...initialConfig.asset, src: url };
+			// Rendering generates a prompt again, with Shotstack's models only, so a plugin's result drops what generated it
+			const plain = this.generatorPlugin !== undefined;
+			const { prompt, model, options, ...file } = asset as Record<string, unknown>;
+			const finalConfig = { ...initialConfig, asset: plain ? file : asset } as ResolvedClip;
+			ResolvedClipSchema.parse(finalConfig);
+			return new SetUpdatedClipCommand(initialConfig, finalConfig, {
+				trackIndex,
+				clipIndex,
+				bindingPathMoves: plain ? undefined : migration?.bindingPathMoves
+			});
 		});
-		const result = await this.executeCommand(command);
-		if (result.status !== "success") throw new Error(result.message ?? "Could not apply the generated asset");
+		if (result.status === "success") return;
+		// A load that keeps the clip keeps its generation going, and one that doesn't has ended it
+		if (result.message === OVERTAKEN && this.assetGenerator.getState(clipId)) await this.applyGeneratedSrc(clipId, url);
+		else throw new Error(result.message ?? "Could not apply the generated asset");
 	}
 
 	/** Counts html5 clips only: failed ones, and an on-play edit's before it plays, are left out of `pending` and `total`. */
@@ -830,12 +835,7 @@ export class Edit {
 	 * (with a `message`) when no clip matches `clipId`.
 	 */
 	public updateClipById(clipId: string, updates: Partial<Clip>): Promise<CommandResult> {
-		const found = this.document.getClipById(clipId);
-		if (!found) {
-			console.warn(`updateClipById: no clip with id ${clipId}`);
-			return Promise.resolve(CommandNoop(`No clip with id ${clipId}`));
-		}
-		return this.updateClip(found.trackIndex, found.clipIndex, updates);
+		return this.applyClipUpdate(clipId, updates);
 	}
 
 	/**
@@ -846,12 +846,11 @@ export class Edit {
 	 * the timeline always keeps at least one clip.
 	 */
 	public deleteClipById(clipId: string): Promise<CommandResult> {
-		const found = this.document.getClipById(clipId);
-		if (!found) {
-			console.warn(`deleteClipById: no clip with id ${clipId}`);
-			return Promise.resolve(CommandNoop(`No clip with id ${clipId}`));
-		}
-		return this.deleteClip(found.trackIndex, found.clipIndex);
+		this.assertWritable();
+		return this.enqueue(() => {
+			const found = this.document.getClipById(clipId);
+			return found ? this.deleteWithMatte(found.trackIndex, found.clipIndex) : this.noClip(`No clip with id ${clipId}`);
+		});
 	}
 
 	/**
@@ -861,22 +860,19 @@ export class Edit {
 	 * (with a `message`) when no clip matches `clipId`.
 	 */
 	public moveClipById(clipId: string, toTrackIndex: number, newStart?: Seconds): Promise<CommandResult> {
-		const found = this.document.getClipById(clipId);
-		if (!found) {
-			console.warn(`moveClipById: no clip with id ${clipId}`);
-			return Promise.resolve(CommandNoop(`No clip with id ${clipId}`));
-		}
-		const currentStart = found.clip.start;
-		const start = newStart ?? (typeof currentStart === "number" ? (currentStart as Seconds) : null);
-		if (start === null) {
-			return Promise.reject(
-				new Error(
-					`moveClipById: clip ${clipId} has a smart-clip start ("${currentStart}"). Pass newStart explicitly or resolve start to a number first.`
-				)
-			);
-		}
-		const command = new MoveClipCommand(found.trackIndex, found.clipIndex, toTrackIndex, start);
-		return this.executeCommand(command);
+		this.assertWritable();
+		// Async, so that a start refused at the call rejects too
+		const move = async (): Promise<CommandResult> =>
+			this.changeClip(clipId, ({ clip, trackIndex, clipIndex }) => {
+				const start = newStart ?? clip.start;
+				if (typeof start !== "number") {
+					throw new Error(
+						`moveClipById: clip ${clipId} has a smart-clip start ("${start}"). Pass newStart explicitly or resolve start to a number first.`
+					);
+				}
+				return new MoveClipCommand(trackIndex, clipIndex, toTrackIndex, start as Seconds);
+			});
+		return move();
 	}
 
 	/**
@@ -1040,10 +1036,11 @@ export class Edit {
 
 	public async addClip(trackIdx: number, clip: Clip): Promise<CommandResult> {
 		ClipSchema.parse(clip);
+		const { document } = this;
 		await this.preflightAssetUrls(extractClipUrls(clip));
 		// Cast to ResolvedClip - the Player and timing resolver handle "auto"/"end" at runtime
 		const command = new AddClipCommand(trackIdx, clip as unknown as ResolvedClip);
-		return this.executeCommand(command);
+		return this.executeCommand(command, document);
 	}
 
 	public addSvgClip(svgMarkup: string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<void> {
@@ -1333,26 +1330,27 @@ export class Edit {
 	 */
 	public async deleteClip(trackIdx: number, clipIdx: number): Promise<CommandResult> {
 		this.assertWritable();
-		// Looked up when the operation reaches the front of the queue, as the ones ahead of it can move or delete these clips
-		return this.commandQueue.enqueue(() => {
-			const track = this.tracks[trackIdx];
-			if (!track) return CommandNoop(`No track at index ${trackIdx}`);
+		return this.enqueue(() => this.deleteWithMatte(trackIdx, clipIdx));
+	}
 
-			const clipToDelete = track[clipIdx];
-			if (!clipToDelete) return CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`);
+	private deleteWithMatte(trackIdx: number, clipIdx: number): CommandResult | Promise<CommandResult> {
+		const track = this.tracks[trackIdx];
+		if (!track) return CommandNoop(`No track at index ${trackIdx}`);
 
-			const isContentClip = clipToDelete.playerType !== PlayerType.Luma;
-			const attachedLuma = isContentClip && findLumaForContent(track, clipToDelete, lumaClipId => this.getContentClipIdForLuma(lumaClipId));
-			if (!attachedLuma) return this.runCommand(new DeleteClipCommand(trackIdx, clipIdx));
+		const clipToDelete = track[clipIdx];
+		if (!clipToDelete) return CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`);
 
-			// With its luma gone the content would be the last clip, and a refused step doesn't stop a composite
-			if (this.document.getClipCount() <= 2) return CommandNoop("Cannot delete the last clip");
+		const isContentClip = clipToDelete.playerType !== PlayerType.Luma;
+		const attachedLuma = isContentClip && findLumaForContent(track, clipToDelete, lumaClipId => this.getContentClipIdForLuma(lumaClipId));
+		if (!attachedLuma) return this.runCommand(new DeleteClipCommand(trackIdx, clipIdx));
 
-			const lumaIndex = track.indexOf(attachedLuma);
-			// The luma goes first, which shifts a content clip after it
-			const adjustedContentIdx = lumaIndex < clipIdx ? clipIdx - 1 : clipIdx;
-			return this.runCommand(new CompositeCommand([new DeleteClipCommand(trackIdx, lumaIndex), new DeleteClipCommand(trackIdx, adjustedContentIdx)]));
-		});
+		// With its luma gone the content would be the last clip, and a refused step doesn't stop a composite
+		if (this.document.getClipCount() <= 2) return CommandNoop("Cannot delete the last clip");
+
+		const lumaIndex = track.indexOf(attachedLuma);
+		// The luma goes first, which shifts a content clip after it
+		const adjustedContentIdx = lumaIndex < clipIdx ? clipIdx - 1 : clipIdx;
+		return this.runCommand(new CompositeCommand([new DeleteClipCommand(trackIdx, lumaIndex), new DeleteClipCommand(trackIdx, adjustedContentIdx)]));
 	}
 
 	/**
@@ -1401,7 +1399,7 @@ export class Edit {
 
 		const playhead = sec(time);
 		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
-		return this.commandQueue.enqueue(() => this.runPlan(this.planTrimToPlayhead(clipId, edge, playhead)));
+		return this.enqueue(() => this.runPlan(this.planTrimToPlayhead(clipId, edge, playhead)));
 	}
 
 	/**
@@ -1473,7 +1471,7 @@ export class Edit {
 		if (!clipId) return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
 
 		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
-		return this.commandQueue.enqueue(() => this.runPlan(this.planClipMove(clipId, move)));
+		return this.enqueue(() => this.runPlan(this.planClipMove(clipId, move)));
 	}
 
 	private planClipMove(clipId: string, move: ClipMove): { command: EditCommand } | { refused: string } {
@@ -1567,13 +1565,14 @@ export class Edit {
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
 		TrackSchema.parse(track);
+		const { document } = this;
 		await this.preflightAssetUrls(extractTrackUrls(track));
 
 		// Single atomic command — track + all its clips in one undo step.
-		const result = await this.executeCommand(new AddTrackCommand(trackIdx, track));
+		const result = await this.executeCommand(new AddTrackCommand(trackIdx, track), document);
 
 		// Auto-link caption clips with unresolved alias sources
-		await this.autoLinkCaptionSources(trackIdx, track.clips);
+		if (result.status === "success") await this.autoLinkCaptionSources(trackIdx, track.clips);
 
 		return result;
 	}
@@ -1582,31 +1581,35 @@ export class Edit {
 	 * Add a font to the timeline.
 	 */
 	public async addFont(src: string): Promise<void> {
+		const { document } = this;
 		await this.preflightAssetUrls([src]);
-		await this.addGoogleFont(src);
+		await this.addGoogleFont(src, document);
 	}
 
 	/** @internal URLs from the built-in Google fonts list need no check, so the font lands before the picker's next write. */
-	public addGoogleFont(src: string): Promise<void> {
-		return this.commandQueue.enqueue(async () => {
+	public async addGoogleFont(src: string, document = this.document): Promise<void> {
+		await this.enqueue(async () => {
 			const fonts = this.document.getFonts();
-			if (fonts.some(font => font.src === src)) this.emitEditChanged("addFont");
-			else await this.writeFonts([...fonts, { src }], "addFont");
-		});
+			if (!fonts.some(font => font.src === src)) return this.writeFonts([...fonts, { src }], "addFont");
+			this.emitEditChanged("addFont");
+			return CommandSuccess();
+		}, document);
 	}
 
 	/**
 	 * Replace timeline fonts wholesale.
 	 */
 	public async setFonts(fonts: Array<{ src: string }>): Promise<void> {
+		const { document } = this;
 		await this.preflightAssetUrls(fonts.map(f => f.src));
-		await this.commandQueue.enqueue(() => this.writeFonts(fonts, "setFonts"));
+		await this.enqueue(() => this.writeFonts(fonts, "setFonts"), document);
 	}
 
 	/** A font on its own changes nothing on screen, so it gets no undo step. */
-	private async writeFonts(fonts: Array<{ src: string }>, source: string): Promise<void> {
+	private async writeFonts(fonts: Array<{ src: string }>, source: string): Promise<CommandResult> {
 		const result = await this.runCommand(new SetFontsCommand(fonts), { history: false });
 		if (result.status === "success") this.emitEditChanged(source);
+		return result;
 	}
 
 	/**
@@ -1659,7 +1662,7 @@ export class Edit {
 	 */
 	public undo(): Promise<CommandResult> {
 		this.assertWritable();
-		return this.commandQueue.enqueue(async () => {
+		return this.enqueue(async () => {
 			if (this.commandIndex < 0) return CommandNoop("Nothing to undo");
 			const command = this.commandHistory[this.commandIndex];
 			if (!command.undo) return CommandNoop("Command cannot be undone");
@@ -1687,7 +1690,7 @@ export class Edit {
 	 */
 	public redo(): Promise<CommandResult> {
 		this.assertWritable();
-		return this.commandQueue.enqueue(async () => {
+		return this.enqueue(async () => {
 			if (this.commandIndex >= this.commandHistory.length - 1) return CommandNoop("Nothing to redo");
 			const nextIndex = this.commandIndex + 1;
 			const command = this.commandHistory[nextIndex];
@@ -1715,18 +1718,15 @@ export class Edit {
 		return this.commandIndex < this.commandHistory.length - 1;
 	}
 
-	/** @internal */
-	public setUpdatedClip(clip: Player, initialClipConfig: ResolvedClip | null = null, finalClipConfig: ResolvedClip | null = null): void {
-		// Find track and clip indices
-		const trackIdx = clip.layer - 1;
-		const track = this.tracks[trackIdx];
-		const clipIdx = track ? track.indexOf(clip) : -1;
-
-		const command = new SetUpdatedClipCommand(initialClipConfig, finalClipConfig, {
-			trackIndex: trackIdx,
-			clipIndex: clipIdx
+	/** @internal Moves a clip on the canvas by a distance in pixels */
+	public moveOnCanvas(clipId: string, x: number, y: number): Promise<CommandResult> {
+		// A load has its clips before it has their players
+		if (!this.getPlayerByClipId(clipId)) return Promise.resolve(this.noClip(`No clip with id ${clipId}`));
+		return this.changeClip(clipId, ({ trackIndex, clipIndex }) => {
+			const clip = structuredClone(this.getResolvedClipById(clipId)!);
+			const offset = this.getPlayerByClipId(clipId)!.calculateMoveOffset(x, y);
+			return new SetUpdatedClipCommand(clip, { ...clip, offset }, { trackIndex, clipIndex });
 		});
-		this.executeCommand(command);
 	}
 
 	/**
@@ -1760,46 +1760,44 @@ export class Edit {
 	 * (with a `message`) when there is no clip at that position.
 	 */
 	public updateClip(trackIdx: number, clipIdx: number, updates: Partial<Clip>): Promise<CommandResult> {
-		return this.applyClipUpdate(trackIdx, clipIdx, updates);
+		return this.applyClipUpdate(this.document.getClipId(trackIdx, clipIdx), updates, `No clip at track ${trackIdx}, index ${clipIdx}`);
 	}
 
 	/**
 	 * @internal Writes text typed into a clip as one undo step: the canvas shows its merge fields' values, and the export keeps their placeholders.
 	 */
 	public updateClipTemplate(trackIdx: number, clipIdx: number, path: string, template: string): Promise<CommandResult> {
-		const value = this.resolveMergeFields(template);
-		const updates = changeAt(this, this.document.getClipId(trackIdx, clipIdx) ?? "", path, value);
-		const binding = this.mergeFieldService.isMergeFieldTemplate(template) ? { placeholder: template, resolvedValue: value } : null;
-		return this.applyClipUpdate(trackIdx, clipIdx, updates, { [path]: binding });
+		const clipId = this.document.getClipId(trackIdx, clipIdx);
+		const written = () => {
+			const value = this.resolveMergeFields(template);
+			const binding = this.mergeFieldService.isMergeFieldTemplate(template) ? { placeholder: template, resolvedValue: value } : null;
+			return { updates: changeAt(this, clipId ?? "", path, value), bindings: { [path]: binding } };
+		};
+		return this.changeClip(clipId, found => this.planUpdate(found, written()), `No clip at track ${trackIdx}, index ${clipIdx}`);
 	}
 
-	private applyClipUpdate(
-		trackIdx: number,
-		clipIdx: number,
-		updates: Partial<Clip>,
-		bindings?: Record<string, MergeFieldBinding | null>
-	): Promise<CommandResult> {
-		const clip = this.getPlayerClip(trackIdx, clipIdx);
-		if (!clip) {
-			console.warn(`Clip not found at track ${trackIdx}, index ${clipIdx}`);
-			return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
-		}
+	/** @internal Sets one property of a clip to what `read` gives when its turn comes, and keeps what the changes ahead wrote beside it */
+	public updateClipAt(clipId: string, path: string, read: () => unknown): Promise<CommandResult> {
+		return this.changeClip(clipId, found => this.planUpdate(found, { updates: changeAt(this, clipId, path, read()) }));
+	}
 
-		const documentClip = this.document?.getClip(trackIdx, clipIdx);
-		const initialConfig = structuredClone(documentClip ?? clip.clipConfiguration) as ResolvedClip;
-		const currentConfig = structuredClone(documentClip ?? clip.clipConfiguration);
+	private applyClipUpdate(clipId: string | null, given: Partial<Clip>, missing?: string): Promise<CommandResult> {
+		// The caller can go on to change its object
+		const updates = structuredClone(deepMerge({}, given as Record<string, unknown>)) as Partial<Clip>;
+		return this.changeClip(clipId, found => this.planUpdate(found, { updates }), missing);
+	}
+
+	private planUpdate(
+		{ clip, trackIndex, clipIndex }: ClipLookupResult,
+		{ updates, bindings }: { updates: Partial<Clip>; bindings?: Record<string, MergeFieldBinding | null> }
+	): EditCommand {
+		const initialConfig = structuredClone(clip) as ResolvedClip;
 		// Cast to ResolvedClip - the timing resolver handles "auto"/"end" at runtime
-		const mergedConfig = deepMerge(currentConfig, updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
+		const mergedConfig = deepMerge(structuredClone(initialConfig), updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
 
 		// Validate the merged clip before applying
 		ResolvedClipSchema.parse(mergedConfig);
-
-		const command = new SetUpdatedClipCommand(initialConfig, mergedConfig, {
-			trackIndex: trackIdx,
-			clipIndex: clipIdx,
-			bindings
-		});
-		return this.executeCommand(command);
+		return new SetUpdatedClipCommand(initialConfig, mergedConfig, { trackIndex, clipIndex, bindings });
 	}
 
 	/**
@@ -1807,26 +1805,16 @@ export class Edit {
 	 * @internal Use updateClip() for public API access
 	 */
 	public updateClipTiming(trackIdx: number, clipIdx: number, params: TimingUpdateParams): Promise<CommandResult> {
-		const clip = this.getPlayerClip(trackIdx, clipIdx);
-		if (!clip) {
-			console.warn(`Clip not found at track ${trackIdx}, index ${clipIdx}`);
-			return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
-		}
-
-		const command = new UpdateClipTimingCommand(trackIdx, clipIdx, params);
-		return this.executeCommand(command);
+		return this.changeClip(
+			this.document.getClipId(trackIdx, clipIdx),
+			({ trackIndex, clipIndex }) => new UpdateClipTimingCommand(trackIndex, clipIndex, params),
+			`No clip at track ${trackIdx}, index ${clipIdx}`
+		);
 	}
 
 	/** @internal */
 	public updateTextContent(clip: Player, newText: string, _initialConfig: ResolvedClip): void {
-		const trackIndex = clip.layer - 1;
-		const clipIndex = this.tracks[trackIndex]?.indexOf(clip) ?? -1;
-		if (clipIndex < 0) {
-			console.warn("UpdateTextContent: clip not found in track");
-			return;
-		}
-		const command = new UpdateTextContentCommand(trackIndex, clipIndex, newText);
-		this.executeCommand(command);
+		this.changeClip(clip.clipId, ({ trackIndex, clipIndex }) => new UpdateTextContentCommand(trackIndex, clipIndex, newText));
 	}
 
 	/** @internal */
@@ -1858,9 +1846,40 @@ export class Edit {
 	}
 
 	/** @internal */
-	protected executeCommand(command: EditCommand): Promise<CommandResult> {
+	protected executeCommand(command: EditCommand, document = this.document): Promise<CommandResult> {
 		this.assertWritable();
-		return this.commandQueue.enqueue(() => this.runCommand(command));
+		return this.enqueue(() => this.runCommand(command), document);
+	}
+
+	/** Runs a change when its turn comes, unless the edit it was made for has gone by then */
+	private enqueue(change: () => CommandResult | Promise<CommandResult>, document = this.document): Promise<CommandResult> {
+		return this.commandQueue.enqueue(() => (this.document === document ? change() : CommandNoop(OVERTAKEN)));
+	}
+
+	/**
+	 * Plans a change to a clip when its turn comes, as the ones ahead of it can change the clip, move it or delete it.
+	 * It's planned at the call too, where a value the clip can't take fails. A plan can give why there is nothing to do instead.
+	 */
+	private changeClip(
+		clipId: string | null,
+		plan: (found: ClipLookupResult) => EditCommand | string,
+		missing = `No clip with id ${clipId}`
+	): Promise<CommandResult> {
+		this.assertWritable();
+		const find = () => (clipId === null ? null : this.document.getClipById(clipId));
+		const found = find();
+		if (found) plan(found);
+		return this.enqueue(() => {
+			const current = find();
+			if (!current) return this.noClip(missing);
+			const command = plan(current);
+			return typeof command === "string" ? CommandNoop(command) : this.runCommand(command);
+		});
+	}
+
+	private noClip(message: string): CommandResult {
+		console.warn(message);
+		return CommandNoop(message);
 	}
 
 	/**
@@ -1995,30 +2014,28 @@ export class Edit {
 				const snappedBack = (): void => {
 					if (this.document === document) this.emitEditChanged("rollback:setUpdatedClip");
 				};
-				return this.commandQueue
-					.enqueue(async () => {
-						const steps = [...states].flatMap(([clipId, was]) => {
-							const final = finals.get(clipId)?.clip;
-							const found = this.document.getClipById(clipId);
-							if (!final || !found || same(was.clip, final)) return [];
-							const { trackIndex, clipIndex } = found;
-							return [new SetUpdatedClipCommand(was.clip as ResolvedClip, final as ResolvedClip, { trackIndex, clipIndex })];
-						});
-						if (steps.length === 0) {
-							this.playerReconciler.redrawResized();
-							return CommandNoop("Nothing changed");
-						}
-						const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), {
-							applied: states
-						});
-						if (result.status !== "success") snappedBack();
-						return result;
-					})
-					.catch((error: unknown) => {
-						console.warn("Snapped back a change the edit refused:", error);
-						snappedBack();
-						return CommandNoop(error instanceof Error ? error.message : String(error));
+				return this.enqueue(async () => {
+					const steps = [...states].flatMap(([clipId, was]) => {
+						const final = finals.get(clipId)?.clip;
+						const found = this.document.getClipById(clipId);
+						if (!final || !found || same(was.clip, final)) return [];
+						const { trackIndex, clipIndex } = found;
+						return [new SetUpdatedClipCommand(was.clip as ResolvedClip, final as ResolvedClip, { trackIndex, clipIndex })];
 					});
+					if (steps.length === 0) {
+						this.playerReconciler.redrawResized();
+						return CommandNoop("Nothing changed");
+					}
+					const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), {
+						applied: states
+					});
+					if (result.status !== "success") snappedBack();
+					return result;
+				}).catch((error: unknown) => {
+					console.warn("Snapped back a change the edit refused:", error);
+					snappedBack();
+					return CommandNoop(error instanceof Error ? error.message : String(error));
+				});
 			},
 			cancel: () => {
 				if (!open) return;
@@ -2323,36 +2340,39 @@ export class Edit {
 	 */
 	private async applyGranularChanges(newEdit: EditConfig, oldTracks: Track[], oldOutput: EditConfig["output"]): Promise<void> {
 		const newOutput = newEdit.output;
+		const { document } = this;
+		// Another load can take this one's place while a change waits
+		const current = (): boolean => this.document === document;
 
 		// 1. Apply output changes
-		if (newOutput?.size && (oldOutput?.size?.width !== newOutput.size.width || oldOutput?.size?.height !== newOutput.size.height)) {
+		if (current() && newOutput?.size && (oldOutput?.size?.width !== newOutput.size.width || oldOutput?.size?.height !== newOutput.size.height)) {
 			const width = newOutput.size.width ?? this.size.width;
 			const height = newOutput.size.height ?? this.size.height;
 			await this.setOutputSize(width, height);
 		}
 
-		if (newOutput?.fps !== undefined && oldOutput?.fps !== newOutput.fps) {
+		if (current() && newOutput?.fps !== undefined && oldOutput?.fps !== newOutput.fps) {
 			await this.setOutputFps(newOutput.fps);
 		}
 
-		if (newOutput?.format !== undefined && oldOutput?.format !== newOutput.format) {
+		if (current() && newOutput?.format !== undefined && oldOutput?.format !== newOutput.format) {
 			await this.setOutputFormat(newOutput.format);
 		}
 
-		if (newOutput?.destinations && JSON.stringify(oldOutput?.destinations) !== JSON.stringify(newOutput.destinations)) {
+		if (current() && newOutput?.destinations && JSON.stringify(oldOutput?.destinations) !== JSON.stringify(newOutput.destinations)) {
 			await this.setOutputDestinations(newOutput.destinations);
 		}
 
-		if (newOutput?.resolution !== undefined && oldOutput?.resolution !== newOutput.resolution) {
+		if (current() && newOutput?.resolution !== undefined && oldOutput?.resolution !== newOutput.resolution) {
 			await this.setOutputResolution(newOutput.resolution);
 		}
 
-		if (newOutput?.aspectRatio !== undefined && oldOutput?.aspectRatio !== newOutput.aspectRatio) {
+		if (current() && newOutput?.aspectRatio !== undefined && oldOutput?.aspectRatio !== newOutput.aspectRatio) {
 			await this.setOutputAspectRatio(newOutput.aspectRatio);
 		}
 
 		const newBg = newEdit.timeline?.background;
-		if (newBg && this.backgroundColor !== newBg) {
+		if (current() && newBg && this.backgroundColor !== newBg) {
 			await this.setTimelineBackground(newBg);
 		}
 
@@ -2368,7 +2388,7 @@ export class Edit {
 				const newClip = newClips[clipIdx];
 
 				// Only update if clip changed
-				if (JSON.stringify(oldClip) !== JSON.stringify(newClip)) {
+				if (current() && JSON.stringify(oldClip) !== JSON.stringify(newClip)) {
 					// Cast since newClip may have "auto"/"end" strings; updateClip handles resolution
 					// eslint-disable-next-line no-await-in-loop
 					await this.updateClip(trackIdx, clipIdx, newClip as unknown as Partial<ResolvedClip>);
@@ -3156,7 +3176,7 @@ export class Edit {
 
 	/** @internal Outside history: undoing it alone would bring back a font nothing uses. */
 	public pruneUnusedFonts(): Promise<CommandResult> {
-		return this.commandQueue.enqueue(async () => {
+		return this.enqueue(async () => {
 			const unused = this.unusedFonts();
 			if (unused.size === 0) return CommandNoop("No unused fonts");
 			return this.runCommand(new SetFontsCommand(this.document.getFonts().filter(font => !unused.has(font.src))), { history: false });
@@ -3212,24 +3232,17 @@ export class Edit {
 
 	// ─── Merge Field Calls ─────────────────────────────────────────────────────
 
-	/**
-	 * Apply a merge field to a clip property.
-	 * @internal
-	 */
-	public applyMergeField(clipId: string, propertyPath: string, fieldName: string, value: string): Promise<CommandResult> {
-		return this.executeCommand(new SetMergeFieldCommand(clipId, propertyPath, fieldName, null, value));
-	}
-
-	/**
-	 * Remove a merge field from a clip property, restoring the original value.
-	 * @internal
-	 */
-	public removeMergeField(clipId: string, propertyPath: string, restoreValue: string): Promise<CommandResult> {
-		const currentFieldName = this.getMergeFieldForProperty(clipId, propertyPath);
-		if (!currentFieldName) return Promise.resolve(CommandNoop("No merge field on this property"));
-
-		const command = new SetMergeFieldCommand(clipId, propertyPath, null, currentFieldName, restoreValue);
-		return this.executeCommand(command);
+	/** @internal Puts a merge field on a clip's property, or takes its field off, with the value `read` gives when its turn comes, unless it's refused by then */
+	public changeMergeBinding(
+		clipId: string,
+		path: string,
+		fieldName: string | null,
+		read: () => { value: string; refused?: string }
+	): Promise<CommandResult> {
+		return this.changeClip(clipId, () => {
+			const { value, refused } = read();
+			return refused ?? new SetMergeFieldCommand(clipId, path, fieldName, fieldName ? null : this.getMergeFieldForProperty(clipId, path), value);
+		});
 	}
 
 	/**
@@ -3244,7 +3257,11 @@ export class Edit {
 
 	/** @internal As one history entry, sets a merge field's value, adding the field when it's missing, or removes it when the value is null. */
 	public changeMergeValue(fieldName: string, value: string | null): Promise<CommandResult> {
-		return this.executeCommand(new SetMergeValueCommand(fieldName, value));
+		this.assertWritable();
+		return this.enqueue(() => {
+			const refused = value === null ? null : this.validateMergeFieldValue(fieldName, value);
+			return refused ? CommandNoop(refused) : this.runCommand(new SetMergeValueCommand(fieldName, value));
+		});
 	}
 
 	/**
@@ -3379,7 +3396,7 @@ export class Edit {
 		}
 
 		if (timings.length > 0) {
-			await this.commandQueue.enqueue(() => this.runCommand(new PairLumasCommand(timings), { history: false }));
+			await this.enqueue(() => this.runCommand(new PairLumasCommand(timings), { history: false }));
 		}
 	}
 
