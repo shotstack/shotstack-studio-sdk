@@ -1979,7 +1979,10 @@ export class Edit {
 							const { trackIndex, clipIndex } = found;
 							return [new SetUpdatedClipCommand(was.clip as ResolvedClip, final as ResolvedClip, { trackIndex, clipIndex })];
 						});
-						if (steps.length === 0) return CommandNoop("Nothing changed");
+						if (steps.length === 0) {
+							this.playerReconciler.redrawResized();
+							return CommandNoop("Nothing changed");
+						}
 						const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), {
 							applied: states
 						});
@@ -1996,6 +1999,7 @@ export class Edit {
 				if (!open) return;
 				open = false;
 				startStates().forEach((state, clipId) => restore(clipId, state));
+				this.playerReconciler.redrawResized();
 			}
 		};
 	}
@@ -2118,6 +2122,7 @@ export class Edit {
 			this.resolve();
 		}
 		this.mergeFieldService.refreshBindings(this.document);
+		this.playerReconciler.redrawResized();
 	}
 
 	private inHook<T>(run: () => T): T {
@@ -3043,8 +3048,8 @@ export class Edit {
 	}
 
 	/**
-	 * Resolve once all in-flight asset loads have finished, including any that
-	 * begin after the initial `load()`. Await before driving playback or
+	 * Resolve once all in-flight asset loads and redraws at a new size have
+	 * finished, including any that begin while it waits. Await before driving playback or
 	 * capturing a frame so the canvas shows fully-loaded content rather than a
 	 * partially-loaded first frame.
 	 * @internal

@@ -15,6 +15,7 @@ export class SvgPlayer extends Player {
 	private renderedWidth: number = 0;
 	private renderedHeight: number = 0;
 	private pendingRender: Promise<void> | null = null;
+	private lastRedraw = 0;
 	private placeholder: pixi.Graphics | null = null;
 
 	constructor(edit: Edit, clipConfiguration: ResolvedClip) {
@@ -71,12 +72,24 @@ export class SvgPlayer extends Player {
 
 	public override async reloadAsset(): Promise<void> {
 		this.loadError = null;
+		this.lastRedraw += 1;
+		const redraw = this.lastRedraw;
+		// A clip that has changed again, or gone, has no use for this redraw or its failure
+		const dropped = (): boolean => redraw !== this.lastRedraw || this.contentContainer.destroyed;
+		// Renders take turns, and whoever started one deals with its failure
+		await this.pendingRender?.catch(() => undefined);
+		if (dropped()) return;
+
+		this.pendingRender = this.doRender();
 		try {
-			await this.rerenderAtCurrentDimensions();
+			await this.pendingRender;
 		} catch (error) {
+			if (dropped()) return;
 			console.error("Failed to render SVG asset:", error);
 			this.recordLoadError(error);
 			this.createFallbackGraphic();
+		} finally {
+			this.pendingRender = null;
 		}
 	}
 
@@ -84,7 +97,7 @@ export class SvgPlayer extends Player {
 		const width = this.clipConfiguration.width || this.edit.size.width;
 		const height = this.clipConfiguration.height || this.edit.size.height;
 
-		this.clearPlaceholder();
+		this.clearPicture();
 		this.placeholder = createPlaceholderGraphic(width, height);
 
 		this.renderedWidth = width;
@@ -93,11 +106,14 @@ export class SvgPlayer extends Player {
 		this.configureKeyframes();
 	}
 
-	private clearPlaceholder(): void {
-		if (!this.placeholder) return;
-		this.contentContainer.removeChild(this.placeholder);
-		this.placeholder.destroy();
+	/** The old picture stays up until its replacement is ready to take its place, so the clip never blinks */
+	private clearPicture(): void {
+		this.placeholder?.destroy();
 		this.placeholder = null;
+		this.sprite?.destroy();
+		this.sprite = null;
+		this.texture?.destroy(true);
+		this.texture = null;
 	}
 
 	public override update(deltaTime: number, elapsed: number): void {
@@ -108,17 +124,7 @@ export class SvgPlayer extends Player {
 		super.dispose();
 
 		this.pendingRender = null;
-		this.placeholder = null;
-
-		if (this.sprite) {
-			this.sprite.destroy();
-			this.sprite = null;
-		}
-
-		if (this.texture) {
-			this.texture.destroy(true);
-			this.texture = null;
-		}
+		this.clearPicture();
 	}
 
 	public override getSize(): Size {
@@ -150,35 +156,8 @@ export class SvgPlayer extends Player {
 		return true;
 	}
 
-	protected override onDimensionsChanged(): void {
-		this.rerenderAtCurrentDimensions();
-	}
-
-	private async rerenderAtCurrentDimensions(): Promise<void> {
-		// Wait for any pending render to complete; its failure is reported by whoever started it.
-		if (this.pendingRender) {
-			await this.pendingRender.catch(() => undefined);
-		}
-
-		// Clean up old sprite/texture
-		if (this.sprite) {
-			this.contentContainer.removeChild(this.sprite);
-			this.sprite.destroy();
-			this.sprite = null;
-		}
-		if (this.texture) {
-			this.texture.destroy(true);
-			this.texture = null;
-		}
-
-		// Start new render
-		this.pendingRender = this.doRender();
-		try {
-			await this.pendingRender;
-		} finally {
-			this.pendingRender = null;
-		}
-		this.clearPlaceholder();
+	protected override onDimensionsChanged(): Promise<void> {
+		return this.reloadAsset();
 	}
 
 	private async doRender(): Promise<void> {
@@ -190,9 +169,6 @@ export class SvgPlayer extends Player {
 			defaultWidth: width,
 			defaultHeight: height
 		});
-
-		this.renderedWidth = result.width;
-		this.renderedHeight = result.height;
 
 		const blob = new Blob([result.png as BlobPart], { type: "image/png" });
 		const imageUrl = URL.createObjectURL(blob);
@@ -206,7 +182,12 @@ export class SvgPlayer extends Player {
 		});
 
 		URL.revokeObjectURL(imageUrl);
+		// The clip can be deleted while its drawing is made
+		if (this.contentContainer.destroyed) return;
 
+		this.clearPicture();
+		this.renderedWidth = result.width;
+		this.renderedHeight = result.height;
 		this.texture = pixi.Texture.from(image);
 		this.sprite = new pixi.Sprite(this.texture);
 		this.contentContainer.addChild(this.sprite);

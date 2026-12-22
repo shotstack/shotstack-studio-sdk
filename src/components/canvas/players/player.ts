@@ -107,6 +107,7 @@ export abstract class Player extends Entity {
 	public clipConfiguration: ResolvedClip;
 
 	private resolvedTiming: ResolvedTiming;
+	private drawnFor: Pick<ResolvedClip, "width" | "height"> = {};
 
 	private offsetXKeyframeBuilder?: KeyframeBuilder;
 	private offsetYKeyframeBuilder?: KeyframeBuilder;
@@ -241,6 +242,7 @@ export abstract class Player extends Entity {
 
 	public override async load(): Promise<void> {
 		this.loadError = null;
+		this.drawnFor = { width: this.clipConfiguration.width, height: this.clipConfiguration.height };
 		if (this.lumaWrapper?.destroyed) {
 			this.lumaWrapper = new pixi.Container();
 			this.getContainer().addChild(this.lumaWrapper);
@@ -834,17 +836,17 @@ export abstract class Player extends Entity {
 	}
 
 	/**
-	 * Called when dimensions change via edge resize. Override in subclasses to handle re-rendering.
+	 * Called once a change to the clip's width or height settles. Override in subclasses to handle re-rendering.
 	 */
-	protected onDimensionsChanged(): void {
+	protected onDimensionsChanged(): void | Promise<void> {
 		// Default implementation does nothing - subclasses override this
 	}
 
-	/**
-	 * Public wrapper for notifying dimension changes.
-	 * Called by SelectionHandles after edge resize operations.
-	 */
-	public notifyDimensionsChanged(): void {
-		this.onDimensionsChanged();
+	/** Safe to call after any change: a clip still at the size it was drawn for is left alone. Gives the redraw where it takes time. */
+	public notifyDimensionsChanged(): void | Promise<void> {
+		const { width, height } = this.clipConfiguration;
+		if (width === this.drawnFor.width && height === this.drawnFor.height) return undefined;
+		this.drawnFor = { width, height };
+		return this.onDimensionsChanged();
 	}
 }

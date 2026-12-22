@@ -722,11 +722,6 @@ export class SelectionHandles {
 		}
 
 		this.endTransaction("commit");
-
-		// Notify player if dimensions changed
-		if (resized && this.selectedPlayer) {
-			this.selectedPlayer.notifyDimensionsChanged();
-		}
 	}
 
 	private onPointerCancel(event: PointerEvent): void {

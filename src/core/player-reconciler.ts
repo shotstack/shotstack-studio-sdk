@@ -39,14 +39,42 @@ export class PlayerReconciler {
 
 	/** In-flight player loads by clip id: captureFrame awaits them, and an export that gives up on one names its clip. */
 	private readonly inFlightLoads = new Map<Promise<void>, string>();
+	private readonly redraws = new Set<Promise<void>>();
 
 	constructor(private readonly edit: Edit) {
 		this.edit.getInternalEvents().on(InternalEvent.Resolved, this.onResolved);
+		this.edit.getInternalEvents().on(EditEvent.EditChanged, this.redrawResized);
 	}
 
 	private onResolved = ({ edit: resolved }: { edit: ResolvedEdit }): void => {
 		this.reconcile(resolved);
 	};
+
+	/**
+	 * Redraws each clip that isn't at the size it was drawn for. Runs on `edit:changed`, which a drag's live updates
+	 * don't send, and as a load ends. Either can draw a clip at a size it's still being dragged to, so it also runs where
+	 * a change is taken back without that event.
+	 */
+	public redrawResized = (): void => {
+		// A clip still loading is redrawn once it has loaded, if its size changed meanwhile
+		const loading = new Set<string | null>(this.getLoadingClipIds());
+		for (const player of this.edit.getTracks().flat()) {
+			if (!loading.has(player.clipId)) {
+				// The change is already in the edit, so its caller isn't told a redraw failed
+				const redraw = this.redrawIfResized(player)
+					.catch(error => console.error("Failed to redraw a clip at its new size:", error))
+					.finally(() => this.redraws.delete(redraw));
+				this.redraws.add(redraw);
+			}
+		}
+	};
+
+	private async redrawIfResized(player: Player): Promise<void> {
+		const redraw = player.notifyDimensionsChanged();
+		if (!redraw) return;
+		await redraw;
+		if (player.loadError) this.reportLoadFailure(player, player.loadError);
+	}
 
 	/**
 	 * Initial reconciliation - creates all players from ResolvedEdit.
@@ -65,14 +93,15 @@ export class PlayerReconciler {
 	}
 
 	/**
-	 * Resolve once all in-flight player loads have settled. Player loads are asynchronous and, for
+	 * Resolve once all in-flight player loads and redraws have settled. Player loads are asynchronous and, for
 	 * newly created players, started fire-and-forget by reconcile()/the Resolved handler — so an
 	 * off-playback capture taken right after loadEdit() can race them. captureFrame awaits this so it
-	 * renders a loaded asset deterministically. Loops because a load can enqueue follow-up work.
+	 * renders a loaded asset deterministically, and a resized clip by its new drawing.
+	 * Loops because a load can enqueue follow-up work.
 	 */
 	public async whenSettled(): Promise<void> {
-		while (this.inFlightLoads.size > 0) {
-			await Promise.allSettled([...this.inFlightLoads.keys()]);
+		while (this.inFlightLoads.size > 0 || this.redraws.size > 0) {
+			await Promise.allSettled([...this.inFlightLoads.keys(), ...this.redraws]);
 		}
 	}
 
@@ -257,7 +286,10 @@ export class PlayerReconciler {
 
 		// Track the load so off-playback captures can await asset readiness (see whenSettled()).
 		this.inFlightLoads.set(loadPromise, clipId);
-		return loadPromise.finally(() => this.inFlightLoads.delete(loadPromise));
+		return loadPromise.finally(() => {
+			this.inFlightLoads.delete(loadPromise);
+			this.redrawResized();
+		});
 	}
 
 	/**
@@ -488,5 +520,6 @@ export class PlayerReconciler {
 	 */
 	public dispose(): void {
 		this.edit.getInternalEvents().off(InternalEvent.Resolved, this.onResolved);
+		this.edit.getInternalEvents().off(EditEvent.EditChanged, this.redrawResized);
 	}
 }

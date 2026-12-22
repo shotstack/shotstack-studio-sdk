@@ -637,10 +637,10 @@ export class RichCaptionPlayer extends Player {
 		return { x: scale, y: scale };
 	}
 
-	protected override onDimensionsChanged(): void {
+	protected override async onDimensionsChanged(): Promise<void> {
 		if (this.words.length === 0) return;
 
-		this.rebuildForCurrentSize();
+		await this.rebuildForCurrentSize();
 	}
 
 	private async rebuildForCurrentSize(): Promise<void> {

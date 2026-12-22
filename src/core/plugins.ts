@@ -330,7 +330,7 @@ export interface PluginContext {
 	unstable_use<Api>(plugin: StudioPlugin<Api>): Api;
 	/** Holds plugin `name` out and installs `plugin` in its place until this one is removed, then puts `name` back. Removing `plugin` removes this one first. */
 	unstable_replace<Api>(name: string, plugin: StudioPlugin<Api>): Api;
-	/** Resolves once every asset has loaded, those that start loading while it waits included */
+	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip draws nothing at the playhead. */
 	unstable_getClipRect(clipId: string): DOMRect | null;

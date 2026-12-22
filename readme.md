@@ -1187,7 +1187,7 @@ const scenes: StudioPlugin = {
 - `unstable_clipAt(x, y)` gives the clip a press at that point would land on. It is null off the canvas and where no clip shows.
 - `unstable_getClipRect(clipId)` gives the clip's box, or null while the clip draws nothing at the playhead, such as outside its time, before it loads or between a caption's words. A clip that only makes sound never has one.
 - `unstable_thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails and `captureFrame()` take turns.
-- `unstable_whenSettled()` resolves once every asset has loaded. `unstable_getCanvasElement()` gives the `<canvas>` the editor draws in.
+- `unstable_whenSettled()` resolves once every asset has loaded and every clip whose size changed has redrawn. `unstable_getCanvasElement()` gives the `<canvas>` the editor draws in.
 - `unstable_getFrame()` gives two boxes in the canvas container's own pixels, as `{ left, top, right, bottom }`: `frame`, the output on screen, and `stage`, the container less the room [claimed](#layout) beside it. It is null until the canvas loads. `unstable_onFrame(listener)` runs `listener` when either moves, on a zoom, a pan, a resize or a claim, and returns a function that stops it.
 
 A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: context => context })` returns the context.
