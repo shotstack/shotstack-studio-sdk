@@ -50,8 +50,9 @@ export class UpdateClipTimingCommand implements EditCommand {
 		}
 
 		// Store document-layer values for undo
-		this.originalStart = docClip.start;
-		this.originalLength = docClip.length;
+		const template = doc.templateOf(docClip);
+		this.originalStart = template.start;
+		this.originalLength = template.length;
 		this.clipId = player.clipId ?? undefined;
 
 		// Capture document clip BEFORE mutation (source of truth for SDK events)

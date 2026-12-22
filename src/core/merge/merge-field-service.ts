@@ -6,6 +6,7 @@
  */
 
 import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
+import { getNestedValue } from "@core/shared/utils";
 
 import { type MergeField, type SerializedMergeField, fromSerialized, toSerialized } from "./types";
 
@@ -112,6 +113,17 @@ export class MergeFieldService {
 				[...(document.getClipBindings(clipId) ?? [])].map(([path, binding]): [string, string, MergeFieldBinding] => [clipId, path, binding])
 			)
 			.filter(([, , { placeholder }]) => this.extractFieldName(placeholder) === fieldName);
+	}
+
+	/** @internal Records what each placeholder shows, after an undo or a redo puts some back: the next edit unbinds a property that shows anything else */
+	refreshBindings(document: EditDocument): void {
+		document.getClipIdsWithBindings().forEach(clipId => {
+			const clip = document.getClipById(clipId)?.clip;
+			document.getClipBindings(clipId)?.forEach((binding, path) => {
+				if (getNestedValue(clip, path) !== binding.placeholder) return;
+				document.setClipBinding(clipId, path, { ...binding, resolvedValue: this.resolve(binding.placeholder) });
+			});
+		});
 	}
 
 	/** Check if a string is a merge field template (contains {{ FIELD }}) */

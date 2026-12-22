@@ -39,7 +39,7 @@ export class DeleteClipCommand implements EditCommand {
 		}
 
 		// Save config for undo
-		this.deletedClipConfig = structuredClone(clip);
+		this.deletedClipConfig = document.templateOf(clip);
 		this.deletedClipId = (clip as { id?: string }).id;
 
 		// Save merge field bindings for undo (from document)

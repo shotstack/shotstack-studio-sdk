@@ -1,7 +1,7 @@
-import type { MergeFieldBinding } from "@core/edit-document";
+import { type MergeFieldBinding, holdsBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge/types";
-import { setNestedValue } from "@core/shared/utils";
+import { getNestedValue, setNestedValue } from "@core/shared/utils";
 
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "./types";
 
@@ -17,6 +17,7 @@ export class SetMergeFieldCommand implements EditCommand {
 	private storedPreviousValue: string;
 	private storedNewValue: string;
 	private storedPreviousBinding: MergeFieldBinding | undefined;
+	private storedPreviousContent: unknown;
 	private removedField: MergeField | undefined;
 	private addedField = false;
 
@@ -34,11 +35,11 @@ export class SetMergeFieldCommand implements EditCommand {
 
 	/**
 	 * Write a value to the document clip at this command's property path.
-	 * When storing a placeholder (raw=true), the string is written as-is.
+	 * When storing what the document held (raw=true), the value is written as-is.
 	 * When storing a resolved value (raw=false), it is coerced to match
 	 * the existing property's type (e.g. string "5" → number 5).
 	 */
-	private updateDocumentClip(context: CommandContext, value: string, raw: boolean): void {
+	private updateDocumentClip(context: CommandContext, value: unknown, raw: boolean): void {
 		const document = context.getDocument();
 		if (!document) return;
 		const lookup = document.getClipById(this.clipId);
@@ -60,6 +61,7 @@ export class SetMergeFieldCommand implements EditCommand {
 
 		// Save previous binding for undo (from document - source of truth)
 		this.storedPreviousBinding = context.getClipBinding(this.clipId, this.propertyPath);
+		this.storedPreviousContent = getNestedValue(context.getDocument()?.getClipById(this.clipId)?.clip, this.propertyPath);
 
 		// 1. Update bindings (document = source of truth)
 		if (this.fieldName) {
@@ -122,9 +124,10 @@ export class SetMergeFieldCommand implements EditCommand {
 		}
 
 		// 3. Restore document with previous value
-		// If there was a previous binding, store the placeholder; otherwise store resolved value
+		// If there was a previous binding, store the placeholder, or the value dragged over it; otherwise store resolved value
 		if (this.storedPreviousBinding) {
-			this.updateDocumentClip(context, this.storedPreviousBinding.placeholder, true);
+			const followed = holdsBinding(this.storedPreviousContent, this.storedPreviousBinding);
+			this.updateDocumentClip(context, followed ? this.storedPreviousBinding.placeholder : this.storedPreviousContent, true);
 		} else {
 			this.updateDocumentClip(context, this.storedPreviousValue, false);
 		}

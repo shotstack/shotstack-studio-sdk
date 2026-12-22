@@ -51,7 +51,7 @@ export class MoveClipCommand implements EditCommand {
 		// Store for undo and events
 		this.clipId = player.clipId;
 		this.previousDocClip = structuredClone(docClip);
-		this.originalStart = docClip.start;
+		this.originalStart = doc.templateOf(docClip).start;
 
 		// Determine effective destination track index
 		this.effectiveToTrackIndex = this.toTrackIndex;

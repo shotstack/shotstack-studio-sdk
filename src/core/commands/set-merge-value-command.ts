@@ -1,4 +1,4 @@
-import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
+import { type EditDocument, type MergeFieldBinding, holdsBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
 import { applyMergeFields } from "@core/merge/merge-fields";
 import { typedMergeValue } from "@core/resolver";
@@ -37,17 +37,18 @@ export class SetMergeValueCommand implements EditCommand {
 				const clip = document.getClipById(clipId)?.clip;
 				const before = getNestedValue(clip, path);
 				this.bindings.push([clipId, path, binding, before]);
+				const held = holdsBinding(before, binding);
 				if (this.value === null) {
 					// Another field in the same text stays a placeholder
 					const kept = applyMergeFields(binding.placeholder, [{ find: this.fieldName, replace: existing.defaultValue }]);
 					document.removeClipBinding(clipId, path);
-					setNestedValue(clip, path, mergeFields.isMergeFieldTemplate(kept) ? kept : typedMergeValue(kept, path.split(".").pop()));
+					if (held) setNestedValue(clip, path, mergeFields.isMergeFieldTemplate(kept) ? kept : typedMergeValue(kept, path.split(".").pop()));
 				} else {
-					// A clip edit keeps a property bound only while it shows the value its binding last resolved to
-					const resolvedValue = mergeFields.resolve(binding.placeholder);
-					document.setClipBinding(clipId, path, { ...binding, resolvedValue });
-					// Text typed with a field holds the value it resolved to, where other clips hold the placeholder
-					if (before === binding.resolvedValue) setNestedValue(clip, path, resolvedValue);
+					// A clip edit keeps a property bound only while it shows the value its binding last resolved to.
+					// One dragged off the field shows no such value, and only an undo to the placeholder binds it again.
+					document.setClipBinding(clipId, path, { ...binding, resolvedValue: held ? mergeFields.resolve(binding.placeholder) : binding.placeholder });
+					// The clip can hold the filled value, which resolving would leave as it is
+					if (held) setNestedValue(clip, path, binding.placeholder);
 				}
 			}
 			context.resolve();

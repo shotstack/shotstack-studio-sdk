@@ -1541,6 +1541,16 @@ describe("AttachLumaCommand", () => {
 		expect(restoredClip?.length).toBe(3); // Original timing restored
 	});
 
+	it("puts a linked length back on undo", async () => {
+		const { AttachLumaCommand } = await import("@core/commands/attach-luma-command");
+		await edit.updateClip(0, 1, { length: "end" } as Parameters<Edit["updateClip"]>[2]);
+
+		await edit.executeEditCommand(new AttachLumaCommand(0, 1, 0, 0));
+		await edit.undo();
+
+		expect(edit.getEdit().timeline.tracks[0].clips[1].length).toBe("end");
+	});
+
 	it("establishes luma→content relationship", async () => {
 		const { AttachLumaCommand } = await import("@core/commands/attach-luma-command");
 

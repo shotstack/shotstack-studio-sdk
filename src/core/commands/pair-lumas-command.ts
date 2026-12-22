@@ -31,11 +31,10 @@ export class PairLumasCommand implements EditCommand {
 		const document = context.getDocument();
 		const replaced = patches.flatMap(({ clipId, updates }) => {
 			const found = document?.getClipById(clipId);
-			if (!found) return [];
-			const { start, length } = found.clip;
-			const was = structuredClone({ start, length });
+			if (!document || !found) return [];
+			const { start, length } = document.templateOf(found.clip);
 			context.documentUpdateClip(found.trackIndex, found.clipIndex, updates);
-			return [{ clipId, updates: was }];
+			return [{ clipId, updates: { start, length } }];
 		});
 		context.resolve();
 		return replaced;

@@ -1645,6 +1645,7 @@ export class Edit {
 			const context = this.createCommandContext();
 			// Always await - harmless on sync results, works across realms
 			const result = await Promise.resolve(command.undo(context));
+			this.mergeFieldService.refreshBindings(this.document);
 			// Only decrement after successful completion
 			this.commandIndex -= 1;
 
@@ -1669,6 +1670,7 @@ export class Edit {
 			const context = this.createCommandContext();
 			// Always await - harmless on sync results, works across realms
 			const result = await Promise.resolve(command.execute(context));
+			this.mergeFieldService.refreshBindings(this.document);
 			// Only increment after successful completion
 			this.commandIndex = nextIndex;
 
@@ -1891,6 +1893,7 @@ export class Edit {
 			const found = this.document.getClipById(clipId);
 			if (!found) return;
 			this.document.replaceClipProperties(found.trackIndex, found.clipIndex, structuredClone(state.clip));
+			this.mergeFieldService.refreshBindings(this.document);
 			this.resolveClip(clipId);
 		};
 		// A generation can land on a clip mid-gesture, so cancel and undo put back only the keys the gesture wrote
@@ -1899,7 +1902,7 @@ export class Edit {
 			initial.forEach((start, clipId) => {
 				const found = this.document.getClipById(clipId);
 				if (!found) return;
-				const clip: Record<string, unknown> = stripInternalProperties(found.clip);
+				const clip: Record<string, unknown> = stripInternalProperties(this.document.templateOf(found.clip));
 				const was: Record<string, unknown> = start.clip;
 				written.get(clipId)?.forEach(key => {
 					if (key in was) clip[key] = structuredClone(was[key]);
@@ -1942,15 +1945,15 @@ export class Edit {
 				open = false;
 				// Read now: a busy queue runs the commit later, after writes this change must not take in
 				const states = startStates();
-				const finals = new Map([...states.keys()].map(clipId => [clipId, structuredClone(this.document.getClipById(clipId)?.clip)]));
+				const finals = readState(this.document, new Set(states.keys())).clips;
 				// Views showed the previews, and no other event tells them the clips went back
 				const snappedBack = (): void => this.emitEditChanged("rollback:setUpdatedClip");
 				return this.commandQueue
 					.enqueue(async () => {
 						const steps = [...states].flatMap(([clipId, was]) => {
-							const final = finals.get(clipId);
+							const final = finals.get(clipId)?.clip;
 							const found = this.document.getClipById(clipId);
-							if (!final || !found || same(was.clip, stripInternalProperties(final))) return [];
+							if (!final || !found || same(was.clip, final)) return [];
 							const { trackIndex, clipIndex } = found;
 							return [new SetUpdatedClipCommand(was.clip as ResolvedClip, final as ResolvedClip, { trackIndex, clipIndex })];
 						});
@@ -2092,6 +2095,7 @@ export class Edit {
 			this.document.setMergeFields(before.merge);
 			this.resolve();
 		}
+		this.mergeFieldService.refreshBindings(this.document);
 	}
 
 	private inHook<T>(run: () => T): T {

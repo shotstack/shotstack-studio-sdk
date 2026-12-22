@@ -33,7 +33,7 @@ export class DeleteTrackCommand implements EditCommand {
 		// Save clips for undo
 		const track = document.getTrack(this.trackIdx);
 		if (track) {
-			this.deletedClips = track.clips.map(c => structuredClone(c));
+			this.deletedClips = track.clips.map(c => document.templateOf(c));
 		}
 
 		// Convert alias references to resolved values before deletion

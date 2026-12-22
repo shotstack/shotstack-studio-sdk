@@ -47,12 +47,12 @@ export interface EditState {
 	readonly merge: readonly MergeField[] | undefined;
 }
 
-/** @internal Copies of the clips, all of them or only those in `ids`, the output, the fonts and the merge values. */
+/** @internal Copies of the clips with their placeholders, all of them or only those in `ids`, the output, the fonts and the merge values. */
 export function readState(document: EditDocument, ids?: ReadonlySet<string>): EditState {
 	const clips = new Map<string, ClipState>();
 	document.getTracks().forEach((track, index) => {
 		for (const clip of track.clips as Array<Clip & { id?: string }>) {
-			if (clip.id && (!ids || ids.has(clip.id))) clips.set(clip.id, { track: index, clip: stripInternalProperties(clip) });
+			if (clip.id && (!ids || ids.has(clip.id))) clips.set(clip.id, { track: index, clip: stripInternalProperties(document.templateOf(clip)) });
 		}
 	});
 	return {

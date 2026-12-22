@@ -40,7 +40,7 @@ export class UpdateTextContentCommand implements EditCommand {
 		// Store for undo
 		this.clipId = player.clipId;
 		this.previousDocClip = structuredClone(docClip);
-		const docAsset = docClip.asset as TextAsset;
+		const docAsset = doc.templateOf(docClip).asset as TextAsset;
 		this.previousText = docAsset && "text" in docAsset ? (docAsset.text ?? "") : "";
 
 		// Update document with new text

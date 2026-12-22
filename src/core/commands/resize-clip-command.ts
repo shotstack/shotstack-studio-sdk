@@ -42,13 +42,14 @@ export class ResizeClipCommand implements EditCommand {
 			return CommandNoop(`Player not found at ${this.trackIndex}/${this.clipIndex}`);
 		}
 
-		// Store document-layer value for undo
-		this.originalLength = docClip.length;
+		// Store document-layer values for undo
+		const template = doc.templateOf(docClip);
+		this.originalLength = template.length;
+		this.originalAsset = template.asset;
 		this.clipId = player.clipId ?? undefined;
 
 		// Capture document clip BEFORE mutation
 		const previousDocClip = structuredClone(docClip);
-		this.originalAsset = previousDocClip.asset;
 
 		// Document-only mutation
 		doc.updateClip(

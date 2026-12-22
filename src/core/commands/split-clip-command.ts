@@ -28,7 +28,7 @@ export function readSplitInput(context: CommandContext, clipId: string, cut: Sec
 	const isBound = (id: string): boolean => TIMING_PATHS.some(path => context.getClipBinding(id, path));
 
 	return {
-		clip: structuredClone(found.clip),
+		clip: document.templateOf(found.clip),
 		resolved: player.clipConfiguration,
 		cut,
 		frame: sec(1 / context.getOutputFps()),
@@ -38,7 +38,7 @@ export function readSplitInput(context: CommandContext, clipId: string, cut: Sec
 		startTrim: t => player.getStartTrim(t)?.trim ?? null,
 		luma:
 			lumaClip && lumaPlayer
-				? { clip: structuredClone(lumaClip), resolved: lumaPlayer.clipConfiguration, startTrim: t => lumaPlayer.getStartTrim(t)?.trim ?? null }
+				? { clip: document.templateOf(lumaClip), resolved: lumaPlayer.clipConfiguration, startTrim: t => lumaPlayer.getStartTrim(t)?.trim ?? null }
 				: undefined
 	};
 }
@@ -59,7 +59,7 @@ const keptBindings = ({ bindings, original }: SplitPart, half: Clip): Bindings =
 	new Map([...bindings].filter(([path]) => getNestedValue(half, path) === getNestedValue(original, path)));
 
 function splitPart(document: EditDocument, id: string, changes: Partial<Clip>, second: Clip, secondId: string): SplitPart {
-	const original = structuredClone(document.getClipById(id)!.clip);
+	const original = document.templateOf(document.getClipById(id)!.clip);
 	const first = Object.fromEntries(Object.entries({ ...original, ...changes }).filter(([, value]) => value !== undefined)) as Clip;
 	return { id, secondId, original, first, second: { ...second, id: secondId }, bindings: new Map(document.getClipBindings(id)) };
 }

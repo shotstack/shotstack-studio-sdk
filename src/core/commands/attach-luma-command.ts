@@ -1,6 +1,7 @@
 import { EditEvent } from "@core/events/edit-events";
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import { type Seconds } from "@core/timing/types";
+import type { Clip } from "@schemas";
 
 import { TransformClipAssetCommand } from "./transform-clip-asset-command";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
@@ -19,6 +20,7 @@ export class AttachLumaCommand implements EditCommand {
 	private contentClipId: string | null = null;
 	private originalLumaStart: Seconds | null = null;
 	private originalLumaLength: Seconds | null = null;
+	private originalDocTiming: Pick<Clip, "start" | "length"> | null = null;
 
 	constructor(
 		private readonly lumaTrackIndex: number,
@@ -47,7 +49,10 @@ export class AttachLumaCommand implements EditCommand {
 		this.originalLumaLength = lumaPlayerBefore.getLength();
 
 		// Capture document clip BEFORE mutations (for event emission)
-		const previousDocClip = structuredClone(context.getDocumentClip(this.lumaTrackIndex, this.lumaClipIndex));
+		const lumaDocClip = context.getDocumentClip(this.lumaTrackIndex, this.lumaClipIndex);
+		const previousDocClip = structuredClone(lumaDocClip);
+		const template = lumaDocClip && context.getDocument()?.templateOf(lumaDocClip);
+		this.originalDocTiming = template ? { start: template.start, length: template.length } : null;
 
 		// 2. Transform to luma type
 		this.transformCommand.execute(context);
@@ -128,12 +133,8 @@ export class AttachLumaCommand implements EditCommand {
 				});
 				lumaPlayer.reconfigureAfterRestore();
 			}
-
-			context.documentUpdateClip(this.lumaTrackIndex, this.lumaClipIndex, {
-				start: this.originalLumaStart,
-				length: this.originalLumaLength
-			});
 		}
+		if (this.originalDocTiming) context.documentUpdateClip(this.lumaTrackIndex, this.lumaClipIndex, this.originalDocTiming);
 
 		// 3. Undo transformation (luma → original type)
 		this.transformCommand.undo(context);

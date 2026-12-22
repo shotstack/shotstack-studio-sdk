@@ -31,7 +31,7 @@ export class TransformClipAssetCommand implements EditCommand {
 		const previousDocClip = structuredClone(clip);
 
 		// Store original for undo
-		this.originalAsset = structuredClone(clip.asset);
+		this.originalAsset = document.templateOf(clip).asset;
 		this.originalAssetType = ((clip.asset as { type?: string })?.type as "image" | "video" | "luma") ?? null;
 
 		// Only works for src-based assets

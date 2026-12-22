@@ -11,8 +11,9 @@
 import type { Size } from "@layouts/geometry";
 
 import { resolveGoogleFontUrl } from "./fonts/font-config";
+import { typedMergeValue } from "./resolver";
 import type { Clip, Track, Edit, MergeField, Soundtrack } from "./schemas";
-import { generateUuid, setNestedValue } from "./shared/utils";
+import { generateUuid, getNestedValue, setNestedValue } from "./shared/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -21,6 +22,11 @@ type InternalClip = Clip & { id?: string };
 export interface MergeFieldBinding {
 	placeholder: string;
 	resolvedValue: string;
+}
+
+/** @internal Whether a property still follows the merge field bound to it. A drag writes over the value and leaves the binding, for an undo to find. */
+export function holdsBinding(value: unknown, { placeholder, resolvedValue }: MergeFieldBinding): boolean {
+	return value === placeholder || value === resolvedValue || value === typedMergeValue(resolvedValue);
 }
 
 export interface ClipLookupResult {
@@ -647,16 +653,24 @@ export class EditDocument {
 	getTemplateClip(clipId: string): Clip | null {
 		const found = this.getClipById(clipId);
 		if (!found) return null;
-		const clip: InternalClip = structuredClone(found.clip);
-		this.restorePlaceholders(clip);
+		const clip: InternalClip = this.templateOf(found.clip);
 		delete clip.id;
 		return clip;
 	}
 
-	/** Puts the placeholders bound to a clip back into a copy of it */
+	/** @internal A copy of the clip with its placeholders, which is what an undo puts back: a merge field's value can have changed by then */
+	templateOf(clip: Clip): Clip {
+		const copy = structuredClone(clip);
+		this.restorePlaceholders(copy);
+		return copy;
+	}
+
+	/** Puts the placeholders a clip still holds back into a copy of it */
 	private restorePlaceholders(clip: InternalClip): void {
 		if (!clip.id) return;
-		this.clipBindings.get(clip.id)?.forEach(({ placeholder }, path) => setNestedValue(clip, path, placeholder));
+		this.clipBindings.get(clip.id)?.forEach((binding, path) => {
+			if (holdsBinding(getNestedValue(clip, path), binding)) setNestedValue(clip, path, binding.placeholder);
+		});
 	}
 
 	/**

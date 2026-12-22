@@ -1,4 +1,5 @@
 import { type Seconds, sec } from "@core/timing/types";
+import type { Clip } from "@schemas";
 
 import { MoveClipCommand } from "./move-clip-command";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
@@ -9,7 +10,7 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 export class MoveClipWithPushCommand implements EditCommand {
 	readonly name = "moveClipWithPush";
 	private moveCommand: MoveClipCommand;
-	private pushedClipIds: Array<{ clipId: string; originalStart: Seconds }> = [];
+	private pushedClipIds: Array<{ clipId: string; originalStart: Clip["start"] }> = [];
 
 	constructor(
 		private fromTrackIndex: number,
@@ -45,11 +46,13 @@ export class MoveClipWithPushCommand implements EditCommand {
 
 			// Skip the clip we're moving
 			if (clip.id && clip.id !== movingClipId) {
-				const clipStart = typeof clip.start === "number" ? sec(clip.start) : sec(0);
+				// A merge field can stand in for the start, so read where the clip plays
+				const bound = context.getClipBinding(clip.id, "start") && context.getPlayerByClipId(clip.id)?.getStart();
+				const clipStart = sec(Number(bound ?? (typeof clip.start === "number" ? clip.start : 0)));
 
 				// Push clips that start within our new range
 				if (clipStart >= this.newStart && clipStart < newEnd) {
-					this.pushedClipIds.push({ clipId: clip.id, originalStart: clipStart });
+					this.pushedClipIds.push({ clipId: clip.id, originalStart: doc.templateOf(clipInfo).start });
 
 					// Update in document
 					const clipIndex = targetClips.indexOf(clipInfo);
