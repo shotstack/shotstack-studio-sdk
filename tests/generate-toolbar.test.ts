@@ -65,7 +65,9 @@ function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt
 	);
 	const actions = {
 		can: () => undefined,
-		run: async (_action: string, { path, template }: { path: string; template: string }) => updateClipTemplate(0, 0, path, template)
+		attempt: async (_action: string, { path, template }: { path: string; template: string }) => {
+			updateClipTemplate(0, 0, path, template);
+		}
 	};
 	return { ...edit, actions, updateClipTemplate };
 }

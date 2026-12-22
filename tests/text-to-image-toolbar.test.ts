@@ -55,7 +55,7 @@ function createMockEditSession() {
 		actions: {
 			can: () => undefined,
 			// A real edit writes typed text as one clip update
-			run: async (_action: string, { path, template }: { path: string; template: string }) =>
+			attempt: async (_action: string, { path, template }: { path: string; template: string }) =>
 				updateClip(0, 0, { asset: { [path.replace("asset.", "")]: template } })
 		},
 		getClipId: jest.fn().mockReturnValue("clip-tti-1"),

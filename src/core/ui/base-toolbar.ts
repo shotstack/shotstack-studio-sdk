@@ -443,13 +443,20 @@ export abstract class BaseToolbar {
 		if (clip && clip.asset.type === pending.type) pending.apply();
 	}
 
-	/** @internal Runs an action. A field has no place to say why it refused, so the console does. Returns false when it refused, but not for a transaction hook's later veto, which nothing reports. */
-	protected send(action: string, payload: unknown): boolean {
+	/** @internal Runs an action. A field has no place to say why it refused, so the console does. Returns false when it refused, but not for a transaction hook's later veto, which nothing reports. `settled` runs once the action is over, whatever came of it. */
+	protected send(action: string, payload: unknown, settled?: () => void): boolean {
 		const { unstable_actions: actions } = this.context;
 		const report = (error: unknown): void => console.error("[toolbar]", error);
 		const reason = actions.can(action, payload);
-		if (reason === undefined) actions.run(action, payload).catch(report);
-		else report(new Error(reason));
+		if (reason === undefined) {
+			actions
+				.attempt(action, payload)
+				.catch(report)
+				.then(() => settled?.());
+		} else {
+			report(new Error(reason));
+			settled?.();
+		}
 		return reason === undefined;
 	}
 

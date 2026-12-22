@@ -87,31 +87,29 @@ export class ClipToolbar extends BaseToolbar {
 
 	private applyTimingUpdate(params: TimingUpdateParams): void {
 		const clipId = this.getSelectedClipId();
-		// The control shows what was typed, so a refusal puts the clip's own value back
-		if (clipId && !this.send("clip.timing", { clipId, ...params })) this.syncState();
+		if (!clipId) return;
+		// The control shows what was asked for, and a plugin can refuse it or drop it, at once or after a wait
+		this.send("clip.timing", { clipId, ...params }, () => {
+			if (this.getSelectedClipId() !== clipId) return;
+			if ("start" in params) this.startControl?.putBack(this.timing("start"));
+			else this.lengthControl?.putBack(this.timing("length"));
+		});
+	}
+
+	/** The selected clip's own value. One bound to a merge field is a placeholder in the document, so the resolved clip has its number. */
+	private timing(path: "start" | "length"): number | "auto" | "end" {
+		const clipId = this.getSelectedClipId();
+		const bound = clipId !== null && this.context.unstable_mergeFields.forProperty(clipId, path) !== null;
+		const clip = (bound && this.context.unstable_getResolvedClip(clipId)) || this.getSelectedDocumentClip();
+		const value = clip?.[path] as number | "auto" | "end";
+		return typeof value === "number" ? toMs(sec(value)) : value;
 	}
 
 	protected override syncState(): void {
-		const docClip = this.getSelectedDocumentClip();
-		if (!docClip) return;
-
-		// Check merge field bound state first — we need to know whether to read
-		// from the document clip (raw template) or the resolved clip (placeholder values applied).
+		if (!this.getSelectedDocumentClip()) return;
 		const clipId = this.getSelectedClipId();
-		const startFieldName = clipId ? this.context.unstable_mergeFields.forProperty(clipId, "start") : null;
-		const lengthFieldName = clipId ? this.context.unstable_mergeFields.forProperty(clipId, "length") : null;
-
-		// When a property is merge-field-bound, the document clip holds the placeholder
-		// string (e.g. "{{start}}") which isn't a valid timing value. Use the resolved
-		// clip instead — it has the merge field's default value applied.
-		const resolvedClip = clipId ? this.context.unstable_getResolvedClip(clipId) : null;
-
-		const startIntent = startFieldName && resolvedClip ? (resolvedClip.start as number | "auto") : (docClip.start as number | "auto");
-		const lengthIntent =
-			lengthFieldName && resolvedClip ? (resolvedClip.length as number | "auto" | "end") : (docClip.length as number | "auto" | "end");
-
-		this.startControl?.setFromClip(typeof startIntent === "number" ? toMs(sec(startIntent)) : startIntent);
-		this.lengthControl?.setFromClip(typeof lengthIntent === "number" ? toMs(sec(lengthIntent)) : lengthIntent);
+		this.startControl?.setFromClip(this.timing("start"));
+		this.lengthControl?.setFromClip(this.timing("length"));
 
 		this.startControl?.setLocked(clipId ? lockReason(this.context.unstable_actions, clipId, "start") : null);
 		this.lengthControl?.setLocked(clipId ? lockReason(this.context.unstable_actions, clipId, "length") : null);

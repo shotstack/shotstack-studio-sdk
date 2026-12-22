@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
+import type { Action } from "@core/actions";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
@@ -568,5 +569,88 @@ describe("our own bars", () => {
 		visible('[data-start-mount] [data-step="1"]').click();
 
 		expect([field.value, clips()[1].start, error.mock.calls.length]).toEqual([before, 2, 1]);
+	});
+
+	it.each<[string, (inner: Action<unknown>) => Action<unknown>]>([
+		["refuses it once the check has passed", inner => inner],
+		[
+			"throws in it",
+			inner => ({
+				...inner,
+				run: () => {
+					throw new Error("Broken wrapper");
+				}
+			})
+		],
+		["does nothing in it, and says nothing", inner => ({ ...inner, run: () => {} })]
+	])("put the Start back when a plugin %s", async (_, wrapper) => {
+		await open("clip", TEXT);
+		jest.spyOn(console, "error").mockImplementation(() => {});
+		const mode = () => visible("[data-start-mount] .ss-timing-mode").dataset["mode"];
+		const before = mode();
+		context.unstable_onTransaction({ veto: () => "Locked by Acme" });
+		context.unstable_actions.wrap("clip.timing", wrapper);
+		visible("[data-start-mount] .ss-timing-mode").click();
+		const picked = mode();
+		await pause();
+
+		expect([before, picked, mode(), clips()[1].start]).toEqual(["manual", "auto", "manual", 2]);
+	});
+
+	describe("a plugin that refuses the Start after a wait", () => {
+		const field = (path: "start" | "length") => visible<HTMLInputElement>(`[data-${path}-mount] input`);
+		const edits = (path: "start" | "length", text: string) => {
+			field(path).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+			field(path).value = text;
+		};
+		/** Steps the Start, and returns what refuses it once called */
+		const step = (): (() => Promise<unknown>) => {
+			let answer: (result: unknown) => void;
+			const waits = new Promise(resolve => {
+				answer = resolve;
+			});
+			context.unstable_actions.wrap("clip.timing", action => ({ ...action, run: () => waits }));
+			visible('[data-start-mount] [data-step="1"]').click();
+			return () => {
+				answer({ status: "noop", message: "Locked by Acme" });
+				return new Promise(resolve => {
+					setTimeout(resolve);
+				});
+			};
+		};
+
+		it("puts the Start back and leaves the Length typed since", async () => {
+			await open("clip", TEXT);
+			const refuse = step();
+			const stepped = field("start").value;
+			edits("length", "7");
+			await refuse();
+
+			expect([stepped, field("start").value, field("length").value]).toEqual(["2.1s", "2.0s", "7"]);
+		});
+
+		it("leaves the Start typed since for another clip", async () => {
+			await open("clip", TEXT, TEXT);
+			const refuse = step();
+			await select(2, "clip");
+			edits("start", "9");
+			await refuse();
+
+			expect(field("start").value).toBe("9");
+		});
+
+		it.each<[string, () => void]>([
+			["as it is", () => field("start").blur()],
+			["with Escape", () => field("start").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))]
+		])("leaves the Start while it is edited, and puts it back once left %s", async (_, leave) => {
+			await open("clip", TEXT);
+			const refuse = step();
+			field("start").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+			await refuse();
+			const during = [field("start").value, field("start").readOnly];
+			leave();
+
+			expect([during, field("start").value, clips()[1].start]).toEqual([["2.1s", false], "2.0s", 2]);
+		});
 	});
 });

@@ -108,6 +108,8 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	private slopPending = false;
 	private tapPending = false;
 	private linked = false;
+	/** The clip's value, kept until whoever is typing or dragging here is done */
+	private held: number | "auto" | "end" | null = null;
 	private tooltipTimeout: number | null = null;
 
 	private lockReason: string | null = null;
@@ -310,11 +312,9 @@ export class TimingControl extends UIComponent<TimingControlState> {
 		this.activePointerId = null;
 		this.container?.classList.remove("dragging");
 
-		if (this.slopPending) {
-			this.tapPending = e.type === "pointerup";
-			return;
-		}
+		this.tapPending = this.slopPending && e.type === "pointerup";
 		if (this.state.value !== this.dragStartValue) this.emit(this.state);
+		else if (this.held !== null) this.setFromClip(this.held);
 	};
 
 	// ─── Edit Mode (Double-Click, Touch Tap) ─────────────────────────────────────
@@ -335,13 +335,15 @@ export class TimingControl extends UIComponent<TimingControlState> {
 		const parsed = text === this.formatTime(this.state.value) ? null : this.parseTimeString(text);
 		if (parsed !== null && parsed >= 0 && (parsed !== this.state.value || this.linked)) {
 			this.state.value = ms(parsed);
+			this.held = null;
 			this.emit(this.state);
 		}
 
 		// Reset to readonly and update display
 		this.valueInput.readOnly = true;
 		this.container?.classList.remove("editing");
-		this.updateValueDisplay();
+		if (this.held !== null) this.setFromClip(this.held);
+		else this.updateValueDisplay();
 	}
 
 	// ─── Keyboard Support ────────────────────────────────────────────────────────
@@ -359,8 +361,6 @@ export class TimingControl extends UIComponent<TimingControlState> {
 				e.preventDefault();
 				// Revert and exit
 				this.valueInput.value = this.formatTime(this.state.value);
-				this.valueInput.readOnly = true;
-				this.valueInput.classList.remove("editing");
 				this.valueInput.blur();
 			}
 			return;
@@ -505,6 +505,7 @@ export class TimingControl extends UIComponent<TimingControlState> {
 	 * Set state from clip configuration.
 	 */
 	setFromClip(value: number | "auto" | "end"): void {
+		this.held = null;
 		this.linked = typeof value === "string" && value !== "auto" && value !== "end";
 		if (value === "auto") {
 			this.state.mode = "auto";
@@ -515,6 +516,12 @@ export class TimingControl extends UIComponent<TimingControlState> {
 			this.state.value = typeof value === "number" ? ms(Math.round(value)) : ms(0);
 		}
 		this.updateUI();
+	}
+
+	/** Shows the clip's own value once a change sent from here is over: at once, or as whoever is typing or dragging here is done. */
+	putBack(value: number | "auto" | "end"): void {
+		if (this.isDragging || !this.valueInput?.readOnly) this.held = value;
+		else this.setFromClip(value);
 	}
 
 	/**
