@@ -37,14 +37,6 @@
 	flex: 0 0 auto;
 }
 
-/* Subtle divider between timing controls */
-.ss-clip-toolbar-divider {
-	width: 1px;
-	height: 16px;
-	background: rgba(255, 255, 255, 0.06);
-	margin: 0 6px;
-}
-
 /* ─── Timing Control (Unified Field) ───────────────────────────────────────── */
 
 .ss-timing-control,
@@ -554,9 +546,4 @@
 	background: rgba(255, 255, 255, 0.1);
 	margin: 0 8px 0 4px;
 	flex-shrink: 0;
-}
-
-/* Hide deprecated separate container */
-.ss-toolbar-mode-container {
-	display: none !important;
 }

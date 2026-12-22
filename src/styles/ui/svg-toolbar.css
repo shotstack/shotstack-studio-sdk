@@ -60,13 +60,6 @@
 	width: 80px;
 }
 
-.ss-toolbar-slider-group--inline .ss-toolbar-value {
-	font-size: 11px;
-	color: rgba(255, 255, 255, 0.8);
-	min-width: 36px;
-	text-align: right;
-}
-
 /* Number input styling */
 .ss-toolbar-number-input {
 	width: 60px;
@@ -89,10 +82,4 @@
 	outline: none;
 	background: rgba(255, 255, 255, 0.1);
 	border-color: rgba(255, 255, 255, 0.3);
-}
-
-/* Conditional controls (hidden by default, shown based on shape type) */
-.ss-conditional-control,
-.ss-conditional-divider {
-	display: none;
 }
