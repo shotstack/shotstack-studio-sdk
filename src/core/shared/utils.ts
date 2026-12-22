@@ -2,7 +2,7 @@
 export const MEDIA_LOAD_DEADLINE_MS = 30_000;
 
 /** @internal */
-function isObject(item: unknown): item is Record<string, unknown> {
+export function isObject(item: unknown): item is Record<string, unknown> {
 	return Boolean(item && typeof item === "object" && !Array.isArray(item));
 }
 

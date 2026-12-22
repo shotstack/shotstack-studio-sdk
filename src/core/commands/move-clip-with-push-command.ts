@@ -74,14 +74,14 @@ export class MoveClipWithPushCommand implements EditCommand {
 		return CommandSuccess();
 	}
 
-	async undo(context?: CommandContext): Promise<CommandResult> {
+	undo(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("MoveClipWithPushCommand.undo: context is required");
 
 		const doc = context.getDocument();
 		if (!doc) throw new Error("MoveClipWithPushCommand.undo: document is required");
 
 		// Undo the move first
-		await this.moveCommand.undo(context);
+		this.moveCommand.undo(context);
 
 		// Restore pushed clips to original positions in document
 		for (const { clipId, originalStart } of this.pushedClipIds) {

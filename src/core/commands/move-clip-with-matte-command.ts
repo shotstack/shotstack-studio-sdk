@@ -68,7 +68,7 @@ export class MoveClipWithMatteCommand implements EditCommand {
 	async undo(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("MoveClipWithMatteCommand.undo: context is required");
 
-		for (const step of [...this.steps].reverse()) await step.undo?.(withoutSelects(context));
+		for (const step of [...this.steps].reverse()) await context.withoutPreviews(() => step.undo?.(withoutSelects(context)));
 		this.steps = [];
 		this.selectClip(context);
 		return CommandSuccess();
@@ -79,7 +79,7 @@ export class MoveClipWithMatteCommand implements EditCommand {
 		if (!found) return CommandNoop("Clips not found");
 
 		const step = new MoveClipCommand(found.trackIndex, found.clipIndex, trackIndex, start);
-		const result = await step.execute(withoutSelects(context));
+		const result = await context.withoutPreviews(() => step.execute(withoutSelects(context)));
 		if (result.status === "success") this.steps.push(step);
 		return result;
 	}

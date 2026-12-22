@@ -340,6 +340,24 @@ describe("a drag that changes a clip's timing leaves every clip as a fresh load 
 		gesture.cancel();
 	});
 
+	it.each(["cancel", "commit"] as const)("shorter by its trim as its file is replaced, then with a %s", async end => {
+		await open(
+			[
+				[0, "auto", { asset: sound() }],
+				["auto", 2]
+			],
+			[[0, "end"]]
+		);
+		const gesture = previewed(edit.getClipId(0, 0)!, [{ asset: sound(4) }]);
+		const { shown, fresh } = await compared(
+			() => edit.updateClip(0, 0, { asset: { src: "https://example.com/b.mp3" } } as never),
+			() => gesture[end](),
+			() => edit.undo()
+		);
+
+		expect(shown).toEqual(fresh);
+	});
+
 	it.each(["cancel", "commit"] as const)("as two are open, the first to %s", async end => {
 		await open(...FOLLOWED);
 		const first = previewed(edit.getClipId(0, 0)!, [{ length: 4 }]);
@@ -374,12 +392,12 @@ describe("a drag that changes a clip's timing leaves every clip as a fresh load 
 			ends[0]!.cancel();
 		});
 
-		it("refuses the next, and a commit of what is left", async () => {
-			const gesture = edit.beginTransaction();
-			const refused = gesture.update(edit.getClipId(1, 0)!, { length: 3 as Seconds });
+		it("puts the preview that is left back to where its clip was, and commits the next", async () => {
+			expect(timing(edit)).toEqual(await reloaded());
+			await third().commit();
 			const committed = await ends[1]!.commit();
 
-			expect([refused, committed.status, warn.mock.calls.length]).toEqual([false, "noop", 2]);
+			expect([committed.status, warn.mock.calls.length]).toEqual(["noop", 0]);
 			expect(timing(edit)).toEqual(await reloaded());
 			expect(timing(edit).clips).toEqual([
 				[
@@ -387,8 +405,8 @@ describe("a drag that changes a clip's timing leaves every clip as a fresh load 
 					[7, 2]
 				],
 				[
-					[0, 2],
-					[2, 1]
+					[0, 3],
+					[3, 1]
 				]
 			]);
 		});

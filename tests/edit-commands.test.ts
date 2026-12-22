@@ -2173,7 +2173,9 @@ describe("TrimClipStartCommand", () => {
 		jest.spyOn(ResizeClipCommand.prototype, "execute").mockImplementation(() => {
 			throw new Error("resize failed");
 		});
-		jest.spyOn(MoveClipCommand.prototype, "undo").mockRejectedValue(new Error("undo failed"));
+		jest.spyOn(MoveClipCommand.prototype, "undo").mockImplementation(() => {
+			throw new Error("undo failed");
+		});
 
 		const trim = edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 1, clipIndex: 0 }], sec(2), sec(3)));
 

@@ -58,6 +58,8 @@ export type CommandContext = {
 	clearClipError(trackIdx: number, clipIdx: number): void;
 	undeleteClip(trackIdx: number, clip: Player): void;
 	setUpdatedClip(clip: Player): void;
+	/** Runs a step on the clips as they are without what open gestures preview. A command's first step has that already. */
+	withoutPreviews<T>(step: () => T): T;
 	restoreClipConfiguration(clip: Player, previousConfig: ClipType): void;
 	updateDuration(): void;
 	emitEvent<T extends EditEventName>(name: T, ...args: EditEventMap[T] extends void ? [] : [EditEventMap[T]]): void;

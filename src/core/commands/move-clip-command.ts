@@ -119,7 +119,7 @@ export class MoveClipCommand implements EditCommand {
 		return CommandSuccess();
 	}
 
-	async undo(context?: CommandContext): Promise<CommandResult> {
+	undo(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("MoveClipCommand.undo: context is required");
 		if (!this.clipId || this.originalStart === undefined) return CommandNoop("No clip state stored");
 
