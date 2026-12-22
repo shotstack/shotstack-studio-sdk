@@ -148,7 +148,7 @@ describe("properties sheet", () => {
 		editorState.set({ selection: [`clip-${clipIndex}`], heldTool: null });
 		events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
 	};
-	const doubleTap = () => events.emit(InternalEvent.CanvasClipDoubleClicked, { player: null as never });
+	const doubleTap = () => events.emit(InternalEvent.CanvasClipDoubleClicked, { player: { clipId: "clip" } as never });
 	// The strip claims 62px, and a docked pane 296px or more
 	const paneRoom = () => roomClaims.items().find(({ px }) => px > 62);
 	const docked = () => paneRoom() !== undefined;

@@ -39,7 +39,7 @@ function createMockEdit(asset: Record<string, unknown>) {
 		beginTransaction: jest.fn(() => transaction),
 		deleteClip: jest.fn(),
 		canDeleteClip: jest.fn(() => true),
-		getInternalEvents: jest.fn(() => ({ on: jest.fn(), off: jest.fn() })),
+		getInternalEvents: jest.fn(() => ({ on: jest.fn(() => () => {}), off: jest.fn() })),
 		events: { on: jest.fn(), off: jest.fn() },
 		getEdit: jest.fn(() => ({ timeline: { fonts: [], tracks: [] } })),
 		getFontMetadata: jest.fn(() => new Map())

@@ -4,7 +4,7 @@
 
 import type { Edit } from "@core/edit-session";
 import { EditorStateStore } from "@core/editor-state";
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
@@ -24,22 +24,21 @@ describe("SelectionHandles hit zones", () => {
 
 	// A clip at the origin with a player scale of 1, so a screen px is a local px times the zoom.
 	const select = (width: number, height: number, zoom = 1, { active = true } = {}): void => {
-		const internal = new EventEmitter();
 		dismissed = jest.fn();
 		clicked = jest.fn();
-		internal.on(InternalEvent.CanvasBackgroundClicked, dismissed);
-		internal.on(InternalEvent.CanvasClipClicked, clicked);
 		const events = new EventEmitter();
 		const centre = { x: width / 2, y: height / 2, pivotX: width / 2, pivotY: height / 2 };
 		const editorState = new EditorStateStore();
 		editorState.set({ selection: ["clip-1"], canvasZoom: zoom });
 		const edit = {
 			events,
-			getInternalEvents: () => internal,
-			getPlayerByClipId: () => ({}),
+			getInternalEvents: () => new EventEmitter(),
 			getClipPositionById: () => ({ trackIndex: 0, clipIndex: 0 }),
 			getClip: () => ({ width, height }),
-			actions: { can: () => undefined },
+			actions: {
+				can: () => undefined,
+				run: (action: string, { clipId }: { clipId: string | null }) => action === "canvas.click" && (clipId === null ? dismissed : clicked)()
+			},
 			editorState,
 			getClipFrame: () => ({
 				...centre,
@@ -98,6 +97,7 @@ describe("SelectionHandles hit zones", () => {
 
 			expect(outcome()).toBe("corner topLeft");
 			expect(event.propagationStopped).toBe(true);
+			expect(clicked).toHaveBeenCalledTimes(1);
 			expect(dismissed).not.toHaveBeenCalled();
 		});
 
@@ -113,6 +113,7 @@ describe("SelectionHandles hit zones", () => {
 			press("touch", 424, 324);
 
 			expect(outcome()).toBe("rotate");
+			expect(clicked).not.toHaveBeenCalled();
 			expect(dismissed).not.toHaveBeenCalled();
 		});
 

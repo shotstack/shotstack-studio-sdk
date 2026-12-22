@@ -374,6 +374,7 @@ export class Edit {
 	 * Load the edit session.
 	 */
 	public async load(): Promise<void> {
+		this.blurClip();
 		await this.initializeFromDocument();
 	}
 
@@ -568,6 +569,7 @@ export class Edit {
 
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
+		this.blurClip();
 
 		if (this.tracks.length > 0 && !this.hasStructuralChanges(edit)) {
 			this.lastResolved = null;
@@ -941,6 +943,9 @@ export class Edit {
 	 */
 	public resolve(): ResolvedEdit {
 		this.lastResolved = this.computeResolved();
+		// Every deletion comes through here, an undone add included
+		const { focusedClip } = this.editorState.get();
+		if (focusedClip && !this.document.getClipById(focusedClip)) this.blurClip();
 
 		// Emit event for components to react
 		this.internalEvents.emit(InternalEvent.Resolved, { edit: this.lastResolved });
@@ -2827,11 +2832,15 @@ export class Edit {
 
 	/** @internal – Visual focus without selection change or public event. */
 	public focusClip(trackIndex: number, clipIndex: number): void {
+		this.plugins.focusOwner = null;
+		this.editorState.set({ focusedClip: this.getClipId(trackIndex, clipIndex) });
 		this.internalEvents.emit(InternalEvent.ClipFocused, { trackIndex, clipIndex });
 	}
 
 	/** @internal – Clear visual focus. */
 	public blurClip(): void {
+		this.plugins.focusOwner = null;
+		this.editorState.set({ focusedClip: null });
 		this.internalEvents.emit(InternalEvent.ClipBlurred);
 	}
 
@@ -3493,18 +3502,16 @@ export class Edit {
 
 	private setupIntentListeners(): void {
 		this.internalEvents.on(InternalEvent.CanvasClipClicked, data => {
-			const wasSelected = this.getSelectedClipInfo()?.player === data.player;
-
-			if (!wasSelected) {
+			if (this.getSelectedClipInfo()?.player !== data.player) {
 				this.selectPlayer(data.player);
 				this.lastClipClick = null;
-				return;
 			}
+			const { clipId } = data.player;
+			if (clipId) this.internalEvents.emit(InternalEvent.CanvasClicked, { clipId });
 
 			const now = performance.now();
 			const within = this.lastClipClick && now - this.lastClipClick.at <= Edit.DoubleClickThresholdMs;
 			if (this.lastClipClick?.player === data.player && within) {
-				const { clipId } = data.player;
 				if (clipId) this.actions.gesture("doubleTap", { clipId });
 				this.lastClipClick = null;
 			} else {
@@ -3515,6 +3522,7 @@ export class Edit {
 		this.internalEvents.on(InternalEvent.CanvasBackgroundClicked, () => {
 			this.clearSelection();
 			this.lastClipClick = null;
+			this.internalEvents.emit(InternalEvent.CanvasClicked, { clipId: null });
 		});
 	}
 

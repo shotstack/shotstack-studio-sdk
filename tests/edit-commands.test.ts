@@ -8,6 +8,7 @@
 /* eslint-disable global-require, @typescript-eslint/no-require-imports -- Jest hoists mock factories
  * before imports/declarations. To share mock classes between mocks (e.g., MockImageSource for instanceof
  * checks), we must use require() at runtime inside the factory. This is the standard Jest pattern. */
+import type { Player } from "@canvas/players/player";
 import { Edit, type ClipMove } from "@core/edit-session";
 import { type EditCommand, type CommandContext, type CommandResult, CommandNoop, CommandSuccess } from "@core/commands/types";
 import type { EventEmitter } from "@core/events/event-emitter";
@@ -1856,9 +1857,9 @@ describe("AddTracksCommand", () => {
  * Canvas double-click intent detection.
  *
  * Rules under test (see Edit.setupIntentListeners):
- *  - First click on an unselected clip selects it; does not start the dblclick timer.
- *  - Two clicks on an already-selected clip within DoubleClickThresholdMs emit CanvasClipDoubleClicked.
- *  - Two clicks on an already-selected clip outside the threshold do not.
+ *  - A press on a clip is one click, whether or not it selects the clip.
+ *  - Two clicks on a clip within DoubleClickThresholdMs emit CanvasClipDoubleClicked.
+ *  - Two clicks on a clip outside the threshold do not.
  *  - Clicking the background between clicks clears the timer.
  */
 describe("Edit canvas dblclick intent", () => {
@@ -1899,27 +1900,21 @@ describe("Edit canvas dblclick intent", () => {
 
 		nowSpy.mockReturnValue(1000);
 		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
 
 		expect(dblclickFired).not.toHaveBeenCalled();
 	});
 
-	it("emits dblclick on two clicks of an already-selected clip within threshold", () => {
+	it("emits dblclick on two clicks of a clip within threshold, the first of which selects it", () => {
 		const playerA = edit.getPlayerClip(0, 0);
 		if (!playerA) throw new Error("playerA missing");
 
 		const dblclickFired = jest.fn();
 		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
 
-		// Initial selection — does not start the timer.
 		nowSpy.mockReturnValue(1000);
 		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
+		expect(dblclickFired).not.toHaveBeenCalled();
 
-		// First click after selection — starts the timer.
-		nowSpy.mockReturnValue(1100);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
-
-		// Second click within 500ms — dblclick.
 		nowSpy.mockReturnValue(1400);
 		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
 
@@ -1935,16 +1930,17 @@ describe("Edit canvas dblclick intent", () => {
 		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
 
 		nowSpy.mockReturnValue(1000);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects
-		nowSpy.mockReturnValue(1100);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // arms timer
-		nowSpy.mockReturnValue(1700);
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects and arms timer
+		nowSpy.mockReturnValue(1600);
 		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // 600ms later — too slow
 
 		expect(dblclickFired).not.toHaveBeenCalled();
 	});
 
-	it("does not emit dblclick when selection switches between clicks", () => {
+	it.each<[string, (playerB: Player) => void]>([
+		["a click", playerB => events.emit(InternalEvent.CanvasClipClicked, { player: playerB })],
+		["the timeline", () => edit.selectClip(0, 1)]
+	])("does not emit dblclick when selection switches between clicks by %s", (_, switchTo) => {
 		const playerA = edit.getPlayerClip(0, 0);
 		const playerB = edit.getPlayerClip(0, 1);
 		if (!playerA || !playerB) throw new Error("players missing");
@@ -1953,13 +1949,11 @@ describe("Edit canvas dblclick intent", () => {
 		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
 
 		nowSpy.mockReturnValue(1000);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects A
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
 		nowSpy.mockReturnValue(1100);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // arms timer on A
-		nowSpy.mockReturnValue(1150);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerB }); // selects B — clears timer
+		switchTo(playerB);
 		nowSpy.mockReturnValue(1200);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerB }); // arms timer on B (first after select)
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
 
 		expect(dblclickFired).not.toHaveBeenCalled();
 	});
@@ -1972,9 +1966,7 @@ describe("Edit canvas dblclick intent", () => {
 		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
 
 		nowSpy.mockReturnValue(1000);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects
-		nowSpy.mockReturnValue(1100);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // arms
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects and arms
 		events.emit(InternalEvent.CanvasBackgroundClicked); // clears selection AND timer
 		nowSpy.mockReturnValue(1150);
 		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // first click on (now unselected) — selects, no dblclick

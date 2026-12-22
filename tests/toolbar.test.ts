@@ -88,6 +88,7 @@ function createMockEventEmitter() {
 		on: jest.fn((event: string, callback: (...args: unknown[]) => void) => {
 			if (!listeners[event]) listeners[event] = [];
 			listeners[event].push(callback);
+			return () => {};
 		}),
 		off: jest.fn(),
 		emit: jest.fn((event: string, ...args: unknown[]) => {

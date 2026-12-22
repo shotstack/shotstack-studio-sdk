@@ -715,6 +715,8 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `edit.undo`, `edit.redo` | | Mod+Z, Mod+Shift+Z |
 | `selection.set` | `{ clipIds }` | |
 | `clip.open` | `{ clipId }` | double tap |
+| `clip.focus`, `clip.blur` | `{ clipId }` to focus | |
+| `canvas.click` | `{ clipId }`, null for the background | |
 | `panel.open`, `panel.close` | `{ id }` to open | |
 | `canvasTool.use` | `{ id }`, null for the select tool | |
 | `toolbar.mode` | `{ mode }`: `"asset"`, `"clip"`, `"generate"` or a plugin mode's id | |
@@ -747,13 +749,17 @@ Our fields with a property path ask `clip.set` with no `value`, so a wrapper tha
 
 `clip.place`, `clip.split`, `clip.trim`, `clip.stepFrame` and `clip.stepTrack` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip. `clip.stepFrame` moves a clip a frame, and the clips that follow it with an `"auto"` start go with it. `clip.duplicate` copies a clip to straight after its end, without its matte.
 
+`clip.focus` highlights a clip on the timeline without selecting it, and on the canvas too while a clip is selected. `clip.blur` ends the highlight, as do a load, the clip's deletion and the removal of the plugin whose `run` focused it last. A key bound to `clip.focus` leaves its highlight behind.
+
+`canvas.click` does what a click on the canvas does: it selects the clip, or clears the selection for null, then [`unstable_onCanvas`](#reading-the-canvas) hears it, and a second on the same clip within half a second is a double tap. Send it from an overlay that takes presses from the clips under it, as our handles do, and stop the press's propagation there: if the handles hear it too, one press is a double tap. The canvas's own presses don't run it, so a wrapper changes only the clicks an overlay sends.
+
 The timeline's action bar and clip menu send these actions for each of their buttons, Undo, Redo and Play included, so a plugin that wraps one dims the button with its reason.
 
 `toolbar.mode` and `properties.tool` set the user's picks in the editor state, and our UI shows them. A pick the selected clip can't show waits for a clip that can. With `selection: true`, `properties.tool` holds the tool until a clip is selected, the same one included, or the selection clears. Our mode tabs, the backtick and the properties panel's tools send them, as do a double tap and selecting a clip still to generate, so a wrapper can steer or refuse each.
 
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the user's picks of mode and tool and the selected clip's mode and tool, the canvas tool in use, which panel is open, the canvas's layout tier and orientation, and where the timeline's action bar sits. None of it enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the user's picks of mode and tool and the selected clip's mode and tool, the clip in focus, the canvas tool in use, which panel is open, the canvas's layout tier and orientation, and where the timeline's action bar sits. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
@@ -767,6 +773,7 @@ const follow: StudioPlugin = {
 - `get()` returns the state as it stands. It is frozen, so it can be kept.
 - `on` hears each change until the plugin is removed.
 - `selection` holds clip ids, the clip selected last at the end. The `selection.set` action selects several: the canvas and timeline show each, and the toolbars show the last.
+- `focusedClip` is the id of the clip `clip.focus` highlights. It is null after `clip.blur`, a load or the clip's deletion.
 - `picked` holds the user's picks, `{ mode, tool }`, which `toolbar.mode` and `properties.tool` set. They outlast a clip that can't show them. `heldTool` is a tool picked with `selection: true`, dropped when a clip is selected, the same one included, or the selection clears.
 - `mode` is the selected clip's mode, on every tier, whether or not a bar shows it, and `tool` its tool in the docked properties panel: each pick while the clip has it, otherwise its first mode and its default tool, with `heldTool` shown over the picked tool. Both are null with no clip selected or without our UI. `mode` is also null while a plugin replaces `clip-toolbars`, `tool` wherever no properties panel docks, as on desktop by default, and both under `UIController.minimal`, which has neither.
 - `orientation` is the screen's, `"portrait"` or `"landscape"`, from the canvas, and `"landscape"` without one. While a field has focus it changes only with the width, so a keyboard that shrinks the viewport doesn't turn it. A host that draws its own panels can place them by it and `tier`.
@@ -1192,6 +1199,8 @@ const scenes: StudioPlugin = {
 - `unstable_guides.show(kind, axis, position, bounds?)` draws an alignment guide in the edit's pixels, and `unstable_guides.clear()` takes every guide away. An `"x"` guide runs down the frame at `position`, and a `"y"` guide across it. A `"canvas"` guide is solid from edge to edge, and a `"clip"` guide is dashed from `bounds.start` to `bounds.end`. Captures leave guides out.
 - `unstable_whenSettled()` resolves once every asset has loaded and every clip whose size changed has redrawn. `unstable_getCanvasElement()` gives the `<canvas>` the editor draws in.
 - `unstable_getFrame()` gives two boxes in the canvas container's own pixels, as `{ left, top, right, bottom }`: `frame`, the output on screen, and `stage`, the container less the room [claimed](#layout) beside it. It is null until the canvas loads. `unstable_onFrame(listener)` runs `listener` when either moves, on a zoom, a pan, a resize or a claim, and returns a function that stops it.
+- `unstable_onCanvas(event, listener)` runs `listener` with `{ clipId }` as a press lands on the canvas, once the selection has changed, and returns a function that stops it. `"clip:click"` hears each press on a clip, and `"background:click"` a press beside them, with a null `clipId`. A touch on a resize handle is a click. A mouse press there is not, nor is any press on a rotate handle, and a [canvas tool](#canvas-tools) in use takes every press.
+- `"clip:doubleclick"` follows the second of two clicks on one clip within half a second, the first of which may have selected it. Two such taps on the timeline fire it where a finger is the main pointer, and so does each run of `clip.open`, which leaves the selection as it is. A plugin that binds `doubleTap` to another action silences the first two.
 
 A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: context => context })` returns the context.
 

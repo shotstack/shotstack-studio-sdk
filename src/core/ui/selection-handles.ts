@@ -169,9 +169,9 @@ export class SelectionHandles {
 
 	// Selection state
 	private selectedClipId: string | null = null;
+	private selectedAtPress: string | null = null;
 
-	// Focus glow state (visual-only, no interaction)
-	private focusedClipId: string | null = null;
+	// Focus glow (visual-only, no interaction)
 	private focusContainer: pixi.Container;
 	private focusOutline: pixi.Graphics;
 
@@ -205,8 +205,6 @@ export class SelectionHandles {
 	// Bound event handlers for cleanup
 	private onClipSelectedBound: () => void;
 	private onSelectionClearedBound: () => void;
-	private onClipFocusedBound: (payload: { trackIndex: number; clipIndex: number }) => void;
-	private onClipBlurredBound: () => void;
 	private onGestureStartedBound: (gesture: CanvasGesture) => void;
 	private onPointerDownBound: (event: pixi.FederatedPointerEvent) => void;
 	private onTouchDownBound: (event: pixi.FederatedPointerEvent) => void;
@@ -253,8 +251,6 @@ export class SelectionHandles {
 		// Bind event handlers
 		this.onClipSelectedBound = this.onClipSelected.bind(this);
 		this.onSelectionClearedBound = this.onSelectionCleared.bind(this);
-		this.onClipFocusedBound = this.onClipFocused.bind(this);
-		this.onClipBlurredBound = this.onClipBlurred.bind(this);
 		this.onGestureStartedBound = this.onGestureStarted.bind(this);
 		this.onPointerDownBound = this.onPointerDown.bind(this);
 		this.onTouchDownBound = this.onTouchDown.bind(this);
@@ -266,10 +262,7 @@ export class SelectionHandles {
 		this.edit.events.on(EditEvent.ClipSelected, this.onClipSelectedBound);
 		this.edit.events.on(EditEvent.SelectionCleared, this.onSelectionClearedBound);
 
-		// Listen to focus events (internal)
 		const internal = this.edit.getInternalEvents();
-		internal.on(InternalEvent.ClipFocused, this.onClipFocusedBound);
-		internal.on(InternalEvent.ClipBlurred, this.onClipBlurredBound);
 		internal.on(InternalEvent.CanvasGestureStarted, this.onGestureStartedBound);
 		internal.on(InternalEvent.CanvasRefitted, this.onRefitted);
 	}
@@ -354,8 +347,6 @@ export class SelectionHandles {
 		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionClearedBound);
 
 		const internal = this.edit.getInternalEvents();
-		internal.off(InternalEvent.ClipFocused, this.onClipFocusedBound);
-		internal.off(InternalEvent.ClipBlurred, this.onClipBlurredBound);
 		internal.off(InternalEvent.CanvasGestureStarted, this.onGestureStartedBound);
 		internal.off(InternalEvent.CanvasRefitted, this.onRefitted);
 
@@ -405,21 +396,10 @@ export class SelectionHandles {
 		this.resetDragState();
 	}
 
-	// ─── Focus Event Handlers ───────────────────────────────────────────────────
-
-	private onClipFocused({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {
-		this.focusedClipId = this.context.unstable_getTracks()[trackIndex]?.[clipIndex]?.id ?? null;
-	}
-
-	private onClipBlurred(): void {
-		this.focusedClipId = null;
-		this.focusContainer.visible = false;
-	}
-
 	// ─── Focus Glow Rendering ───────────────────────────────────────────────────
 
 	private drawFocusGlow(): void {
-		const frame = this.getFrame(this.focusedClipId);
+		const frame = this.getFrame(this.context.unstable_state.get().focusedClip);
 		this.focusContainer.visible = frame?.visible ?? false;
 		if (!frame?.visible) return;
 
@@ -580,16 +560,18 @@ export class SelectionHandles {
 		if (isInside(localPoint, frame)) {
 			// Started first, so a refit the click sets off ends this drag too
 			this.startDrag(event);
-			this.emitClick();
+			// A press that selected the clip landed on the clip, which has sent its own click
+			if (this.selectedClipId === this.selectedAtPress) this.emitClick();
 			return;
 		}
 
 		if (event.target === this.outline || event.target === this.app?.stage) {
-			this.edit.getInternalEvents().emit(InternalEvent.CanvasBackgroundClicked);
+			this.context.unstable_actions.run("canvas.click", { clipId: null });
 		}
 	}
 
 	private onTouchDown(event: pixi.FederatedPointerEvent): void {
+		this.selectedAtPress = this.selectedClipId;
 		if (event.pointerType !== "touch") return;
 		this.touchOnClip = false;
 		// Only what draw() shows: a clip outside the playhead's time stays selected with no handles.
@@ -625,8 +607,7 @@ export class SelectionHandles {
 	}
 
 	private emitClick(): void {
-		const player = this.selectedClipId && this.edit.getPlayerByClipId(this.selectedClipId);
-		if (player) this.edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player });
+		if (this.selectedClipId) this.context.unstable_actions.run("canvas.click", { clipId: this.selectedClipId });
 	}
 
 	private onPointerMove(event: pixi.FederatedPointerEvent): void {

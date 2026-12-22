@@ -271,6 +271,22 @@ export function addEditActions(edit: Edit): void {
 			if (player) edit.getInternalEvents().emit(InternalEvent.CanvasClipDoubleClicked, { player });
 		}
 	});
+	add<{ clipId: string }>("clip.focus", {
+		can: ({ clipId }) => atClip(clipId, () => undefined),
+		run: ({ clipId }) => atClip(clipId, (track, index) => edit.focusClip(track, index))
+	});
+	add("clip.blur", { run: () => edit.blurClip() });
+	add<{ clipId: string | null }>("canvas.click", {
+		can: ({ clipId }) => (clipId === null ? undefined : atClip(clipId, () => undefined)),
+		run: ({ clipId }) => {
+			if (clipId === null) {
+				edit.getInternalEvents().emit(InternalEvent.CanvasBackgroundClicked);
+				return;
+			}
+			const player = edit.getPlayerByClipId(clipId);
+			if (player) edit.getInternalEvents().emit(InternalEvent.CanvasClipClicked, { player });
+		}
+	});
 
 	const bind = (key: string, ...bindings: KeyBinding[]) => actions.bindKey("", key, bindings);
 	const shared = (action: string, payload?: unknown): KeyBinding => ({ action, payload, preventDefault: false });

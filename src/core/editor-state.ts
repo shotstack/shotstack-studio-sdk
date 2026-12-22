@@ -28,6 +28,8 @@ export interface EditorState {
 	readonly heldTool: string | null;
 	/** The plugin canvas tool in use, as `name:id`. Null is the select tool. */
 	readonly canvasTool: string | null;
+	/** The clip `clip.focus` highlights without selecting it, until `clip.blur`, a load or the clip's deletion */
+	readonly focusedClip: string | null;
 	/** `properties` while the properties panel is open, or the open plugin panel's id, as `name:id`. */
 	readonly panel: string | null;
 	/** The canvas's layout tier, null without a canvas. */
@@ -58,6 +60,7 @@ export class EditorStateStore {
 		picked: Object.freeze({ mode: "asset", tool: null }),
 		heldTool: null,
 		canvasTool: null,
+		focusedClip: null,
 		panel: null,
 		tier: null,
 		orientation: "landscape",

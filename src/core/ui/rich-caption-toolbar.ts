@@ -535,7 +535,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 			check.className = "ss-source-item-check";
 			item.append(name, check);
 			item.addEventListener("click", () => this.selectSource(info.trackIndex, info.clipIndex));
-			item.addEventListener("mouseenter", () => this.focusSourceClip(info.trackIndex, info.clipIndex));
+			item.addEventListener("mouseenter", () => this.focusSourceClip(info.clipId));
 			item.addEventListener("mouseleave", () => this.blurSourceClip());
 			this.sourceListContainer.appendChild(item);
 		}
@@ -567,12 +567,12 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		this.closeAllPopups();
 	}
 
-	private focusSourceClip(trackIdx: number, clipIdx: number): void {
-		this.edit.focusClip(trackIdx, clipIdx);
+	private focusSourceClip(clipId: string): void {
+		this.context.unstable_actions.run("clip.focus", { clipId });
 	}
 
 	private blurSourceClip(): void {
-		this.edit.blurClip();
+		this.context.unstable_actions.run("clip.blur", undefined);
 	}
 
 	// ─── Word Animation Wiring ─────────────────────────────────────────

@@ -118,6 +118,8 @@ export const InternalEvent = {
 	CanvasClipClicked: "canvas:clipClicked",
 	CanvasClipDoubleClicked: "canvas:clipDoubleClicked",
 	CanvasBackgroundClicked: "canvas:backgroundClicked",
+	// Either click, once the selection has changed
+	CanvasClicked: "canvas:clicked",
 	CanvasGestureStarted: "canvas:gestureStarted",
 	CanvasRefitted: "canvas:refitted",
 	// The output or the stage moved on screen
@@ -219,6 +221,8 @@ export type InternalEventMap = {
 	[InternalEvent.CanvasClipClicked]: { player: Player };
 	[InternalEvent.CanvasClipDoubleClicked]: { player: Player };
 	[InternalEvent.CanvasBackgroundClicked]: void;
+	/** Null is the background */
+	[InternalEvent.CanvasClicked]: { clipId: string | null };
 	[InternalEvent.CanvasGestureStarted]: CanvasGesture;
 	[InternalEvent.CanvasRefitted]: void;
 	[InternalEvent.CanvasFrameChanged]: void;

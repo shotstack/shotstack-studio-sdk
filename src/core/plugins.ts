@@ -377,6 +377,14 @@ export interface PluginContext {
 	unstable_getFrame(): { frame: Rect; stage: Rect } | null;
 	/** `listener` runs when the frame or the stage moves, as on a zoom, a pan, a resize or a claim */
 	unstable_onFrame(listener: () => void): () => void;
+	/**
+	 * Hears a press once the selection has changed, and a double-click after both its clicks. `clip.open` fires the double-click alone, on a clip
+	 * that may not be selected. `clipId` is null on the background.
+	 */
+	unstable_onCanvas(
+		event: "clip:click" | "clip:doubleclick" | "background:click",
+		listener: (payload: { clipId: string | null }) => void
+	): () => void;
 	/** Draws the edit at `time` as a data URL, with the playhead left where it is. The canvas holds its last frame meanwhile. */
 	unstable_thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
 	/** Each track's clips with start and length worked out, the top track first */
@@ -449,6 +457,8 @@ interface StandIn {
 /** @internal Its listeners hear a plugin installed or removed */
 export class PluginHost extends Listeners {
 	readonly transactionHooks = new Registry<InstalledHooks>();
+	/** The plugin whose `clip.focus` highlights a clip, as its signal. The edit clears it at every focus and blur. */
+	focusOwner: AbortSignal | null = null;
 	private readonly installed = new Map<string, Installed>();
 	/** By the plugin each stands in for */
 	private readonly standIns = new Map<string, StandIn>();
@@ -638,6 +648,22 @@ export class PluginHost extends Listeners {
 
 		const clearGuides = (): void => edit.getCanvas()?.clearAlignmentGuides();
 		let guided: (() => void) | undefined;
+		const endFocus = (): void => {
+			if (this.focusOwner === signal) edit.blurClip();
+		};
+		whileInstalled(() => endFocus);
+		const focus = async (payload: unknown): Promise<boolean> => {
+			// Owned as it lands: a wrapper can refuse it, or hold it while another clip takes the focus or the plugin goes
+			const off = edit.getInternalEvents().on(InternalEvent.ClipFocused, () => {
+				if (edit.editorState.get().focusedClip === (payload as { clipId?: string } | undefined)?.clipId) this.focusOwner = signal;
+			});
+			try {
+				return await actions.run("clip.focus", payload);
+			} finally {
+				off();
+				if (signal.aborted) endFocus();
+			}
+		};
 
 		return {
 			edit: this.calls,
@@ -658,7 +684,7 @@ export class PluginHost extends Listeners {
 					),
 				bindGesture: (gesture, action) => whileInstalled(() => actions.bindGesture(name, gesture, action)),
 				can: (action, payload) => actions.can(action, payload),
-				run: (action, payload) => actions.run(action, payload)
+				run: (action, payload) => (action === "clip.focus" ? focus(payload) : actions.run(action, payload))
 			},
 			unstable_state: {
 				get: () => edit.editorState.get(),
@@ -837,6 +863,16 @@ export class PluginHost extends Listeners {
 			unstable_getCanvasElement: () => edit.getCanvasElement(),
 			unstable_getFrame: () => edit.getCanvas()?.getFrame() ?? null,
 			unstable_onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
+			unstable_onCanvas: (event, listener) =>
+				untilGivenBack(() => {
+					const heard = logged(listener);
+					const internal = edit.getInternalEvents();
+					return event === "clip:doubleclick"
+						? internal.on(InternalEvent.CanvasClipDoubleClicked, ({ player }) => heard({ clipId: player.clipId }))
+						: internal.on(InternalEvent.CanvasClicked, ({ clipId }) => {
+								if (event === (clipId === null ? "background:click" : "clip:click")) heard({ clipId });
+							});
+				}),
 			unstable_thumbnail: (time, options) => edit.captureThumbnail(time, options),
 			unstable_getTracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
 			unstable_getClipId: (trackIndex, clipIndex) => edit.getClipId(trackIndex, clipIndex),

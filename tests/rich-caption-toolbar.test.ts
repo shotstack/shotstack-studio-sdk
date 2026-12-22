@@ -58,6 +58,9 @@ function createMockEventEmitter() {
 		on: jest.fn((event: string, callback: (...args: unknown[]) => void) => {
 			if (!listeners[event]) listeners[event] = [];
 			listeners[event].push(callback);
+			return () => {
+				listeners[event] = listeners[event].filter(cb => cb !== callback);
+			};
 		}),
 		off: jest.fn(),
 		emit: jest.fn((event: string, ...args: unknown[]) => {
@@ -75,7 +78,7 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		getInternalEvents: jest.fn(() => events),
 		getPlayerClip: jest.fn(() => null),
 		getClip: jest.fn(() => null),
-		actions: { can: () => undefined },
+		actions: { can: () => undefined, run: jest.fn() },
 		getClipId: jest.fn<string, [number, number]>().mockReturnValue("mock-clip-id"),
 		getResolvedClip: jest.fn(() => null),
 		getResolvedClipById() {
@@ -100,8 +103,6 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		getFontMetadata: jest.fn(() => new Map()),
 		getMergeFieldForProperty: jest.fn(() => null),
 		selectClip: jest.fn(),
-		focusClip: jest.fn(),
-		blurClip: jest.fn(),
 		updateClip: jest.fn(),
 		resolveClip: jest.fn(),
 		deleteClip: jest.fn(),
@@ -557,7 +558,7 @@ describe("RichCaptionToolbar", () => {
 			expect(dot?.classList.contains("linked")).toBe(false);
 		});
 
-		it("should focus source clip on hover by calling focusClip", () => {
+		it("should focus source clip on hover", () => {
 			setupCaptionClip(mockEdit);
 			mockEdit.getDocument.mockReturnValue({
 				getFonts: jest.fn(() => []),
@@ -581,7 +582,7 @@ describe("RichCaptionToolbar", () => {
 			const items = container.querySelectorAll(".ss-source-item");
 			items[0].dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
 
-			expect(mockEdit.focusClip).toHaveBeenCalledWith(1, 0);
+			expect(mockEdit.actions.run).toHaveBeenCalledWith("clip.focus", { clipId: "clip-1-0" });
 		});
 
 		it("should blur focus on mouse leave without changing selection", () => {
@@ -611,7 +612,7 @@ describe("RichCaptionToolbar", () => {
 			// Mouse leave — should blur focus, NOT call selectClip
 			items[0].dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
 
-			expect(mockEdit.blurClip).toHaveBeenCalled();
+			expect(mockEdit.actions.run).toHaveBeenCalledWith("clip.blur", undefined);
 			expect(mockEdit.selectClip).not.toHaveBeenCalled();
 		});
 
@@ -639,8 +640,7 @@ describe("RichCaptionToolbar", () => {
 			const items = container.querySelectorAll(".ss-source-item");
 			items[0].dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
 
-			// blurClip is idempotent — always called on mouseleave
-			expect(mockEdit.blurClip).toHaveBeenCalled();
+			expect(mockEdit.actions.run).toHaveBeenCalledWith("clip.blur", undefined);
 		});
 
 		it("should call updateClip with unlinked source when 'None' is clicked", () => {

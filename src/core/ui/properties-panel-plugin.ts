@@ -1,6 +1,6 @@
 import type { AreaItem, AreaTool, AreaView, PanelItem, ViewItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { EditEvent } from "@core/events/edit-events";
 import { type StudioPlugin, viewOf } from "@core/plugins";
 import { promptProperty } from "@core/shared/ai-asset-utils";
 import { same } from "@core/transactions";
@@ -22,7 +22,7 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 	return {
 		name: "properties-panel",
 		setup: context => {
-			const { unstable_areas: areas, unstable_actions: actions, signal } = context;
+			const { unstable_areas: areas, unstable_actions: actions } = context;
 			const views = new ToolViews(edit.areas);
 			// Plugins' settings views, each in a wrapper of ours at the top of the panel
 			const settings = new Map<ViewItem["view"], HTMLElement>();
@@ -210,9 +210,7 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 				swallowTapEcho();
 			};
 			// Set up ahead of any bar, and a text bar built for the tap still hears it, as listeners are a live set
-			const internal = edit.getInternalEvents();
-			internal.on(InternalEvent.CanvasClipDoubleClicked, onDoubleTap);
-			signal.addEventListener("abort", () => internal.off(InternalEvent.CanvasClipDoubleClicked, onDoubleTap));
+			context.unstable_onCanvas("clip:doubleclick", onDoubleTap);
 
 			context.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => select({ trackIndex, clipIndex }));
 			context.on(EditEvent.SelectionCleared, () => select(null));

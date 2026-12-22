@@ -261,7 +261,7 @@ describe("tool views", () => {
 		assetType = "text";
 		select(1);
 
-		events.emit(InternalEvent.CanvasClipDoubleClicked, { player: null } as never);
+		events.emit(InternalEvent.CanvasClipDoubleClicked, { player: { clipId: "clip" } } as never);
 
 		const field = inView<HTMLTextAreaElement>("[data-text-edit-area]");
 		expect([current(), sheet().hidden, !!field && document.activeElement === field, field?.value]).toEqual(["edit", false, true, "Hello"]);

@@ -1,4 +1,3 @@
-import { InternalEvent } from "@core/events/edit-events";
 import type { TextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
@@ -362,10 +361,10 @@ export class TextToolbar extends BaseToolbar {
 		this.strokeColorInput?.addEventListener("input", () => this.handleStrokeChange("color"));
 
 		// Double-clicking the text on the canvas opens the edit popup — same
-		// path as clicking the toolbar's "Edit text" button. The Edit layer only
-		// emits CanvasClipDoubleClicked for the *current* selection, so the
-		// toolbar just needs to be visible (i.e. it has an active selection).
-		this.unsubCanvasDoubleClick = this.edit.getInternalEvents().on(InternalEvent.CanvasClipDoubleClicked, () => {
+		// path as clicking the toolbar's "Edit text" button. `clip.open` fires
+		// this too and selects nothing, so the toolbar has to be visible
+		// (i.e. it has an active selection).
+		this.unsubCanvasDoubleClick = this.context.unstable_onCanvas("clip:doubleclick", () => {
 			if (this.selectedTrackIdx < 0 || this.selectedClipIdx < 0) return;
 			if (!this.container || !this.container.classList.contains("visible")) return;
 			this.openTextEditPopup();

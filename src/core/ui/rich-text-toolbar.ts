@@ -503,7 +503,7 @@ export class RichTextToolbar extends BaseToolbar {
 
 		// Double-clicking the canvas text opens the edit popup for the current
 		// selection — same path as the "Edit text" toolbar button.
-		this.unsubCanvasDoubleClick = this.edit.getInternalEvents().on(InternalEvent.CanvasClipDoubleClicked, () => {
+		this.unsubCanvasDoubleClick = this.context.unstable_onCanvas("clip:doubleclick", () => {
 			if (this.selectedTrackIdx < 0 || this.selectedClipIdx < 0) return;
 			if (!this.container || !this.container.classList.contains("visible")) return;
 			this.openTextEditPopup();
