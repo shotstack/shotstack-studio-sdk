@@ -53,7 +53,7 @@ async function mount(before: (made: Edit) => void): Promise<void> {
 beforeEach(async () => {
 	root = { width: 1180, height: 820 };
 	uis = [];
-	await mount(made => made.use(selectionHandles(made)));
+	await mount(made => made.use(selectionHandles()));
 	context = install("acme-input");
 });
 
@@ -743,7 +743,7 @@ describe("a pinch", () => {
 			}
 		};
 		await mount(made => {
-			const ours = selectionHandles(made);
+			const ours = selectionHandles();
 			(order === "after" ? [ours, early] : [early, ours]).forEach(plugin => made.use(plugin));
 		});
 

@@ -1,5 +1,5 @@
 import { type AreaButton, clickPayload } from "@core/areas";
-import type { Edit } from "@core/edit-session";
+import type { EditorState } from "@core/editor-state";
 import type { PluginContext, RoomClaim } from "@core/plugins";
 import { same } from "@core/transactions";
 
@@ -22,28 +22,31 @@ type Bar = { getDragState(): ToolbarDragState | null; setPosition(x: number, y: 
 const lastPlaced = new WeakMap<Bar, { x: number; y: number }>();
 
 /** A host without matchMedia, such as jsdom, has no touch layout, so it keeps the sidebars */
-function layoutOf(edit: Edit): CanvasToolbarLayout {
-	const { tier, orientation } = edit.editorState.get();
+function layoutOf({ tier, orientation }: EditorState): CanvasToolbarLayout {
 	if (!window.matchMedia || !tier || tier === "desktop") return "sidebar";
 	return tier === "compact" && orientation === "landscape" ? "strip-vertical" : "strip";
 }
 
 /** Calls back with the canvas toolbar's layout now, as the tier or the orientation changes, and as focus leaves a field. A field in focus holds the layout, so nothing comes or goes from under it: `onHeld` hears the change instead. */
-export function followLayout(edit: Edit, onLayout: (layout: CanvasToolbarLayout) => void, onHeld?: () => void): () => void {
-	let { tier, orientation } = edit.editorState.get();
+export function followLayout(
+	{ unstable_state: editorState }: PluginContext,
+	onLayout: (layout: CanvasToolbarLayout) => void,
+	onHeld?: () => void
+): () => void {
+	let { tier, orientation } = editorState.get();
 	const sync = (focused: EventTarget | null): void => {
-		if (!isEditable(focused)) onLayout(layoutOf(edit));
+		if (!isEditable(focused)) onLayout(layoutOf(editorState.get()));
 		else onHeld?.();
 	};
 	const onFocusOut = (e: FocusEvent): void => sync(e.relatedTarget ?? document.activeElement);
 	document.addEventListener("focusout", onFocusOut);
 	// The canvas publishes both in one write, so a turn that changes the tier lays out once, with both
-	const stop = edit.editorState.on(state => {
+	const stop = editorState.on(state => {
 		if (state.tier === tier && state.orientation === orientation) return;
 		({ tier, orientation } = state);
 		sync(document.activeElement);
 	});
-	onLayout(layoutOf(edit));
+	onLayout(layoutOf(editorState.get()));
 	return () => {
 		stop();
 		document.removeEventListener("focusout", onFocusOut);
@@ -77,13 +80,7 @@ export function holdRoom(context: PluginContext): (room: RoomClaim | null) => vo
 }
 
 /** Keeps a sidebar beside the frame while the layout has the sidebars, clear of the room claimed along the root's edge, and moved by as much as the user dragged it */
-export function placeBeside(
-	edit: Edit,
-	context: PluginContext,
-	root: HTMLElement,
-	bar: Bar,
-	side: "left" | "right"
-): { place(): void; stop(): void } {
+export function placeBeside(context: PluginContext, root: HTMLElement, bar: Bar, side: "left" | "right"): { place(): void; stop(): void } {
 	let layout: CanvasToolbarLayout | null = null;
 	const place = (): void => {
 		const frame = context.unstable_getFrame()?.frame;
@@ -105,7 +102,7 @@ export function placeBeside(
 		queued = requestAnimationFrame(place);
 	});
 	const stops = [
-		followLayout(edit, next => {
+		followLayout(context, next => {
 			if (next === layout) return;
 			layout = next;
 			place();
@@ -122,20 +119,18 @@ export function placeBeside(
 }
 
 /** The host's buttons, then plugins', on the current tier: the asset bar lists them on desktop, and the strip's More on a touch screen */
-export function canvasButtons(edit: Edit, context: PluginContext): ButtonSource {
-	const listed = (): Button[] => {
-		const { tier } = edit.editorState.get();
-		return [...edit.areas.items<Button>("canvas.buttons", [], tier), ...edit.areas.items<Button>("canvas.assets", [], tier)];
-	};
+export function canvasButtons(context: PluginContext): ButtonSource {
+	const { unstable_areas: areas, unstable_state: editorState } = context;
+	const listed = (): Button[] => [...areas.items<Button>("canvas.buttons"), ...areas.items<Button>("canvas.assets")];
 	return {
 		getButtons: () => listed().map(({ id, icon, label, dividerBefore }) => ({ id, icon, tooltip: label, dividerBefore })),
 		onButtonsChanged: listener => {
-			let { tier } = edit.editorState.get();
+			let { tier } = editorState.get();
 			const stops = [
-				edit.areas.on(area => {
+				areas.on(area => {
 					if (area === "canvas.buttons" || area === "canvas.assets") listener();
 				}),
-				edit.editorState.on(state => {
+				editorState.on(state => {
 					if (state.tier === tier) return;
 					({ tier } = state);
 					listener();
@@ -146,6 +141,6 @@ export function canvasButtons(edit: Edit, context: PluginContext): ButtonSource 
 		emitButtonClick: id =>
 			listed()
 				.find(button => button.id === id)
-				?.onClick(clickPayload(edit.playbackTime, selectedClip(context)))
+				?.onClick(clickPayload(context.edit.playbackTime, selectedClip(context)))
 	};
 }

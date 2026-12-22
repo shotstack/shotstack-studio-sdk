@@ -31,7 +31,7 @@ export default async function selectOnEdit(clip: Record<string, unknown> = {}, l
 	jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
 
 	const context = contextOf(edit);
-	const handles = new SelectionHandles(edit, context);
+	const handles = new SelectionHandles(context);
 	const stage = new pixi.Container();
 	const canvas = new EventTarget();
 	handles.mount(new pixi.Container(), { stage, canvas } as unknown as pixi.Application);

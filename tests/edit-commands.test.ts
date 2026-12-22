@@ -2011,7 +2011,7 @@ describe("SelectionHandles fall-through dismiss", () => {
 		});
 		await edit.load();
 
-		handles = new SelectionHandles(edit, contextOf(edit));
+		handles = new SelectionHandles(contextOf(edit));
 		edit.selectClip(0, 0);
 		// Reach into private fields for surgical testing; the public API requires a full
 		// Pixi Application mount which is overkill for verifying one branch of onPointerDown.

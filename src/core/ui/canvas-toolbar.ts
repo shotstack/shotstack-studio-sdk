@@ -1,5 +1,4 @@
-import type { ToolItem, ViewItem } from "@core/areas";
-import type { Edit } from "@core/edit-session";
+import type { AreaTool, AreaView } from "@core/areas";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
 import { injectShotstackStyles } from "@styles/inject";
@@ -17,10 +16,6 @@ interface CanvasToolbarOptions {
 
 /** `strip` and `strip-vertical` are the touch layouts; `sidebar` is the desktop one */
 export type CanvasToolbarLayout = "sidebar" | "strip" | "strip-vertical";
-
-type ResolutionChangeCallback = (width: number, height: number) => void;
-type FpsChangeCallback = (fps: number) => void;
-type BackgroundChangeCallback = (color: string) => void;
 
 interface ResolutionPreset {
 	label: string;
@@ -102,19 +97,19 @@ interface Section {
 	dropdown: HTMLElement;
 	btn: HTMLButtonElement;
 	popup: HTMLElement;
-	view: ToolItem["view"];
+	view: AreaTool;
 }
 
 /** A plugin's view in the strip, in a wrapper of ours that More holds while it is folded */
 interface StripView {
 	id: string;
-	view: ViewItem["view"];
+	view: AreaView;
 	wrapper: HTMLElement;
 }
 
 export class CanvasToolbar {
 	private container: HTMLDivElement | null = null;
-	private edit: Edit | null = null;
+	private stops: ReadonlyArray<() => void> = [];
 
 	// Current state
 	private currentWidth: number = 1920;
@@ -133,7 +128,6 @@ export class CanvasToolbar {
 	private fpsBtn: HTMLButtonElement | null = null;
 
 	// Label elements
-	private resolutionLabel: HTMLSpanElement | null = null;
 	private fpsLabel: HTMLSpanElement | null = null;
 	private bgColorDot: HTMLSpanElement | null = null;
 
@@ -143,11 +137,6 @@ export class CanvasToolbar {
 
 	// Color input
 	private colorInput: HTMLInputElement | null = null;
-
-	// Callbacks
-	private resolutionChangeCallback: ResolutionChangeCallback | null = null;
-	private fpsChangeCallback: FpsChangeCallback | null = null;
-	private backgroundChangeCallback: BackgroundChangeCallback | null = null;
 
 	// Click outside handler
 	private clickOutsideHandler: ((e: MouseEvent) => void) | null = null;
@@ -180,11 +169,9 @@ export class CanvasToolbar {
 	private maxPixels?: number;
 
 	constructor(
-		edit: Edit,
 		private readonly context: PluginContext,
 		options: CanvasToolbarOptions = {}
 	) {
-		this.edit = edit;
 		this.maxPixels = options.maxPixels;
 		injectShotstackStyles();
 	}
@@ -435,18 +422,6 @@ export class CanvasToolbar {
 	}
 
 	mount(parent: HTMLElement, options?: { onDragReset?: () => void }): void {
-		this.sections.forEach(({ view }) => view.dispose());
-		this.sections = [];
-		this.setStripViews([]);
-		this.container?.remove();
-		this.settingsMenu?.close();
-		this.moreMenu?.close();
-		this.layout = "sidebar";
-		this.strip = null;
-		this.settingsMenu = null;
-		this.moreMenu = null;
-		this.moreItems = [];
-
 		this.container = document.createElement("div");
 		this.container.className = "ss-canvas-toolbar";
 
@@ -531,7 +506,6 @@ export class CanvasToolbar {
 		this.backgroundPopup = this.container.querySelector('[data-popup="background"]');
 		this.fpsPopup = this.container.querySelector('[data-popup="fps"]');
 
-		this.resolutionLabel = this.container.querySelector("[data-resolution-label]");
 		this.fpsLabel = this.container.querySelector("[data-fps-label]");
 		this.bgColorDot = this.container.querySelector("[data-bg-preview]");
 
@@ -542,10 +516,8 @@ export class CanvasToolbar {
 		// Setup event listeners
 		this.setupEventListeners();
 
-		if (this.edit) {
-			this.syncFromEdit();
-			EDIT_SETTINGS_EVENTS.forEach(name => this.edit?.events.on(name, this.syncFromEdit));
-		}
+		this.syncFromEdit();
+		this.stops = EDIT_SETTINGS_EVENTS.map(name => this.context.on(name, this.syncFromEdit));
 
 		// Wire up drag (handle prepended automatically)
 		if (options?.onDragReset) {
@@ -557,12 +529,12 @@ export class CanvasToolbar {
 	}
 
 	private readonly syncFromEdit = (): void => {
-		if (!this.edit) return;
-		const { width, height } = this.edit.getOutputSize();
+		const { edit } = this.context;
+		const { width, height } = edit.getOutputSize();
 		this.setResolution(width, height);
-		this.setBackground(this.edit.getTimelineBackground());
+		this.setBackground(edit.getTimelineBackground());
 		try {
-			this.setFps(this.edit.getOutputFps());
+			this.setFps(edit.getOutputFps());
 		} catch {
 			// Before edit.load(), an edit that cannot resolve throws here; load() throws the same error.
 		}
@@ -589,7 +561,8 @@ export class CanvasToolbar {
 				const el = e.currentTarget as HTMLElement;
 				const width = parseInt(el.dataset["width"] || "1920", 10);
 				const height = parseInt(el.dataset["height"] || "1080", 10);
-				this.handleResolutionSelect(width, height);
+				this.closeAllPopups();
+				this.context.edit.setOutputSize(width, height);
 			});
 		});
 
@@ -602,14 +575,15 @@ export class CanvasToolbar {
 			item.addEventListener("click", e => {
 				const el = e.currentTarget as HTMLElement;
 				const fps = parseInt(el.dataset["fps"] || "30", 10);
-				this.handleFpsSelect(fps);
+				this.closeAllPopups();
+				this.context.edit.setOutputFps(fps);
 			});
 		});
 
 		// Color input
 		this.colorInput?.addEventListener("input", () => {
 			if (this.colorInput) {
-				this.handleColorChange(this.colorInput.value);
+				this.context.edit.setTimelineBackground(this.colorInput.value);
 			}
 		});
 
@@ -618,7 +592,7 @@ export class CanvasToolbar {
 			swatch.addEventListener("click", e => {
 				const el = e.currentTarget as HTMLElement;
 				const color = el.dataset["swatchColor"] || "#000000";
-				this.handleColorChange(color);
+				this.context.edit.setTimelineBackground(color);
 			});
 		});
 
@@ -690,17 +664,17 @@ export class CanvasToolbar {
 	}
 
 	/** @internal Plugins' sections in order after the settings. Each view mounts in its menu once, and is disposed when it leaves. */
-	setSections(items: readonly ToolItem[]): void {
+	setSections(items: readonly AreaTool[]): void {
 		const { container } = this;
 		if (!container) return;
 		this.sections.forEach(({ view, popup, rule, dropdown }) => {
-			if (items.some(item => item.view === view)) return;
+			if (items.includes(view)) return;
 			if (popup.classList.contains("visible")) view.hide?.();
 			view.dispose();
 			rule.remove();
 			dropdown.remove();
 		});
-		const theirs = items.map(item => this.sections.find(({ view }) => view === item.view) ?? this.createSection(container, item));
+		const theirs = items.map(item => this.sections.find(({ view }) => view === item) ?? this.createSection(container, item));
 		let next: Element | null = this.strip?.divider ?? null;
 		[...theirs].reverse().forEach(({ rule, dropdown }) => {
 			if (dropdown.nextElementSibling !== next) container.insertBefore(dropdown, next);
@@ -711,23 +685,23 @@ export class CanvasToolbar {
 	}
 
 	/** @internal The strip's views in order, in its zoom slot. Each mounts once in a wrapper of ours, and is disposed when it leaves. */
-	setStripViews(items: readonly ViewItem[]): void {
+	setStripViews(items: readonly AreaView[]): void {
 		const slot = this.strip?.zoom;
 		this.stripViews.forEach(({ view, wrapper }) => {
-			if (slot && items.some(item => item.view === view)) return;
+			if (slot && items.includes(view)) return;
 			view.dispose();
 			wrapper.remove();
 		});
 		this.stripViews = !slot
 			? []
-			: items.map(({ id, view }) => {
+			: items.map(view => {
 					const held = this.stripViews.find(other => other.view === view);
-					if (held) return { ...held, id };
+					if (held) return held;
 					const wrapper = document.createElement("div");
 					wrapper.className = "ss-plugin-tool";
 					slot.append(wrapper);
 					view.mount(wrapper);
-					return { id, view, wrapper };
+					return { id: view.id, view, wrapper };
 				});
 		// An observer can't let go of one node, so it starts again with the views the strip holds
 		this.redraws.disconnect();
@@ -738,7 +712,8 @@ export class CanvasToolbar {
 		if (this.strip && items.length > 0) this.redraws.observe(this.strip.more, { attributeFilter: ["aria-expanded"] });
 	}
 
-	private createSection(container: HTMLElement, { id, label, icon, view }: ToolItem): Section {
+	private createSection(container: HTMLElement, view: AreaTool): Section {
+		const { id, label, icon } = view;
 		const rule = document.createElement("div");
 		rule.className = "ss-canvas-toolbar-divider";
 		const dropdown = document.createElement("div");
@@ -756,19 +731,6 @@ export class CanvasToolbar {
 		container.insertBefore(dropdown, this.strip?.divider ?? null);
 		view.mount(popup);
 		return { id, label, rule, dropdown, btn, popup, view };
-	}
-
-	private handleResolutionSelect(width: number, height: number): void {
-		this.currentWidth = width;
-		this.currentHeight = height;
-		this.updateResolutionLabel();
-		this.updateActiveStates();
-		this.updateConstraintWarning();
-		this.closeAllPopups();
-
-		if (this.resolutionChangeCallback) {
-			this.resolutionChangeCallback(width, height);
-		}
 	}
 
 	/**
@@ -797,46 +759,8 @@ export class CanvasToolbar {
 				widthInput.setAttribute("title", "");
 				heightInput.setAttribute("title", "");
 
-				this.currentWidth = width;
-				this.currentHeight = height;
-				this.updateResolutionLabel();
-				this.updateActiveStates();
-
-				if (this.resolutionChangeCallback) {
-					this.resolutionChangeCallback(width, height);
-				}
+				this.context.edit.setOutputSize(width, height);
 			}
-		}
-	}
-
-	private handleFpsSelect(fps: number): void {
-		this.currentFps = fps;
-		this.updateFpsLabel();
-		this.updateActiveStates();
-		this.closeAllPopups();
-
-		if (this.fpsChangeCallback) {
-			this.fpsChangeCallback(fps);
-		}
-	}
-
-	private handleColorChange(color: string): void {
-		this.currentBgColor = color;
-		this.updateColorPreview();
-		this.updateActiveStates();
-
-		if (this.colorInput) {
-			this.colorInput.value = color;
-		}
-
-		if (this.backgroundChangeCallback) {
-			this.backgroundChangeCallback(color);
-		}
-	}
-
-	private updateResolutionLabel(): void {
-		if (this.resolutionLabel) {
-			this.resolutionLabel.textContent = `${this.currentWidth} × ${this.currentHeight}`;
 		}
 	}
 
@@ -879,7 +803,6 @@ export class CanvasToolbar {
 	setResolution(width: number, height: number): void {
 		this.currentWidth = Math.round(width);
 		this.currentHeight = Math.round(height);
-		this.updateResolutionLabel();
 		this.updateActiveStates();
 		this.updateConstraintWarning();
 
@@ -919,18 +842,6 @@ export class CanvasToolbar {
 		}
 	}
 
-	onResolutionChange(callback: ResolutionChangeCallback): void {
-		this.resolutionChangeCallback = callback;
-	}
-
-	onFpsChange(callback: FpsChangeCallback): void {
-		this.fpsChangeCallback = callback;
-	}
-
-	onBackgroundChange(callback: BackgroundChangeCallback): void {
-		this.backgroundChangeCallback = callback;
-	}
-
 	dispose(): void {
 		this.dragResult?.dispose();
 		this.dragResult = null;
@@ -940,14 +851,17 @@ export class CanvasToolbar {
 			this.clickOutsideHandler = null;
 		}
 
-		EDIT_SETTINGS_EVENTS.forEach(name => this.edit?.events.off(name, this.syncFromEdit));
+		this.stops.forEach(stop => stop());
+		this.stops = [];
 
 		this.settingsMenu?.close();
 		this.moreMenu?.close();
 		this.settingsMenu = null;
 		this.moreMenu = null;
+		this.moreItems = [];
 		this.setStripViews([]);
 		this.strip = null;
+		this.layout = "sidebar";
 		this.sections.forEach(({ view }) => view.dispose());
 		this.sections = [];
 
@@ -960,15 +874,10 @@ export class CanvasToolbar {
 		this.resolutionBtn = null;
 		this.backgroundBtn = null;
 		this.fpsBtn = null;
-		this.resolutionLabel = null;
 		this.fpsLabel = null;
 		this.bgColorDot = null;
 		this.customWidthInput = null;
 		this.customHeightInput = null;
 		this.colorInput = null;
-
-		this.resolutionChangeCallback = null;
-		this.fpsChangeCallback = null;
-		this.backgroundChangeCallback = null;
 	}
 }

@@ -5,6 +5,8 @@ import { EditEvent, type EditEventMap } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { CanvasSettings } from "@core/ui/canvas-settings";
 
+import contextOf from "./helpers/plugin-context";
+
 describe("CanvasSettings", () => {
 	let events: EventEmitter<EditEventMap>;
 	let edit: {
@@ -43,7 +45,7 @@ describe("CanvasSettings", () => {
 			...overrides
 		};
 		commitSize = jest.fn();
-		settings = new CanvasSettings(edit as never, commitSize);
+		settings = new CanvasSettings(contextOf(edit), commitSize);
 		document.body.append(settings.element);
 	}
 

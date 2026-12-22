@@ -443,7 +443,7 @@ describe("CanvasToolbar", () => {
 
 	beforeEach(() => {
 		mockEdit = createMockEdit();
-		toolbar = new CanvasToolbar(mockEdit as never, contextOf(mockEdit));
+		toolbar = new CanvasToolbar(contextOf(mockEdit));
 		container = createTestContainer();
 	});
 
@@ -474,25 +474,24 @@ describe("CanvasToolbar", () => {
 			expect(customHeight?.value).toBe("720");
 		});
 
-		it("clicking preset calls onResolutionChange callback", () => {
-			const callback = jest.fn();
-			toolbar.onResolutionChange(callback);
+		it("clicking a preset sets the edit's size", () => {
 			toolbar.mount(container);
 
 			// Open resolution popup first
 			const resBtn = container.querySelector('[data-action="resolution"]');
 			simulateClick(resBtn);
+			const open = () => container.querySelectorAll(".ss-canvas-toolbar-popup.visible").length;
+			const opened = open();
 
 			// Click a preset
 			const preset = container.querySelector('[data-width="1280"][data-height="720"]');
 			simulateClick(preset);
 
-			expect(callback).toHaveBeenCalledWith(1280, 720);
+			expect(mockEdit.setOutputSize).toHaveBeenCalledWith(1280, 720);
+			expect([opened, open()]).toEqual([1, 0]);
 		});
 
 		it("custom width/height inputs update resolution", () => {
-			const callback = jest.fn();
-			toolbar.onResolutionChange(callback);
 			toolbar.mount(container);
 
 			const widthInput = container.querySelector("[data-custom-width]") as HTMLInputElement;
@@ -502,7 +501,7 @@ describe("CanvasToolbar", () => {
 			simulateChange(widthInput, 800);
 			simulateChange(heightInput, 600);
 
-			expect(callback).toHaveBeenCalled();
+			expect(mockEdit.setOutputSize).toHaveBeenLastCalledWith(800, 600);
 		});
 
 		it("resolution presets show checkmark for current selection", () => {
@@ -529,9 +528,7 @@ describe("CanvasToolbar", () => {
 			expect(fpsLabel?.textContent).toContain("30");
 		});
 
-		it("clicking FPS option calls onFpsChange callback", () => {
-			const callback = jest.fn();
-			toolbar.onFpsChange(callback);
+		it("clicking a frame rate sets the edit's", () => {
 			toolbar.mount(container);
 
 			// Open FPS popup
@@ -542,7 +539,7 @@ describe("CanvasToolbar", () => {
 			const fpsOption = container.querySelector('[data-fps="30"]');
 			simulateClick(fpsOption);
 
-			expect(callback).toHaveBeenCalledWith(30);
+			expect(mockEdit.setOutputFps).toHaveBeenCalledWith(30);
 		});
 	});
 
@@ -557,9 +554,7 @@ describe("CanvasToolbar", () => {
 			expect(colorDot?.style.background).toMatch(/rgb\(255,?\s*0,?\s*0\)|#ff0000/i);
 		});
 
-		it("clicking color swatch calls onBackgroundChange callback", () => {
-			const callback = jest.fn();
-			toolbar.onBackgroundChange(callback);
+		it("clicking a swatch sets the edit's background", () => {
 			toolbar.mount(container);
 
 			// Open background popup
@@ -570,57 +565,7 @@ describe("CanvasToolbar", () => {
 			const swatch = container.querySelector('[data-swatch-color="#FFFFFF"]');
 			simulateClick(swatch);
 
-			expect(callback).toHaveBeenCalledWith("#FFFFFF");
-		});
-	});
-
-	describe("callbacks", () => {
-		it("onResolutionChange() registers callback", () => {
-			const callback = jest.fn();
-			toolbar.onResolutionChange(callback);
-			toolbar.mount(container);
-
-			// Open resolution popup first to sync inputs with current values
-			const resBtn = container.querySelector('[data-action="resolution"]');
-			simulateClick(resBtn);
-
-			// Both width and height must be valid for callback to fire
-			const widthInput = container.querySelector("[data-custom-width]") as HTMLInputElement;
-			const heightInput = container.querySelector("[data-custom-height]") as HTMLInputElement;
-			simulateChange(widthInput, 1000);
-			simulateChange(heightInput, 800);
-
-			expect(callback).toHaveBeenCalled();
-		});
-
-		it("onFpsChange() registers callback", () => {
-			const callback = jest.fn();
-			toolbar.onFpsChange(callback);
-			toolbar.mount(container);
-
-			// Open popup and click option
-			const fpsBtn = container.querySelector('[data-action="fps"]');
-			simulateClick(fpsBtn);
-
-			const option = container.querySelector('[data-fps="24"]');
-			simulateClick(option);
-
-			expect(callback).toHaveBeenCalledWith(24);
-		});
-
-		it("onBackgroundChange() registers callback", () => {
-			const callback = jest.fn();
-			toolbar.onBackgroundChange(callback);
-			toolbar.mount(container);
-
-			// Open popup and click swatch
-			const bgBtn = container.querySelector('[data-action="background"]');
-			simulateClick(bgBtn);
-
-			const swatch = container.querySelector('[data-swatch-color="#000000"]');
-			simulateClick(swatch);
-
-			expect(callback).toHaveBeenCalledWith("#000000");
+			expect(mockEdit.setTimelineBackground).toHaveBeenCalledWith("#FFFFFF");
 		});
 	});
 
@@ -1362,115 +1307,6 @@ describe("TextToolbar", () => {
 // ============================================================================
 // Mode Toggle Regression Tests
 // ============================================================================
-
-// ============================================================================
-// UIController Callback Wiring Tests (Regression)
-// ============================================================================
-
-describe("UIController Callback Wiring (Regression)", () => {
-	/**
-	 * REGRESSION TEST: UIController must wire up CanvasToolbar callbacks to Edit methods
-	 *
-	 * Bug: CanvasToolbar had callback methods (onResolutionChange, onFpsChange,
-	 * onBackgroundChange) but UIController never registered them. Clicking presets
-	 * updated toolbar state but never changed the canvas.
-	 *
-	 * Fix: UIController.registerStandardToolbars() now wires callbacks to Edit methods.
-	 */
-	describe("resolution callback wiring", () => {
-		it("clicking resolution preset should call edit.setOutputSize when callback is wired", () => {
-			const mockEdit = createMockEdit();
-			const toolbar = new CanvasToolbar(mockEdit as never, contextOf(mockEdit));
-			const container = createTestContainer();
-
-			// Simulate what UIController does - wire up the callback
-			toolbar.onResolutionChange((w, h) => mockEdit.setOutputSize(w, h));
-			toolbar.mount(container);
-
-			// Open resolution popup
-			const resBtn = container.querySelector('[data-action="resolution"]');
-			simulateClick(resBtn);
-
-			// Click a preset
-			const preset = container.querySelector('[data-width="1280"][data-height="720"]');
-			simulateClick(preset);
-
-			// Edit.setOutputSize should have been called
-			expect(mockEdit.setOutputSize).toHaveBeenCalledWith(1280, 720);
-
-			toolbar.dispose();
-			cleanupTestContainer(container);
-		});
-
-		it("custom width/height inputs should call edit.setOutputSize when callback is wired", () => {
-			const mockEdit = createMockEdit();
-			const toolbar = new CanvasToolbar(mockEdit as never, contextOf(mockEdit));
-			const container = createTestContainer();
-
-			toolbar.onResolutionChange((w, h) => mockEdit.setOutputSize(w, h));
-			toolbar.mount(container);
-
-			const widthInput = container.querySelector("[data-custom-width]") as HTMLInputElement;
-			const heightInput = container.querySelector("[data-custom-height]") as HTMLInputElement;
-
-			simulateChange(widthInput, 800);
-			simulateChange(heightInput, 600);
-
-			expect(mockEdit.setOutputSize).toHaveBeenCalled();
-
-			toolbar.dispose();
-			cleanupTestContainer(container);
-		});
-	});
-
-	describe("FPS callback wiring", () => {
-		it("clicking FPS option should call edit.setOutputFps when callback is wired", () => {
-			const mockEdit = createMockEdit();
-			const toolbar = new CanvasToolbar(mockEdit as never, contextOf(mockEdit));
-			const container = createTestContainer();
-
-			toolbar.onFpsChange(fps => mockEdit.setOutputFps(fps));
-			toolbar.mount(container);
-
-			// Open FPS popup
-			const fpsBtn = container.querySelector('[data-action="fps"]');
-			simulateClick(fpsBtn);
-
-			// Click FPS option
-			const fpsOption = container.querySelector('[data-fps="30"]');
-			simulateClick(fpsOption);
-
-			expect(mockEdit.setOutputFps).toHaveBeenCalledWith(30);
-
-			toolbar.dispose();
-			cleanupTestContainer(container);
-		});
-	});
-
-	describe("background callback wiring", () => {
-		it("clicking color swatch should call edit.setTimelineBackground when callback is wired", () => {
-			const mockEdit = createMockEdit();
-			const toolbar = new CanvasToolbar(mockEdit as never, contextOf(mockEdit));
-			const container = createTestContainer();
-
-			toolbar.onBackgroundChange(color => mockEdit.setTimelineBackground(color));
-			toolbar.mount(container);
-
-			// Open background popup
-			const bgBtn = container.querySelector('[data-action="background"]');
-			simulateClick(bgBtn);
-
-			// Click a swatch
-			const swatch = container.querySelector('[data-swatch-color="#FFFFFF"]');
-			simulateClick(swatch);
-
-			expect(mockEdit.setTimelineBackground).toHaveBeenCalledWith("#FFFFFF");
-
-			toolbar.dispose();
-			cleanupTestContainer(container);
-		});
-	});
-});
 
 // ============================================================================
 // ClipToolbar Tests (Timing Regression)

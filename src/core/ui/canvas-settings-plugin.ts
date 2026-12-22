@@ -1,5 +1,4 @@
-import type { ToolItem, ViewItem } from "@core/areas";
-import type { Edit } from "@core/edit-session";
+import { appliesTo, type AreaTool, type AreaView } from "@core/areas";
 import type { StudioPlugin } from "@core/plugins";
 
 import { canvasButtons, followLayout, holdRoom, placeBeside } from "./canvas-chrome";
@@ -11,13 +10,13 @@ import { isEditable } from "./layout-tier";
 const STRIP_ROOM = 62;
 
 /** The edit's size, background and frame rate: a bar right of the frame on desktop, the canvas strip on a touch screen, and the docked pane's settings while nothing is selected */
-export function canvasSettings(edit: Edit, options: { maxPixels?: number } = {}): StudioPlugin {
+export function canvasSettings(options: { maxPixels?: number } = {}): StudioPlugin {
 	return {
 		name: "canvas-settings",
 		setup: context => {
-			const { edit: calls, unstable_areas: areas } = context;
-			const toolbar = new CanvasToolbar(edit, context, options);
-			const buttons = canvasButtons(edit, context);
+			const { unstable_areas: areas } = context;
+			const toolbar = new CanvasToolbar(context, options);
+			const buttons = canvasButtons(context);
 			let root: HTMLElement | null = null;
 			let placed: ReturnType<typeof placeBeside> | null = null;
 			let stop: (() => void) | null = null;
@@ -30,9 +29,10 @@ export function canvasSettings(edit: Edit, options: { maxPixels?: number } = {})
 				const tools = (): void => {
 					// What heard the claim can have stopped the strip
 					if (!placed) return;
-					const tier = edit.editorState.get().tier ?? "desktop";
-					toolbar.setSections(edit.areas.items<ToolItem>("canvas.settings", [], tier));
-					toolbar.setStripViews(layout === "sidebar" ? [] : edit.areas.items<ViewItem>("canvas.strip", [], tier));
+					// Without a canvas there is no tier, and `items` reads every tier's
+					const tier = context.unstable_state.get().tier ?? "desktop";
+					toolbar.setSections(areas.items<AreaTool>("canvas.settings").filter(item => appliesTo(item, tier)));
+					toolbar.setStripViews(layout === "sidebar" ? [] : areas.items<AreaView>("canvas.strip"));
 					toolbar.fitStrip();
 				};
 				const hostButtons = (): void =>
@@ -48,9 +48,9 @@ export function canvasSettings(edit: Edit, options: { maxPixels?: number } = {})
 				const insets = new MutationObserver(fit);
 				resizes.observe(stage);
 				insets.observe(stage, { attributes: true, attributeFilter: ["style"] });
-				placed = placeBeside(edit, context, stage, toolbar, "right");
+				placed = placeBeside(context, stage, toolbar, "right");
 				const stops = [
-					followLayout(edit, next => {
+					followLayout(context, next => {
 						if (next !== layout) {
 							layout = next;
 							toolbar.setLayout(next);
@@ -60,7 +60,7 @@ export function canvasSettings(edit: Edit, options: { maxPixels?: number } = {})
 						}
 						tools();
 					}),
-					edit.areas.on(area => {
+					areas.on(area => {
 						if (area === "canvas.settings" || area === "canvas.strip") tools();
 					}),
 					buttons.onButtonsChanged(hostButtons),
@@ -85,9 +85,6 @@ export function canvasSettings(edit: Edit, options: { maxPixels?: number } = {})
 					id: "settings",
 					mount: container => {
 						root = container;
-						toolbar.onResolutionChange((width, height) => calls.setOutputSize(width, height));
-						toolbar.onFpsChange(fps => calls.setOutputFps(fps));
-						toolbar.onBackgroundChange(color => calls.setTimelineBackground(color));
 						toolbar.mount(container, { onDragReset: () => placed?.place() });
 						start();
 					},
@@ -110,7 +107,7 @@ export function canvasSettings(edit: Edit, options: { maxPixels?: number } = {})
 			areas.add("properties.settings", {
 				id: "settings",
 				mount: container => {
-					form = new CanvasSettings(edit, (width, height) => toolbar.handleCustomSizeChange(width, height));
+					form = new CanvasSettings(context, (width, height) => toolbar.handleCustomSizeChange(width, height));
 					container.append(form.element);
 				},
 				show: () => showForm(true),

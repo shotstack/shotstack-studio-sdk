@@ -23,7 +23,7 @@ it.each([
 	jest.spyOn(AudioPlayer.prototype, "load").mockResolvedValue(undefined);
 	jest.spyOn(edit.assetLoader, "load").mockResolvedValue(pixi.Texture.WHITE);
 	await edit.load();
-	const handles = new SelectionHandles(edit, contextOf(edit));
+	const handles = new SelectionHandles(contextOf(edit));
 	const overlay = new pixi.Container();
 	const stage = new pixi.Container();
 	handles.mount(overlay, { stage, canvas: new EventTarget() } as unknown as pixi.Application);

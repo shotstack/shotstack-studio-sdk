@@ -1,4 +1,4 @@
-import { type AreaItem, type Areas, appliesTo, type ToolItem, type ViewItem } from "@core/areas";
+import { type AreaItem, appliesTo, type ToolItem, type ViewItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
 
@@ -156,6 +156,9 @@ export function toolView(edit: Edit, context: PluginContext, tool: PropertiesToo
 	};
 }
 
+/** The areas whose views show as the selected clip's tools */
+export const TOOL_AREAS = ["properties.tools", "modes", "sections"] as const;
+
 /** The clip's own properties panel tools, each a view of its own */
 export function toolItems(edit: Edit, context: PluginContext): ToolItem[] {
 	return (Object.keys(TOOLS) as ClipTool[]).map(id => {
@@ -169,40 +172,34 @@ export function toolItems(edit: Edit, context: PluginContext): ToolItem[] {
 	});
 }
 
-/** Our modes for a clip type, which `modes` starts from. Generate is one while a view for it applies, on a tier that docks the panel too, where Prompt stands for it. */
-export function ownModes(areas: Areas, tier: LayoutTier | null, type: string): AreaItem[] {
-	const generates = areas.brought<ToolItem>("modes").some(item => item.id === "generate" && appliesTo(item, tier, type));
+/** Our modes for a clip type, which `modes` starts from. Generate is one while a view for it applies among those `brought` by plugins, on a tier that docks the panel too, where Prompt stands for it. */
+export function ownModes(brought: readonly AreaItem[], tier: LayoutTier | null, type: string): AreaItem[] {
+	const generates = brought.some(item => item.id === "generate" && appliesTo(item, tier, type));
 	return ["asset", "clip", ...(generates ? ["generate"] : [])].map(id => ({ id }));
 }
-
-// Each view's host, so a view moving between the panel and the canvas leaves one before it mounts in the other, whichever hears the move first
-const hosts = new WeakMap<ViewItem["view"], ToolViews>();
 
 /** Tools', modes' and sections' views, each mounted in a wrapper of ours the first time it shows */
 export class ToolViews {
 	private readonly wrappers = new Map<ViewItem["view"], HTMLElement>();
 
-	constructor(private readonly areas: Areas) {}
+	/** `brought` reads every view plugins bring to the areas shown */
+	constructor(private readonly brought: () => ReadonlyArray<ViewItem["view"]>) {}
 
 	/** Shows each view in its parent and hides the rest */
 	show(shown: ReadonlyMap<ViewItem["view"], HTMLElement>, trackIndex: number, clipIndex: number): void {
-		for (const [view, parent] of shown) {
-			const host = hosts.get(view);
-			if (host !== this) host?.release(view);
-			const wrapper = this.wrappers.get(view) ?? document.createElement("div");
-			if (wrapper.parentElement !== parent) parent.append(wrapper);
-			if (!this.wrappers.has(view)) {
-				wrapper.className = "ss-plugin-tool";
-				this.wrappers.set(view, wrapper);
-				hosts.set(view, this);
-				view.mount(wrapper);
-			}
-		}
+		// First, as one view can stand in for two tools, and hiding it for one would hide it for the other
 		for (const [view, wrapper] of this.wrappers) {
-			const on = shown.has(view);
-			wrapper.hidden = !on;
-			if (on) view.show?.(trackIndex, clipIndex);
-			else view.hide?.();
+			wrapper.hidden = !shown.has(view);
+			if (wrapper.hidden) view.hide?.();
+		}
+		for (const [view, parent] of shown) {
+			const wrapper = this.wrappers.get(view) ?? document.createElement("div");
+			wrapper.className = "ss-plugin-tool";
+			this.wrappers.set(view, wrapper);
+			if (wrapper.parentElement !== parent) parent.append(wrapper);
+			// Brings it back from wherever else it mounted since, and does nothing where it is here already
+			view.mount(wrapper);
+			view.show?.(trackIndex, clipIndex);
 		}
 	}
 
@@ -213,7 +210,7 @@ export class ToolViews {
 
 	/** Disposes the views of tools that left their areas */
 	keep(): void {
-		const kept = (["properties.tools", "modes", "sections"] as const).flatMap(area => this.areas.brought<ToolItem>(area).map(({ view }) => view));
+		const kept = this.brought();
 		[...this.wrappers].forEach(([view, wrapper]) => {
 			if (kept.includes(view)) return;
 			blurWithin(wrapper);
@@ -229,7 +226,6 @@ export class ToolViews {
 		const wrapper = this.wrappers.get(view);
 		if (!wrapper) return;
 		this.wrappers.delete(view);
-		hosts.delete(view);
 		view.dispose();
 		wrapper.remove();
 	}

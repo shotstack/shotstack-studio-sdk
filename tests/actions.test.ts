@@ -405,7 +405,7 @@ describe("actions", () => {
 
 		it("lets a plugin lock clips, so the handles, fields and arrows refuse to move them", async () => {
 			edit.use(plugin("acme-lock", actions => actions.wrap("clip.move", move => ({ ...move, can: () => "Locked" }))));
-			const handles = new SelectionHandles(edit, contextOf(edit)) as unknown as { startDrag(event: unknown): void; isDragging: boolean };
+			const handles = new SelectionHandles(contextOf(edit)) as unknown as { startDrag(event: unknown): void; isDragging: boolean };
 			edit.selectClip(0, 0);
 			const before = offset();
 			const host = document.body.appendChild(document.createElement("div"));

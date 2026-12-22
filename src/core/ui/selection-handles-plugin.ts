@@ -1,11 +1,10 @@
-import type { Edit } from "@core/edit-session";
 import type { StudioPlugin } from "@core/plugins";
 import type { Container } from "pixi.js";
 
 import { SelectionHandles } from "./selection-handles";
 
 /** Outlines the selected clip on the canvas, with handles that move, resize and rotate it */
-export function selectionHandles(edit: Edit): StudioPlugin {
+export function selectionHandles(): StudioPlugin {
 	return {
 		name: "selection-handles",
 		setup: context => {
@@ -15,7 +14,7 @@ export function selectionHandles(edit: Edit): StudioPlugin {
 				mount: layer => {
 					// Above other plugins' overlays, whose layers sit at 0
 					layer.zIndex = 17; // eslint-disable-line no-param-reassign -- placing its own layer is this overlay's job
-					handles = new SelectionHandles(edit, context);
+					handles = new SelectionHandles(context);
 					let stage: Container = layer;
 					while (stage.parent) stage = stage.parent;
 					handles.mount(layer, { stage, canvas: context.unstable_getCanvasElement()! });

@@ -27,7 +27,7 @@ async function themed(theme: Record<string, string> = {}, clip: Record<string, u
 	rig.handles.dispose();
 	const canvas = document.body.appendChild(document.createElement("canvas"));
 	Object.entries(theme).forEach(([name, value]) => canvas.style.setProperty(name, value));
-	const handles = new SelectionHandles(rig.edit, rig.context);
+	const handles = new SelectionHandles(rig.context);
 	handles.mount(new pixi.Container(), { stage: rig.stage, canvas } as unknown as pixi.Application);
 	disposals.push(() => {
 		handles.dispose();

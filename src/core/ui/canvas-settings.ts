@@ -1,4 +1,4 @@
-import type { Edit } from "@core/edit-session";
+import type { PluginContext } from "@core/plugins";
 
 import { COLOR_SWATCHES, EDIT_SETTINGS_EVENTS, FPS_OPTIONS, RESOLUTION_PRESETS } from "./canvas-toolbar";
 
@@ -14,9 +14,10 @@ export class CanvasSettings {
 	private readonly width: HTMLInputElement;
 	private readonly height: HTMLInputElement;
 	private readonly colour: HTMLInputElement;
+	private readonly stops: ReadonlyArray<() => void>;
 
 	constructor(
-		private readonly edit: Edit,
+		private readonly context: PluginContext,
 		commitSize: (width: HTMLInputElement, height: HTMLInputElement) => void
 	) {
 		this.element.className = "ss-canvas-settings";
@@ -51,33 +52,34 @@ export class CanvasSettings {
 			if (input.type === "number") commitSize(this.width, this.height);
 			else if (input.name === "size") {
 				const [width, height] = input.value.split("x").map(Number);
-				this.edit.setOutputSize(width, height);
-			} else if (input.name === "fps") this.edit.setOutputFps(Number(input.value));
-			else this.edit.setTimelineBackground(input.value);
+				context.edit.setOutputSize(width, height);
+			} else if (input.name === "fps") context.edit.setOutputFps(Number(input.value));
+			else context.edit.setTimelineBackground(input.value);
 		});
 		// A phone keyboard's Go submits the form, which would reload the page
 		this.element.addEventListener("submit", e => e.preventDefault());
-		EDIT_SETTINGS_EVENTS.forEach(name => this.edit.events.on(name, this.sync));
+		this.stops = EDIT_SETTINGS_EVENTS.map(name => context.on(name, this.sync));
 		this.sync();
 	}
 
 	dispose(): void {
-		EDIT_SETTINGS_EVENTS.forEach(name => this.edit.events.off(name, this.sync));
+		this.stops.forEach(stop => stop());
 		this.element.remove();
 	}
 
 	private readonly sync = (): void => {
-		const width = String(Math.round(this.edit.getOutputSize().width));
-		const height = String(Math.round(this.edit.getOutputSize().height));
+		const { edit } = this.context;
+		const width = String(Math.round(edit.getOutputSize().width));
+		const height = String(Math.round(edit.getOutputSize().height));
 		this.check("size", `${width}x${height}`);
 		this.width.value = width;
 		this.height.value = height;
-		const background = this.edit.getTimelineBackground();
+		const background = edit.getTimelineBackground();
 		const hex = background.startsWith("#") ? background : `#${background}`;
 		this.check("background", hex);
 		this.colour.value = hex;
 		try {
-			this.check("fps", String(this.edit.getOutputFps()));
+			this.check("fps", String(edit.getOutputFps()));
 		} catch {
 			// Before edit.load(), an edit that cannot resolve throws here; load() throws the same error.
 		}

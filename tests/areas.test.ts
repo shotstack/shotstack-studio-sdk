@@ -69,7 +69,7 @@ describe("areas", () => {
 		["desktop", ["acme:tidy"], []],
 		["compact", [], ["acme:tidy"]]
 	] as const)("on %s, shows a plugin's button only where it says it sits", (tier, sidebar, actions) => {
-		const toolbar = new AssetToolbar(canvasButtons(edit, contextOf(edit)));
+		const toolbar = new AssetToolbar(canvasButtons(contextOf(edit)));
 		const host = document.createElement("div");
 		toolbar.mount(host);
 		const bar = new ActionBar(edit, contextOf(edit));
@@ -149,7 +149,7 @@ describe("areas", () => {
 		edit.use({ name: "acme", setup: context => context.registerButton({ id: "tidy", icon: "", tooltip: "Tidy", onClick }) });
 		edit.selectClip(0, 0);
 
-		canvasButtons(edit, contextOf(edit)).emitButtonClick("acme:tidy");
+		canvasButtons(contextOf(edit)).emitButtonClick("acme:tidy");
 
 		expect(onClick.mock.calls).toEqual([[{ position: 0, selectedClip: { trackIndex: 0, clipIndex: 0 } }]]);
 	});

@@ -370,7 +370,7 @@ describe("alignment guides", () => {
 });
 
 describe("our selection handles", () => {
-	const mountHandles = () => mount(made => made.use(selectionHandles(made)));
+	const mountHandles = () => mount(made => made.use(selectionHandles()));
 	const history = (): number => (edit as unknown as { commandHistory: unknown[] }).commandHistory.length;
 	const offset = (id: string) => edit.getClipById(id)?.offset;
 
@@ -720,7 +720,7 @@ describe("a clip drawn at its own size", () => {
 	});
 
 	it("draws again once when the handles let go of it", async () => {
-		await mount(made => made.use(selectionHandles(made)));
+		await mount(made => made.use(selectionHandles()));
 		await add(svg);
 		edit.selectClip(0, 0);
 		frames(canvas, 1);

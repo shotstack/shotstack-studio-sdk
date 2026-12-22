@@ -362,5 +362,168 @@ describe("plugin panels", () => {
 
 			expect([opened, theirs, ...state()]).toEqual([{ returned: undefined }, "properties", true, "properties"]);
 		});
+
+		it("asks `panel.close` as Done is pressed, and goes with its clip whatever a plugin says", async () => {
+			await start("compact");
+			edit.use({
+				name: "acme-keep",
+				setup: ({ unstable_actions: actions }) => actions.wrap("panel.close", action => ({ ...action, can: () => "Finish first" }))
+			});
+			edit.selectClip(0, 0);
+			press(".ss-properties-tool");
+
+			press(".ss-properties-done");
+			const kept = state();
+			edit.clearSelection();
+			const gone = state();
+			edit.selectClip(0, 0);
+			const opened = [await open(), ...state()];
+
+			expect([kept, gone, opened]).toEqual([
+				[true, "properties"],
+				[false, null],
+				[{ returned: undefined }, true, "properties"]
+			]);
+		});
+
+		it.each([
+			["its plugin goes", () => edit.removePlugin("properties-panel")],
+			["the layout docks none", () => edit.editorState.set({ tier: "desktop" })]
+		])("leaves the state too as %s, though a plugin refuses `panel.close`", async (_, take) => {
+			await start("compact");
+			edit.use({
+				name: "acme-keep",
+				setup: ({ unstable_actions: actions }) => actions.wrap("panel.close", action => ({ ...action, can: () => "Finish first" }))
+			});
+			edit.selectClip(0, 0);
+			await open();
+
+			take();
+
+			expect(state()).toEqual([false, null]);
+		});
+
+		it.each([
+			["shows its own over a selected clip", true, [true, "properties"]],
+			["shows nothing without one", false, [false, null]]
+		])("as a kit's panel in its place leaves the state naming it, a phone %s", async (_, selected, expected) => {
+			await start("compact");
+			edit.use({ name: "acme", setup: ({ unstable_replace }) => unstable_replace("properties-panel", { name: "acme-panel", setup: () => {} }) });
+			if (selected) edit.selectClip(0, 0);
+			await open();
+
+			edit.removePlugin("acme");
+
+			expect(state()).toEqual(expected);
+		});
+
+		it("warns of a wrapper that throws as it opens and closes", async () => {
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+			await start("compact");
+			edit.use({
+				name: "acme-broken",
+				setup: ({ unstable_actions: actions }) =>
+					["panel.open", "panel.close", "properties.tool"].forEach(name =>
+						actions.wrap(name, action => ({
+							...action,
+							run: async payload => {
+								await action.run(payload);
+								throw new Error("bug");
+							}
+						}))
+					)
+			});
+			edit.selectClip(0, 0);
+			press(".ss-properties-tool");
+			press(".ss-properties-done");
+			await new Promise(done => {
+				setTimeout(done);
+			});
+
+			expect(warn.mock.calls.map(([message]) => String(message).match(/\S+(?= failed)/)?.[0])).toEqual([
+				"properties.tool",
+				"panel.open",
+				"panel.close"
+			]);
+		});
+
+		describe("the edit's settings in the docked pane", () => {
+			const settings = (): boolean => document.querySelector<HTMLElement>(".ss-properties .ss-canvas-settings")?.closest("[hidden]") === null;
+
+			it("show once a plugin that opens the pane late has", async () => {
+				await start("touch-wide");
+				edit.use({
+					name: "acme-late",
+					setup: ({ unstable_actions: actions }) =>
+						actions.wrap("panel.open", action => ({
+							...action,
+							run: async payload => {
+								await Promise.resolve();
+								return action.run(payload);
+							}
+						}))
+				});
+				const closing = edit.actions.run("panel.close", undefined);
+				const closed = properties();
+				await closing;
+				await new Promise(done => {
+					setTimeout(done);
+				});
+
+				expect([closed, properties(), settings()]).toEqual([false, true, true]);
+			});
+
+			it("show as the pane takes the place of a plugin's panel, over which a clip was selected and let go", async () => {
+				await start("touch-wide");
+				install();
+				await edit.actions.run("panel.open", { id: "acme:gallery" });
+				edit.selectClip(0, 0);
+				edit.clearSelection();
+				await open();
+
+				expect([properties(), settings()]).toEqual([true, true]);
+			});
+		});
+
+		it("leaves the tool to a plugin that draws the tools itself, where none docks", async () => {
+			await start();
+			edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.showing("properties.tools", "acme:grid") });
+			edit.selectClip(0, 0);
+
+			expect(edit.editorState.get().tool).toBe("acme:grid");
+		});
+
+		it("shows one view in place of two tools under whichever is picked", async () => {
+			await start("touch-wide");
+			const made = document.createElement("p");
+			const calls: string[] = [];
+			const tool = {
+				label: "Look",
+				icon: "",
+				mount: (container: HTMLElement) => container.append(made),
+				show: () => calls.push("show"),
+				hide: () => calls.push("hide"),
+				dispose: () => {}
+			};
+			edit.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas }) => {
+					areas.replace("properties.tools", "clip-toolbars:style", tool);
+					areas.replace("properties.tools", "clip-toolbars:animate", tool);
+				}
+			});
+			edit.selectClip(0, 0);
+
+			const seen = ["style", "animate", "style"].map(name => {
+				press(`[data-tool="clip-toolbars:${name}"]`);
+				return [made.closest(".ss-properties-body [hidden]") === null && made.isConnected, calls.at(-1)];
+			});
+
+			expect(seen).toEqual([
+				[true, "show"],
+				[true, "show"],
+				[true, "show"]
+			]);
+		});
 	});
 });

@@ -138,7 +138,11 @@ describe("tool views", () => {
 			hasAssetGenerator: () => true,
 			roomClaims: new Registry<RoomClaim>(),
 			// Our panels and their tools set up, as the sheet is theirs. Our other plugins stay out
-			plugins: { share: (piece: StudioPlugin) => (ours.includes(piece.name) ? host.share(piece) : () => {}), on: () => () => {} },
+			plugins: {
+				share: (piece: StudioPlugin) => (ours.includes(piece.name) ? host.share(piece) : () => {}),
+				on: () => () => {},
+				fills: (name: string) => host.fills(name)
+			},
 			canDeleteClip: () => true,
 			deleteClip: jest.fn()
 		};

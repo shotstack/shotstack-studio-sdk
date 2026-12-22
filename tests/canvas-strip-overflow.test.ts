@@ -395,9 +395,9 @@ describe("canvas strip overflow", () => {
 					getOutputFps: () => 25,
 					getTimelineBackground: () => "#000000"
 				};
-				const bar = new CanvasToolbar(standIn as never, contextOf(standIn));
+				const bar = new CanvasToolbar(contextOf(standIn));
 				bar.mount(root);
-				bar.setSections([MERGE_FIELDS]);
+				bar.setSections([{ ...MERGE_FIELDS, ...MERGE_FIELDS.view }]);
 				bar.setLayout(layout);
 				bar.setHostButtons([{ name: "title", label: "Add title" }], jest.fn());
 

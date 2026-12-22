@@ -1,4 +1,4 @@
-import type { PanelItem } from "@core/areas";
+import type { AreaPanel } from "@core/areas";
 
 import { type PanelPosition, type PanelSide, dockedSide, placePanel } from "./properties-panel";
 
@@ -7,7 +7,7 @@ export class PanelDock {
 	private readonly element = document.createElement("div");
 	private readonly title = document.createElement("span");
 	private readonly body = document.createElement("div");
-	private readonly mounted = new Map<PanelItem["view"], HTMLElement>();
+	private readonly mounted = new Map<AreaPanel, HTMLElement>();
 	private opener: HTMLElement | null = null;
 
 	/** `onDock` hears the side a showing panel is docked to, which takes room from the stage, or null. */
@@ -42,16 +42,16 @@ export class PanelDock {
 		this.syncDock();
 	}
 
-	open({ title, view }: PanelItem): void {
-		if (!this.mounted.has(view)) {
+	open(panel: AreaPanel): void {
+		if (!this.mounted.has(panel)) {
 			const content = document.createElement("div");
-			this.mounted.set(view, content);
+			this.mounted.set(panel, content);
 			this.body.append(content);
-			view.mount(content);
+			panel.mount(content);
 		}
-		for (const [other, content] of this.mounted) content.hidden = other !== view;
-		this.title.textContent = title;
-		this.element.setAttribute("aria-label", title);
+		for (const [other, content] of this.mounted) content.hidden = other !== panel;
+		this.title.textContent = panel.title;
+		this.element.setAttribute("aria-label", panel.title);
 		if (this.element.hidden) {
 			this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 			this.element.hidden = false;
@@ -69,12 +69,12 @@ export class PanelDock {
 	}
 
 	/** Disposes the panels that are gone */
-	keep(views: ReadonlyArray<PanelItem["view"]>): void {
-		this.mounted.forEach((content, view) => {
-			if (views.includes(view)) return;
-			view.dispose();
+	keep(panels: readonly AreaPanel[]): void {
+		this.mounted.forEach((content, panel) => {
+			if (panels.includes(panel)) return;
+			panel.dispose();
 			content.remove();
-			this.mounted.delete(view);
+			this.mounted.delete(panel);
 		});
 	}
 

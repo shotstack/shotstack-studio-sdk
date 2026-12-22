@@ -916,7 +916,7 @@ const gallery: StudioPlugin = {
 
 - A panel mounts the first time it opens and stays mounted while closed. Removing the plugin closes the panel and disposes it.
 - `panel.open` with the panel's id, as `{ id: "acme-gallery:gallery" }`, and `panel.close` open and close it from a key or a plugin's own control. `unstable_state` names the open panel.
-- `panel.open` with `"properties"` opens the properties panel, in place of a plugin's panel that is open, and refuses where the layout docks none or the editor has none. A sheet opens only while a clip is selected. `panel.close` closes it, and a docked pane opens again at once.
+- `panel.open` with `"properties"` opens the properties panel, in place of a plugin's panel that is open, and refuses where the layout docks none or the editor has none. A sheet opens only while a clip is selected. `panel.close` closes it, and a docked pane opens again at once. Our panel runs both as it opens and closes, so a wrapper can refuse them, though a panel left with nothing to show closes all the same.
 - The properties panel and the dock are our plugins `properties-panel` and `panel-dock`. A kit that replaces `properties-panel` draws the selected clip's tools itself: `items("properties.tools", { type })` holds ours wherever the layout docks a panel, each with the `mount`, `show` and `hide` that draw it.
 - A docked pane claims its room as [`unstable_claimRoom`](#layout) does, on desktop too, so the root carries `data-ss-claimed` while one shows. That holds the room in the root's flow, so a root sized by its canvas keeps its size as the stage refits.
 

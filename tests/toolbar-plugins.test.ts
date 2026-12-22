@@ -375,6 +375,13 @@ describe("plugins adding to our toolbars", () => {
 			]).toEqual(["strip", false, true, true]);
 		});
 
+		it("leaves a phone's section out while no canvas has a tier, as on desktop", async () => {
+			await start();
+			install(areas => areas.add("canvas.settings", { ...view("Fields").item, id: "fields", tiers: ["compact"] } as AreaTool));
+
+			expect(trigger("acme:fields")).toBeNull();
+		});
+
 		it("keeps the canvas toolbar's sections in the order the area gives, through a move and a replace", async () => {
 			await start();
 			install(areas => {

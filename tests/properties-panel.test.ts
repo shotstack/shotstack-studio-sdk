@@ -320,7 +320,11 @@ describe("properties sheet", () => {
 			hasAssetGenerator: () => generator,
 			roomClaims,
 			// Our canvas settings, toolbars and panels set up. Our other plugins stay out: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
-			plugins: { share: (piece: StudioPlugin) => (ours.includes(piece.name) ? host.share(piece) : () => {}), on: () => () => {} },
+			plugins: {
+				share: (piece: StudioPlugin) => (ours.includes(piece.name) ? host.share(piece) : () => {}),
+				on: () => () => {},
+				fills: (name: string) => host.fills(name)
+			},
 			canDeleteClip: () => deletable,
 			deleteClip,
 			deleteClipById: deleteClip
@@ -1716,6 +1720,33 @@ describe("properties sheet", () => {
 			expect(root.dataset["ssTier"]).toBe("compact");
 			expect([sheet()?.hidden, docked(), canvasSettings().hidden]).toEqual([true, false, true]);
 			expect(stripSettings()).toEqual(["resolution", "background", "fps"]);
+		});
+
+		it.each([
+			["a phone's layout", [820, 1180], [600, 1180]],
+			["a tablet's", [600, 1180], [820, 1180]]
+		])("keeps the focus on a tool's button as the row moves into %s", (_, [width, height], [toWidth, toHeight]) => {
+			start({ coarse: true, width, height });
+			select(0);
+			const { prepend } = Element.prototype;
+			// Chrome sends focusout as a row holding the focus moves, and the move throws where a listener has moved the row meanwhile
+			const moves = jest.spyOn(Element.prototype, "prepend").mockImplementation(function move(this: Element, ...nodes) {
+				const [row] = nodes as Element[];
+				const { parentNode } = row;
+				if (row.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+				if (row.parentNode !== parentNode) throw new DOMException("The node to insert has moved", "NotFoundError");
+				prepend.apply(this, nodes);
+			});
+			const error = jest.spyOn(console, "error").mockImplementation(() => {});
+			tool("Position").focus();
+
+			turn(toWidth, toHeight);
+
+			const errors = error.mock.calls.map(([, thrown]) => String(thrown));
+			error.mockRestore();
+			moves.mockRestore();
+			expect(errors).toEqual([]);
+			expect(document.activeElement).toBe(tool("Position"));
 		});
 
 		it("commits a size typed in the pane through the strip's custom-size check, marking both fields when it's over the pixel limit", () => {

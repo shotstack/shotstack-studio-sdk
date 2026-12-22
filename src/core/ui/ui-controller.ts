@@ -153,13 +153,13 @@ export class UIController {
 			ui.mergeFieldsEnabled && mergeFields(),
 			keyframeMarkers(),
 			generation(edit),
-			ui.selectionHandlesEnabled && selectionHandles(edit),
-			assetButtons(edit),
-			canvasSettings(edit, { maxPixels: options.maxPixels }),
+			ui.selectionHandlesEnabled && selectionHandles(),
+			assetButtons(),
+			canvasSettings({ maxPixels: options.maxPixels }),
 			canvasZoom(),
 			clipToolbars(edit),
-			propertiesPanel(edit),
-			panelDock(edit)
+			propertiesPanel(),
+			panelDock()
 		];
 		const releases = ours.flatMap(piece => (piece ? edit.plugins.share(piece) : []));
 		// The last installed goes first, so none redraws for one it follows and hides a bar whose typed text is still to apply

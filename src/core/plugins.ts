@@ -126,11 +126,6 @@ export interface PluginActions {
 
 type Area = ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea;
 
-const copiedViews = new WeakMap<AreaItem, ViewItem["view"]>();
-
-/** @internal The view behind a copy that `items` returned */
-export const viewOf = (copy: AreaItem): ViewItem["view"] | undefined => copiedViews.get(copy);
-
 /** What each plugin's view added to its container as it mounted */
 const mountedNodes = new WeakSet<Node>();
 
@@ -664,7 +659,6 @@ export class PluginHost extends Listeners {
 			};
 			const made = Object.freeze({ ...rest, ...(view && mine(view)), ...(decorate && { decorate: decorated }) });
 			copies.set(item, made);
-			if (view) copiedViews.set(made, view);
 			return made;
 		};
 		// One view in two areas mounts once

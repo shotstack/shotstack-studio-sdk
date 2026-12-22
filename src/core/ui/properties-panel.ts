@@ -1,4 +1,3 @@
-import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
 import { same } from "@core/transactions";
@@ -6,7 +5,7 @@ import { same } from "@core/transactions";
 import { TOOLBAR_ICONS } from "./base-toolbar";
 import { holdRoom } from "./canvas-chrome";
 import { selectedClip } from "./clip-reads";
-import { contentSize, type LayoutTier } from "./layout-tier";
+import { blurWithin, contentSize, type LayoutTier } from "./layout-tier";
 import { PROMPT_TOOL } from "./tool-views";
 
 export type PanelPosition = "left" | "right" | "bottom";
@@ -73,6 +72,11 @@ export interface PanelTool {
 	icon: string;
 }
 
+const warnOf =
+	(name: string) =>
+	(error: unknown): void =>
+		console.warn(`[shotstack-studio:properties-panel] ${name} failed`, error);
+
 // A page can hold more than one editor, and each Delete's description needs an id of its own
 let reasonIds = 0;
 
@@ -86,8 +90,8 @@ export class PropertiesPanel {
 	private readonly title = document.createElement("span");
 	private readonly done = document.createElement("button");
 	private readonly actions = document.createElement("div");
-	private readonly undoButton = this.createAction("undo", "Undo", "undo", () => this.edit.undo());
-	private readonly redoButton = this.createAction("redo", "Redo", "redo", () => this.edit.redo());
+	private readonly undoButton = this.createAction("undo", "Undo", "undo", () => this.context.edit.undo());
+	private readonly redoButton = this.createAction("redo", "Redo", "redo", () => this.context.edit.redo());
 	private readonly deleteButton = this.createAction("delete", "Delete", "trash", () => this.deleteSelected());
 	private readonly deleteReason = document.createElement("span");
 	private stopSyncingActions: (() => void) | null = null;
@@ -98,10 +102,8 @@ export class PropertiesPanel {
 
 	/** `onDock` hears the side the showing panel is docked to, which takes room from the stage, or null. */
 	constructor(
-		private readonly edit: Edit,
 		private readonly context: PluginContext,
-		private readonly onDock: (side: PanelSide | null) => void,
-		private readonly onTool: (tool: string) => void
+		private readonly onDock: (side: PanelSide | null) => void
 	) {
 		this.element.className = "ss-properties";
 		this.element.setAttribute("role", "region");
@@ -141,13 +143,13 @@ export class PropertiesPanel {
 	/** Can mount again after `unmount`, with the same elements */
 	mount(root: HTMLElement): void {
 		this.root = root;
-		this.stopSyncingActions = this.edit.events.on(EditEvent.EditChanged, this.syncActions);
+		this.stopSyncingActions = this.context.on(EditEvent.EditChanged, this.syncActions);
 		this.syncActions();
 	}
 
 	setLayout(layout: PropertiesLayout | null): void {
 		if (!layout) {
-			this.close();
+			this.hide();
 			this.element.remove();
 			this.launcher.remove();
 			return;
@@ -156,12 +158,17 @@ export class PropertiesPanel {
 		placePanel(this.element, layout.position);
 		// A persistent pane always shows, so it has no launcher and nothing to close
 		const toolsHost = layout.persistent ? this.header : this.launcher;
+		const moves = this.tools.parentElement !== toolsHost;
+		const focused = moves && this.tools.contains(document.activeElement) && (document.activeElement as HTMLElement).dataset["tool"];
+		// A row that moves with the focus in it sends focusout, which lays out again half way through the move
+		if (focused) blurWithin(this.tools);
 		if (this.tools.parentElement !== toolsHost) toolsHost.prepend(this.tools);
 		this.done.hidden = layout.persistent;
 		if (!this.element.isConnected) this.root?.append(this.element);
 		if (layout.persistent) this.launcher.remove();
 		else if (!this.launcher.isConnected) this.root?.append(this.launcher);
 		this.syncDock();
+		if (focused) this.toolButton(focused)?.focus({ preventScroll: true });
 	}
 
 	/** Whether a selected clip's tools are hosted here. Without any a sheet closes; a persistent pane always shows. */
@@ -173,18 +180,28 @@ export class PropertiesPanel {
 		this.syncActions();
 		this.launcher.hidden = !hosted;
 		this.tools.hidden = !hosted;
-		if (this.persistent) {
-			// A plugin's panel holds this place while open. A kit's panel that stood in for this one can leave the state naming it.
-			const { panel } = this.edit.editorState.get();
-			if (!panel || panel === "properties") this.open();
-		} else if (!hosted) this.close();
+		const { panel } = this.context.unstable_state.get();
+		// A kit's panel that stood in for this one can leave the state naming it
+		if (panel === "properties" && !this.isOpen) this.show();
+		else if (!this.persistent && !hosted) this.hide();
+		// A plugin's panel holds this place while open
+		else if (this.persistent && !panel) this.open();
 	}
 
-	/** A sheet opens only over a selected clip's tools */
 	open(): void {
-		if (this.isOpen || !this.element.isConnected || (!this.persistent && this.tools.hidden)) return;
+		if (!this.isOpen) this.run("panel.open", { id: "properties" });
+	}
+
+	/** A sheet shows only over a selected clip's tools, and lets go of the state where there are none */
+	show(): void {
+		if (this.isOpen) return;
+		const { showing } = this.context.unstable_areas;
+		showing("panels", "properties");
+		if (!this.element.isConnected || (!this.persistent && this.tools.hidden)) {
+			showing("panels", null);
+			return;
+		}
 		this.element.hidden = false;
-		this.edit.editorState.set({ panel: "properties" });
 		this.syncCurrent();
 		document.addEventListener("keydown", this.onKeyDown);
 		// The region, not a field, so a phone raises no keyboard. A persistent pane opens by itself, not from a tap, so focus stays put.
@@ -192,16 +209,24 @@ export class PropertiesPanel {
 		this.syncDock();
 	}
 
-	close(): void {
+	hide(): void {
 		if (!this.isOpen) return;
 		const hadFocus = this.element.contains(document.activeElement);
 		this.element.hidden = true;
-		// When a plugin's panel takes this place, the state already names it
-		if (this.edit.editorState.get().panel === "properties") this.edit.editorState.set({ panel: null });
 		this.syncCurrent();
 		document.removeEventListener("keydown", this.onKeyDown);
 		if (hadFocus) this.toolButton(this.current)?.focus({ preventScroll: true });
 		this.syncDock();
+		this.context.unstable_areas.showing("panels", null);
+	}
+
+	/** Asks for an action, which a plugin's wrapper can refuse or throw in */
+	run<Payload>(action: string, payload: Payload): void {
+		this.context.unstable_actions.run(action, payload).catch(warnOf(action));
+	}
+
+	private close(): void {
+		if (this.isOpen) this.run("panel.close", undefined);
 	}
 
 	/** The selected clip's tools. The current one titles the panel; with none, the edit's settings do. */
@@ -249,10 +274,11 @@ export class PropertiesPanel {
 	}
 
 	private readonly syncActions = (): void => {
+		const { edit, unstable_actions: actions } = this.context;
 		const deleting = this.deleting();
-		const reason = deleting ? this.edit.actions.can("clip.delete", deleting) : undefined;
-		this.undoButton.setAttribute("aria-disabled", String(!this.edit.canUndo));
-		this.redoButton.setAttribute("aria-disabled", String(!this.edit.canRedo));
+		const reason = deleting ? actions.can("clip.delete", deleting) : undefined;
+		this.undoButton.setAttribute("aria-disabled", String(!edit.canUndo));
+		this.redoButton.setAttribute("aria-disabled", String(!edit.canRedo));
 		this.deleteButton.setAttribute("aria-disabled", String(deleting === null || typeof reason === "string"));
 		// A touch screen has no tooltip to say why, so a screen reader hears the reason
 		if (typeof reason === "string") {
@@ -264,7 +290,7 @@ export class PropertiesPanel {
 	/** The selection clears as the clip goes, which closes a sheet. */
 	private deleteSelected(): Promise<unknown> {
 		const deleting = this.deleting();
-		return deleting ? this.edit.actions.run("clip.delete", deleting) : Promise.resolve();
+		return deleting ? this.context.unstable_actions.run("clip.delete", deleting) : Promise.resolve();
 	}
 
 	// aria-disabled, so a dimmed button keeps its place in the focus order
@@ -276,7 +302,7 @@ export class PropertiesPanel {
 		button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TOOLBAR_ICONS[icon]}</svg><span>${label}</span>`;
 		button.addEventListener("click", () => {
 			if (button.getAttribute("aria-disabled") === "true") return;
-			run().catch(err => console.warn(`[shotstack-studio:properties-panel] ${name} failed`, err));
+			run().catch(warnOf(name));
 		});
 		return button;
 	}
@@ -314,7 +340,7 @@ export class PropertiesPanel {
 			return;
 		}
 		const switching = this.isOpen;
-		this.onTool(tool);
+		this.run("properties.tool", { tool });
 		this.open();
 		// iOS doesn't focus a tapped button, and the section that held focus is now hidden
 		if (switching) this.toolButton(tool)?.focus({ preventScroll: true });

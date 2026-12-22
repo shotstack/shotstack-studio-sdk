@@ -11,7 +11,7 @@ import { clipAt, selectedClip } from "./clip-reads";
 import { ClipToolbar } from "./clip-toolbar";
 import { blurWithin, isEditable, type LayoutTier } from "./layout-tier";
 import { ModeToolbar } from "./mode-toolbar";
-import { BARS, ownModes, toolItems, ToolViews } from "./tool-views";
+import { BARS, ownModes, TOOL_AREAS, toolItems, ToolViews } from "./tool-views";
 
 type View = ViewItem["view"];
 
@@ -66,7 +66,7 @@ class ClipToolbars {
 		private readonly edit: Edit,
 		private readonly context: PluginContext
 	) {
-		this.views = new ToolViews(edit.areas);
+		this.views = new ToolViews(() => TOOL_AREAS.flatMap(area => edit.areas.brought<ToolItem>(area).map(({ view }) => view)));
 	}
 
 	install(): void {
@@ -246,7 +246,7 @@ class ClipToolbars {
 			if (this.takeLayout() || this.behind) this.redraw();
 		};
 		return [
-			followLayout(this.edit, sync),
+			followLayout(this.context, sync),
 			this.edit.areas.on(area => area === "layout" && !isEditable(document.activeElement) && sync()),
 			() => this.toolbarRoot?.removeAttribute("data-ss-toolbars")
 		];
@@ -458,7 +458,12 @@ class ClipToolbars {
 	/** The selected clip's modes: ours, as the plugins leave them, with the plugins' modes for its type */
 	private modes(): Array<AreaItem | ToolItem> {
 		const type = this.currentAssetType ?? "";
-		return this.edit.areas.items<AreaItem | ToolItem>("modes", ownModes(this.edit.areas, this.layoutTier, type), this.layoutTier, type);
+		return this.edit.areas.items<AreaItem | ToolItem>(
+			"modes",
+			ownModes(this.edit.areas.brought("modes"), this.layoutTier, type),
+			this.layoutTier,
+			type
+		);
 	}
 
 	/** The mode shown. A pick the clip can't show falls back to its first mode and is kept, so a clip that has it opens on it again. */

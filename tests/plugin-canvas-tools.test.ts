@@ -105,7 +105,7 @@ describe("canvas tools", () => {
 
 	it("hide the select tool's handles while in use", async () => {
 		await mount();
-		const handles = new SelectionHandles(edit, contextOf(edit));
+		const handles = new SelectionHandles(contextOf(edit));
 		const layer = canvas.overlayContainer.addChild(new pixi.Container());
 		handles.mount(layer, canvas.application);
 		edit.selectClip(0, 0);

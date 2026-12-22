@@ -1,5 +1,5 @@
 import type { Pair, PinchTarget } from "@canvas/canvas-gestures";
-import type { Edit, Transaction } from "@core/edit-session";
+import type { Transaction } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import {
 	calculateCornerScale,
@@ -205,19 +205,14 @@ export class SelectionHandles {
 	private pinch: { initial: Clip; size: OriginalDimensions; angle: number; moved: ClipChange | null } | null = null;
 
 	// Bound event handlers for cleanup
-	private onClipSelectedBound: () => void;
-	private onSelectionClearedBound: () => void;
-	private readonly stopFrame: () => void;
+	private readonly stops: ReadonlyArray<() => void>;
 	private onPointerDownBound: (event: pixi.FederatedPointerEvent) => void;
 	private onTouchDownBound: (event: pixi.FederatedPointerEvent) => void;
 	private onPointerMoveBound: (event: pixi.FederatedPointerEvent) => void;
 	private onPointerUpBound: () => void;
 	private onPointerCancelBound: (event: PointerEvent) => void;
 
-	constructor(
-		private edit: Edit,
-		private readonly context: PluginContext
-	) {
+	constructor(private readonly context: PluginContext) {
 		this.container = new pixi.Container();
 		this.container.zIndex = 18;
 		this.container.sortableChildren = true;
@@ -251,19 +246,17 @@ export class SelectionHandles {
 		this.dimensionContainer.addChild(this.dimensionLabel);
 
 		// Bind event handlers
-		this.onClipSelectedBound = this.onClipSelected.bind(this);
-		this.onSelectionClearedBound = this.onSelectionCleared.bind(this);
 		this.onPointerDownBound = this.onPointerDown.bind(this);
 		this.onTouchDownBound = this.onTouchDown.bind(this);
 		this.onPointerMoveBound = this.onPointerMove.bind(this);
 		this.onPointerUpBound = this.onPointerUp.bind(this);
 		this.onPointerCancelBound = this.onPointerCancel.bind(this);
 
-		// Listen to selection events
-		this.edit.events.on(EditEvent.ClipSelected, this.onClipSelectedBound);
-		this.edit.events.on(EditEvent.SelectionCleared, this.onSelectionClearedBound);
-
-		this.stopFrame = context.unstable_onFrame(() => this.onFrameMoved());
+		this.stops = [
+			context.on(EditEvent.ClipSelected, () => this.onClipSelected()),
+			context.on(EditEvent.SelectionCleared, () => this.onSelectionCleared()),
+			context.unstable_onFrame(() => this.onFrameMoved())
+		];
 	}
 
 	/** `parent` sits in the edit's pixels */
@@ -343,10 +336,7 @@ export class SelectionHandles {
 		this.pinch = null;
 		this.endTransaction("commit");
 
-		this.edit.events.off(EditEvent.ClipSelected, this.onClipSelectedBound);
-		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionClearedBound);
-
-		this.stopFrame();
+		this.stops.forEach(stop => stop());
 
 		if (this.app) {
 			this.app.stage.off("pointerdown", this.onPointerDownBound);

@@ -67,7 +67,7 @@ describe("CanvasToolbar edit settings", () => {
 				getOutputFps: jest.fn(() => 25),
 				getTimelineBackground: jest.fn(() => "#ff0000")
 			};
-			toolbar = new CanvasToolbar(edit as never, contextOf(edit));
+			toolbar = new CanvasToolbar(contextOf(edit));
 		});
 
 		it("mounts showing an edit at 25 fps with a red background", () => {
@@ -109,7 +109,7 @@ describe("CanvasToolbar edit settings", () => {
 
 		it("shows the template's settings when it mounts before edit.load()", async () => {
 			edit = new Edit(template(30, "#ff0000", 1280));
-			toolbar = new CanvasToolbar(edit, contextOf(edit));
+			toolbar = new CanvasToolbar(contextOf(edit));
 			toolbar.mount(host);
 			await edit.load();
 
@@ -118,7 +118,7 @@ describe("CanvasToolbar edit settings", () => {
 
 		it("follows a loadEdit that changes the track structure, which fires none of the output events", async () => {
 			edit = new Edit(template(30, "#ff0000", 1280));
-			toolbar = new CanvasToolbar(edit, contextOf(edit));
+			toolbar = new CanvasToolbar(contextOf(edit));
 			toolbar.mount(host);
 			await edit.load();
 
@@ -129,7 +129,7 @@ describe("CanvasToolbar edit settings", () => {
 
 		it("leaves an edit that cannot resolve to fail in edit.load(), not in mount", async () => {
 			edit = new Edit(template(30, "#ff0000", 1280, clip("b", { alias: "x" }), clip("c", { alias: "x" })));
-			toolbar = new CanvasToolbar(edit, contextOf(edit));
+			toolbar = new CanvasToolbar(contextOf(edit));
 
 			expect(() => toolbar.mount(host)).not.toThrow();
 			await expect(edit.load()).rejects.toThrow('Duplicate alias "x"');

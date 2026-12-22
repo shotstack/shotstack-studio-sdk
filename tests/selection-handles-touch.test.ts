@@ -55,7 +55,7 @@ describe("SelectionHandles hit zones", () => {
 			})
 		} as unknown as Edit;
 
-		handles = new SelectionHandles(edit, contextOf(edit));
+		handles = new SelectionHandles(contextOf(edit));
 		stage = new pixi.Container();
 		handles.mount(new pixi.Container(), { stage, canvas: new EventTarget() } as unknown as pixi.Application);
 		state = handles as unknown as Record<string, unknown>;
