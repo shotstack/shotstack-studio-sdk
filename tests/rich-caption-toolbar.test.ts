@@ -523,6 +523,18 @@ describe("RichCaptionToolbar", () => {
 			expect(items[0].textContent).toContain("Video · Track 2 · Clip 1");
 		});
 
+		it("shows the name of a clip with a tag in it as it is written", () => {
+			setupCaptionClip(mockEdit);
+			mockEdit.getDocument.mockReturnValue({
+				getTrackCount: () => 1,
+				getClipsInTrack: () => [{ asset: { type: "video" }, start: 0, length: 10, alias: "<b>Intro</b>" }]
+			} as never);
+			toolbar.mount(container);
+			simulateClick(container.querySelector('[data-action="caption-source-toggle"]'));
+
+			expect(container.querySelector(".ss-source-item")?.textContent).toBe("<b>Intro</b> · Video · Track 1 · Clip 1");
+		});
+
 		it("should show linked indicator when caption has source alias", () => {
 			setupCaptionClip(mockEdit, { src: "alias://my_source" });
 			mockEdit.getDocument.mockReturnValue({

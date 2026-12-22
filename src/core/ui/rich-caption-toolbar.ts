@@ -525,7 +525,11 @@ export class RichCaptionToolbar extends RichTextToolbar {
 			const item = document.createElement("button");
 			item.className = `ss-source-item${isActive ? " active" : ""}`;
 			this.markCurrent(item, isActive);
-			item.innerHTML = `<span>${info.displayLabel}</span><span class="ss-source-item-check"></span>`;
+			const name = document.createElement("span");
+			name.textContent = info.displayLabel;
+			const check = document.createElement("span");
+			check.className = "ss-source-item-check";
+			item.append(name, check);
 			item.addEventListener("click", () => this.selectSource(info.trackIndex, info.clipIndex));
 			item.addEventListener("mouseenter", () => this.focusSourceClip(info.trackIndex, info.clipIndex));
 			item.addEventListener("mouseleave", () => this.blurSourceClip());
