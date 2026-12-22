@@ -32,9 +32,9 @@ function createMockEdit(tracks: Array<Array<Record<string, unknown>>>) {
 describe("findEligibleSourceClips", () => {
 	it("returns video/audio/TTS clips in bottom-to-top order", () => {
 		const edit = createMockEdit([
-			[makeClip("video")],          // Track 0 (top)
-			[makeClip("audio")],          // Track 1
-			[makeClip("text-to-speech")], // Track 2 (bottom)
+			[makeClip("video")], // Track 0 (top)
+			[makeClip("audio")], // Track 1
+			[makeClip("text-to-speech")] // Track 2 (bottom)
 		]);
 
 		const result = findEligibleSourceClips(edit as never);
@@ -50,13 +50,7 @@ describe("findEligibleSourceClips", () => {
 	});
 
 	it("ignores image, text, rich-caption, and rich-text types", () => {
-		const edit = createMockEdit([
-			[makeClip("image")],
-			[makeClip("text")],
-			[makeClip("rich-caption")],
-			[makeClip("rich-text")],
-			[makeClip("video")],
-		]);
+		const edit = createMockEdit([[makeClip("image")], [makeClip("text")], [makeClip("rich-caption")], [makeClip("rich-text")], [makeClip("video")]]);
 
 		const result = findEligibleSourceClips(edit as never);
 
@@ -65,19 +59,14 @@ describe("findEligibleSourceClips", () => {
 	});
 
 	it("returns empty array for timeline with no eligible clips", () => {
-		const edit = createMockEdit([
-			[makeClip("image")],
-			[makeClip("rich-caption")],
-		]);
+		const edit = createMockEdit([[makeClip("image")], [makeClip("rich-caption")]]);
 
 		const result = findEligibleSourceClips(edit as never);
 		expect(result).toHaveLength(0);
 	});
 
 	it("includes existing alias on clips", () => {
-		const edit = createMockEdit([
-			[makeClip("video", { alias: "my_alias" })],
-		]);
+		const edit = createMockEdit([[makeClip("video", { alias: "my_alias" })]]);
 
 		const result = findEligibleSourceClips(edit as never);
 		expect(result[0].currentAlias).toBe("my_alias");
@@ -87,7 +76,7 @@ describe("findEligibleSourceClips", () => {
 		const edit = createMockEdit([
 			[makeClip("video", { asset: { type: "video", src: "https://cdn.example.com/uploads/my-video.mp4" } })],
 			[makeClip("audio", { asset: { type: "audio", src: "https://cdn.example.com/music/background.mp3" } })],
-			[makeClip("text-to-speech", { asset: { type: "text-to-speech", text: "Hello, welcome to the show", voice: "Rachel" } })],
+			[makeClip("text-to-speech", { asset: { type: "text-to-speech", text: "Hello, welcome to the show", voice: "Rachel" } })]
 		]);
 
 		const result = findEligibleSourceClips(edit as never);
@@ -98,9 +87,7 @@ describe("findEligibleSourceClips", () => {
 	});
 
 	it("extracts filename from src URL for video clips", () => {
-		const edit = createMockEdit([
-			[makeClip("video", { asset: { type: "video", src: "https://cdn.example.com/uploads/my-video.mp4" } })],
-		]);
+		const edit = createMockEdit([[makeClip("video", { asset: { type: "video", src: "https://cdn.example.com/uploads/my-video.mp4" } })]]);
 
 		const result = findEligibleSourceClips(edit as never);
 		expect(result[0].displayLabel).toBe("my-video · Video · Track 1 · Clip 1");
@@ -108,7 +95,7 @@ describe("findEligibleSourceClips", () => {
 
 	it("generates TTS label with text preview and voice", () => {
 		const edit = createMockEdit([
-			[makeClip("text-to-speech", { asset: { type: "text-to-speech", text: "Hello, welcome to our channel", voice: "Rachel" } })],
+			[makeClip("text-to-speech", { asset: { type: "text-to-speech", text: "Hello, welcome to our channel", voice: "Rachel" } })]
 		]);
 
 		const result = findEligibleSourceClips(edit as never);
@@ -117,7 +104,7 @@ describe("findEligibleSourceClips", () => {
 
 	it("uses user-set alias as primary label when present", () => {
 		const edit = createMockEdit([
-			[makeClip("video", { alias: "main_interview", asset: { type: "video", src: "https://cdn.example.com/video.mp4" } })],
+			[makeClip("video", { alias: "main_interview", asset: { type: "video", src: "https://cdn.example.com/video.mp4" } })]
 		]);
 
 		const result = findEligibleSourceClips(edit as never);
@@ -125,27 +112,21 @@ describe("findEligibleSourceClips", () => {
 	});
 
 	it("falls back to type and track when no src is available", () => {
-		const edit = createMockEdit([
-			[makeClip("video")],
-		]);
+		const edit = createMockEdit([[makeClip("video")]]);
 
 		const result = findEligibleSourceClips(edit as never);
 		expect(result[0].displayLabel).toBe("Video · Track 1 · Clip 1");
 	});
 
 	it("decodes URL-encoded filenames", () => {
-		const edit = createMockEdit([
-			[makeClip("video", { asset: { type: "video", src: "https://cdn.example.com/uploads/my%20wedding%20video.mp4" } })],
-		]);
+		const edit = createMockEdit([[makeClip("video", { asset: { type: "video", src: "https://cdn.example.com/uploads/my%20wedding%20video.mp4" } })]]);
 
 		const result = findEligibleSourceClips(edit as never);
 		expect(result[0].displayLabel).toBe("my wedding video · Video · Track 1 · Clip 1");
 	});
 
 	it("extracts merge field name from src", () => {
-		const edit = createMockEdit([
-			[makeClip("video", { asset: { type: "video", src: "{{ VIDEO_URL }}" } })],
-		]);
+		const edit = createMockEdit([[makeClip("video", { asset: { type: "video", src: "{{ VIDEO_URL }}" } })]]);
 
 		const result = findEligibleSourceClips(edit as never);
 		expect(result[0].displayLabel).toBe("VIDEO_URL · Video · Track 1 · Clip 1");
@@ -153,7 +134,7 @@ describe("findEligibleSourceClips", () => {
 
 	it("skips auto-generated alias and falls back to filename", () => {
 		const edit = createMockEdit([
-			[makeClip("video", { alias: "source_196fb550", asset: { type: "video", src: "https://cdn.example.com/ceremony-intro.mp4" } })],
+			[makeClip("video", { alias: "source_196fb550", asset: { type: "video", src: "https://cdn.example.com/ceremony-intro.mp4" } })]
 		]);
 
 		const result = findEligibleSourceClips(edit as never);
@@ -162,9 +143,7 @@ describe("findEligibleSourceClips", () => {
 	});
 
 	it("skips auto-generated alias and falls back to type when no src", () => {
-		const edit = createMockEdit([
-			[makeClip("video", { alias: "source_abcd1234" })],
-		]);
+		const edit = createMockEdit([[makeClip("video", { alias: "source_abcd1234" })]]);
 
 		const result = findEligibleSourceClips(edit as never);
 		expect(result[0].displayLabel).toBe("Video · Track 1 · Clip 1");
@@ -175,7 +154,7 @@ describe("findCurrentSource", () => {
 	it("finds source by alias match", () => {
 		const edit = createMockEdit([
 			[makeClip("rich-caption", { asset: { type: "rich-caption", src: "alias://my_source" } })],
-			[makeClip("video", { alias: "my_source" })],
+			[makeClip("video", { alias: "my_source" })]
 		]);
 
 		const result = findCurrentSource(edit as never, 0, 0);
@@ -187,7 +166,7 @@ describe("findCurrentSource", () => {
 	it("returns null when src is a URL (not alias)", () => {
 		const edit = createMockEdit([
 			[makeClip("rich-caption", { asset: { type: "rich-caption", src: "https://example.com/file.srt" } })],
-			[makeClip("video")],
+			[makeClip("video")]
 		]);
 
 		const result = findCurrentSource(edit as never, 0, 0);
@@ -197,7 +176,7 @@ describe("findCurrentSource", () => {
 	it("returns null when alias doesn't match any clip", () => {
 		const edit = createMockEdit([
 			[makeClip("rich-caption", { asset: { type: "rich-caption", src: "alias://nonexistent" } })],
-			[makeClip("video", { alias: "different_alias" })],
+			[makeClip("video", { alias: "different_alias" })]
 		]);
 
 		const result = findCurrentSource(edit as never, 0, 0);
@@ -205,9 +184,7 @@ describe("findCurrentSource", () => {
 	});
 
 	it("returns null for caption without src", () => {
-		const edit = createMockEdit([
-			[makeClip("rich-caption", { asset: { type: "rich-caption" } })],
-		]);
+		const edit = createMockEdit([[makeClip("rich-caption", { asset: { type: "rich-caption" } })]]);
 
 		const result = findCurrentSource(edit as never, 0, 0);
 		expect(result).toBeNull();
@@ -216,7 +193,7 @@ describe("findCurrentSource", () => {
 	it("returns null early for empty alias (unlinked alias://)", () => {
 		const edit = createMockEdit([
 			[makeClip("rich-caption", { asset: { type: "rich-caption", src: "alias://" } })],
-			[makeClip("video", { alias: "" })],
+			[makeClip("video", { alias: "" })]
 		]);
 
 		const result = findCurrentSource(edit as never, 0, 0);

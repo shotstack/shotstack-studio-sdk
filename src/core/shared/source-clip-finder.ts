@@ -44,12 +44,7 @@ function truncateText(text: string, maxLen: number): string {
 	return `${text.slice(0, maxLen).trimEnd()}...`;
 }
 
-function buildDisplayLabel(
-	clip: Record<string, unknown>,
-	assetType: string,
-	trackIndex: number,
-	clipIndex: number
-): string {
+function buildDisplayLabel(clip: Record<string, unknown>, assetType: string, trackIndex: number, clipIndex: number): string {
 	const typeLabel = TYPE_LABELS[assetType] ?? assetType;
 	const { alias } = clip as { alias?: string };
 	const asset = clip["asset"] as Record<string, unknown>;

@@ -149,24 +149,36 @@ export class GenerateToolbar extends BaseToolbar {
 			{ signal }
 		);
 
-		this.modelBtn?.addEventListener("click", e => {
-			e.stopPropagation();
-			if (this.inPanel) this.showModels(!this.isPopupOpen(this.modelPopup));
-			else this.togglePopup(this.modelPopup);
-		}, { signal });
-		this.optionsBtn?.addEventListener("click", e => {
-			e.stopPropagation();
-			const clipId = this.getSelectedClipId();
-			const { model } = record(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset);
-			if (!clipId || typeof model !== "string") return;
-			this.closeAllPopups();
-			this.edit.generationSettings?.({ clipId, model });
-		}, { signal });
-		this.generateNoteAction?.addEventListener("click", e => {
-			e.stopPropagation();
-			const clipId = this.getSelectedClipId();
-			if (clipId) this.edit.getGenerationStatus(clipId)?.onActivate?.();
-		}, { signal });
+		this.modelBtn?.addEventListener(
+			"click",
+			e => {
+				e.stopPropagation();
+				if (this.inPanel) this.showModels(!this.isPopupOpen(this.modelPopup));
+				else this.togglePopup(this.modelPopup);
+			},
+			{ signal }
+		);
+		this.optionsBtn?.addEventListener(
+			"click",
+			e => {
+				e.stopPropagation();
+				const clipId = this.getSelectedClipId();
+				const { model } = record(this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset);
+				if (!clipId || typeof model !== "string") return;
+				this.closeAllPopups();
+				this.edit.generationSettings?.({ clipId, model });
+			},
+			{ signal }
+		);
+		this.generateNoteAction?.addEventListener(
+			"click",
+			e => {
+				e.stopPropagation();
+				const clipId = this.getSelectedClipId();
+				if (clipId) this.edit.getGenerationStatus(clipId)?.onActivate?.();
+			},
+			{ signal }
+		);
 	}
 
 	private requestGeneration(): void {
