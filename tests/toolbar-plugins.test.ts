@@ -549,6 +549,159 @@ describe("plugins adding to our toolbars", () => {
 			]);
 		});
 
+		describe("on a plugin's own toolbar", () => {
+			let reason: string | undefined;
+			const field = (): HTMLElement => document.querySelector<HTMLElement>(".acme")!;
+			const marks = () => [
+				field().getAttribute("title"),
+				field().nextElementSibling!.hasAttribute("inert"),
+				field().hasAttribute("data-ss-locked"),
+				field().querySelector(".ss-field-decoration") !== null
+			];
+			const change = () => edit.updateClip(0, 0, { length: edit.getResolvedClip(0, 0)!.length === 3 ? 2 : 3 });
+
+			/** Shows a toolbar whose one field the plugin refuses while `reason` is set, and decorates it if asked */
+			async function show(html: string, decorated = false, draw?: (clipIndex: number) => void): Promise<void> {
+				await start();
+				const holder = document.createElement("div");
+				holder.innerHTML = html;
+				const nodes = [...holder.childNodes];
+				edit.use({
+					name: "acme-bar",
+					setup: ({ unstable_areas: areas, unstable_actions: actions }) => {
+						areas.replace("toolbar.text", "text", {
+							mount: container => container.append(...nodes),
+							show: draw && ((_, clipIndex) => draw(clipIndex)),
+							dispose: () => nodes.forEach(node => node.remove())
+						});
+						if (decorated) areas.add("fields", { id: "mark", decorate: () => ({ mount: () => {}, dispose: () => {} }) });
+						actions.wrap<{ path: string }>("clip.set", action => ({ ...action, can: ({ path }) => (path === "opacity" ? reason : undefined) }));
+					}
+				});
+				edit.selectClip(0, 0);
+			}
+
+			/** As a toolbar sets its field up for a clip */
+			const set = (title: string, inert: boolean): void => {
+				field().title = title;
+				field().nextElementSibling!.toggleAttribute("inert", inert);
+			};
+
+			beforeEach(() => {
+				reason = undefined;
+			});
+
+			const OWN = '<div><label class="acme" data-path="opacity" title="Mine"></label><input inert /></div>';
+			const BARE = '<div><label class="acme" data-path="opacity"></label><input /></div>';
+
+			it("leaves a field nobody refuses as the plugin has it, through an edit", async () => {
+				await show(OWN);
+				const before = marks();
+				await change();
+
+				expect([before, marks()]).toEqual([
+					["Mine", true, false, false],
+					["Mine", true, false, false]
+				]);
+			});
+
+			it.each([
+				["its own title and `inert`", OWN, ["Mine", true, false, false]],
+				["neither", BARE, [null, false, false, false]]
+			])("puts back what a field with %s had, as it unlocks", async (_, html, own) => {
+				reason = "Locked by Acme";
+				await show(html);
+				await change();
+				const locked = marks();
+				reason = undefined;
+				await change();
+
+				expect([locked, marks()]).toEqual([["Locked by Acme", true, true, false], own]);
+			});
+
+			it.each([
+				["off", true],
+				["on", false]
+			])("shows the next clip as the toolbar sets it up, with its control turned %s", async (_, first) => {
+				reason = "Locked by Acme";
+				await show(BARE, false, clipIndex => set(clipIndex ? "Second" : "First", clipIndex ? !first : first));
+				const locked = marks();
+				reason = undefined;
+				edit.selectClip(0, 1);
+				const next = marks();
+				await change();
+
+				expect([locked, next, marks()]).toEqual([
+					["Locked by Acme", true, true, false],
+					["Second", !first, false, false],
+					["Second", !first, false, false]
+				]);
+			});
+
+			it("puts back what the toolbar set as it drew a locked clip again", async () => {
+				let draws = 0;
+				reason = "Locked by Acme";
+				await show(BARE, false, () => {
+					draws += 1;
+					set(`Draw ${draws}`, draws === 1);
+				});
+				const before = draws;
+				install(areas => areas.add("properties.tools", { ...view("More").item, id: "more" }));
+				const locked = marks();
+				const drawn = draws;
+				reason = undefined;
+				await change();
+
+				expect([before, drawn > before, locked, marks()]).toEqual([
+					1,
+					true,
+					["Locked by Acme", true, true, false],
+					[`Draw ${drawn}`, false, false, false]
+				]);
+			});
+
+			it("keeps a title the toolbar wrote over the reason, as the lock lifts", async () => {
+				reason = "Locked by Acme";
+				await show(OWN);
+				field().title = "Mine still";
+				await change();
+				const locked = marks();
+				field().title = "Mine at last";
+				reason = undefined;
+				await change();
+
+				expect([locked, marks()]).toEqual([
+					["Locked by Acme", true, true, false],
+					["Mine at last", true, false, false]
+				]);
+			});
+
+			it.each<[string, () => unknown]>([
+				["the lock lifts", () => change()],
+				["our bars go", () => edit.removePlugin("clip-toolbars")]
+			])("takes its marks off a field that another plugin mounts somewhere else, as %s", async (_, act) => {
+				reason = "Locked by Acme";
+				await show(BARE, true);
+				const locked = marks();
+				const elsewhere = document.body.appendChild(document.createElement("div"));
+				edit.use({
+					name: "acme-host",
+					setup: ({ unstable_areas: areas }) => areas.items<AreaView>("toolbar.text", { every: true }).forEach(bar => bar.mount(elsewhere))
+				});
+				reason = undefined;
+				await act();
+
+				expect([locked, elsewhere.contains(field()), marks()]).toEqual([["Locked by Acme", true, true, true], true, [null, false, false, false]]);
+			});
+
+			it("locks and decorates a label mounted straight into the container", async () => {
+				reason = "Locked by Acme";
+				await show('<label class="acme" data-path="opacity"></label><input />', true);
+
+				expect(marks()).toEqual(["Locked by Acme", true, true, true]);
+			});
+		});
+
 		it("sets a clip's property by path through clip.set", async () => {
 			await start();
 			const clipId = edit.getClipId(0, 0)!;

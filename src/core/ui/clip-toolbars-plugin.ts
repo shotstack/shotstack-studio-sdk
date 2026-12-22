@@ -33,6 +33,10 @@ function attempt(act: () => void): void {
 	}
 }
 
+/** The fields under each root, which can be a field itself where a plugin's toolbar mounts its labels straight into the container */
+const fieldsIn = (roots: readonly Element[]): HTMLElement[] =>
+	roots.flatMap(root => [root, ...root.querySelectorAll("[data-path]")]).filter((node): node is HTMLElement => node.matches("[data-path]"));
+
 class ClipToolbars {
 	/** Ours by clip type, from when they mount until they are disposed */
 	private toolbars = new Map<string, BaseToolbar>();
@@ -55,6 +59,8 @@ class ClipToolbars {
 	private fieldRoots: readonly Element[] = [];
 	/** Plugins' decorations on each of our fields, by the item that made them */
 	private readonly decorations = new Map<HTMLElement, Map<AreaDecoration, { view: View; slot: HTMLElement }>>();
+	/** What unlocks each field we locked */
+	private readonly unlocks: Array<() => void> = [];
 	private currentAssetType: string | null = null;
 	private currentTrackIndex = -1;
 	private currentClipIndex = -1;
@@ -100,9 +106,10 @@ class ClipToolbars {
 			hide: () => this.leave(),
 			dispose: () => this.dispose()
 		});
+		// After our items, so nothing draws again
 		signal.addEventListener("abort", () => {
-			this.decorations.forEach(made => made.forEach(({ view }) => view.dispose()));
-			this.decorations.clear();
+			this.unlockFields();
+			this.decorations.forEach(made => this.undecorate(made));
 		});
 	}
 
@@ -213,6 +220,7 @@ class ClipToolbars {
 		this.currentClipIndex = clipIndex;
 		this.shownFor = this.context.unstable_state.get().selection.at(-1);
 		if (!moved) return;
+		this.unlockFields();
 		this.shownBars.forEach(bar => (bar instanceof BaseToolbar ? bar.moveTo(trackIndex, clipIndex) : bar.show?.(trackIndex, clipIndex)));
 		this.views.move(trackIndex, clipIndex);
 	}
@@ -225,6 +233,7 @@ class ClipToolbars {
 				view.mount(container);
 			},
 			show: (trackIndex, clipIndex) => {
+				this.unlockFields();
 				view.show?.(trackIndex, clipIndex);
 				this.fieldRoots = [...this.ownContainers.values()];
 				this.decorateFields(this.fieldRoots);
@@ -326,6 +335,7 @@ class ClipToolbars {
 	}
 
 	private hideAllToolbars(): void {
+		this.unlockFields();
 		new Set([...this.toolbars.values(), this.clipToolbar, this.modeToolbar]).forEach(toolbar => toolbar?.hide());
 		this.pluginViews.forEach((_, view) => view.hide?.());
 		this.shownBars = [];
@@ -403,36 +413,67 @@ class ClipToolbars {
 		this.lockFields();
 	}
 
+	/** Whether a field is still in one of our bars, or in a plugin's that is where we mounted it. Another plugin can have mounted that somewhere else since. */
+	private holds(field: Element): boolean {
+		const ours = [...this.toolbars.values(), this.clipToolbar, this.modeToolbar].map(bar => bar?.getContainer());
+		const brought = [...this.pluginViews.values()].flatMap(({ nodes }) => nodes).filter(node => node.parentElement === this.toolbarRoot);
+		return field.isConnected && [...this.ownContainers.values(), ...ours, ...brought].some(root => root?.contains(field));
+	}
+
 	/** A field is a `[data-path]` label and the control after it, which stays locked while `clip.set` refuses its path */
 	private lockFields(): void {
+		if ([...this.decorations.keys()].some(field => !this.holds(field))) this.decorateFields(this.fieldRoots);
 		const clipId = this.context.unstable_getClipId(this.currentTrackIndex, this.currentClipIndex);
-		this.fieldRoots.forEach(root =>
-			root.querySelectorAll<HTMLElement>("[data-path]").forEach(field => {
-				const reason = clipId ? lockReason(this.context.unstable_actions, clipId, field.dataset["path"] ?? "") : null;
-				if (reason !== null) field.setAttribute("title", reason);
-				else if (field.hasAttribute("data-ss-locked")) field.removeAttribute("title");
-				field.toggleAttribute("data-ss-locked", reason !== null);
-				field.nextElementSibling?.toggleAttribute("inert", reason !== null);
-			})
-		);
+		const reasons = fieldsIn(this.fieldRoots)
+			.filter(field => clipId && this.holds(field))
+			.map(field => [field, lockReason(this.context.unstable_actions, clipId!, field.dataset["path"] ?? "")] as const);
+		this.unlockFields();
+		reasons.forEach(([field, reason]) => reason !== null && this.lock(field, reason));
+	}
+
+	/** Puts back the title and `inert` each locked field had, ahead of a bar's `show`, which can set both for the next clip */
+	private unlockFields(): void {
+		this.unlocks.splice(0).forEach(unlock => unlock());
+	}
+
+	private lock(field: HTMLElement, reason: string): void {
+		const control = field.nextElementSibling;
+		const title = field.getAttribute("title");
+		const inert = !!control?.hasAttribute("inert");
+		field.setAttribute("title", reason);
+		field.setAttribute("data-ss-locked", "");
+		control?.setAttribute("inert", "");
+		this.unlocks.push(() => {
+			field.removeAttribute("data-ss-locked");
+			control?.toggleAttribute("inert", inert);
+			// One its toolbar wrote meanwhile stays
+			if (field.getAttribute("title") !== reason) return;
+			if (title === null) field.removeAttribute("title");
+			else field.setAttribute("title", title);
+		});
+	}
+
+	/** Takes a field's decorations off it, but for those wanted */
+	private undecorate(made: Map<AreaDecoration, { view: View; slot: HTMLElement }>, wanted: readonly AreaDecoration[] = []): void {
+		made.forEach(({ view, slot }, item) => {
+			if (wanted.includes(item)) return;
+			// The blur can redraw the bars, which come back here for the same field
+			made.delete(item);
+			blurWithin(slot);
+			view.dispose();
+			slot.remove();
+		});
 	}
 
 	/** Decorates the fields under `roots` for the selected clip, hides the rest, and takes off decorations that left */
 	private decorateFields(roots: readonly Element[]): void {
 		const items = this.context.unstable_areas.items<AreaDecoration>("fields");
-		const fields = roots.flatMap(root => [...root.querySelectorAll<HTMLElement>("[data-path]")]);
+		const fields = fieldsIn(roots).filter(field => this.holds(field));
 		new Set([...this.decorations.keys(), ...fields]).forEach(field => {
 			const path = field.dataset["path"] ?? "";
-			const wanted = field.isConnected ? items.filter(item => !item.paths || item.paths.includes(path)) : [];
+			const wanted = this.holds(field) ? items.filter(item => !item.paths || item.paths.includes(path)) : [];
 			const made = this.decorations.get(field) ?? new Map<AreaDecoration, { view: View; slot: HTMLElement }>();
-			made.forEach(({ view, slot }, item) => {
-				if (wanted.includes(item)) return;
-				// The blur can redraw the bars, which come back here for the same field
-				made.delete(item);
-				blurWithin(slot);
-				view.dispose();
-				slot.remove();
-			});
+			this.undecorate(made, wanted);
 			const shown = fields.includes(field);
 			if (shown)
 				wanted
