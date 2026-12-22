@@ -921,6 +921,9 @@ const layout: StudioPlugin = {
 - A panel docked to a side narrows the stage from that side. On a tablet the properties panel stays open there; at the bottom it opens as a sheet.
 - A phone's panels are sheets: along the bottom while the phone is upright, and along a side while it is turned, the side the layout names or the right.
 - The canvas and the timeline stay where the host mounts them.
+- `trackHeights` and `tracksAlign` lay out our timeline's rows, on the tier the timeline has in its own container: `desktop: { trackHeights: { audio: 72 }, tracksAlign: "center" }`.
+- `trackHeights` gives a row's height in pixels by the asset type of its first clip, and `default` stands for the types we have no height for. Where two plugins size different types, both apply. A height stays between 20 and 200 pixels, or 52 and 200 on a touch screen. A row the user resized keeps its height until a double-click on its edge.
+- `tracksAlign: "center"` centres the rows, with the [`timeline.footer`](#areas) views under them, while they are shorter than the timeline. A clip dragged above or below them makes a track there, as at the timeline's edges.
 - `unstable_getLayout()` gives the parts' places on the current tier, as `{ toolbars, properties, panels }`, with `properties` null where no properties panel docks, as on desktop by default. Before the canvas loads it gives desktop's.
 - `unstable_claimRoom(side, px)` keeps the stage `px` clear of the canvas container's `left`, `right` or `bottom` edge, for a pane of the plugin's own in `canvas`. Fitting, hit testing and gestures keep clear of the room, and our toolbars centre on the stage that is left. The call it returns gives the room back, as removing the plugin does.
 - Claims on one side add up. Our docked panes and the canvas strip keep the container's edge, so a claim's room begins at the stage's edge, where `unstable_getFrame()` puts it. Two plugins claiming one side agree between them which sits nearer the stage.
@@ -1132,7 +1135,7 @@ const gallery: StudioPlugin = {
 - The clip is one from the edit's JSON, typed as `EditConfig["timeline"]["tracks"][number]["clips"][number]`.
 - Call it from the item's own `pointerdown` listener. A copy of the item, marked `data-shotstack-drag`, follows the pointer.
 - The drag starts once the press moves 8 px, so a click on the item stays a click. Only the main button drags.
-- Dropped on a timeline track, the clip starts at the time under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead on the top track.
+- Dropped on a timeline track, the clip starts at the time under the pointer. Above the first track it joins that track, and below the last it gets a track of its own. Dropped on the canvas, it starts at the playhead on the top track.
 - Each drop runs `clip.add`, which puts a clip that would overlap another on a new top track.
 - A browser takes a touch that moves as a scroll. Give the item `touch-action: none` to drag it on a touch screen.
 

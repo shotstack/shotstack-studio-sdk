@@ -1,7 +1,8 @@
+import type { Rows } from "@core/layouts";
 import type { PluginClipDecoration, PluginClipRow, PluginTrackDecoration } from "@core/plugins";
 
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
-import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT, TOUCH_MIN_TRACK_HEIGHT, getTrackHeight } from "../../timeline.types";
+import { getTrackHeight, limitTrackHeight } from "../../timeline.types";
 import { ClipComponent, drawLayers } from "../clip/clip-component";
 
 export interface TrackComponentOptions {
@@ -51,8 +52,9 @@ export class TrackComponent {
 
 	// Per-track resize state (component-local)
 	private customHeight: number | null = null;
-	private isResizing = false;
+	public isResizing = false;
 	private touch = false;
+	private laid: Rows["heights"] = {};
 
 	constructor(trackIndex: number, options: TrackComponentOptions) {
 		this.element = document.createElement("div");
@@ -88,9 +90,7 @@ export class TrackComponent {
 			if (!this.isResizing) return;
 
 			const delta = e.clientY - startY;
-			const newHeight = Math.max(this.touch ? TOUCH_MIN_TRACK_HEIGHT : MIN_TRACK_HEIGHT, Math.min(MAX_TRACK_HEIGHT, startHeight + delta));
-
-			this.customHeight = newHeight;
+			this.customHeight = limitTrackHeight(startHeight + delta, this.touch);
 			this.applyHeight();
 			this.options.onHeightChange?.();
 		};
@@ -122,13 +122,17 @@ export class TrackComponent {
 
 	/** Get the effective height (custom override or default for asset type), with room for plugins' rows */
 	public getEffectiveHeight(): number {
-		if (this.customHeight === null) return getTrackHeight(this.currentTrack?.primaryAssetType ?? "default", this.touch) + this.rowsHeight;
-		return (this.touch ? Math.max(this.customHeight, TOUCH_MIN_TRACK_HEIGHT) : this.customHeight) + this.rowsHeight;
+		const height =
+			this.customHeight === null
+				? getTrackHeight(this.currentTrack?.primaryAssetType ?? "default", this.touch, this.laid)
+				: limitTrackHeight(this.customHeight, this.touch);
+		return height + this.rowsHeight;
 	}
 
-	/** Switches between the desktop and touch row heights; `updateTrack` skips an unchanged track, so this applies the height itself */
-	public setTouch(touch: boolean): void {
+	/** Switches between the desktop and touch row heights, with a layout's over them; `updateTrack` skips an unchanged track, so this applies the height itself */
+	public setHeights(touch: boolean, laid: Rows["heights"]): void {
 		this.touch = touch;
+		this.laid = laid;
 		this.applyHeight();
 	}
 

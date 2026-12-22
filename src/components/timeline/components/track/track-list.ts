@@ -1,3 +1,5 @@
+import type { Rows } from "@core/layouts";
+
 import type { TrackState, ClipState } from "../../timeline.types";
 
 import { TrackComponent, type TrackComponentOptions } from "./track-component";
@@ -7,6 +9,8 @@ export class TrackListComponent {
 	public readonly element: HTMLElement;
 	public readonly contentElement: HTMLElement;
 	public readonly footerElement = document.createElement("div");
+	/** Where the first row starts, in pixels from the content's top */
+	public rowsTop = 0;
 	private readonly trackComponents: TrackComponent[] = [];
 	private readonly options: TrackComponentOptions;
 
@@ -16,6 +20,7 @@ export class TrackListComponent {
 	private currentPixelsPerSecond = 50;
 	private needsUpdate = true;
 	private touchRows = false;
+	private rows: Rows = { heights: {}, align: "start" };
 
 	// Scroll sync callback
 	private onScroll?: (scrollX: number, scrollY: number) => void;
@@ -62,7 +67,7 @@ export class TrackListComponent {
 		while (this.trackComponents.length < tracks.length) {
 			const trackIndex = this.trackComponents.length;
 			const trackComponent = new TrackComponent(trackIndex, this.options);
-			trackComponent.setTouch(this.touchRows);
+			trackComponent.setHeights(this.touchRows, this.rows.heights);
 			this.trackComponents.push(trackComponent);
 			this.contentElement.insertBefore(trackComponent.element, this.footerElement);
 		}
@@ -77,6 +82,20 @@ export class TrackListComponent {
 			this.trackComponents[index].updateTrack(track, pixelsPerSecond);
 			this.trackComponents[index].draw();
 		});
+		this.alignRows();
+	}
+
+	/** Centres rows shorter than the scroller, with the footer's views under them, where the layout says so. A row being resized keeps its top, so its edge stays under the pointer. */
+	public alignRows(): void {
+		if (this.trackComponents.some(track => track.isResizing)) return;
+		let top = 0;
+		if (this.rows.align === "center") {
+			const height = this.trackComponents.reduce((sum, track) => sum + track.getEffectiveHeight(), this.footerElement.offsetHeight);
+			top = Math.max(0, Math.floor((this.element.clientHeight - height) / 2));
+		}
+		if (top === this.rowsTop) return;
+		this.rowsTop = top;
+		this.contentElement.style.setProperty("--ss-tracks-top", `${top}px`);
 	}
 
 	public dispose(): void {
@@ -99,9 +118,11 @@ export class TrackListComponent {
 		this.needsUpdate = true;
 	}
 
-	public setTouchRows(touch: boolean): void {
+	public setRows(touch: boolean, rows: Rows): void {
 		this.touchRows = touch;
-		for (const track of this.trackComponents) track.setTouch(touch);
+		this.rows = rows;
+		for (const track of this.trackComponents) track.setHeights(touch, rows.heights);
+		this.alignRows();
 	}
 
 	/** Get effective heights for all active tracks (component-local custom heights resolved) */
@@ -119,25 +140,8 @@ export class TrackListComponent {
 	}
 
 	public findClipAtPosition(x: number, y: number, _trackHeight: number, pixelsPerSecond: number, origin: number): ClipState | null {
-		const scrollY = this.element.scrollTop;
-		const relativeY = y + scrollY;
-
-		// Find track at y position using variable heights
-		let currentY = 0;
-		let trackIndex = -1;
-		for (let i = 0; i < this.trackComponents.length; i += 1) {
-			const height = this.trackComponents[i].getEffectiveHeight();
-
-			if (relativeY >= currentY && relativeY < currentY + height) {
-				trackIndex = i;
-				break;
-			}
-			currentY += height;
-		}
-
-		if (trackIndex < 0 || trackIndex >= this.trackComponents.length) {
-			return null;
-		}
+		const trackIndex = this.getTrackIndexAtY(y);
+		if (trackIndex < 0) return null;
 
 		const scrollX = this.element.scrollLeft;
 		const relativeX = x + scrollX - origin;
@@ -150,7 +154,7 @@ export class TrackListComponent {
 		const scrollY = this.element.scrollTop;
 		const relativeY = y + scrollY;
 
-		let currentY = 0;
+		let currentY = this.rowsTop;
 		for (let i = 0; i < this.trackComponents.length; i += 1) {
 			const height = this.trackComponents[i].getEffectiveHeight();
 
@@ -164,7 +168,7 @@ export class TrackListComponent {
 
 	/** Get the Y position of a track by index */
 	public getTrackYPosition(trackIndex: number): number {
-		let y = 0;
+		let y = this.rowsTop;
 		for (let i = 0; i < trackIndex && i < this.trackComponents.length; i += 1) {
 			y += this.trackComponents[i].getEffectiveHeight();
 		}

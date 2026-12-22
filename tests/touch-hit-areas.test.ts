@@ -629,7 +629,7 @@ describe("compact timeline", () => {
 	const compact = (selector: string) => declared(primaryCoarse, `[data-ss-tier="compact"] ${selector}`);
 
 	it("gives the content a right gutter as wide as the left, counted once whether or not an engine counts end margins", () => {
-		expect(compact(".ss-tracks-content")).toEqual({
+		expect({ "box-sizing": declared(rulesIn([styles]), ".ss-tracks-content")["box-sizing"], ...compact(".ss-tracks-content") }).toEqual({
 			"box-sizing": "content-box",
 			"margin-right": "0",
 			"padding-right": "var(--ss-timeline-padding)"

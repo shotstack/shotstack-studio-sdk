@@ -10,7 +10,6 @@ import { EditEvent } from "@core/events/edit-events";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
 import type { ClipState } from "@timeline/timeline.types";
-import { getTrackHeight } from "@timeline/timeline.types";
 
 import { TRANSPORT_SLOT } from "../area-rows";
 import type { TrackListComponent } from "../components/track/track-list";
@@ -413,10 +412,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 		// Create ghost as drop preview (shows where clip will land)
 		const pps = this.stateManager.getViewport().pixelsPerSecond;
-		const track = this.stateManager.getTracks()[clipRef.trackIndex];
 		const clipAssetType = clip.config.asset?.type || "unknown";
-		const sourceTrackHeight = this.getHeights()[clipRef.trackIndex] ?? getTrackHeight(track?.primaryAssetType ?? clipAssetType);
-		const ghost = createDragGhost(clip.config.length, clipAssetType, sourceTrackHeight, pps);
+		const ghost = createDragGhost(clip.config.length, clipAssetType, this.getHeights()[clipRef.trackIndex], pps);
 		this.feedbackElements.container.appendChild(ghost);
 
 		this.beginPointerInteraction(e);
@@ -549,22 +546,14 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private applyLumaAttachmentFeedback(state: DraggingState, targetClip: ClipState, feedbackConfig: FeedbackConfig): Seconds {
 		if (state.dragTarget.type !== "track") return sec(targetClip.config.start);
 
-		const tracks = this.stateManager.getTracks();
-		const targetTrack = tracks[state.dragTarget.trackIndex];
-		if (!targetTrack) return sec(targetClip.config.start);
-
-		const targetTrackY = this.getTrackYPosition(state.dragTarget.trackIndex);
-		const heights = this.getHeights();
-		const targetTrackHeight = heights[state.dragTarget.trackIndex] ?? getTrackHeight(targetTrack.primaryAssetType);
-
 		const lumaResult = updateLumaTargetHighlight(
 			this.tracksContainer,
 			this.feedbackElements,
 			state.clipElement,
 			targetClip,
 			state.dragTarget.trackIndex,
-			targetTrackY,
-			targetTrackHeight,
+			this.getTrackYPosition(state.dragTarget.trackIndex),
+			this.getHeights()[state.dragTarget.trackIndex],
 			feedbackConfig.tracksOffset,
 			feedbackConfig.pixelsPerSecond,
 			feedbackConfig.origin
@@ -582,13 +571,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const { ghost } = state;
 		if (state.dragTarget.type === "track") {
 			ghost.style.display = "block"; // eslint-disable-line no-param-reassign -- DOM manipulation
-			const tracks = this.stateManager.getTracks();
-			const targetTrack = tracks[state.dragTarget.trackIndex];
-			if (!targetTrack) return;
-
 			const targetTrackY = this.getTrackYPosition(state.dragTarget.trackIndex) + 4;
-			const ghostHeights = this.getHeights();
-			const targetHeight = (ghostHeights[state.dragTarget.trackIndex] ?? getTrackHeight(targetTrack.primaryAssetType)) - 8;
+			const targetHeight = this.getHeights()[state.dragTarget.trackIndex] - 8;
 
 			// The feedback layer doesn't scroll with the tracks
 			const ghostX = timeToViewX(clipTime, feedbackConfig.pixelsPerSecond, feedbackConfig.origin) - feedbackConfig.scrollLeft;
@@ -1009,12 +993,12 @@ export class InteractionController implements TimelineInteractionRegistration {
 		return viewXToTime(clientX - rect.left + this.tracksContainer.scrollLeft, pixelsPerSecond, origin);
 	}
 
-	/** The track a clip dropped at a client point lands on, one past the last below them, and the time under it */
+	/** The track a clip dropped at a client point lands on, the first above them and one past the last below, and the time under it */
 	public dropPoint(clientX: number, clientY: number): { trackIndex: number; start: Seconds } {
 		const tops = buildTrackYPositions(this.stateManager.getTracks(), this.getHeights());
-		const y = clientY - this.tracksContainer.getBoundingClientRect().top + this.tracksContainer.scrollTop;
+		const y = clientY - this.tracksContainer.getBoundingClientRect().top + this.tracksContainer.scrollTop - this.trackList.rowsTop;
 		const below = tops.findIndex(top => top > y);
-		return { trackIndex: below === -1 ? tops.length - 1 : below - 1, start: this.pointerTime({ clientX }) };
+		return { trackIndex: below === -1 ? tops.length - 1 : Math.max(0, below - 1), start: this.pointerTime({ clientX }) };
 	}
 
 	/**
@@ -1099,13 +1083,13 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const tracks = this.stateManager.getTracks();
 		const { scrollTop, clientHeight } = this.tracksContainer;
 		// A pointer pushed past an edge to scroll aims at the row coming into view, not one still hidden
-		return getDragTargetAtY(Math.min(Math.max(y, scrollTop), scrollTop + clientHeight), tracks, this.getHeights());
+		return getDragTargetAtY(Math.min(Math.max(y, scrollTop), scrollTop + clientHeight) - this.trackList.rowsTop, tracks, this.getHeights());
 	}
 
 	private getTrackYPosition(trackIndex: number): number {
 		const tracks = this.stateManager.getTracks();
 		const positions = buildTrackYPositions(tracks, this.getHeights());
-		return getTrackYPosition(trackIndex, positions);
+		return this.trackList.rowsTop + getTrackYPosition(trackIndex, positions);
 	}
 
 	// ========== Mask Pick ==========

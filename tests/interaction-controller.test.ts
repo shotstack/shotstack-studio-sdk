@@ -296,6 +296,7 @@ describe("InteractionController", () => {
 	// Mock TrackListComponent with getEffectiveHeights
 	const mockTrackList = {
 		element: null as unknown as HTMLElement, // replaced in beforeEach
+		rowsTop: 0,
 		getEffectiveHeights: () => [72, 72] // default mock: two 72px tracks
 	};
 

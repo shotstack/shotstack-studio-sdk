@@ -1,7 +1,15 @@
 import type { LayoutTier } from "./ui/layout-tier";
 import type { PanelPosition } from "./ui/properties-panel";
 
-export interface DesktopLayout {
+/** Our timeline's rows. They go by the tier the timeline has in its own container. */
+export interface RowsLayout {
+	/** In pixels, by the asset type of the track's first clip. `default` is for the types we have no height for. A row the user resized keeps its height. */
+	trackHeights?: Partial<Record<string, number>>;
+	/** Where the rows sit while they are shorter than the timeline. `"start"` is the top, as by default. */
+	tracksAlign?: "start" | "center";
+}
+
+export interface DesktopLayout extends RowsLayout {
 	/** The selected clip's toolbars */
 	toolbars?: "top" | "bottom";
 	/** A properties panel docked to a side holds the selected clip's tools in place of the toolbars. Null docks none, as by default. */
@@ -10,7 +18,7 @@ export interface DesktopLayout {
 	panels?: "left" | "right" | "bottom";
 }
 
-export interface TouchLayout {
+export interface TouchLayout extends RowsLayout {
 	/** The properties panel, which holds the toolbars. A phone's opens along the bottom while upright. */
 	properties?: "left" | "right" | "bottom";
 	/** Where plugins' panels open */
@@ -21,6 +29,12 @@ export interface PluginLayouts {
 	desktop?: DesktopLayout;
 	"touch-wide"?: TouchLayout;
 	compact?: TouchLayout;
+}
+
+/** @internal What plugins' layouts give the rows on a tier */
+export interface Rows {
+	heights: Readonly<Record<string, number>>;
+	align: "start" | "center";
 }
 
 /** Where the editor's parts sit on a tier, with plugins' layouts applied */
@@ -50,4 +64,16 @@ export const placement = (layouts: readonly PluginLayouts[], tier: LayoutTier): 
 		if (isEdge(panels)) placed.panels = panels;
 	}
 	return placed;
+};
+
+/** @internal Merged by asset type, by the same rules as `placement` */
+export const rows = (layouts: readonly PluginLayouts[], tier: LayoutTier): Rows => {
+	const heights: Record<string, number> = {};
+	let align: Rows["align"] = "start";
+	for (const layout of layouts) {
+		const { trackHeights, tracksAlign }: { trackHeights?: unknown; tracksAlign?: unknown } = layout[tier] ?? {};
+		for (const [type, height] of Object.entries(trackHeights ?? {})) if (Number.isFinite(height)) heights[type] = height;
+		if (tracksAlign === "start" || tracksAlign === "center") align = tracksAlign;
+	}
+	return { heights, align };
 };

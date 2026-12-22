@@ -301,7 +301,10 @@
 
 .ss-tracks-content {
 	position: relative;
-	min-height: 100%;
+	/* Padding and height together fill the scroller, whatever the host's box-sizing */
+	box-sizing: content-box;
+	min-height: calc(100% - var(--ss-tracks-top, 0px));
+	padding-top: var(--ss-tracks-top, 0px);
 	margin-left: var(--ss-timeline-padding);
 	margin-right: var(--ss-timeline-padding);
 }
@@ -1002,9 +1005,8 @@
 
 /* A compact timeline scrubs by scrolling: the playhead holds the centre, between gutters half the scroller wide */
 @media (pointer: coarse) {
-	/* Engines differ on whether an overflowing block's end margin adds scroll room, and padding always does, so the right gutter is padding whatever the host's box-sizing */
+	/* Engines differ on whether an overflowing block's end margin adds scroll room, and padding always does, so the right gutter is padding */
 	[data-ss-tier="compact"] .ss-tracks-content {
-		box-sizing: content-box;
 		margin-right: 0;
 		padding-right: var(--ss-timeline-padding);
 	}

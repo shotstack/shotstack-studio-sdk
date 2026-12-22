@@ -270,7 +270,10 @@ export class Timeline {
 		const stops = [
 			this.edit.zoomTargets.on(() => this.fill()),
 			this.edit.plugins.on(() => this.fill()),
-			this.edit.areas.on(area => AREAS.has(area) && this.fill()),
+			this.edit.areas.on(area => {
+				if (area === "layout") this.layOutRows();
+				else if (AREAS.has(area)) this.fill();
+			}),
 			this.layoutTier.subscribe(() => {
 				this.turned = true;
 				this.fill();
@@ -319,9 +322,14 @@ export class Timeline {
 
 	private followTier(): void {
 		this.turned = false;
-		this.trackList?.setTouchRows(this.layoutTier?.tier !== "desktop");
+		this.layOutRows();
 		this.placeOrigin();
 		this.requestRender();
+	}
+
+	private layOutRows(): void {
+		const tier = this.layoutTier?.tier ?? "desktop";
+		this.trackList?.setRows(tier !== "desktop", this.edit.areas.rows(tier));
 	}
 
 	/** Ours, or what a plugin put in the `timeline` area for this tier */
@@ -987,13 +995,15 @@ export class Timeline {
 			isResizing: (t, c) => this.interactionController?.isResizing(t, c) ?? false
 		});
 
-		this.trackList.setTouchRows(this.layoutTier?.tier !== "desktop");
+		this.layOutRows();
 		this.placeOrigin();
 		// A rotation within compact resizes the scroller without changing the tier
 		this.scrollerObserver = new ResizeObserver(() => {
 			if (this.stateManager.getViewport().stationary) this.placeOrigin();
+			this.trackList?.alignRows();
 		});
 		this.scrollerObserver.observe(this.trackList.element);
+		this.scrollerObserver.observe(this.trackList.footerElement);
 	}
 
 	/** Each clip's button for the menu shows only while a plugin draws one, by the mark the stylesheet reads */

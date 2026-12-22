@@ -1,4 +1,4 @@
-import { type Placement, type PluginLayouts, placement } from "./layouts";
+import { type Placement, type PluginLayouts, type Rows, placement, rows } from "./layouts";
 import { Listeners } from "./listeners";
 import type { LayoutTier } from "./ui/layout-tier";
 import type { ButtonClickPayload } from "./ui/ui-controller";
@@ -243,6 +243,10 @@ export class Areas extends Listeners<string> {
 
 	layout(tier: LayoutTier): Placement {
 		return placement(this.layouts, tier);
+	}
+
+	rows(tier: LayoutTier): Rows {
+		return rows(this.layouts, tier);
 	}
 
 	private ordered(area: string): Entry[] {
