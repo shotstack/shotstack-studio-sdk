@@ -700,7 +700,6 @@ export class Timeline {
 			getClipError: (trackIndex, clipIndex) => this.edit.getClipError(trackIndex, clipIndex),
 			getClipGenerationState: clipId => this.edit.getClipGenerationState(clipId),
 			getClipCaptureProgress: clipId => this.edit.getClipCaptureProgress(clipId),
-			hasAttachedLuma: (trackIndex, clipIndex) => this.stateManager.hasAttachedLuma(trackIndex, clipIndex),
 			findAttachedLuma: (trackIndex, clipIndex) => this.stateManager.findAttachedLuma(trackIndex, clipIndex),
 			onMaskClick: (contentTrackIndex, contentClipIndex) => {
 				const contentClip = this.edit.getResolvedClip(contentTrackIndex, contentClipIndex);

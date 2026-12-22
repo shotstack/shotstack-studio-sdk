@@ -1,40 +1,13 @@
-import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
+import type { TrackState, ClipState } from "../../timeline.types";
 
-import { TrackComponent } from "./track-component";
-
-export interface TrackListOptions {
-	showBadges: boolean;
-	onClipSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
-	getClipRenderer: (type: string) => ClipRenderer | undefined;
-	/** Get error state for a clip (if asset failed to load) */
-	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
-	/** Get generation state for a clip (while an AI asset is being generated) */
-	getClipGenerationState?: (clipId: string) => { status: "generating" | "failed"; error?: string } | undefined;
-	getClipCaptureProgress?: (clipId: string) => number | null;
-	/** Check if content clip has an attached luma */
-	hasAttachedLuma?: (trackIndex: number, clipIndex: number) => boolean;
-	/** Find attached luma for a content clip via timing match */
-	findAttachedLuma?: (trackIndex: number, clipIndex: number) => { trackIndex: number; clipIndex: number } | null;
-	/** Callback when mask badge is clicked on a content clip */
-	onMaskClick?: (contentTrackIndex: number, contentClipIndex: number) => void;
-	/** Callback when the inline ellipsis trigger on a clip is clicked */
-	onMenuClick?: (trackIndex: number, clipIndex: number, anchorX: number, anchorY: number) => void;
-	/** Check if attached luma is currently visible for editing */
-	isLumaVisibleForEditing?: (contentTrackIndex: number, contentClipIndex: number) => boolean;
-	/** Find the content clip that a luma is attached to via timing match */
-	findContentForLuma?: (lumaTrack: number, lumaClip: number) => { trackIndex: number; clipIndex: number } | null;
-	/** Pre-computed AI asset numbers (map of clip ID to number) */
-	aiAssetNumbers: Map<string, number>;
-	/** Callback when any track's height changes via resize */
-	onHeightChange?: () => void;
-}
+import { TrackComponent, type TrackComponentOptions } from "./track-component";
 
 /** Container for all track components with virtualization support */
 export class TrackListComponent {
 	public readonly element: HTMLElement;
 	public readonly contentElement: HTMLElement;
 	private readonly trackComponents: TrackComponent[] = [];
-	private readonly options: TrackListOptions;
+	private readonly options: TrackComponentOptions;
 
 	// Current state for draw
 	private currentTracks: TrackState[] = [];
@@ -46,7 +19,7 @@ export class TrackListComponent {
 	// Scroll sync callback
 	private onScroll?: (scrollX: number, scrollY: number) => void;
 
-	constructor(options: TrackListOptions) {
+	constructor(options: TrackComponentOptions) {
 		this.element = document.createElement("div");
 		this.element.className = "ss-timeline-tracks";
 		this.options = options;
@@ -83,22 +56,7 @@ export class TrackListComponent {
 		// Add/remove track components as needed
 		while (this.trackComponents.length < tracks.length) {
 			const trackIndex = this.trackComponents.length;
-			const trackComponent = new TrackComponent(trackIndex, {
-				showBadges: this.options.showBadges,
-				onClipSelect: this.options.onClipSelect,
-				getClipRenderer: this.options.getClipRenderer,
-				getClipError: this.options.getClipError,
-				getClipGenerationState: this.options.getClipGenerationState,
-				getClipCaptureProgress: this.options.getClipCaptureProgress,
-				hasAttachedLuma: this.options.hasAttachedLuma,
-				findAttachedLuma: this.options.findAttachedLuma,
-				onMaskClick: this.options.onMaskClick,
-				onMenuClick: this.options.onMenuClick,
-				isLumaVisibleForEditing: this.options.isLumaVisibleForEditing,
-				findContentForLuma: this.options.findContentForLuma,
-				aiAssetNumbers: this.options.aiAssetNumbers,
-				onHeightChange: this.options.onHeightChange
-			});
+			const trackComponent = new TrackComponent(trackIndex, this.options);
 			trackComponent.setTouch(this.touchRows);
 			this.trackComponents.push(trackComponent);
 			this.contentElement.appendChild(trackComponent.element);

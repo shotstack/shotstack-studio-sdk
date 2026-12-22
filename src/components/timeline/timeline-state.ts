@@ -207,10 +207,6 @@ export class TimelineStateManager {
 		return contentIndex !== -1 ? { trackIndex: lumaTrackIdx, clipIndex: contentIndex } : null;
 	}
 
-	public hasAttachedLuma(contentTrackIdx: number, contentClipIdx: number): boolean {
-		return this.findAttachedLuma(contentTrackIdx, contentClipIdx) !== null;
-	}
-
 	public getAttachedLumaPlayer(trackIndex: number, clipIndex: number): Player | null {
 		const lumaRef = this.findAttachedLuma(trackIndex, clipIndex);
 		if (!lumaRef) return null;

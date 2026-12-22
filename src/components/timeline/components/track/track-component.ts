@@ -11,8 +11,6 @@ export interface TrackComponentOptions {
 	/** Get generation state for a clip (while an AI asset is being generated) */
 	getClipGenerationState?: (clipId: string) => { status: "generating" | "failed"; error?: string } | undefined;
 	getClipCaptureProgress?: (clipId: string) => number | null;
-	/** Check if content clip has an attached luma (pure function) */
-	hasAttachedLuma?: (trackIndex: number, clipIndex: number) => boolean;
 	/** Find attached luma for a content clip via timing match (pure function) */
 	findAttachedLuma?: (trackIndex: number, clipIndex: number) => { trackIndex: number; clipIndex: number } | null;
 	/** Callback when mask badge is clicked on a content clip */
