@@ -99,7 +99,7 @@ describe("ActionBar", () => {
 
 	beforeEach(() => {
 		edit = createEdit();
-		bar = new ActionBar(edit as never, contextOf(edit));
+		bar = new ActionBar(contextOf(edit));
 		document.body.append(bar.element);
 	});
 
@@ -133,7 +133,7 @@ describe("ActionBar", () => {
 
 	it("reads the history it is created into", () => {
 		edit.canUndo = true;
-		const late = new ActionBar(edit as never, contextOf(edit));
+		const late = new ActionBar(contextOf(edit));
 
 		expect(buttons(late.element).undo.getAttribute("aria-disabled")).toBe("false");
 		late.dispose();
@@ -314,7 +314,7 @@ describe("ActionBar clip actions", () => {
 		edit = createEdit();
 		edit.playbackTime = sec(4.2);
 		onTracks = jest.fn();
-		bar = new ActionBar(edit as never, contextOf(edit));
+		bar = new ActionBar(contextOf(edit));
 		edit.zoomTargets.add({ toggleTracks: onTracks, masks: () => null } as never);
 		document.body.append(bar.element);
 	});
@@ -344,7 +344,7 @@ describe("ActionBar clip actions", () => {
 
 	it("shows the clip actions at once for a bar built over a selection", () => {
 		edit.selected = { trackIndex: 0, clipIndex: 0 };
-		const late = new ActionBar(edit as never, contextOf(edit));
+		const late = new ActionBar(contextOf(edit));
 
 		expect(Array.from(late.element.querySelectorAll<HTMLButtonElement>("button")).filter(button => !button.hidden)).toHaveLength(
 			ACTION_BAR_BUTTON_COUNT

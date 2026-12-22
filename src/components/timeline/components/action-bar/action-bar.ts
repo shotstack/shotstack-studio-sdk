@@ -1,6 +1,4 @@
-import { type AreaButton, type AreaItem, clickPayload } from "@core/areas";
-import type { CommandResult } from "@core/commands/types";
-import type { Edit } from "@core/edit-session";
+import { type AreaButton, clickPayload } from "@core/areas";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
 import { generateUuid } from "@core/shared/utils";
@@ -83,7 +81,7 @@ export class ActionBar {
 	private menuClip: string | null = null;
 	private readonly row: HTMLElement;
 	/** Ours, by the ids a plugin names them by */
-	private readonly own: Map<AreaItem, HTMLElement>;
+	private readonly own: Map<string, HTMLElement>;
 	private readonly pluginButtons = new WeakMap<AreaButton, HTMLButtonElement>();
 	private readonly stopListening: Array<() => void>;
 	private tier: LayoutTier | null;
@@ -99,10 +97,8 @@ export class ActionBar {
 	private tracksToggle: TracksToggle = "hidden";
 	private readonly stopped = new AbortController();
 
-	constructor(
-		private readonly edit: Edit,
-		private readonly context: PluginContext
-	) {
+	constructor(private readonly context: PluginContext) {
+		const { unstable_areas: areas, unstable_state: state } = context;
 		this.element = document.createElement("div");
 		this.element.className = "ss-action-bar";
 
@@ -147,7 +143,7 @@ export class ActionBar {
 
 		this.row = document.createElement("div");
 		this.row.className = "ss-action-buttons";
-		const own: [string, HTMLElement][] = [
+		this.own = new Map<string, HTMLElement>([
 			["undo", this.undoButton],
 			["redo", this.redoButton],
 			["play", this.playButton],
@@ -157,31 +153,30 @@ export class ActionBar {
 			["more", this.moreButton],
 			["tracks", this.tracksButton],
 			["cancel", this.cancelButton]
-		];
-		this.own = new Map(own.map(([id, element]) => [{ id }, element]));
-		this.tier = this.edit.editorState.get().tier;
+		]);
+		this.tier = state.get().tier;
 		this.renderRow();
 		this.element.append(this.row, this.status, this.prompt);
 		this.stopListening = [
-			this.edit.areas.on(area => {
+			areas.on(area => {
 				if (area === "timeline.actions") this.renderRow();
 			}),
-			this.edit.editorState.on(({ tier, maskPick }) => {
+			state.on(({ tier, maskPick }) => {
 				this.showPick(maskPick !== null);
 				if (tier === this.tier) return;
 				this.tier = tier;
 				this.renderRow();
-			})
+			}),
+			context.on(EditEvent.EditChanged, this.syncHistory),
+			context.on(EditEvent.EditChanged, this.schedule),
+			context.on(EditEvent.ClipSelected, this.schedule),
+			context.on(EditEvent.SelectionCleared, this.schedule),
+			context.on(EditEvent.PlaybackPlay, this.onPlay),
+			context.on(EditEvent.PlaybackPause, this.onPause)
 		];
-		this.edit.events.on(EditEvent.EditChanged, this.syncHistory);
-		this.edit.events.on(EditEvent.EditChanged, this.schedule);
-		this.edit.events.on(EditEvent.ClipSelected, this.schedule);
-		this.edit.events.on(EditEvent.SelectionCleared, this.schedule);
-		this.edit.events.on(EditEvent.PlaybackPlay, this.onPlay);
-		this.edit.events.on(EditEvent.PlaybackPause, this.onPause);
 		this.syncHistory();
 		this.refresh();
-		this.showPick(this.edit.editorState.get().maskPick !== null);
+		this.showPick(state.get().maskPick !== null);
 	}
 
 	public setPlacement(placement: ActionBarPlacement): void {
@@ -233,12 +228,6 @@ export class ActionBar {
 	public dispose(): void {
 		this.stopped.abort();
 		this.stopListening.forEach(stop => stop());
-		this.edit.events.off(EditEvent.EditChanged, this.syncHistory);
-		this.edit.events.off(EditEvent.EditChanged, this.schedule);
-		this.edit.events.off(EditEvent.ClipSelected, this.schedule);
-		this.edit.events.off(EditEvent.SelectionCleared, this.schedule);
-		this.edit.events.off(EditEvent.PlaybackPlay, this.onPlay);
-		this.edit.events.off(EditEvent.PlaybackPause, this.onPause);
 		if (this.frame !== null) cancelAnimationFrame(this.frame);
 		this.frame = null;
 		this.stopPlayTimer();
@@ -250,8 +239,10 @@ export class ActionBar {
 	}
 
 	private renderRow(): void {
-		const items = this.edit.areas.items<AreaButton>("timeline.actions", [...this.own.keys()], this.tier);
-		const elements = items.map(item => this.own.get(item) ?? this.pluginButton(item));
+		const own = [...this.own.keys()].map(id => ({ id }));
+		const items = this.context.unstable_areas.items<AreaButton>("timeline.actions", { own });
+		// Only a plugin's item has an onClick, one with an id of ours included
+		const elements = items.map(item => (!item.onClick && this.own.get(item.id)) || this.pluginButton(item));
 		// Re-attaching a button would drop its focus
 		if (elements.length !== this.row.children.length || elements.some((element, i) => element !== this.row.children[i]))
 			this.row.replaceChildren(...elements);
@@ -270,14 +261,14 @@ export class ActionBar {
 		button.setAttribute("aria-label", item.label);
 		button.innerHTML = item.icon;
 		button.append(label);
-		button.addEventListener("click", () => item.onClick(clickPayload(this.edit.playbackTime, selectedClip(this.context))));
+		button.addEventListener("click", () => item.onClick(clickPayload(this.context.edit.playbackTime, selectedClip(this.context))));
 		this.pluginButtons.set(item, button);
 		return button;
 	}
 
 	private readonly syncHistory = (): void => {
-		this.undoButton.setAttribute("aria-disabled", String(!this.edit.canUndo));
-		this.redoButton.setAttribute("aria-disabled", String(!this.edit.canRedo));
+		this.undoButton.setAttribute("aria-disabled", String(!this.context.edit.canUndo));
+		this.redoButton.setAttribute("aria-disabled", String(!this.context.edit.canRedo));
 	};
 
 	/** Events are bursty (a scrub seeks on every pointer move), so they share one pass per frame */
@@ -319,7 +310,7 @@ export class ActionBar {
 	private readonly refresh = (): void => {
 		const clipId = this.selectedId();
 		this.hasSelection = clipId !== null;
-		const at = this.edit.playbackTime;
+		const at = this.context.edit.playbackTime;
 		const focused = document.activeElement;
 		for (const [action, button] of this.clipButtons) {
 			button.hidden = !clipId;
@@ -337,13 +328,13 @@ export class ActionBar {
 	};
 
 	private showTransport(): void {
-		const { isPlaying } = this.edit;
+		const { isPlaying } = this.context.edit;
 		const label = isPlaying ? "Pause" : "Play";
 		if (this.playButton.getAttribute("aria-label") !== label) {
 			this.playButton.setAttribute("aria-label", label);
 			this.playButton.innerHTML = buttonFace(label, isPlaying ? "pause" : "play");
 		}
-		this.timeDisplay.textContent = `${formatTime(this.edit.playbackTime)} / ${formatTime(this.edit.totalDuration)}`;
+		this.timeDisplay.textContent = `${formatTime(this.context.edit.playbackTime)} / ${formatTime(this.context.edit.totalDuration)}`;
 	}
 
 	private dimmedMoves(clipId: string, at: number): Set<string> {
@@ -354,7 +345,7 @@ export class ActionBar {
 		const clipId = this.selectedId();
 		if (!clipId) return;
 		this.menuClip = clipId;
-		this.menu.update(this.dimmedMoves(clipId, this.edit.playbackTime));
+		this.menu.update(this.dimmedMoves(clipId, this.context.edit.playbackTime));
 		this.menu.toggle(this.context.unstable_actions.can("timeline.pickMask", { clipId }) === undefined ? undefined : NO_MASK_ITEM);
 	}
 
@@ -397,22 +388,20 @@ export class ActionBar {
 	/** Acts on the clip and playhead as they are at the tap, even for a button that looks dimmed */
 	private tap({ action, payload }: ClipAction): void {
 		const clipId = this.selectedId();
-		if (clipId) this.send(action, payload(clipId, this.edit.playbackTime));
+		if (clipId) this.send(action, payload(clipId, this.context.edit.playbackTime));
 	}
 
 	/** Says why the action refused, or why an Edit that passed the check changed nothing */
 	private send(action: string, payload?: unknown): void {
-		const refused = this.context.unstable_actions.can(action, payload);
+		const { unstable_actions: actions } = this.context;
+		const refused = actions.can(action, payload);
 		if (typeof refused === "string") {
 			this.announce(refused);
 			return;
 		}
-		this.edit.actions
+		actions
 			.attempt(action, payload)
-			.then(outcome => {
-				const result = ("refused" in outcome ? { status: "noop", message: outcome.refused } : outcome.returned) as Partial<CommandResult> | undefined;
-				if (result?.status === "noop" && result.message) this.announce(result.message);
-			})
+			.then(reason => reason !== undefined && this.announce(reason))
 			.catch(err => console.warn(`[shotstack-studio:action-bar] ${action} failed`, err));
 	}
 

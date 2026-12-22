@@ -224,7 +224,7 @@ export class Timeline {
 		const releases: (() => void)[] = [];
 		const release = () => releases.forEach(letGo => letGo());
 		try {
-			[transport(), actionBar(this.edit), clipMenu()].forEach(piece => releases.push(this.edit.plugins.share(piece)));
+			[transport(), actionBar(), clipMenu()].forEach(piece => releases.push(this.edit.plugins.share(piece)));
 		} catch (error) {
 			release();
 			throw error;
