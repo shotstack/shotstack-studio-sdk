@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import type { AreaDecoration, AreaTool } from "@core/areas";
+import type { AreaDecoration, AreaTool, AreaView } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginAreas } from "@core/plugins";
 import type { LayoutTier } from "@core/ui/layout-tier";
@@ -264,6 +264,70 @@ describe("plugins adding to our toolbars", () => {
 				["One", "Two", "Three"],
 				["Three", "Uno", "Two"]
 			]);
+		});
+
+		it("gives a plugin's own toolbar the sections, whose views show in the menus it returns", async () => {
+			await start();
+			const fields = view("Fields", ["text"]);
+			const bar = view("Bar");
+			const menu = document.createElement("div");
+			const setSections = jest.fn((sections: readonly AreaTool[]) => sections.map(() => menu));
+			install(areas => {
+				areas.add("sections", { ...fields.item, id: "fields" } as AreaTool);
+				areas.replace("toolbar.text", "text", { ...bar.item, setSections });
+			});
+			edit.selectClip(0, 0);
+
+			const [given] = setSections.mock.calls.at(-1)!;
+			expect([given.map(({ id, label }) => [id, label]), menu.contains(fields.element), Object.isFrozen(given[0])]).toEqual([
+				[["acme:fields", "Fields"]],
+				true,
+				true
+			]);
+		});
+
+		it("gives a plugin's toolbar its sections once it has mounted, and from the copy that mounted it alone", async () => {
+			await start();
+			const bar = view("Bar");
+			const heard: string[] = [];
+			bar.item.mount.mockImplementation(() => heard.push("mount"));
+			const setSections = (sections: readonly AreaTool[]) => {
+				heard.push(`sections ${sections.map(({ id }) => id).join(" ")}`);
+				return [];
+			};
+			let theirs!: PluginAreas;
+			install(areas => {
+				theirs = areas;
+				areas.add("sections", { ...view("Fields").item, id: "fields" } as AreaTool);
+				areas.replace("toolbar.text", "text", { ...bar.item, setSections });
+			});
+			await edit.actions.run("toolbar.mode", { mode: "clip" });
+			edit.selectClip(0, 0);
+			const unmounted = [...heard];
+			await edit.actions.run("toolbar.mode", { mode: "asset" });
+			const mounted = [...heard];
+			theirs.items<AreaView>("toolbar.text", { every: true })[0]!.setSections!([]);
+
+			expect([unmounted, mounted, heard.length]).toEqual([[], ["mount", "sections acme:fields"], 2]);
+		});
+
+		it("shows a plugin's toolbar whose `setSections` throws, and names the plugin", async () => {
+			await start();
+			const error = jest.spyOn(console, "error").mockImplementation(() => {});
+			const bar = view("Bar");
+			install(areas => {
+				areas.add("sections", { ...view("Fields").item, id: "fields" } as AreaTool);
+				areas.replace("toolbar.text", "text", {
+					...bar.item,
+					setSections: () => {
+						throw new Error("bug");
+					}
+				});
+			});
+			edit.selectClip(0, 0);
+
+			expect([bar.item.show.mock.calls, error.mock.calls.at(-1)?.[0]]).toEqual([[[0, 0]], "[acme]"]);
+			error.mockRestore();
 		});
 
 		it("takes a removed plugin's section out of our toolbar, disposing its view", async () => {

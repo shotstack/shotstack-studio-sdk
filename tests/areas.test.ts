@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import type { AreaButton, AreaPanel, AreaTool } from "@core/areas";
+import type { AreaButton, AreaDecoration, AreaPanel, AreaTool } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
 import { AssetToolbar } from "@core/ui/asset-toolbar";
@@ -489,6 +489,179 @@ describe("areas", () => {
 				[true, undefined],
 				[undefined, ["audio"]]
 			]);
+		});
+
+		describe("a view", () => {
+			/** Each call it hears, in order, naming the element a mount gives it */
+			const viewed = (throws?: "mount" | "dispose") => {
+				const calls: string[] = [];
+				const hear = (call: "mount" | "dispose", at = "") => {
+					calls.push(call + at);
+					if (throws === call) throw new Error("bug");
+				};
+				const item = { ...tool("tidy", { id: "tidy" }), mount: (at: HTMLElement) => hear("mount", ` ${at.id}`), dispose: () => hear("dispose") };
+				return { calls, item };
+			};
+			const box = (id: string) => Object.assign(document.createElement("div"), { id });
+			const copy = (areas: PluginContext["unstable_areas"]) => areas.items<AreaTool>("properties.tools").find(({ id }) => id === "acme:tidy")!;
+
+			it.each([undefined, "mount", "dispose"] as const)("mounts in one place at a time, each mount with one dispose, where its %s throws", throws => {
+				jest.spyOn(console, "error").mockImplementation(() => {});
+				const { calls, item } = viewed(throws);
+				setUp("acme", areas => areas.add("properties.tools", item));
+				const [one, two] = [install("one"), install("two")];
+
+				copy(one).mount(box("a"));
+				copy(two).mount(box("b"));
+				copy(one).dispose();
+				const moved = [...calls];
+				copy(two).mount(box("c"));
+				copy(two).dispose();
+				copy(two).dispose();
+
+				expect([moved, calls.slice(moved.length)]).toEqual([
+					["mount a", "dispose", "mount b"],
+					["dispose", "mount c", "dispose"]
+				]);
+			});
+
+			it("mounted again where it is stays as it is, and hears only the plugin that holds it", () => {
+				const { calls, item } = viewed();
+				const show = jest.fn();
+				setUp("acme", areas => areas.add("properties.tools", { ...item, show }));
+				const [one, two] = [install("one"), install("two")];
+				const here = box("a");
+
+				copy(one).mount(here);
+				copy(one).mount(here);
+				copy(two).show?.(0, 0);
+				copy(one).show?.(1, 1);
+
+				expect([calls, show.mock.calls]).toEqual([["mount a"], [[1, 1]]]);
+			});
+
+			it("goes with the plugin that mounted it, which mounts nothing after", () => {
+				const { calls, item } = viewed();
+				setUp("acme", areas => areas.add("properties.tools", item));
+				const [one, two] = [install("one"), install("two")];
+				const late = copy(one);
+
+				late.mount(box("a"));
+				edit.removePlugin("one");
+				late.mount(box("b"));
+				copy(two).mount(box("c"));
+				late.dispose();
+
+				expect(calls).toEqual(["mount a", "dispose", "mount c"]);
+			});
+
+			it("mounts nothing once the plugin that brought it has gone", () => {
+				const { calls, item } = viewed();
+				setUp("acme", areas => areas.add("properties.tools", item));
+				const late = copy(install("one"));
+
+				edit.removePlugin("acme");
+				late.mount(box("a"));
+
+				expect(calls).toEqual([]);
+			});
+
+			it("stays where a second copy mounted it as the same plugin disposes the first", () => {
+				const { calls, item } = viewed();
+				setUp("acme", areas => {
+					areas.add("properties.tools", item);
+					areas.add("sections", item);
+				});
+				const areas = install("one");
+				const [section] = areas.items<AreaTool>("sections");
+
+				copy(areas).mount(box("a"));
+				section!.mount(box("b"));
+				copy(areas).dispose();
+
+				expect(calls).toEqual(["mount a", "dispose", "mount b"]);
+			});
+
+			it("takes what its mount added out with it, leaving what another view added there", () => {
+				const areas = setUp("acme", tools => {
+					["one", "two"].forEach(id =>
+						tools.add("properties.tools", tool(id, { id, mount: (at: HTMLElement) => at.append(`${id} `, document.createElement("b")) }))
+					);
+				});
+				const [one, two] = areas.items<AreaTool>("properties.tools");
+				const here = box("a");
+				here.append("host ");
+
+				one!.mount(here);
+				two!.mount(here);
+				one!.dispose();
+
+				expect([here.textContent, here.querySelectorAll("b").length]).toEqual(["host two ", 1]);
+			});
+
+			it("leaves a view that mounted during its own mount where it is", () => {
+				const here = box("a");
+				let inner!: () => void;
+				const areas = setUp("acme", tools => {
+					tools.add("properties.tools", tool("inner", { id: "inner", mount: (at: HTMLElement) => at.append("inner ") }));
+					tools.add(
+						"properties.tools",
+						tool("outer", {
+							id: "outer",
+							mount: (at: HTMLElement) => {
+								at.append("outer ");
+								inner();
+							}
+						})
+					);
+				});
+				const [first, outer] = areas.items<AreaTool>("properties.tools");
+				inner = () => first!.mount(here);
+
+				outer!.mount(here);
+				outer!.dispose();
+
+				expect(here.textContent).toBe("inner ");
+			});
+
+			it.each<[string, (copy: AreaTool, elsewhere: HTMLElement) => void, string]>([
+				["mounts elsewhere", (made, elsewhere) => made.mount(elsewhere), "start end "],
+				["disposes its copy", made => made.dispose(), ""],
+				["loses the plugin that mounted it", () => edit.removePlugin("one"), ""],
+				["loses the plugin that brought it", () => edit.removePlugin("acme"), ""]
+			])("leaves nothing behind where it %s half way through a mount", (_, leave, moved) => {
+				const [here, elsewhere] = [box("a"), box("b")];
+				let made!: AreaTool;
+				let half: (() => void) | undefined = () => leave(made, elsewhere);
+				const dispose = jest.fn();
+				const mount = (at: HTMLElement): void => {
+					at.append("start ");
+					const now = half;
+					half = undefined;
+					now?.();
+					at.append("end ");
+				};
+				setUp("acme", areas => areas.add("properties.tools", tool("tidy", { id: "tidy", mount, dispose })));
+				made = copy(install("one"));
+
+				made.mount(here);
+				const left = [here.textContent, elsewhere.textContent, dispose.mock.calls.length];
+				made.dispose();
+
+				expect([left, elsewhere.textContent]).toEqual([["", moved, 1], ""]);
+			});
+
+			it("that `decorate` makes goes with the plugin that mounted it too", () => {
+				const { calls, item } = viewed();
+				setUp("acme", areas => areas.add("fields", { id: "note", decorate: () => item }));
+				const [field] = install("kit").items<AreaDecoration>("fields");
+				const made = field!.decorate("opacity")!;
+
+				made.mount(box("a"));
+				edit.removePlugin("kit");
+
+				expect([calls, "heldBy" in made]).toEqual([["mount a", "dispose"], false]);
+			});
 		});
 
 		describe("saying what shows", () => {

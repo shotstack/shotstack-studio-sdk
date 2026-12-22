@@ -1,4 +1,4 @@
-import type { ToolItem } from "@core/areas";
+import type { AreaTool } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { keepPlaceholders } from "@core/merge";
@@ -109,8 +109,8 @@ export abstract class BaseToolbar {
 	protected clickOutsideHandler: ((e: MouseEvent) => void) | null = null;
 	protected dragResult: ToolbarDragHandle | null = null;
 	private deleteBtn: HTMLButtonElement | null = null;
-	/** Plugins' sections, by view */
-	private readonly sectionMenus = new Map<ToolItem["view"], { dropdown: HTMLElement; menu: HTMLElement }>();
+	/** Plugins' sections, by the item that brings each */
+	private readonly sectionMenus = new Map<object, { dropdown: HTMLElement; menu: HTMLElement }>();
 	private clipCountListener: (() => void) | null = null;
 	private unsubPanelEdits: (() => void) | null = null;
 	private pendingTextEdit: {
@@ -199,13 +199,13 @@ export abstract class BaseToolbar {
 	}
 
 	/** @internal Plugins' sections in order before the delete button, each a button whose menu the caller fills. Returns their menus. */
-	setSections(sections: readonly ToolItem[]): HTMLElement[] {
-		this.sectionMenus.forEach(({ dropdown }, view) => {
-			if (sections.some(section => section.view === view)) return;
+	setSections(sections: ReadonlyArray<Pick<AreaTool, "id" | "label" | "icon">>): HTMLElement[] {
+		this.sectionMenus.forEach(({ dropdown }, item) => {
+			if (sections.some(section => section === item)) return;
 			dropdown.remove();
-			this.sectionMenus.delete(view);
+			this.sectionMenus.delete(item);
 		});
-		const parts = sections.map(section => this.sectionMenus.get(section.view) ?? this.createSection(section));
+		const parts = sections.map(section => this.sectionMenus.get(section) ?? this.createSection(section));
 		let next = this.container?.querySelector(".ss-toolbar-delete-wrap") ?? null;
 		[...parts].reverse().forEach(({ dropdown }) => {
 			if (!dropdown.isConnected || dropdown.nextElementSibling !== next) this.container?.insertBefore(dropdown, next);
@@ -214,12 +214,12 @@ export abstract class BaseToolbar {
 		return parts.map(({ menu }) => menu);
 	}
 
-	private createSection({ id, label, icon, view }: ToolItem): { dropdown: HTMLElement; menu: HTMLElement } {
+	private createSection(section: Pick<AreaTool, "id" | "label" | "icon">): { dropdown: HTMLElement; menu: HTMLElement } {
 		const dropdown = document.createElement("div");
 		dropdown.className = "ss-toolbar-dropdown";
-		const button = iconButton("ss-toolbar-btn", label, icon);
-		button.dataset["section"] = id;
-		button.dataset["tooltip"] = label;
+		const button = iconButton("ss-toolbar-btn", section.label, section.icon);
+		button.dataset["section"] = section.id;
+		button.dataset["tooltip"] = section.label;
 		const menu = document.createElement("div");
 		menu.className = "ss-toolbar-popup";
 		button.addEventListener("click", event => {
@@ -228,7 +228,7 @@ export abstract class BaseToolbar {
 		});
 		dropdown.append(button, menu);
 		const parts = { dropdown, menu };
-		this.sectionMenus.set(view, parts);
+		this.sectionMenus.set(section, parts);
 		return parts;
 	}
 

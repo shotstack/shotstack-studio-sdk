@@ -299,6 +299,46 @@ describe("plugin panels", () => {
 			expect([await open(), edit.editorState.get().panel]).toEqual([{ refused: "The editor has no properties panel" }, null]);
 		});
 
+		describe("a view whose dispose leaves its controls shows them once", () => {
+			const tool = {
+				label: "Look",
+				icon: "",
+				mount: (container: HTMLElement) => container.append(Object.assign(document.createElement("button"), { className: "look" })),
+				dispose: () => {}
+			};
+			const looks = (): number => document.querySelectorAll(".look").length;
+
+			it("as it moves with the layout", async () => {
+				await start("compact");
+				edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("properties.tools", { ...tool, id: "look" }) });
+				edit.selectClip(0, 0);
+
+				const counts = (["compact", "desktop", "compact", "desktop", "compact"] as const).map(tier => {
+					edit.editorState.set({ tier });
+					if (tier === "compact") press(`[data-tool="acme:look"]`);
+					return looks();
+				});
+
+				expect(counts).toEqual([1, 1, 1, 1, 1]);
+			});
+
+			it("as each tool it stands in for is picked", async () => {
+				await start("compact");
+				edit.use({
+					name: "acme",
+					setup: ({ unstable_areas: areas }) => ["style", "animate"].forEach(id => areas.replace("properties.tools", `clip-toolbars:${id}`, tool))
+				});
+				edit.selectClip(0, 0);
+
+				const counts = ["style", "animate", "style"].map(id => {
+					press(`[data-tool="clip-toolbars:${id}"]`);
+					return looks();
+				});
+
+				expect(counts).toEqual([1, 1, 1]);
+			});
+		});
+
 		it.each([
 			["says what it shows", true],
 			["leaves the state naming it", false]

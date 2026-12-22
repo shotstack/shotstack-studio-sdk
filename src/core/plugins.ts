@@ -126,22 +126,13 @@ export interface PluginActions {
 
 type Area = ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea;
 
-// One copy per item, so the same item reads as the same object until it is replaced, and one reader can't change what another reads
-const copies = new WeakMap<AreaItem, AreaItem>();
 const copiedViews = new WeakMap<AreaItem, ViewItem["view"]>();
 
 /** @internal The view behind a copy that `items` returned */
 export const viewOf = (copy: AreaItem): ViewItem["view"] | undefined => copiedViews.get(copy);
 
-const publicItem = (item: AreaItem): AreaItem => {
-	const copied = copies.get(item);
-	if (copied) return copied;
-	const { view, ...rest } = item as Partial<ViewItem> & AreaItem;
-	const made = Object.freeze({ ...rest, ...(view && viewCalls(view)) });
-	copies.set(item, made);
-	if (view) copiedViews.set(made, view);
-	return made;
-};
+/** What each plugin's view added to its container as it mounted */
+const mountedNodes = new WeakSet<Node>();
 
 /** Where the editor state names what shows in each */
 const SHOWN = { modes: "mode", "properties.tools": "tool", panels: "panel" } as const;
@@ -660,21 +651,69 @@ export class PluginHost extends Listeners {
 				return made?.result;
 			};
 		};
+		// One copy per item, so the same item reads as the same object until it is replaced, and one reader can't change what another reads
+		const copies = new WeakMap<AreaItem, AreaItem>();
+		const publicItem = (item: AreaItem): AreaItem => {
+			const copied = copies.get(item);
+			if (copied) return copied;
+			const { view, decorate, ...rest } = item as Partial<ViewItem & DecorationItem> & AreaItem;
+			const mine = (theirs: ViewItem["view"]): Omit<AreaView, "id"> => theirs.heldBy?.(signal) ?? viewCalls(theirs);
+			const decorated = (path: string): Omit<AreaView, "id"> | null => {
+				const decoration = decorate?.(path);
+				return decoration ? mine(decoration) : null;
+			};
+			const made = Object.freeze({ ...rest, ...(view && mine(view)), ...(decorate && { decorate: decorated }) });
+			copies.set(item, made);
+			if (view) copiedViews.set(made, view);
+			return made;
+		};
 		// One view in two areas mounts once
 		const views = new WeakMap<Omit<AreaView, "id">, ViewItem["view"]>();
 		const guarded = (view: Omit<AreaView, "id">): ViewItem["view"] => {
-			const safe =
-				<Args extends unknown[]>(call: (...args: Args) => void) =>
-				(...args: Args): void =>
-					attempt(() => call.apply(view, args));
-			const made = views.get(view) ?? {
-				mount: safe(view.mount),
-				show: view.show && safe(view.show),
-				hide: view.hide && safe(view.hide),
-				dispose: safe(view.dispose),
-				// Unguarded, as whoever applies waiting text reports what the edit refuses
-				...toolbarCalls(view)
+			const found = views.get(view);
+			if (found) return found;
+			// Where it is mounted, and the copy that holds it there
+			let at: { container: HTMLElement; by: object; leave: () => void } | null = null;
+			const held = (by?: AbortSignal): ViewItem["view"] => {
+				const copy = {};
+				const holds = (): boolean => at?.by === copy;
+				return {
+					mount: container => {
+						if (signal.aborted || by?.aborted || (holds() && at?.container === container)) return;
+						at?.leave();
+						const before = new Set<Node>(container.childNodes);
+						const added: ChildNode[] = [];
+						// Several views share a container, so only its own go
+						const clear = (): void =>
+							added.forEach(node => {
+								mountedNodes.delete(node);
+								if (node.parentNode === container) node.remove();
+							});
+						const drop = (): void => {
+							at = null;
+							attempt(() => view.dispose());
+							clear();
+						};
+						const here = { container, by: copy, leave: by ? undoWith(by, drop) : drop };
+						at = here;
+						attempt(() => view.mount(container));
+						// A node some other view mounted meanwhile is that view's
+						added.push(...[...container.childNodes].filter(node => !before.has(node) && !mountedNodes.has(node)));
+						added.forEach(node => mountedNodes.add(node));
+						// It can leave, or the plugin that brought it can go, half way through
+						if (at !== here) clear();
+						else if (signal.aborted) here.leave();
+					},
+					show: view.show && ((trackIndex, clipIndex) => holds() && attempt(() => view.show?.(trackIndex, clipIndex))),
+					hide: view.hide && (() => holds() && attempt(() => view.hide?.())),
+					dispose: () => {
+						if (holds()) at?.leave();
+					},
+					setSections: view.setSections && (sections => (holds() && attempt(() => view.setSections?.(sections.map(publicItem) as AreaTool[]))) || [])
+				};
 			};
+			// Our toolbars' calls are unguarded, as whoever applies waiting text reports what the edit refuses
+			const made = { ...held(), ...toolbarCalls(view), heldBy: held };
 			views.set(view, made);
 			return made;
 		};

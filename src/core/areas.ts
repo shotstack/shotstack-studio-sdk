@@ -41,6 +41,8 @@ export interface AreaView extends AreaItem {
 	hide?(): void;
 	/** Runs when the view leaves its area, or the UI is disposed. A view that comes back is mounted again. */
 	dispose(): void;
+	/** For a toolbar with a mode switch of its own. Returns a menu for each of the `sections` that apply to its clip, in order, for their views to show in. */
+	setSections?(sections: readonly AreaTool[]): HTMLElement[];
 }
 
 /** An item of a `ToolArea`: a labelled button with a view. In `properties.tools`, ours show wherever the layout docks that panel. Where none docks, the view of an added tool shows on the canvas beside our toolbar. */
@@ -79,28 +81,29 @@ export interface AreaCompletion extends AreaItem {
 
 /** @internal */
 export interface ViewItem extends AreaItem {
-	view: Omit<AreaView, keyof AreaItem>;
+	view: Omit<AreaView, keyof AreaItem> & {
+		/** The view as the plugin whose signal this is mounts it */
+		heldBy?(signal: AbortSignal): Omit<AreaView, keyof AreaItem>;
+	};
 }
 
 /** @internal */
 export type ToolItem = ViewItem & Pick<AreaTool, "label" | "icon" | "types" | "docked" | "except">;
 
-/** @internal What a toolbar gives beyond a view: its own mode switch, menus for sections, and text that waits for a pause in typing */
+/** @internal What our own toolbars give beyond `setSections`: fields to decorate, and text that waits for a pause in typing */
 export interface ToolbarView {
+	/** Takes the area's own items, which a plugin's toolbar gets as copies */
+	setSections(sections: readonly AreaItem[]): HTMLElement[];
 	/** Holds its fields and its mode switch */
-	getContainer(): HTMLElement | null;
-	/** Returns a menu for each section's view */
-	setSections(sections: readonly ToolItem[]): HTMLElement[];
+	getContainer?(): HTMLElement | null;
 	/** Its clip has a new place, and what is typed for it stays */
-	moveTo(trackIndex: number, clipIndex: number): void;
+	moveTo?(trackIndex: number, clipIndex: number): void;
 	/** Applies text still waiting. Throws where the edit refuses it. */
-	flushTextEdit(): void;
+	flushTextEdit?(): void;
 }
 
-const TOOLBAR_CALLS = ["getContainer", "setSections", "moveTo", "flushTextEdit"] as const satisfies ReadonlyArray<keyof ToolbarView>;
-
 /** @internal */
-export const isToolbar = <View extends object>(view: View): view is View & ToolbarView => TOOLBAR_CALLS.every(name => name in view);
+export const isToolbar = <View extends object>(view: View): view is View & ToolbarView => "setSections" in view && view.setSections !== undefined;
 
 /** Bound to the view, as a spread drops what a class instance inherits */
 const bound = <View extends object, Name extends keyof View>(view: View, names: readonly Name[]): Pick<View, Name> => {
@@ -109,10 +112,10 @@ const bound = <View extends object, Name extends keyof View>(view: View, names: 
 };
 
 /** @internal */
-export const viewCalls = (view: ViewItem["view"]): ViewItem["view"] => bound(view, ["mount", "show", "hide", "dispose"]);
+export const viewCalls = (view: ViewItem["view"]): ViewItem["view"] => bound(view, ["mount", "show", "hide", "dispose", "setSections"]);
 
-/** @internal None where it is a plain view */
-export const toolbarCalls = (view: object): Partial<ToolbarView> => (isToolbar(view) ? bound(view, TOOLBAR_CALLS) : {});
+/** @internal What one of our toolbars gives beyond a view's calls */
+export const toolbarCalls = (view: object): Partial<ToolbarView> => (isToolbar(view) ? bound(view, ["getContainer", "moveTo", "flushTextEdit"]) : {});
 
 /** @internal */
 export interface DecorationItem extends AreaItem {

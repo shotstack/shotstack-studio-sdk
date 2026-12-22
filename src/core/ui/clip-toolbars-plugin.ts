@@ -152,7 +152,7 @@ class ClipToolbars {
 
 	/** Applies typed text still waiting, so what shows next has it */
 	private applyTyped(): void {
-		this.typedBars().forEach(bar => attempt(() => bar.flushTextEdit()));
+		this.typedBars().forEach(bar => attempt(() => bar.flushTextEdit?.()));
 	}
 
 	private blurBars(): void {
@@ -210,7 +210,7 @@ class ClipToolbars {
 		this.currentClipIndex = clipIndex;
 		this.shownFor = this.edit.editorState.get().selection;
 		if (!moved) return;
-		this.shownBars.forEach(bar => (isToolbar(bar) ? bar.moveTo(trackIndex, clipIndex) : bar.show?.(trackIndex, clipIndex)));
+		this.shownBars.forEach(bar => (isToolbar(bar) && bar.moveTo ? bar.moveTo(trackIndex, clipIndex) : bar.show?.(trackIndex, clipIndex)));
 		this.views.move(trackIndex, clipIndex);
 	}
 
@@ -370,7 +370,7 @@ class ClipToolbars {
 		const show = (toolbar: View | null): void => {
 			toolbar?.show?.(this.currentTrackIndex, this.currentClipIndex);
 			if (toolbar) this.shownBars.push(toolbar);
-			const root = toolbar && isToolbar(toolbar) && toolbar.getContainer();
+			const root = toolbar && isToolbar(toolbar) && toolbar.getContainer?.();
 			if (root) roots.push(root);
 		};
 		if (mode === "clip") this.toolbarViews("clip").forEach(view => show(this.mountedView(view, "toolbar.clip")));
@@ -382,7 +382,8 @@ class ClipToolbars {
 		bars.forEach(bar => {
 			if (!isToolbar(bar)) return;
 			const menus = bar.setSections(sections);
-			sections.forEach((section, at) => views.set(section.view, menus[at]!));
+			// A plugin's toolbar can return fewer
+			sections.forEach((section, at) => menus[at] && views.set(section.view, menus[at]));
 		});
 		const picked = modes.find(({ id }) => id === mode);
 		const modeView = picked && "view" in picked ? picked.view : null;
