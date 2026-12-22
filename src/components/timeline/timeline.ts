@@ -237,9 +237,6 @@ export class Timeline {
 		// Inject styles
 		injectShotstackStyles();
 
-		// Set timeline padding CSS variable from single source of truth
-		this.element.style.setProperty("--ss-timeline-padding", `${this.stateManager.getViewport().origin}px`);
-
 		// Mount to container first so we can measure
 		this.container.appendChild(this.element);
 		this.layoutTier = new LayoutTierObserver(this.element, this.container);
@@ -835,6 +832,7 @@ export class Timeline {
 		}
 
 		const viewport = this.stateManager.getViewport();
+		this.element.style.setProperty("--ss-timeline-padding", `${viewport.origin}px`);
 
 		this.headerElement = this.element.appendChild(document.createElement("div"));
 		this.headerElement.className = "ss-timeline-header";

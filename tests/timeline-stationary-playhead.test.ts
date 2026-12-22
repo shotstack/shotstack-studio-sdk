@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import type { Edit } from "@core/edit-session";
 import { EditorStateStore } from "@core/editor-state";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EditEvent } from "@core/events/edit-events";
@@ -624,6 +625,21 @@ describe.each<Tier>(["touch-wide", "desktop"])("%s timeline: the playhead rides 
 
 		// Midpoint x 150 at scrollLeft 100 is (150 + 100 - 16) / 50 = 4.68 s
 		expect(tracks.scrollLeft).toBe(Math.round(16 + 4.68 * 100 - 150));
+	});
+});
+
+describe("a tier that turns while a plugin's timeline shows", () => {
+	it("leaves ours at its own start once the plugin goes", async () => {
+		const { edit, timeline, origin } = await mount("compact");
+		const { plugins } = edit as unknown as Pick<Edit, "plugins">;
+		plugins.use({
+			name: "acme-timeline",
+			setup: ({ unstable_areas: areas }) => areas.replace("timeline", "timeline", { mount: () => undefined, dispose: () => undefined })
+		});
+		setTier("desktop");
+		plugins.remove("acme-timeline");
+
+		expect([origin(), timeline.element.querySelector<HTMLElement>(".ss-playhead")?.style.left]).toEqual(["16px", "16px"]);
 	});
 });
 
