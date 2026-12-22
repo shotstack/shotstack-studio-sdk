@@ -107,14 +107,10 @@ export class DeleteClipCommand implements EditCommand {
 			document.addTrack(this.trackIdx);
 		}
 
+		// The bindings go back first: adding the clip records what its fields show
+		if (this.deletedClipId && this.storedBindings) document.setClipBindingsForClip(this.deletedClipId, this.storedBindings);
 		// Document mutation - add clip back at original position
-		const restoredClip = context.documentAddClip(this.trackIdx, this.deletedClipConfig, this.clipIdx);
-
-		// Restore merge field bindings to document (source of truth)
-		const restoredClipId = (restoredClip as { id?: string }).id;
-		if (restoredClipId && this.storedBindings && this.storedBindings.size > 0) {
-			document.setClipBindingsForClip(restoredClipId, this.storedBindings);
-		}
+		context.documentAddClip(this.trackIdx, this.deletedClipConfig, this.clipIdx);
 
 		// Restore alias references that were converted to numeric values
 		if (this.convertedReferences && this.convertedReferences.size > 0) {

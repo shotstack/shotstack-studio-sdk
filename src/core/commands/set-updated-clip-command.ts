@@ -100,10 +100,10 @@ export class SetUpdatedClipCommand implements EditCommand {
 
 		// Detect broken bindings - the document holds neither the merge field's placeholder nor its value
 		const written = context.getDocumentClip(trackIndex, clipIndex);
-		for (const [path, binding] of this.storedInitialBindings) {
-			if (!holdsBinding(getNestedValue(written, path), binding) && this.clipId) context.removeClipBinding(this.clipId, path);
-		}
 		if (this.clipId) {
+			for (const [path, binding] of context.getClipBindings(this.clipId) ?? []) {
+				if (!holdsBinding(getNestedValue(written, path), binding)) context.removeClipBinding(this.clipId, path);
+			}
 			for (const from of Object.keys(this.bindingPathMoves)) context.removeClipBinding(this.clipId, from);
 			for (const [to, binding] of movedBindings) context.setClipBinding(this.clipId, to, binding);
 			for (const [path, binding] of Object.entries(this.bindings)) {
@@ -166,22 +166,13 @@ export class SetUpdatedClipCommand implements EditCommand {
 		// Capture document clip BEFORE undo mutation (source of truth for SDK events)
 		const currentDocClip = structuredClone(context.getDocumentClip(trackIndex, clipIndex));
 
+		// The bindings go back first: writing the clip records what its fields show
+		if (this.clipId) doc.setClipBindingsForClip(this.clipId, this.storedInitialBindings);
 		// Replace all clip properties with the initial configuration.
 		doc.replaceClipProperties(trackIndex, clipIndex, this.initialTemplate ?? (configToRestore as unknown as Partial<Clip>));
 
 		// Reconciler handles player updates
 		context.resolve();
-
-		// Restore saved bindings (document = source of truth)
-		if (this.clipId) {
-			const docBindings = new Map(this.storedInitialBindings);
-			if (docBindings.size > 0) {
-				const document = context.getDocument();
-				document?.setClipBindingsForClip(this.clipId, docBindings);
-			} else {
-				context.getDocument()?.clearClipBindings(this.clipId);
-			}
-		}
 
 		// Check if asset src changed (reverse direction)
 		// Use stored config if execute() was called, otherwise use constructor params

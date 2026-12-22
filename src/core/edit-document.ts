@@ -11,6 +11,8 @@
 import type { Size } from "@layouts/geometry";
 
 import { resolveGoogleFontUrl } from "./fonts/font-config";
+import { MERGE_FIELD_PATTERN, MERGE_FIELD_TEST_PATTERN } from "./merge/merge-field-service";
+import { fromSerialized } from "./merge/types";
 import { typedMergeValue } from "./resolver";
 import type { Clip, Track, Edit, MergeField, Soundtrack } from "./schemas";
 import { generateUuid, getNestedValue, setNestedValue } from "./shared/utils";
@@ -57,6 +59,7 @@ export class EditDocument {
 	constructor(edit: Edit) {
 		this.data = ingest(edit);
 		this.hydrateIds();
+		this.data.timeline.tracks.forEach(track => track.clips.forEach((clip: InternalClip) => this.bindMergeFields(clip.id, clip)));
 	}
 
 	/**
@@ -274,6 +277,7 @@ export class EditDocument {
 	 */
 	addTrack(index: number, track?: Track): Track {
 		const newTrack: Track = track ? ingest(track) : { clips: [] };
+		newTrack.clips.forEach((clip: InternalClip) => this.bindMergeFields(clip.id, clip));
 		this.data.timeline.tracks.splice(index, 0, newTrack);
 		return newTrack;
 	}
@@ -310,6 +314,7 @@ export class EditDocument {
 		if (!owned.id) {
 			owned.id = generateUuid();
 		}
+		this.bindMergeFields(owned.id, owned);
 
 		const insertIndex = clipIndex ?? track.clips.length;
 		track.clips.splice(insertIndex, 0, owned);
@@ -337,7 +342,9 @@ export class EditDocument {
 		if (!clip) {
 			throw new Error(`Clip at track ${trackIndex}, index ${clipIndex} does not exist`);
 		}
-		Object.assign(clip, ingest(updates));
+		const written = ingest(updates);
+		this.bindMergeFields((clip as InternalClip).id, written);
+		Object.assign(clip, written);
 	}
 
 	/**
@@ -355,6 +362,7 @@ export class EditDocument {
 		if (id) {
 			next.id = id;
 		}
+		this.bindMergeFields(id, next);
 		track.clips[clipIndex] = next;
 	}
 
@@ -526,6 +534,19 @@ export class EditDocument {
 	}
 
 	// ─── Clip Binding Management ─────────────────────────────────────────────
+
+	/** @internal A clip that points at another finds it by the name held here, so an alias is written as its merge field's value, with the field bound */
+	bindMergeFields(clipId: string | undefined, written: Partial<Clip>): void {
+		const { alias } = written;
+		if (!clipId || !alias || !MERGE_FIELD_TEST_PATTERN.test(alias)) return;
+		const fill = (placeholder: string, name: string): string => {
+			const field = this.data.merge?.findLast(({ find }) => find.toUpperCase() === name.toUpperCase());
+			return field ? fromSerialized(field).defaultValue : placeholder;
+		};
+		const resolvedValue = alias.replace(MERGE_FIELD_PATTERN, fill);
+		this.setClipBinding(clipId, "alias", { placeholder: alias, resolvedValue });
+		Object.assign(written, { alias: resolvedValue });
+	}
 
 	/**
 	 * Set a merge field binding for a clip property.

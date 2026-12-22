@@ -439,9 +439,7 @@ export class Edit {
 
 		// 8. Set up clip bindings for merge field tracking
 		for (const [clipId, bindings] of bindingsPerClip) {
-			if (bindings.size > 0) {
-				this.document.setClipBindingsForClip(clipId, bindings);
-			}
+			bindings.forEach((binding, path) => this.document.setClipBinding(clipId, path, binding));
 		}
 
 		// 9. Resolve async timing (auto-length for videos, etc.)
@@ -3311,9 +3309,7 @@ export class Edit {
 	public refreshMergeFields(): void {
 		const bindingsPerClip = this.detectMergeFieldBindings(this.mergeFieldService.toSerializedArray());
 		for (const [clipId, bindings] of bindingsPerClip) {
-			if (bindings.size > 0) {
-				this.document.setClipBindingsForClip(clipId, bindings);
-			}
+			bindings.forEach((binding, path) => this.document.setClipBinding(clipId, path, binding));
 		}
 		// resolve() recomputes the resolved edit and emits Resolved — the player
 		// reconciler and timeline react to that event and repaint with the new values.

@@ -26,6 +26,8 @@ const settle = () =>
 	new Promise(resolve => {
 		setTimeout(resolve);
 	});
+/** Starts a clip with the one named "main" */
+const point = (trackIndex: number, clipIndex: number) => edit.updateClip(trackIndex, clipIndex, { start: "alias://main" } as object);
 const nudge = async (clipId: string) => {
 	await edit.actions.run("clip.move", { clipId, x: 5, y: 0 });
 	await settle();
@@ -131,4 +133,158 @@ describe("a keyframe on a merge field, once a gesture has written over it", () =
 		]);
 		expect(both("scale")).toEqual(["{{ G }}", 0.2]);
 	});
+});
+
+describe.each([
+	["loaded with the edit", "{{ AL }}", async () => {}],
+	[
+		"set later and refreshed",
+		"other",
+		async (clipId: string) => {
+			await edit.actions.run("clip.set", { clipId, path: "alias", value: "{{ AL }}" });
+			edit.refreshMergeFields();
+		}
+	]
+])("an alias held by a merge field, %s", (_, alias, hold) => {
+	let clipId: string;
+	const live = (value: string) => edit.updateMergeFieldValueLive("AL", value);
+	const refuse = () => edit.use({ name: "acme-lock", setup: context => context.unstable_onTransaction({ veto: () => "Locked" }) });
+	const drag = (updates: object) => {
+		const transaction = edit.beginTransaction();
+		transaction.update(clipId, updates);
+		return transaction;
+	};
+	/** The clip's alias, the start that points at it, and whether the edit still takes a change */
+	const state = async () => {
+		const start = both("start", 2);
+		await edit.updateClip(0, 0, { start: 7 });
+		const followed = both("start", 2);
+		await edit.undo();
+		return [both("alias"), start, followed, both("start", 2)];
+	};
+	const follows = [
+		["{{ AL }}", "main"],
+		["alias://main", 1],
+		["alias://main", 7],
+		["alias://main", 1]
+	];
+	beforeEach(async () => {
+		clipId = await open({ AL: "main" }, [{ alias }, { start: 9 }], [{ start: 5 }]);
+		await hold(clipId);
+		// Which leaves the clip holding the name
+		await nudge(clipId);
+		await point(1, 0);
+	});
+
+	it.each<[string, () => unknown]>([
+		["the change that points at it", () => {}],
+		["a nudge", () => nudge(clipId)],
+		["an undo of a nudge", async () => [await nudge(clipId), await edit.undo()]],
+		["a redo of a nudge", async () => [await nudge(clipId), await edit.undo(), await edit.redo()]],
+		["an undo of a drag", async () => [await drag({ opacity: 0.4 }).commit(), await edit.undo()]],
+		["a cancelled drag", () => drag({ opacity: 0.4 }).cancel()],
+		["a drag that writes the name too", () => drag({ alias: "main", opacity: 0.4 }).commit()],
+		["a refused change", async () => [refuse(), await edit.updateClip(0, 0, { opacity: 0.4 }), edit.plugins.dispose()]],
+		["an undo of a delete", async () => [await edit.deleteClip(0, 0), await edit.undo()]],
+		["an undo of its track's delete", async () => [await edit.deleteTrack(0), await edit.undo()]],
+		// A clip another points at can't be split
+		["an undo of a split", async () => [await edit.undo(), await edit.splitClip(0, 0, 2), await edit.undo(), await point(1, 0)]],
+		["its field set to the value it has", () => edit.actions.run("merge.set", { find: "AL", replace: "main" })],
+		[
+			"its field typed away and back",
+			() => {
+				const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+				live("mai");
+				live("main");
+				expect(warn.mock.calls).toEqual([[expect.stringContaining("Kept the previous merge value"), expect.any(Error)]]);
+				warn.mockRestore();
+			}
+		],
+		["an undo of taking it off its field", async () => [await edit.actions.run("merge.unbind", { clipId, path: "alias" }), await edit.undo()]],
+		["an undo of the field's removal", async () => [await edit.actions.run("merge.remove", { find: "AL" }), await edit.undo()]]
+	])("is found by its name after %s", async (__, act) => {
+		await act();
+
+		expect(await state()).toEqual(follows);
+	});
+
+	it("is what plugins read of the clip, before and after a nudge", async () => {
+		const seen: unknown[] = [];
+		edit.use({
+			name: "acme-reader",
+			setup: ({ unstable_onTransaction, unstable_getTemplateClip }) =>
+				unstable_onTransaction({
+					veto: ({ clips }) => {
+						seen.push(
+							clips.map(({ before, after }) => [before?.clip.alias, after?.clip.alias]),
+							unstable_getTemplateClip(clipId)?.alias
+						);
+					}
+				})
+		});
+		await nudge(clipId);
+
+		expect(seen).toEqual([[["{{ AL }}", "{{ AL }}"]], "{{ AL }}"]);
+	});
+});
+
+it.each(["merge.unbind", "merge.remove"])("keeps a name and a text that read as numbers after %s", async action => {
+	const text = { type: "text", text: "{{ N }}", font: { family: "Unhosted" } };
+	const clipId = await open({ N: "5" }, [{ asset: text, alias: "{{ N }}" }], [{ start: "alias://5" }]);
+	await edit.actions.run(action, { clipId, path: "alias", find: "N" });
+	if (action === "merge.unbind") await edit.actions.run(action, { clipId, path: "asset.text" });
+
+	expect([both("alias"), both("asset.text"), both("start", 1)]).toEqual([
+		["5", "5"],
+		["5", "5"],
+		["alias://5", 1]
+	]);
+});
+
+it.each<[string, (clipId: string) => unknown]>([
+	["a nudge", nudge],
+	["a delete", () => edit.deleteClip(0, 0)],
+	["its track's delete", () => edit.deleteTrack(0)],
+	["a split", () => edit.splitClip(0, 0, 2)]
+])("takes the name its field was given after %s, once that is undone", async (_, act) => {
+	const clipId = await open({ AL: "main" }, [{ alias: "{{ AL }}" }], [{ start: 5 }]);
+	await act(clipId);
+	edit.updateMergeFieldValueLive("AL", "other");
+	await edit.undo();
+	const undone = both("alias");
+	await nudge(clipId);
+
+	expect([undone, both("alias")]).toEqual([
+		["{{ AL }}", "other"],
+		["{{ AL }}", "other"]
+	]);
+});
+
+it("takes the name its field was given before a split is done again", async () => {
+	await open({ AL: "main" }, [{ alias: "{{ AL }}" }], [{ start: 5 }]);
+	await edit.splitClip(0, 0, 2);
+	await edit.undo();
+	edit.updateMergeFieldValueLive("AL", "other");
+	await edit.redo();
+
+	expect([both("alias"), both("alias", 1)]).toEqual([
+		["{{ AL }}", "other"],
+		[undefined, undefined]
+	]);
+});
+
+it("starts a clip with one whose alias a merge field holds: loaded, added with a track, and put on another field", async () => {
+	await open({ AL: "main", BL: "other" }, [{ alias: "{{ AL }}" }], [{ start: "alias://main" }, { start: 9 }]);
+	const loaded = both("start", 1);
+	await edit.updateClip(1, 0, { start: 9 });
+	await edit.updateClip(0, 0, { alias: "{{ BL }}" } as Partial<Clip>);
+	await edit.addTrack(2, { clips: [{ asset: image, alias: "{{ AL }}", start: 4, length: 1 } as Clip] });
+	await point(1, 1);
+
+	expect([loaded, both("alias"), both("alias", 3), both("start", 2)]).toEqual([
+		["alias://main", 1],
+		["{{ BL }}", "other"],
+		["{{ AL }}", "main"],
+		["alias://main", 4]
+	]);
 });

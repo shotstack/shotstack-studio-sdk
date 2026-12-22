@@ -113,10 +113,11 @@ export class SplitClipCommand implements EditCommand {
 		const held = this.parts.map(({ id }) => document.getClipById(id)!.clip);
 		for (const part of this.parts) {
 			const { trackIndex, clipIndex } = locate(document, part.id);
-			document.replaceClipProperties(trackIndex, clipIndex, part.first);
+			// The bindings go first: writing a clip records what its fields show
 			document.setClipBindingsForClip(part.id, keptBindings(part, part.first));
-			context.documentAddClip(trackIndex, part.second, clipIndex + 1);
+			document.replaceClipProperties(trackIndex, clipIndex, part.first);
 			document.setClipBindingsForClip(part.secondId, keptBindings(part, part.second));
+			context.documentAddClip(trackIndex, part.second, clipIndex + 1);
 		}
 		if (this.parts.length > 1) context.getEditSession().setLumaContentRelationship(this.lumaSecondId, this.secondId);
 
@@ -151,8 +152,8 @@ export class SplitClipCommand implements EditCommand {
 		});
 		for (const part of this.parts) {
 			const at = locate(document, part.id);
-			document.replaceClipProperties(at.trackIndex, at.clipIndex, part.original);
 			document.setClipBindingsForClip(part.id, part.bindings);
+			document.replaceClipProperties(at.trackIndex, at.clipIndex, part.original);
 		}
 		if (this.parts.length > 1) context.getEditSession().clearLumaContentRelationship(this.lumaSecondId);
 

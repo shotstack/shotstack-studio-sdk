@@ -50,6 +50,7 @@ export class SetMergeValueCommand implements EditCommand {
 					// The clip can hold the filled value, which resolving would leave as it is
 					if (held) setNestedValue(clip, path, binding.placeholder);
 				}
+				if (clip) document.bindMergeFields(clipId, clip);
 			}
 			context.resolve();
 		}

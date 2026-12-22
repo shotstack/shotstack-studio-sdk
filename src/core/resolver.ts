@@ -73,7 +73,7 @@ interface ClipLocation {
  * - Tries numeric conversion first (for timing, scale, offset, etc.)
  * - Falls back to string resolution (for text content)
  */
-const STRING_ONLY_KEYS = new Set(["text", "src", "prompt"]);
+const STRING_ONLY_KEYS = new Set(["text", "src", "prompt", "alias"]);
 
 /** @internal A resolved merge value as the property at `key` takes it. */
 export function typedMergeValue(value: string, key?: string): string | number {

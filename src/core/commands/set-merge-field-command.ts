@@ -1,6 +1,7 @@
 import { type MergeFieldBinding, holdsBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge/types";
+import { typedMergeValue } from "@core/resolver";
 import { getNestedValue, setNestedValue } from "@core/shared/utils";
 import type { Clip } from "@schemas";
 
@@ -37,22 +38,16 @@ export class SetMergeFieldCommand implements EditCommand {
 	/**
 	 * Write a value to the document clip at this command's property path.
 	 * When storing what the document held (raw=true), the value is written as-is.
-	 * When storing a resolved value (raw=false), it is coerced to match
-	 * the existing property's type (e.g. string "5" → number 5).
+	 * When storing a resolved value (raw=false), it takes the property's type
+	 * (e.g. string "5" → number 5, or "5" for text).
 	 */
-	private updateDocumentClip(context: CommandContext, value: unknown, raw: boolean): void {
+	private updateDocumentClip(context: CommandContext, value: string, raw: boolean): void {
 		const document = context.getDocument();
 		if (!document) return;
 		const lookup = document.getClipById(this.clipId);
 		if (!lookup) return;
-		const clip = lookup.clip as Record<string, unknown>;
-		if (raw) {
-			setNestedValue(clip, this.propertyPath, value);
-		} else {
-			const trimmed = typeof value === "string" ? value.trim() : "";
-			const num = trimmed.length > 0 ? Number(value) : NaN;
-			setNestedValue(clip, this.propertyPath, Number.isFinite(num) ? num : value);
-		}
+		setNestedValue(lookup.clip, this.propertyPath, raw ? value : typedMergeValue(value, this.propertyPath.split(".").pop()));
+		document.bindMergeFields(this.clipId, lookup.clip);
 	}
 
 	private holding(clip: Clip): { path: string; value: unknown } {
