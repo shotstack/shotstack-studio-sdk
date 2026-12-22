@@ -16,6 +16,17 @@ export const MERGE_FIELD_PATTERN = /\{\{\s*([A-Z_0-9]+)\s*\}\}/gi;
 /** Regex pattern for testing if a string contains any merge field */
 export const MERGE_FIELD_TEST_PATTERN = /\{\{\s*[A-Z_0-9]+\s*\}\}/i;
 
+/** @internal The updates with each value still as `shown` put back to the placeholder `written` for it, so changing one property leaves its neighbours bound */
+export function keepPlaceholders<T>(updates: T, shown: unknown, written: unknown): T {
+	if (typeof written === "string") return updates === shown && MERGE_FIELD_TEST_PATTERN.test(written) ? (written as T) : updates;
+	if (!updates || typeof updates !== "object" || !written || typeof written !== "object") return updates;
+	const kept = Object.entries(updates).map(([key, value]) => [
+		key,
+		keepPlaceholders(value, Reflect.get(Object(shown), key), Reflect.get(written, key))
+	]);
+	return (Array.isArray(updates) ? kept.map(([, value]) => value) : Object.fromEntries(kept)) as T;
+}
+
 /** Where a registry keeps its fields, in the API's `merge` format */
 export interface MergeFieldStore {
 	get(): SerializedMergeField[] | undefined;

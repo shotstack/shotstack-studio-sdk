@@ -1,8 +1,8 @@
-import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { InternalEvent } from "@core/events/edit-events";
 import type { TextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
 
-import { BaseToolbar, BUILT_IN_FONTS, FONT_SIZES, TOOLBAR_ICONS } from "./base-toolbar";
+import { BaseToolbar, BUILT_IN_FONTS, FONT_SIZES, TOOLBAR_ICONS, withMoved } from "./base-toolbar";
 import { EffectPanel } from "./composites/EffectPanel";
 import { SpacingPanel } from "./composites/SpacingPanel";
 import { TransitionPanel } from "./composites/TransitionPanel";
@@ -348,18 +348,18 @@ export class TextToolbar extends BaseToolbar {
 		this.fontColorInput?.addEventListener("input", () => this.handleFontColorChange());
 
 		// Background color
-		this.bgColorInput?.addEventListener("input", () => this.handleBackgroundChange());
+		this.bgColorInput?.addEventListener("input", () => this.handleBackgroundChange("color"));
 
 		// Background opacity - use base class helper
 		this.createSliderHandler(this.bgOpacitySlider, this.bgOpacityValue, () => {
-			this.handleBackgroundChange();
+			this.handleBackgroundChange("opacity");
 		});
 
 		// Stroke width - use base class helper
 		this.createSliderHandler(this.strokeWidthSlider, this.strokeWidthValue, () => {
-			this.handleStrokeChange();
+			this.handleStrokeChange("width");
 		});
-		this.strokeColorInput?.addEventListener("input", () => this.handleStrokeChange());
+		this.strokeColorInput?.addEventListener("input", () => this.handleStrokeChange("color"));
 
 		// Double-clicking the text on the canvas opens the edit popup — same
 		// path as clicking the toolbar's "Edit text" button. The Edit layer only
@@ -534,24 +534,9 @@ export class TextToolbar extends BaseToolbar {
 		const asset = this.getCurrentAsset();
 		if (!asset) return;
 
-		const reportUpdateFailure = (error: unknown) => {
-			this.edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, {
-				trackIndex: this.selectedTrackIdx,
-				clipIndex: this.selectedClipIdx,
-				error: error instanceof Error ? error.message : String(error),
-				assetType: asset.type
-			});
-		};
-
-		try {
-			this.edit
-				.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
-					asset: { ...asset, ...updates } as TextAsset
-				})
-				?.catch(reportUpdateFailure);
-		} catch (error) {
-			reportUpdateFailure(error);
-		}
+		this.applyClipUpdate({
+			asset: { ...asset, ...updates } as TextAsset
+		});
 	}
 
 	// Text content
@@ -651,29 +636,23 @@ export class TextToolbar extends BaseToolbar {
 	}
 
 	// Background
-	private handleBackgroundChange(): void {
+	private handleBackgroundChange(moved: "color" | "opacity"): void {
 		const color = this.bgColorInput?.value ?? "#000000";
 		const opacity = parseInt(this.bgOpacitySlider?.value ?? "100", 10) / 100;
 
 		this.updateAssetProperty({
-			background: { color, opacity }
+			background: withMoved({ color, opacity }, this.getCurrentAsset()?.background, moved)
 		});
 	}
 
 	// Stroke
-	private handleStrokeChange(): void {
+	private handleStrokeChange(moved: "width" | "color"): void {
 		const width = parseInt(this.strokeWidthSlider?.value ?? "0", 10);
 		const color = this.strokeColorInput?.value ?? "#000000";
 
 		this.updateAssetProperty({
-			stroke: { width, color }
+			stroke: withMoved({ width, color }, this.getCurrentAsset()?.stroke, moved)
 		});
-	}
-
-	private applyClipUpdate(updates: Record<string, unknown>): void {
-		if (this.selectedTrackIdx >= 0 && this.selectedClipIdx >= 0) {
-			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
-		}
 	}
 
 	// Sync UI with current clip state

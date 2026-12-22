@@ -530,15 +530,9 @@ export class TextToImageToolbar extends BaseToolbar {
 		const clip = this.getSelectedClip();
 		if (!clip || clip.asset.type !== "text-to-image") return;
 
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
+		this.applyClipUpdate({
 			asset: { ...clip.asset, ...updates } as TextToImageAsset
 		});
-	}
-
-	private applyClipUpdate(updates: Record<string, unknown>): void {
-		if (this.selectedTrackIdx >= 0 && this.selectedClipIdx >= 0) {
-			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
-		}
 	}
 
 	// ─── Lifecycle ────────────────────────────────────────────────────────────────

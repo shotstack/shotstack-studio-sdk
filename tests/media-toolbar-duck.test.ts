@@ -64,6 +64,7 @@ function createEdit(tracks: TestClip[][]) {
 		getClipId: jest.fn((t: number, c: number) => tracks[t]?.[c]?.id ?? null),
 		getResolvedClipById: byId,
 		getClipById: byId,
+		getDocument: () => ({ getTemplateClip: byId }),
 		getEdit: () => ({ timeline: { tracks: tracks.map(clips => ({ clips })) } }),
 		getResolvedEdit: () => ({ timeline: { tracks: tracks.map(clips => ({ clips })) } }),
 		getDuckLevels: () => ({ levelsFor: (clipId: string) => levels.get(clipId), whenSettled: () => settled }),

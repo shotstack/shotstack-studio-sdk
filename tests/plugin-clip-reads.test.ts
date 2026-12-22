@@ -275,12 +275,28 @@ describe("our own bars and panel", () => {
 		]);
 	});
 
-	it("drop speech typed as the clip's generation finishes, which leaves an audio clip", async () => {
+	it.each([
+		[
+			"speech",
+			{ type: "text-to-speech", text: "Yo", voice: "Matthew" },
+			"asset",
+			"[data-tts-textarea]",
+			{ type: "audio", src: "https://cdn.example/yo.mp3" }
+		],
+		[
+			"speech",
+			{ type: "text-to-speech", text: "Yo", voice: "Matthew" },
+			"generate",
+			"[data-prompt-input]",
+			{ type: "audio", src: "https://cdn.example/yo.mp3" }
+		],
+		["a prompt", { type: "text-to-image", prompt: "Yo" }, "asset", "[data-prompt-textarea]", { type: "image", src: "https://cdn.example/yo.png" }],
+		["a prompt", { type: "text-to-image", prompt: "Yo" }, "generate", "[data-prompt-input]", { type: "image", src: "https://cdn.example/yo.png" }]
+	])("drop %s typed as the clip's generation finishes, which leaves another type of clip: %j in %s", async (_, asset, mode, field, generated) => {
 		await mount();
 		ui = UIController.create(edit, canvas);
-		await edit.addClip(0, { asset: { type: "text-to-speech", text: "Yo", voice: "Matthew" }, start: 2, length: 2 });
+		await edit.addClip(0, { asset: asset as Clip["asset"], start: 2, length: 2 });
 		edit.selectClip(0, 1);
-		const audio = "https://cdn.example/yo.mp3";
 		let finish!: (result: { url: string }) => void;
 		context.unstable_registerGenerator({
 			generate: () =>
@@ -289,15 +305,15 @@ describe("our own bars and panel", () => {
 				})
 		});
 		const generation = edit.generateClip(edit.getClipId(0, 1)!);
-		await edit.actions.run("toolbar.mode", { mode: "asset" });
-		const input = document.querySelector<HTMLTextAreaElement>(".visible [data-tts-textarea]")!;
+		await edit.actions.run("toolbar.mode", { mode });
+		const input = document.querySelector<HTMLTextAreaElement>(`.visible ${field}`)!;
 		input.value = "Yo!";
 		input.dispatchEvent(new Event("input", { bubbles: true }));
-		finish({ url: audio });
+		finish({ url: generated.src });
 		await generation;
 		await typing();
 
-		expect(edit.getEdit().timeline.tracks[0].clips[1].asset).toEqual({ type: "audio", src: audio });
+		expect(edit.getEdit().timeline.tracks[0].clips[1].asset).toEqual(generated);
 	});
 
 	it("list the edit's own fonts for a rich-text clip", async () => {

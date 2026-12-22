@@ -1,5 +1,6 @@
 import type { AreaCompletion } from "@core/areas";
 import { InternalEvent } from "@core/events/edit-events";
+import { keepPlaceholders } from "@core/merge";
 import { deepMerge } from "@core/shared/utils";
 import type { ResolvedClip, RichTextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
@@ -16,6 +17,11 @@ import { DragStateManager } from "./drag-state-manager";
 import { FontColorPicker } from "./font-color-picker";
 import { FontPicker, type FontInfo } from "./font-picker";
 import { trackRangeDrag } from "./range-drag";
+
+/** An opacity from its percent slider. One the slider only shows rounded keeps the clip's own value. */
+function opacityFrom(percent: number, shown: { opacity?: number } | undefined): number {
+	return shown?.opacity !== undefined && Math.round(shown.opacity * 100) === percent ? shown.opacity : percent / 100;
+}
 
 export class RichTextToolbar extends BaseToolbar {
 	private fontPopup: HTMLDivElement | null = null;
@@ -408,20 +414,21 @@ export class RichTextToolbar extends BaseToolbar {
 			this.stylePanel = this.createStylePanel();
 
 			this.stylePanel.onDragStart(() => this.dragManager.start("style-panel", this.getSelectedClipId()));
-			this.stylePanel.onBorderChange(border =>
-				this.write("style-panel", { border: { ...border, opacity: border.opacity / 100 } }, this.stylePanel?.isDragging())
-			);
+			this.stylePanel.onBorderChange(border => {
+				const opacity = opacityFrom(border.opacity, this.getCurrentAsset()?.border);
+				this.write("style-panel", { border: { ...border, opacity } }, this.stylePanel?.isDragging());
+			});
 			this.stylePanel.onStrokeChange(stroke => {
-				const value = stroke.width > 0 ? { width: stroke.width, color: stroke.color, opacity: stroke.opacity / 100 } : undefined;
-				this.write("style-panel", this.strokeUpdate(this.getCurrentAsset(), value), this.stylePanel?.isDragging());
+				const asset = this.getCurrentAsset();
+				const opacity = opacityFrom(stroke.opacity, asset?.font?.stroke ?? asset?.stroke);
+				const value = stroke.width > 0 ? { width: stroke.width, color: stroke.color, opacity } : undefined;
+				this.write("style-panel", this.strokeUpdate(asset, value), this.stylePanel?.isDragging());
 			});
-			this.stylePanel.onPaddingChange(padding => {
-				if (this.stylePanel?.isDragging()) this.write("style-panel", { padding }, true);
-				else this.updatePaddingProperty(padding);
+			this.stylePanel.onPaddingChange(padding => this.write("style-panel", { padding }, this.stylePanel?.isDragging()));
+			this.stylePanel.onShadowChange(({ enabled, ...shadow }) => {
+				const opacity = opacityFrom(shadow.opacity, this.getCurrentAsset()?.shadow);
+				this.write("style-panel", { shadow: enabled ? { ...shadow, opacity } : undefined }, this.stylePanel?.isDragging());
 			});
-			this.stylePanel.onShadowChange(({ enabled, ...shadow }) =>
-				this.write("style-panel", { shadow: enabled ? { ...shadow, opacity: shadow.opacity / 100 } : undefined }, this.stylePanel?.isDragging())
-			);
 			this.stylePanel.onDragEnd(() => this.dragManager.end("style-panel"));
 
 			this.stylePanel.mount(this.stylePopup);
@@ -435,7 +442,8 @@ export class RichTextToolbar extends BaseToolbar {
 				this.backgroundColorPicker.onDragStart(controlId => this.dragManager.start(controlId, this.getSelectedClipId()));
 				this.backgroundColorPicker.onChange((controlId, enabled, color, opacity) => {
 					const current = this.getCurrentAsset()?.background ?? { color: "#FFFFFF", opacity: 1, borderRadius: 0 };
-					this.write(controlId, { background: enabled ? { ...current, color, opacity } : undefined });
+					const moved = { ...(controlId !== "background-opacity" && { color }), ...(controlId !== "background-color" && { opacity }) };
+					this.write(controlId, { background: enabled ? { ...current, ...moved } : undefined });
 				});
 				this.backgroundColorPicker.onDragEnd(controlId => this.dragManager.end(controlId));
 			}
@@ -1093,56 +1101,6 @@ export class RichTextToolbar extends BaseToolbar {
 		}
 	}
 
-	private updatePaddingProperty(updates: Partial<{ top: number; right: number; bottom: number; left: number }>): void {
-		const asset = this.getCurrentAsset();
-		if (!asset) return;
-
-		// Get current padding (handle both number and object formats)
-		let currentPadding: { top: number; right: number; bottom: number; left: number };
-
-		if (typeof asset.padding === "number") {
-			// Convert uniform padding to object format
-			currentPadding = {
-				top: asset.padding,
-				right: asset.padding,
-				bottom: asset.padding,
-				left: asset.padding
-			};
-		} else if (asset.padding) {
-			// Already object format — default any missing sides to 0
-			currentPadding = {
-				top: asset.padding.top ?? 0,
-				right: asset.padding.right ?? 0,
-				bottom: asset.padding.bottom ?? 0,
-				left: asset.padding.left ?? 0
-			};
-		} else {
-			// No padding set, use defaults
-			currentPadding = { top: 0, right: 0, bottom: 0, left: 0 };
-		}
-
-		// Merge updates
-		const updatedPadding = { ...currentPadding, ...updates };
-
-		// Check if all sides are equal (can simplify to uniform padding)
-		const allEqual =
-			updatedPadding.top === updatedPadding.right && updatedPadding.right === updatedPadding.bottom && updatedPadding.bottom === updatedPadding.left;
-
-		// If all sides are 0, remove padding entirely
-		if (updatedPadding.top === 0 && updatedPadding.right === 0 && updatedPadding.bottom === 0 && updatedPadding.left === 0) {
-			const { padding, ...assetWithoutPadding } = asset;
-			this.updateClipProperty(assetWithoutPadding);
-		}
-		// If all sides are equal, use uniform padding (simpler format)
-		else if (allEqual) {
-			this.updateClipProperty({ padding: updatedPadding.top });
-		}
-		// Otherwise use object format
-		else {
-			this.updateClipProperty({ padding: updatedPadding });
-		}
-	}
-
 	private updateFontColorProperty(updates: {
 		color?: string;
 		opacity?: number;
@@ -1195,9 +1153,11 @@ export class RichTextToolbar extends BaseToolbar {
 		});
 	}
 
-	/** font.stroke outranks asset.stroke in preview and export, so a stroke edit clears it. */
+	/** font.stroke outranks asset.stroke in preview and export, so a stroke edit clears it, taking its placeholders along. */
 	private strokeUpdate(asset: RichTextAsset | null, stroke: RichTextAsset["stroke"]): Record<string, unknown> {
-		return asset?.font?.stroke ? { stroke, font: { stroke: undefined } } : { stroke };
+		const written = this.getWrittenClip()?.asset as RichTextAsset | undefined;
+		const kept = keepPlaceholders(stroke, asset?.font?.stroke ?? asset?.stroke, written?.font?.stroke ?? written?.stroke);
+		return asset?.font?.stroke ? { stroke: kept, font: { stroke: undefined } } : { stroke: kept };
 	}
 
 	protected updateClipProperty(assetUpdates: Record<string, unknown>): void {
@@ -1206,14 +1166,8 @@ export class RichTextToolbar extends BaseToolbar {
 			return;
 		}
 		const updates: Partial<ResolvedClip> = { asset: assetUpdates as ResolvedClip["asset"] };
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
+		this.applyClipUpdate(updates);
 		this.syncState();
-	}
-
-	private applyClipUpdate(updates: Record<string, unknown>): void {
-		if (this.selectedTrackIdx >= 0 && this.selectedClipIdx >= 0) {
-			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
-		}
 	}
 
 	protected override getPopupList(): (HTMLElement | null)[] {

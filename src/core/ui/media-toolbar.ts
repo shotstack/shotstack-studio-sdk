@@ -978,7 +978,7 @@ export class MediaToolbar extends BaseToolbar {
 		if (this.dragManager.isDragging("volume")) {
 			this.dragManager.update("volume", updates);
 		} else {
-			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
+			this.applyClipUpdate(updates);
 		}
 	}
 
@@ -1011,8 +1011,9 @@ export class MediaToolbar extends BaseToolbar {
 		if (!clip || !clipId) return;
 
 		// Ducking needs normal speed, and a popup opened before duck was set outlives the Speed button's lock.
-		const docClip = this.getSelectedDocumentClip();
-		if ((docClip?.asset as { duck?: unknown } | undefined)?.duck) {
+		const docClip = this.getWrittenClip();
+		const written = docClip?.asset as { duck?: unknown; trim?: unknown } | undefined;
+		if (written?.duck) {
 			this.syncState();
 			return;
 		}
@@ -1029,12 +1030,12 @@ export class MediaToolbar extends BaseToolbar {
 			if (typeof docClip?.length === "number") {
 				updates["length"] = Math.max(0.1, docClip.length * ratio);
 			}
-			if (typeof asset["trim"] === "number" && asset["trim"] > 0) {
-				newAsset["trim"] = asset["trim"] * ratio;
+			if (typeof written?.trim === "number" && written.trim > 0) {
+				newAsset["trim"] = written.trim * ratio;
 			}
 		}
 
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
+		this.applyClipUpdate(updates);
 	}
 
 	private commitSpeedInputValue(): void {
@@ -1115,7 +1116,7 @@ export class MediaToolbar extends BaseToolbar {
 		if (!clip || !AUDIO_FADE_ASSET_TYPES.has(this.assetType)) return;
 
 		const asset = clip.asset as Record<string, unknown>;
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
+		this.applyClipUpdate({
 			asset: { ...asset, effect: this.audioFadeEffect || undefined } as typeof clip.asset
 		});
 	}
@@ -1167,12 +1168,6 @@ export class MediaToolbar extends BaseToolbar {
 			this.speedBtn.title = ducking ? "Turn off ducking to change speed" : "";
 		}
 		if (audio && this.isPopupOpen(this.duckPopup)) this.duckPanel?.sync();
-	}
-
-	private applyClipUpdate(updates: Record<string, unknown>): void {
-		if (this.selectedTrackIdx >= 0 && this.selectedClipIdx >= 0) {
-			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
-		}
 	}
 
 	// ─── Display Updates ─────────────────────────────────────────────────────────

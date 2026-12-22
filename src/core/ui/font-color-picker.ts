@@ -347,6 +347,7 @@ export class FontColorPicker {
 
 	// Throttle instances for rate-limiting slider updates (~20 updates/sec max)
 	private colorThrottle = createThrottle(() => this.emitColorChange(), 50);
+	private opacityThrottle = createThrottle(() => this.emitOpacityChange(), 50);
 	private highlightThrottle = createThrottle(() => this.emitHighlightChange(), 50);
 
 	// Arrow function handlers for proper cleanup (like BackgroundColorPicker pattern)
@@ -359,7 +360,7 @@ export class FontColorPicker {
 		if (this.colorOpacityValue) {
 			this.colorOpacityValue.textContent = `${opacity}%`;
 		}
-		this.colorThrottle.call();
+		this.opacityThrottle.call();
 	};
 
 	private handleHighlightInputChange = (): void => {
@@ -381,7 +382,7 @@ export class FontColorPicker {
 
 	// Flush throttle on slider release (change event) to ensure final value is applied
 	private handleColorOpacityChange = (): void => {
-		this.colorThrottle.flush();
+		this.opacityThrottle.flush();
 	};
 
 	private handleTabClick = (mode: ColorMode): void => {
@@ -483,11 +484,11 @@ export class FontColorPicker {
 	}
 
 	private emitColorChange(): void {
-		if (this.onColorChange && this.colorInput && this.colorOpacitySlider) {
-			const color = this.colorInput.value;
-			const opacity = parseInt(this.colorOpacitySlider.value, 10) / 100;
-			this.onColorChange({ color, opacity });
-		}
+		if (this.colorInput) this.onColorChange?.({ color: this.colorInput.value });
+	}
+
+	private emitOpacityChange(): void {
+		if (this.colorOpacitySlider) this.onColorChange?.({ opacity: parseInt(this.colorOpacitySlider.value, 10) / 100 });
 	}
 
 	private emitHighlightChange(): void {
@@ -570,6 +571,7 @@ export class FontColorPicker {
 	dispose(): void {
 		// Cancel throttles to prevent any pending callbacks after disposal
 		this.colorThrottle.cancel();
+		this.opacityThrottle.cancel();
 		this.highlightThrottle.cancel();
 
 		// Remove event listeners before destroying references

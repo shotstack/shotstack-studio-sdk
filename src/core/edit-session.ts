@@ -38,7 +38,7 @@ import { parseFontFamily } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumaForContent } from "@core/luma-pairing";
-import { MergeFieldService, type SerializedMergeField } from "@core/merge";
+import { keepPlaceholders, MergeFieldService, type SerializedMergeField } from "@core/merge";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
@@ -1887,6 +1887,7 @@ export class Edit {
 	 */
 	public beginTransaction(): Transaction {
 		const initial = new Map<string, ClipState>();
+		const shown = new Map<string, ResolvedClip | null>();
 		const written = new Map<string, Set<string>>();
 		let open = true;
 		const restore = (clipId: string, state: ClipState): void => {
@@ -1919,12 +1920,16 @@ export class Edit {
 				const hooks = this.plugins.transactionHooks.items();
 				const [previous] = readState(this.document, new Set([clipId])).clips.values();
 				if (!open || !previous) return false;
-				if (!initial.has(clipId)) initial.set(clipId, previous);
+				if (!initial.has(clipId)) {
+					initial.set(clipId, previous);
+					shown.set(clipId, this.getResolvedClipById(clipId));
+				}
+				const kept = keepPlaceholders(updates, shown.get(clipId), initial.get(clipId)?.clip);
 				const keys = written.get(clipId) ?? new Set<string>();
 				written.set(clipId, keys);
 				Object.keys(updates).forEach(key => keys.add(key));
 				const found = this.document.getClipById(clipId);
-				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, updates);
+				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, kept);
 				this.resolveClip(clipId);
 				if (hooks.length === 0) return true;
 
@@ -1943,6 +1948,8 @@ export class Edit {
 				this.assertWritable();
 				if (!open) return Promise.resolve(CommandNoop("The transaction has ended"));
 				open = false;
+				// Dragged back to where it began, a value is its placeholder again, and the field can have changed meanwhile
+				this.mergeFieldService.refreshBindings(this.document);
 				// Read now: a busy queue runs the commit later, after writes this change must not take in
 				const states = startStates();
 				const finals = readState(this.document, new Set(states.keys())).clips;

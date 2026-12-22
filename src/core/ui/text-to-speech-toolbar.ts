@@ -474,8 +474,6 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		this.debounceTextEdit(() => {
 			const text = this.textArea?.value ?? "";
 			this.updateTextPreview(text);
-			// Generating can leave an audio clip here, which takes no text
-			if (this.getSelectedClip()?.asset.type !== "text-to-speech") return;
 			this.edit.updateClipTemplate(this.selectedTrackIdx, this.selectedClipIdx, "asset.text", text);
 		}, TEXT_DEBOUNCE_MS);
 	}
@@ -513,7 +511,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		if (this.dragManager.isDragging("volume")) {
 			this.dragManager.update("volume", updates);
 		} else {
-			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
+			this.applyClipUpdate(updates);
 		}
 	}
 
@@ -593,7 +591,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		const clip = this.getSelectedClip();
 		if (!clip || clip.asset.type !== "text-to-speech") return;
 
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
+		this.applyClipUpdate({
 			asset: { ...clip.asset, ...updates } as TextToSpeechAsset
 		});
 	}

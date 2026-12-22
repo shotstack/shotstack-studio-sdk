@@ -646,6 +646,7 @@ describe("RichCaptionToolbar", () => {
 		it("should call updateClip with unlinked source when 'None' is clicked", () => {
 			setupCaptionClip(mockEdit, { src: "alias://my_source" });
 			mockEdit.getDocument.mockReturnValue({
+				getTemplateClip: jest.fn(() => null),
 				getFonts: jest.fn(() => []),
 				getClipBinding: jest.fn(() => null),
 				getTrackCount: jest.fn(() => 2),
@@ -729,6 +730,7 @@ describe("RichCaptionToolbar spacing controls", () => {
 		container = createTestContainer();
 		setupCaptionClip(mockEdit);
 		toolbar.mount(container);
+		toolbar.show(0, 0);
 	});
 
 	afterEach(() => {
@@ -766,6 +768,7 @@ describe("RichTextToolbar spacing controls (contrast)", () => {
 		mockEdit.getPlayerClip.mockReturnValue({ clipConfiguration: clip, getMergeFieldBinding: jest.fn(() => null) } as never);
 		mockEdit.getResolvedClip.mockReturnValue(clip as never);
 		toolbar.mount(container);
+		toolbar.show(0, 0);
 
 		const slider = container.querySelector("[data-letter-spacing-slider]") as HTMLInputElement;
 		expect(slider).not.toBeNull();

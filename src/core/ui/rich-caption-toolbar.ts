@@ -1,6 +1,7 @@
 import { findEligibleSourceClips, findCurrentSource, ensureClipAlias, UNLINKED_SOURCE } from "@core/shared/source-clip-finder";
 import type { RichCaptionAsset } from "@schemas";
 
+import { withMoved } from "./base-toolbar";
 import { SpacingPanel } from "./composites/SpacingPanel";
 import { StylePanel } from "./composites/StylePanel";
 import { FontColorPicker } from "./font-color-picker";
@@ -660,11 +661,11 @@ export class RichCaptionToolbar extends RichTextToolbar {
 			}
 		});
 
-		this.activeColorInput?.addEventListener("input", () => this.writeActiveFont());
+		this.activeColorInput?.addEventListener("input", () => this.writeActiveFont("color"));
 
 		this.activeOpacitySlider?.addEventListener("input", () => {
 			if (this.activeOpacityValue) this.activeOpacityValue.textContent = `${this.activeOpacitySlider!.value}%`;
-			this.writeActiveFont();
+			this.writeActiveFont("opacity");
 		});
 
 		// Highlight toggle
@@ -690,15 +691,12 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		this.activeHighlightInput?.addEventListener("input", () => this.writeActiveHighlight());
 	}
 
-	private writeActiveFont(): void {
+	private writeActiveFont(moved?: "color" | "opacity"): void {
 		const color = this.activeColorInput?.value ?? "#ffff00";
 		const opacity = parseInt(this.activeOpacitySlider?.value ?? "100", 10) / 100;
 		const asset = this.getCaptionAsset();
 		const currentActive = (asset?.active ?? {}) as Record<string, unknown>;
-		const currentFont = { ...((currentActive["font"] ?? {}) as Record<string, unknown>) };
-		currentFont["color"] = color;
-		currentFont["opacity"] = opacity;
-		this.updateClipProperty({ active: { ...currentActive, font: currentFont } });
+		this.updateClipProperty({ active: { ...currentActive, font: withMoved({ color, opacity }, currentActive["font"], moved) } });
 	}
 
 	private writeActiveHighlight(): void {
@@ -729,14 +727,14 @@ export class RichCaptionToolbar extends RichTextToolbar {
 
 		this.activeStrokeWidthSlider?.addEventListener("input", () => {
 			if (this.activeStrokeWidthValue) this.activeStrokeWidthValue.textContent = this.activeStrokeWidthSlider!.value;
-			this.writeActiveStroke();
+			this.writeActiveStroke("width");
 		});
 
-		this.activeStrokeColorInput?.addEventListener("input", () => this.writeActiveStroke());
+		this.activeStrokeColorInput?.addEventListener("input", () => this.writeActiveStroke("color"));
 
 		this.activeStrokeOpacitySlider?.addEventListener("input", () => {
 			if (this.activeStrokeOpacityValue) this.activeStrokeOpacityValue.textContent = `${this.activeStrokeOpacitySlider!.value}%`;
-			this.writeActiveStroke();
+			this.writeActiveStroke("opacity");
 		});
 	}
 
@@ -749,14 +747,14 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		if (this.activeStrokeOpacitySlider) this.activeStrokeOpacitySlider.disabled = !enabled;
 	}
 
-	private writeActiveStroke(): void {
+	private writeActiveStroke(moved?: "width" | "color" | "opacity"): void {
 		const width = parseInt(this.activeStrokeWidthSlider?.value ?? "0", 10);
 		const color = this.activeStrokeColorInput?.value ?? "#000000";
 		const opacity = parseInt(this.activeStrokeOpacitySlider?.value ?? "100", 10) / 100;
 
 		const asset = this.getCaptionAsset();
 		const currentActive = (asset?.active ?? {}) as Record<string, unknown>;
-		this.updateClipProperty({ active: { ...currentActive, stroke: { width, color, opacity } } });
+		this.updateClipProperty({ active: { ...currentActive, stroke: withMoved({ width, color, opacity }, currentActive["stroke"], moved) } });
 	}
 
 	// ─── Active Shadow Wiring ─────────────────────────────────────────
@@ -778,19 +776,19 @@ export class RichCaptionToolbar extends RichTextToolbar {
 
 		this.activeShadowOffsetXSlider?.addEventListener("input", () => {
 			if (this.activeShadowOffsetXValue) this.activeShadowOffsetXValue.textContent = this.activeShadowOffsetXSlider!.value;
-			this.writeActiveShadow();
+			this.writeActiveShadow("offsetX");
 		});
 
 		this.activeShadowOffsetYSlider?.addEventListener("input", () => {
 			if (this.activeShadowOffsetYValue) this.activeShadowOffsetYValue.textContent = this.activeShadowOffsetYSlider!.value;
-			this.writeActiveShadow();
+			this.writeActiveShadow("offsetY");
 		});
 
-		this.activeShadowColorInput?.addEventListener("input", () => this.writeActiveShadow());
+		this.activeShadowColorInput?.addEventListener("input", () => this.writeActiveShadow("color"));
 
 		this.activeShadowOpacitySlider?.addEventListener("input", () => {
 			if (this.activeShadowOpacityValue) this.activeShadowOpacityValue.textContent = `${this.activeShadowOpacitySlider!.value}%`;
-			this.writeActiveShadow();
+			this.writeActiveShadow("opacity");
 		});
 	}
 
@@ -804,7 +802,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		if (this.activeShadowOpacitySlider) this.activeShadowOpacitySlider.disabled = !enabled;
 	}
 
-	private writeActiveShadow(): void {
+	private writeActiveShadow(moved?: "offsetX" | "offsetY" | "color" | "opacity"): void {
 		const offsetX = parseInt(this.activeShadowOffsetXSlider?.value ?? "2", 10);
 		const offsetY = parseInt(this.activeShadowOffsetYSlider?.value ?? "2", 10);
 		const color = this.activeShadowColorInput?.value ?? "#000000";
@@ -815,7 +813,7 @@ export class RichCaptionToolbar extends RichTextToolbar {
 		this.updateClipProperty({
 			active: {
 				...currentActive,
-				shadow: { offsetX, offsetY, blur: 4, color, opacity }
+				shadow: withMoved({ offsetX, offsetY, blur: 4, color, opacity }, currentActive["shadow"], moved)
 			}
 		});
 	}

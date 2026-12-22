@@ -1290,7 +1290,8 @@ describe("TextToolbar", () => {
 			);
 		});
 
-		it("reports a rejected clip update through the clip error event", async () => {
+		it("logs a rejected clip update", async () => {
+			const logged = jest.spyOn(console, "error").mockImplementation(() => {});
 			setupMockClip(mockEdit, "text");
 			mockEdit.updateClip.mockRejectedValueOnce(new Error("Invalid stored background color"));
 			toolbar.mount(container);
@@ -1300,18 +1301,12 @@ describe("TextToolbar", () => {
 			simulateClick(container.querySelector('[data-font="Montserrat"]'));
 			await Promise.resolve();
 
-			expect(mockEdit.getInternalEvents().emit).toHaveBeenCalledWith(
-				"clip:loadFailed",
-				expect.objectContaining({
-					trackIndex: 0,
-					clipIndex: 0,
-					error: "Invalid stored background color",
-					assetType: "text"
-				})
-			);
+			expect(logged).toHaveBeenCalledWith("The clip wasn't changed:", expect.objectContaining({ message: "Invalid stored background color" }));
+			logged.mockRestore();
 		});
 
-		it("reports a synchronous clip update error through the clip error event", () => {
+		it("logs a clip update that throws", () => {
+			const logged = jest.spyOn(console, "error").mockImplementation(() => {});
 			setupMockClip(mockEdit, "text");
 			mockEdit.updateClip.mockImplementationOnce(() => {
 				throw new Error("Invalid stored background color");
@@ -1322,15 +1317,8 @@ describe("TextToolbar", () => {
 			simulateClick(container.querySelector('[data-action="font-toggle"]'));
 			simulateClick(container.querySelector('[data-font="Montserrat"]'));
 
-			expect(mockEdit.getInternalEvents().emit).toHaveBeenCalledWith(
-				"clip:loadFailed",
-				expect.objectContaining({
-					trackIndex: 0,
-					clipIndex: 0,
-					error: "Invalid stored background color",
-					assetType: "text"
-				})
-			);
+			expect(logged).toHaveBeenCalledWith("The clip wasn't changed:", expect.objectContaining({ message: "Invalid stored background color" }));
+			logged.mockRestore();
 		});
 	});
 

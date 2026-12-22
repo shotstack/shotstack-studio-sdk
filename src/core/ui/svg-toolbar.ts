@@ -150,7 +150,7 @@ export class SvgToolbar extends BaseToolbar {
 			// The radius field keeps focus through a tap on Undo, and its blur would commit the drag over the undone clip
 			const corner = historyStep ? this.dragManager.abandon("corner") : null;
 			// An undo that left this clip alone leaves the typed preview in the document, where no history entry would remove it
-			if (corner && (this.context.unstable_getResolvedClip(corner.clipId)?.asset as SvgAsset | undefined)?.src === this.radiusPreviewSrc) {
+			if (corner && (this.context.edit.getClipById(corner.clipId)?.asset as SvgAsset | undefined)?.src === this.radiusPreviewSrc) {
 				corner.transaction.cancel();
 			}
 			this.syncState();
@@ -158,6 +158,12 @@ export class SvgToolbar extends BaseToolbar {
 	}
 
 	// ─── SVG Asset Control Setup ──────────────────────────────────────────────────
+
+	/** The clip's markup as written, so an attribute changes and its placeholders stay. Where a placeholder holds the whole SVG, what it shows. */
+	private markupToEdit(shown: string): string {
+		const written = this.getWrittenText("src");
+		return written.includes("<svg") ? written : shown;
+	}
 
 	private setupFillColorControl(): void {
 		if (!this.fillColorInput) return;
@@ -175,8 +181,7 @@ export class SvgToolbar extends BaseToolbar {
 			const svgAsset = clip.asset as SvgAsset;
 			if (!svgAsset.src) return;
 
-			const updated = structuredClone(svgAsset);
-			updated.src = updateSvgAttribute(svgAsset.src, "fill", this.currentFill);
+			const updated = { ...svgAsset, src: updateSvgAttribute(this.markupToEdit(svgAsset.src), "fill", this.currentFill) };
 
 			// A picker opened from the keyboard has no pointerdown
 			if (!this.dragManager.isDragging("fill")) this.startAssetDrag("fill");
@@ -225,9 +230,8 @@ export class SvgToolbar extends BaseToolbar {
 					this.cornerRadiusInput!.value = String(clampedRadius);
 				}
 
-				const updated = structuredClone(svgAsset);
-				updated.src = updateSvgAttribute(svgAsset.src, "rx", String(clampedRadius));
-				updated.src = updateSvgAttribute(updated.src, "ry", String(clampedRadius));
+				const rounded = updateSvgAttribute(this.markupToEdit(svgAsset.src), "rx", String(clampedRadius));
+				const updated = { ...svgAsset, src: updateSvgAttribute(rounded, "ry", String(clampedRadius)) };
 				this.radiusPreviewSrc = updated.src;
 
 				this.dragManager.update("corner", { asset: updated as ResolvedClip["asset"] });
@@ -430,14 +434,6 @@ export class SvgToolbar extends BaseToolbar {
 		const value = this.opacitySlider?.getValue() ?? 100;
 		const el = this.container?.querySelector("[data-opacity-value]");
 		if (el) el.textContent = `${Math.round(value)}%`;
-	}
-
-	// ─── Update Helpers ───────────────────────────────────────────────────────────
-
-	private applyClipUpdate(updates: Record<string, unknown>): void {
-		if (this.selectedTrackIdx >= 0 && this.selectedClipIdx >= 0) {
-			this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, updates);
-		}
 	}
 
 	// ─── Lifecycle ────────────────────────────────────────────────────────────────

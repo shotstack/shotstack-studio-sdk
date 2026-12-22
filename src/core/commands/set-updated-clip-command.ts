@@ -1,4 +1,4 @@
-import type { MergeFieldBinding } from "@core/edit-document";
+import { type MergeFieldBinding, holdsBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import { getNestedValue } from "@core/shared/utils";
@@ -26,6 +26,9 @@ export class SetUpdatedClipCommand implements EditCommand {
 	private clipId: string | null = null;
 	private storedInitialConfig: ClipType | null = null;
 	private storedFinalConfig: ClipType | null = null;
+	/** What an undo and a redo write: placeholders, as a merge field's value can have changed by then */
+	private initialTemplate: Clip | null = null;
+	private finalTemplate: Clip | null = null;
 	private storedInitialBindings: Map<string, MergeFieldBinding> = new Map();
 	private previousDocClip: Clip | null = null;
 	private trackIndex: number;
@@ -64,6 +67,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 		if (!this.storedFinalConfig) {
 			this.storedFinalConfig = this.finalClipConfig ? structuredClone(this.finalClipConfig) : structuredClone(player.clipConfiguration);
 		}
+		if (this.clipId) this.initialTemplate ??= doc.getTemplateClip(this.clipId);
 
 		// Capture document clip BEFORE mutation (source of truth for SDK events)
 		const docClip = context.getDocumentClip(
@@ -86,7 +90,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 		const clipIndex = this.clipIndex >= 0 ? this.clipIndex : (context.getTracks()[trackIndex]?.indexOf(player) ?? -1);
 
 		// Replace all clip properties with the final configuration.
-		const configToApply = this.storedFinalConfig ?? this.finalClipConfig;
+		const configToApply = this.finalTemplate ?? this.storedFinalConfig ?? this.finalClipConfig;
 		if (configToApply) {
 			doc.replaceClipProperties(trackIndex, clipIndex, configToApply as unknown as Partial<Clip>);
 		}
@@ -94,13 +98,10 @@ export class SetUpdatedClipCommand implements EditCommand {
 		// Reconciler handles player updates
 		context.resolve();
 
-		// Detect broken bindings - if value changed from resolvedValue, remove the binding
-		const resolvedPlayer = context.getClipAt(trackIndex, clipIndex);
-		for (const [path, { resolvedValue }] of this.storedInitialBindings) {
-			const currentValue = resolvedPlayer ? getNestedValue(resolvedPlayer.clipConfiguration, path) : undefined;
-			if (currentValue !== resolvedValue && this.clipId) {
-				context.removeClipBinding(this.clipId, path);
-			}
+		// Detect broken bindings - the document holds neither the merge field's placeholder nor its value
+		const written = context.getDocumentClip(trackIndex, clipIndex);
+		for (const [path, binding] of this.storedInitialBindings) {
+			if (!holdsBinding(getNestedValue(written, path), binding) && this.clipId) context.removeClipBinding(this.clipId, path);
 		}
 		if (this.clipId) {
 			for (const from of Object.keys(this.bindingPathMoves)) context.removeClipBinding(this.clipId, from);
@@ -109,6 +110,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 				if (binding) context.setClipBinding(this.clipId, path, binding);
 				else context.removeClipBinding(this.clipId, path);
 			}
+			this.finalTemplate ??= doc.getTemplateClip(this.clipId);
 		}
 
 		// Check if asset src changed (fallback to constructor params for redo case)
@@ -165,7 +167,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 		const currentDocClip = structuredClone(context.getDocumentClip(trackIndex, clipIndex));
 
 		// Replace all clip properties with the initial configuration.
-		doc.replaceClipProperties(trackIndex, clipIndex, configToRestore as unknown as Partial<Clip>);
+		doc.replaceClipProperties(trackIndex, clipIndex, this.initialTemplate ?? (configToRestore as unknown as Partial<Clip>));
 
 		// Reconciler handles player updates
 		context.resolve();
@@ -216,6 +218,8 @@ export class SetUpdatedClipCommand implements EditCommand {
 		this.clipId = null;
 		this.storedInitialConfig = null;
 		this.storedFinalConfig = null;
+		this.initialTemplate = null;
+		this.finalTemplate = null;
 		this.storedInitialBindings.clear();
 		this.previousDocClip = null;
 	}

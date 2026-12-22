@@ -1,6 +1,7 @@
 import type { ToolItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import { keepPlaceholders } from "@core/merge";
 import type { PluginContext } from "@core/plugins";
 import type { Clip, ResolvedClip } from "@schemas";
 
@@ -91,6 +92,11 @@ export function iconButton(className: string, label: string, svg: string): HTMLB
 	return button;
 }
 
+/** @internal A style group with the control that moved written over it. The other controls show rounded or inherited values, so those only fill what the group lacks. */
+export function withMoved<T extends object>(controls: T, group: unknown, moved?: keyof T): T {
+	return { ...controls, ...(typeof group === "object" && group), ...(moved && { [moved]: controls[moved] }) };
+}
+
 /**
  * Abstract base class for toolbars providing shared lifecycle, popup management,
  * and UI helper methods.
@@ -107,7 +113,7 @@ export abstract class BaseToolbar {
 	private readonly sectionMenus = new Map<ToolItem["view"], { dropdown: HTMLElement; menu: HTMLElement }>();
 	private clipCountListener: (() => void) | null = null;
 	private unsubPanelEdits: (() => void) | null = null;
-	private pendingTextEdit: { clipId: string | null; apply: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
+	private pendingTextEdit: { clipId: string | null; type: string | undefined; apply: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
 	constructor(
 		edit: Edit,
@@ -263,12 +269,31 @@ export abstract class BaseToolbar {
 		return clipId ? this.context.edit.getClipById(clipId) : null;
 	}
 
+	/** The selected clip as the edit has it written, placeholders included */
+	protected getWrittenClip(): Clip | null {
+		const clipId = this.getSelectedClipId();
+		return clipId ? this.context.unstable_getTemplateClip(clipId) : null;
+	}
+
 	/** A text property of the selected clip's asset as the edit has it written, which keeps its placeholders */
 	protected getWrittenText(property: string): string {
-		const clipId = this.getSelectedClipId();
-		const asset = clipId ? this.context.unstable_getTemplateClip(clipId)?.asset : null;
+		const asset = this.getWrittenClip()?.asset;
 		const text: unknown = asset && Reflect.get(asset, property);
 		return typeof text === "string" ? text : "";
+	}
+
+	/** Changes the selected clip. The updates can hold whole groups of what it shows: what they leave alone keeps its placeholders. */
+	protected async applyClipUpdate(updates: Record<string, unknown>): Promise<void> {
+		if (this.selectedTrackIdx < 0 || this.selectedClipIdx < 0) return;
+		try {
+			await this.edit.updateClip(
+				this.selectedTrackIdx,
+				this.selectedClipIdx,
+				keepPlaceholders(updates, this.getSelectedClip(), this.getWrittenClip())
+			);
+		} catch (error) {
+			console.error("The clip wasn't changed:", error);
+		}
 	}
 
 	/**
@@ -393,15 +418,15 @@ export abstract class BaseToolbar {
 	protected debounceTextEdit(apply: () => void, delayMs: number): void {
 		this.cancelTextEdit();
 		const clipId = this.getSelectedClipId();
-		this.pendingTextEdit = { clipId, apply, timer: setTimeout(() => this.flushTextEdit(), delayMs) };
+		this.pendingTextEdit = { clipId, type: this.getSelectedClip()?.asset.type, apply, timer: setTimeout(() => this.flushTextEdit(), delayMs) };
 	}
 
 	/** @internal Applies typed text still waiting. A hidden bar has let go of its clip, so this comes before `hide`. */
 	flushTextEdit(): void {
 		const pending = this.pendingTextEdit;
 		this.cancelTextEdit();
-		// A deleted or deselected clip's place may now hold another clip, which must not take its text
-		if (pending?.clipId && pending.clipId === this.getSelectedClipId()) pending.apply();
+		// A deleted or deselected clip's place may now hold another clip, and generating leaves another type of clip. Neither takes the text.
+		if (pending?.clipId && pending.clipId === this.getSelectedClipId() && pending.type === this.getSelectedClip()?.asset.type) pending.apply();
 	}
 
 	/** @internal Drops typed text still waiting, as an undo or redo does: applied after one, it would clear the redo. */
