@@ -3,6 +3,8 @@ import { Edit } from "@core/edit-session";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
+import contextOf from "./plugin-context";
+
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./blank-asset-loader"));
 
 type Pointer = { pointerType?: string; pointerId?: number; target?: unknown };
@@ -29,7 +31,7 @@ export default async function selectOnEdit(clip: Record<string, unknown> = {}, l
 	// Measuring the dimension label needs a DOM canvas; its size doesn't matter here.
 	jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
 
-	const handles = new SelectionHandles(edit);
+	const handles = new SelectionHandles(edit, contextOf(edit));
 	const stage = new pixi.Container();
 	const canvas = new EventTarget();
 	handles.mount(new pixi.Container(), { stage, canvas } as unknown as pixi.Application);

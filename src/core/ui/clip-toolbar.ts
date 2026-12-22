@@ -80,7 +80,7 @@ export class ClipToolbar extends BaseToolbar {
 
 		const transformMount = this.container?.querySelector("[data-transform-mount]");
 		if (transformMount) {
-			this.transformFields = new TransformFields(this.edit);
+			this.transformFields = new TransformFields(this.edit, this.context);
 			this.transformFields.mount(transformMount as HTMLElement);
 		}
 	}

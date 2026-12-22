@@ -14,6 +14,7 @@ import * as pixi from "pixi.js";
 
 import installFakeWebGL from "./helpers/fake-webgl";
 import stubMatchMedia from "./helpers/match-media";
+import contextOf from "./helpers/plugin-context";
 import standInCanvas from "./helpers/stand-in-canvas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -105,7 +106,7 @@ describe("editor state", () => {
 			const { state } = watch();
 			const selected = jest.fn();
 			edit.events.on(EditEvent.ClipSelected, selected);
-			const handles = new SelectionHandles(edit);
+			const handles = new SelectionHandles(edit, contextOf(edit));
 			handles.mount(new pixi.Container(), { stage: new pixi.Container(), canvas: new EventTarget() } as unknown as pixi.Application);
 
 			await run("selection.set", { clipIds: [otherId, clipId] });

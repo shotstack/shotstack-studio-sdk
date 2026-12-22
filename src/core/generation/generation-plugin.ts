@@ -56,12 +56,14 @@ export function generation(edit: Edit): StudioPlugin {
 			signal.addEventListener("abort", () => internal.off(InternalEvent.AssetGeneratorChanged, offer));
 
 			// The bars leave first: a redraw as the mode or the tool goes would refill a field whose text is still to apply
-			GENERATION_BARS.forEach(([types, Bar]) => types.forEach(type => areas.add(`toolbar.${type}`, Object.assign(new Bar(edit), { id: type }))));
+			GENERATION_BARS.forEach(([types, Bar]) =>
+				types.forEach(type => areas.add(`toolbar.${type}`, Object.assign(new Bar(edit, context), { id: type })))
+			);
 			// Only where no panel docks, as Prompt is the panel's tool for it
-			areas.replace("modes", "generate", Object.assign(new GenerateToolbar(edit), { label: "Generate", icon: "", docked: false }));
+			areas.replace("modes", "generate", Object.assign(new GenerateToolbar(edit, context), { label: "Generate", icon: "", docked: false }));
 			areas.add(
 				"properties.tools",
-				Object.assign(toolView(edit, "prompt"), {
+				Object.assign(toolView(edit, context, "prompt"), {
 					id: "prompt",
 					label: "Prompt",
 					icon: toolIcon(`<path d="M8 2.5l1.3 3.2 3.2 1.3-3.2 1.3L8 11.5 6.7 8.3 3.5 7l3.2-1.3z"/>`, 16),

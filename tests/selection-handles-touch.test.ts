@@ -8,6 +8,7 @@ import { InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
+import contextOf from "./helpers/plugin-context";
 
 // jsdom has no structuredClone, which the drag code uses.
 if (typeof structuredClone === "undefined") {
@@ -38,7 +39,7 @@ describe("SelectionHandles hit zones", () => {
 			editorState: new EditorStateStore()
 		} as unknown as Edit;
 
-		handles = new SelectionHandles(edit);
+		handles = new SelectionHandles(edit, contextOf(edit));
 		stage = new pixi.Container();
 		handles.mount(new pixi.Container(), { stage, canvas: new EventTarget() } as unknown as pixi.Application);
 		state = handles as unknown as Record<string, unknown>;

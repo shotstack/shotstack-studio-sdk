@@ -30,6 +30,7 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			// One panel for as long as the piece is installed, as `canvas` puts back the elements it took out
 			const panel = new PropertiesPanel(
 				edit,
+				context,
 				side => room?.dock(side),
 				tool => actions.run("properties.tool", { tool })
 			);

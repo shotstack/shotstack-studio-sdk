@@ -16,6 +16,8 @@ import * as resolver from "@core/timing/resolver";
 import { sec } from "@core/timing/types";
 import type { Clip } from "@schemas";
 
+import contextOf from "./helpers/plugin-context";
+
 // Mock pixi-filters (must be before pixi.js since it extends pixi classes)
 jest.mock("pixi-filters", () => ({
 	AdjustmentFilter: jest.fn().mockImplementation(() => ({})),
@@ -2008,7 +2010,7 @@ describe("SelectionHandles fall-through dismiss", () => {
 		const player = edit.getPlayerClip(0, 0);
 		if (!player) throw new Error("player missing");
 
-		handles = new SelectionHandles(edit);
+		handles = new SelectionHandles(edit, contextOf(edit));
 		// Reach into private fields for surgical testing; the public API requires a full
 		// Pixi Application mount which is overkill for verifying one branch of onPointerDown.
 		const handlesAny = handles as unknown as { outline: object; app: { stage: object }; selectedPlayer: typeof player };

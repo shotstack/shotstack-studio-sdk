@@ -33,6 +33,8 @@ jest.mock("@styles/inject", () => ({
 import { SvgToolbar } from "@core/ui/svg-toolbar";
 // eslint-disable-next-line import/first
 import { updateSvgAttribute } from "@core/shared/svg-utils";
+// eslint-disable-next-line import/first -- the mocks above come first
+import contextOf from "./helpers/plugin-context";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper Functions
@@ -68,7 +70,7 @@ function createSvgClip(svgSrc: string): ResolvedClip {
 }
 
 function createToolbar(mockEdit: ReturnType<typeof createMockEditSession>) {
-	const toolbar = new SvgToolbar(mockEdit as unknown as Edit);
+	const toolbar = new SvgToolbar(mockEdit as unknown as Edit, contextOf(mockEdit));
 	// @ts-expect-error - accessing protected property for testing
 	toolbar.selectedTrackIdx = 0;
 	// @ts-expect-error - accessing protected property for testing

@@ -11,6 +11,8 @@ import { MediaToolbar } from "@core/ui/media-toolbar";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import { ClipContextMenu } from "@timeline/components/clip/clip-context-menu";
 
+import contextOf from "./helpers/plugin-context";
+
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 const plugin = (name: string, setup: (actions: PluginActions) => void): StudioPlugin => ({ name, setup: context => setup(context.unstable_actions) });
@@ -330,12 +332,16 @@ describe("actions", () => {
 			edit.use(plugin("acme-lock", actions => actions.wrap("clip.move", move => ({ ...move, can: () => "Locked" }))));
 			edit.selectClip(0, 0);
 			const before = offset();
-			const handles = new SelectionHandles(edit) as unknown as { selectedPlayer: unknown; startDrag(event: unknown): void; isDragging: boolean };
+			const handles = new SelectionHandles(edit, contextOf(edit)) as unknown as {
+				selectedPlayer: unknown;
+				startDrag(event: unknown): void;
+				isDragging: boolean;
+			};
 			handles.selectedPlayer = edit.getPlayerByClipId(clipId);
 			// Without a canvas there is no viewport, which an unlocked drag reads
 			jest.spyOn(edit, "getViewportContainer").mockReturnValue({} as never);
 			const host = document.body.appendChild(document.createElement("div"));
-			const fields = new TransformFields(edit);
+			const fields = new TransformFields(edit, contextOf(edit));
 			fields.mount(host);
 
 			handles.startDrag({ getLocalPosition: () => ({ x: 0, y: 0 }) });
@@ -402,7 +408,7 @@ describe("actions", () => {
 
 			/** The selected clip's toolbar and an open clip menu, each with its delete button */
 			const deleteButtons = () => {
-				const toolbar = new MediaToolbar(edit);
+				const toolbar = new MediaToolbar(edit, contextOf(edit));
 				toolbar.mount(host);
 				toolbar.show(0, 0);
 				const tracks = host.appendChild(document.createElement("div"));

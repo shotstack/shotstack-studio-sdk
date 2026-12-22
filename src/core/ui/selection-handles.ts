@@ -32,6 +32,7 @@ import {
 	DEFAULT_ROTATION_SNAP_THRESHOLD,
 	visualToLogical
 } from "@core/interaction/snap-system";
+import type { PluginContext } from "@core/plugins";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { updateSvgViewBox, isSimpleRectSvg } from "@core/shared/svg-utils";
 import { Pointer } from "@inputs/pointer";
@@ -201,7 +202,10 @@ export class SelectionHandles {
 	private onPointerUpBound: () => void;
 	private onPointerCancelBound: (event: PointerEvent) => void;
 
-	constructor(private edit: Edit) {
+	constructor(
+		private edit: Edit,
+		private readonly context: PluginContext
+	) {
 		this.container = new pixi.Container();
 		this.container.zIndex = 18;
 		this.container.sortableChildren = true;

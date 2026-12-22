@@ -28,6 +28,8 @@ import { deepMerge } from "@core/shared/utils";
 import { GenerateToolbar } from "@core/ui/generate-toolbar";
 import { ResolvedClipSchema } from "@schemas";
 
+import contextOf from "./helpers/plugin-context";
+
 type MockEdit = ReturnType<typeof createMockEdit>;
 
 function createMockEdit(asset: Record<string, unknown> = { type: "image", prompt: "a cat" }) {
@@ -79,7 +81,7 @@ const option = (
 function mountToolbar(edit: MockEdit): { toolbar: GenerateToolbar; container: HTMLDivElement } {
 	const container = document.createElement("div");
 	document.body.appendChild(container);
-	const toolbar = new GenerateToolbar(edit as unknown as Edit);
+	const toolbar = new GenerateToolbar(edit as unknown as Edit, contextOf(edit));
 	toolbar.mount(container);
 	toolbar.show(0, 0);
 	return { toolbar, container };
@@ -362,7 +364,7 @@ describe("GenerateToolbar", () => {
 		const parent = document.createElement("div");
 		parent.className = parentClass;
 		document.body.appendChild(parent);
-		const toolbar = new GenerateToolbar(edit as unknown as Edit);
+		const toolbar = new GenerateToolbar(edit as unknown as Edit, contextOf(edit));
 		toolbar.mount(parent);
 		toolbar.show(0, 0);
 

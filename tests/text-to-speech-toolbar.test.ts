@@ -16,6 +16,7 @@ jest.mock("../src/core/edit-session", () => ({}));
 jest.mock("@styles/inject", () => ({ injectShotstackStyles: jest.fn() }));
 
 import { TextToSpeechToolbar } from "@core/ui/text-to-speech-toolbar";
+import contextOf from "./helpers/plugin-context";
 
 function createMockEdit(clip: ResolvedClip) {
 	const transaction = { update: jest.fn(), commit: jest.fn(async () => ({ status: "success" })), cancel: jest.fn() };
@@ -52,7 +53,7 @@ describe("TextToSpeechToolbar", () => {
 			length: 5
 		} as unknown as ResolvedClip;
 		const edit = createMockEdit(clip);
-		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit);
+		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit, contextOf(edit));
 		const parent = document.createElement("div");
 		document.body.appendChild(parent);
 		toolbar.mount(parent);
@@ -82,7 +83,7 @@ describe("TextToSpeechToolbar", () => {
 			length: 5
 		} as unknown as ResolvedClip;
 		const edit = createMockEdit(clip);
-		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit);
+		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit, contextOf(edit));
 		const parent = document.createElement("div");
 		document.body.appendChild(parent);
 		toolbar.mount(parent);
@@ -101,7 +102,7 @@ describe("TextToSpeechToolbar", () => {
 		const clip = { asset: { type: "text-to-speech", text: "Hello", voice: "Matthew", volume: 1 }, start: 0, length: 5 } as unknown as ResolvedClip;
 		const edit = createMockEdit(clip);
 		edit.transaction.commit.mockResolvedValue({ status: "noop" });
-		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit);
+		const toolbar = new TextToSpeechToolbar(edit as unknown as Edit, contextOf(edit));
 		toolbar.mount(document.body);
 		toolbar.show(0, 0);
 		const range = document.querySelector<HTMLInputElement>("[data-volume-slider]")!;

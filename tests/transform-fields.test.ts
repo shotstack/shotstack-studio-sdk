@@ -4,6 +4,7 @@
 import { Actions } from "../src/core/actions";
 import { addEditActions } from "../src/core/edit-actions";
 import { TransformFields } from "../src/core/ui/composites/TransformFields";
+import contextOf from "./helpers/plugin-context";
 
 type Doc = Record<string, unknown>;
 
@@ -78,7 +79,7 @@ describe("TransformFields", () => {
 
 	function mount(initial: Parameters<typeof createEdit>[0] = {}) {
 		const made = createEdit(initial);
-		fields = new TransformFields(made.edit as never);
+		fields = new TransformFields(made.edit as never, contextOf(made.edit));
 		fields.mount(host);
 		fields.show("clip");
 		return made;

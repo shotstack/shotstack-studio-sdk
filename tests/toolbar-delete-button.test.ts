@@ -34,6 +34,7 @@ jest.mock("@styles/inject", () => ({ injectShotstackStyles: jest.fn() }));
 import { addEditActions, DELETE_DISABLED_REASON } from "@core/edit-actions";
 import { MediaToolbar } from "@core/ui/media-toolbar";
 import { EditEvent } from "@core/events/edit-events";
+import contextOf from "./helpers/plugin-context";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -84,7 +85,7 @@ function mountToolbar(mockEdit: ReturnType<typeof createMockEdit>): {
 	parent: HTMLDivElement;
 	getDeleteBtn: () => HTMLButtonElement;
 } {
-	const toolbar = new MediaToolbar(mockEdit as unknown as Edit);
+	const toolbar = new MediaToolbar(mockEdit as unknown as Edit, contextOf(mockEdit));
 	const parent = document.createElement("div");
 	document.body.appendChild(parent);
 	toolbar.mount(parent);

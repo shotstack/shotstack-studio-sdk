@@ -43,6 +43,8 @@ jest.mock("@styles/inject", () => ({
 
 import { MediaToolbar } from "@core/ui/media-toolbar";
 
+import contextOf from "./helpers/plugin-context";
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
@@ -121,7 +123,7 @@ function mountToolbar(mockEdit: ReturnType<typeof createMockEditSession>): {
 	toolbar: MediaToolbar;
 	parent: HTMLDivElement;
 } {
-	const toolbar = new MediaToolbar(mockEdit as unknown as Edit);
+	const toolbar = new MediaToolbar(mockEdit as unknown as Edit, contextOf(mockEdit));
 	const parent = document.createElement("div");
 	document.body.appendChild(parent);
 	toolbar.mount(parent);

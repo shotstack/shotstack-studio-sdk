@@ -42,6 +42,7 @@ jest.mock("@styles/inject", () => ({
 }));
 
 import { TextToImageToolbar } from "@core/ui/text-to-image-toolbar";
+import contextOf from "./helpers/plugin-context";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -94,7 +95,7 @@ function mountToolbar(mockEdit: ReturnType<typeof createMockEditSession>): {
 	toolbar: TextToImageToolbar;
 	parent: HTMLDivElement;
 } {
-	const toolbar = new TextToImageToolbar(mockEdit as unknown as Edit);
+	const toolbar = new TextToImageToolbar(mockEdit as unknown as Edit, contextOf(mockEdit));
 	const parent = document.createElement("div");
 	document.body.appendChild(parent);
 	toolbar.mount(parent);

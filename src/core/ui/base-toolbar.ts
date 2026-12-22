@@ -1,6 +1,7 @@
 import type { ToolItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import type { PluginContext } from "@core/plugins";
 
 import { isEditable } from "./layout-tier";
 import type { PropertiesTool } from "./tool-views";
@@ -106,7 +107,10 @@ export abstract class BaseToolbar {
 	private unsubPanelEdits: (() => void) | null = null;
 	private pendingTextEdit: { clipId: string | null; apply: () => void; timer: ReturnType<typeof setTimeout> } | null = null;
 
-	constructor(edit: Edit) {
+	constructor(
+		edit: Edit,
+		protected readonly context: PluginContext
+	) {
 		this.edit = edit;
 	}
 

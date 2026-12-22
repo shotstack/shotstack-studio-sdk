@@ -7,6 +7,8 @@ import { CanvasToolbar } from "@core/ui/canvas-toolbar";
 import { LayoutTierObserver } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
 
+import contextOf from "./helpers/plugin-context";
+
 const POINTER = "(pointer: coarse)";
 const ORIENTATION = "(orientation: landscape)";
 const HOSTS = [
@@ -390,7 +392,7 @@ describe("canvas strip overflow", () => {
 					getOutputFps: () => 25,
 					getTimelineBackground: () => "#000000"
 				};
-				const bar = new CanvasToolbar(standIn as never);
+				const bar = new CanvasToolbar(standIn as never, contextOf(standIn));
 				bar.mount(root);
 				bar.setSections([MERGE_FIELDS]);
 				bar.setLayout(layout);

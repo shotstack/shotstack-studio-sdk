@@ -98,6 +98,7 @@ export class PropertiesPanel {
 	/** `onDock` hears the side the showing panel is docked to, which takes room from the stage, or null. */
 	constructor(
 		private readonly edit: Edit,
+		private readonly context: PluginContext,
 		private readonly onDock: (side: PanelSide | null) => void,
 		private readonly onTool: (tool: string) => void
 	) {

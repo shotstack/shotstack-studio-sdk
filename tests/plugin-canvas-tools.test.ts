@@ -7,6 +7,7 @@ import type { PluginCanvasTool } from "@core/plugins";
 import { SelectionHandles } from "@core/ui/selection-handles";
 import type * as pixi from "pixi.js";
 
+import contextOf from "./helpers/plugin-context";
 import { mountStudio } from "./helpers/studio-canvas";
 
 let edit: Edit;
@@ -103,7 +104,7 @@ describe("canvas tools", () => {
 
 	it("hide the select tool's handles while in use", async () => {
 		await mount();
-		const handles = new SelectionHandles(edit);
+		const handles = new SelectionHandles(edit, contextOf(edit));
 		handles.mount(canvas.overlayContainer, canvas.application);
 		edit.selectClip(0, 0);
 		const shown = (container: pixi.Container): boolean =>

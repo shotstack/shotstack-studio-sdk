@@ -6,6 +6,7 @@ import { SelectionHandles } from "@core/ui/selection-handles";
 import * as pixi from "pixi.js";
 
 import selectOnEdit from "./helpers/selection-handles-edit";
+import contextOf from "./helpers/plugin-context";
 
 describe("SelectionHandles mounted while a clip is selected", () => {
 	it.each([
@@ -19,7 +20,7 @@ describe("SelectionHandles mounted while a clip is selected", () => {
 			edit.selectClip(0, 0);
 		}
 		const overlay = new pixi.Container();
-		const mounted = new SelectionHandles(edit);
+		const mounted = new SelectionHandles(edit, contextOf(edit));
 		mounted.mount(overlay, { stage: new pixi.Container(), canvas: new EventTarget() } as unknown as pixi.Application);
 
 		mounted.update(0, 0);

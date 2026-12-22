@@ -1,5 +1,6 @@
 import { type AreaItem, type Areas, appliesTo, type ToolItem, type ViewItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
+import type { PluginContext } from "@core/plugins";
 
 import { type BaseToolbar, TOOLBAR_ICONS } from "./base-toolbar";
 import { ClipToolbar } from "./clip-toolbar";
@@ -66,7 +67,7 @@ const TOOL_ROWS: Record<string, ClipTool[]> = {
 	svg: ["style", "animate", "position", "timing"]
 };
 
-type Bar = new (edit: Edit) => BaseToolbar;
+type Bar = new (edit: Edit, context: PluginContext) => BaseToolbar;
 
 type Bars = ReadonlyArray<[types: string[], Bar: Bar]>;
 
@@ -98,13 +99,13 @@ function barsFor(tool: PropertiesTool, type: string): Bar[] {
 }
 
 /** One tool's controls, from the bars of the selected clip's type, each built the first time it shows */
-export function toolView(edit: Edit, tool: PropertiesTool): ToolItem["view"] {
+export function toolView(edit: Edit, context: PluginContext, tool: PropertiesTool): ToolItem["view"] {
 	let parent: HTMLElement | null = null;
 	const bars = new Map<Bar, BaseToolbar>();
 	// The clip and type each bar shows: showing a rich-text bar again fills its field and rebuilds its font list
 	const shown = new Map<BaseToolbar, string>();
 	const build = (Bar: Bar): BaseToolbar => {
-		const bar = new Bar(edit);
+		const bar = new Bar(edit, context);
 		bar.mount(parent!);
 		// A bar mounts first in its parent, and the tool's bars follow the order barsFor gives
 		parent!.append(bar.getContainer()!);
@@ -156,10 +157,10 @@ export function toolView(edit: Edit, tool: PropertiesTool): ToolItem["view"] {
 }
 
 /** The clip's own properties panel tools, each a view of its own */
-export function toolItems(edit: Edit): ToolItem[] {
+export function toolItems(edit: Edit, context: PluginContext): ToolItem[] {
 	return (Object.keys(TOOLS) as ClipTool[]).map(id => {
 		const [label, icon] = TOOLS[id];
-		const item: ToolItem = { id, label, icon, docked: true, view: toolView(edit, id) };
+		const item: ToolItem = { id, label, icon, docked: true, view: toolView(edit, context, id) };
 		const rows = Object.keys(TOOL_ROWS);
 		// Position and timing are the row of a type without one of its own, which a plugin's clip renderer can bring
 		if (id === "position" || id === "timing") item.except = rows.filter(type => !TOOL_ROWS[type]?.includes(id));

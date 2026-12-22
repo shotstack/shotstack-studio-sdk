@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 /* eslint-disable import/first, max-classes-per-file */
+import contextOf from "./helpers/plugin-context";
 
 // Mock pixi.js before any imports that use it
 jest.mock("pixi.js", () => ({
@@ -169,7 +170,7 @@ describe("RichCaptionToolbar", () => {
 	beforeEach(async () => {
 		mockEdit = createMockEdit();
 		const { RichCaptionToolbar } = await import("../src/core/ui/rich-caption-toolbar");
-		toolbar = new RichCaptionToolbar(mockEdit as never);
+		toolbar = new RichCaptionToolbar(mockEdit as never, contextOf(mockEdit));
 		container = createTestContainer();
 	});
 
@@ -700,7 +701,7 @@ describe("RichCaptionToolbar", () => {
 			const { RichCaptionToolbar } = jest.requireActual(
 				"../src/core/ui/rich-caption-toolbar"
 			) as typeof import("../src/core/ui/rich-caption-toolbar");
-			const newToolbar = new RichCaptionToolbar(mockEdit as never);
+			const newToolbar = new RichCaptionToolbar(mockEdit as never, contextOf(mockEdit));
 			expect(() => newToolbar.mount(newContainer)).not.toThrow();
 			newToolbar.dispose();
 			cleanupTestContainer(newContainer);
@@ -720,7 +721,7 @@ describe("RichCaptionToolbar spacing controls", () => {
 	beforeEach(async () => {
 		mockEdit = createMockEdit();
 		const { RichCaptionToolbar } = await import("../src/core/ui/rich-caption-toolbar");
-		toolbar = new RichCaptionToolbar(mockEdit as never);
+		toolbar = new RichCaptionToolbar(mockEdit as never, contextOf(mockEdit));
 		container = createTestContainer();
 		setupCaptionClip(mockEdit);
 		toolbar.mount(container);
@@ -753,7 +754,7 @@ describe("RichTextToolbar spacing controls (contrast)", () => {
 	it("includes wordSpacing in spacing updates for rich-text", async () => {
 		const mockEdit = createMockEdit();
 		const { RichTextToolbar } = await import("../src/core/ui/rich-text-toolbar");
-		const toolbar = new RichTextToolbar(mockEdit as never);
+		const toolbar = new RichTextToolbar(mockEdit as never, contextOf(mockEdit));
 		const container = createTestContainer();
 
 		const asset = { type: "rich-text", text: "Hello", font: { family: "Open Sans", size: 48 } };

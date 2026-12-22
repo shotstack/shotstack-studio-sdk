@@ -422,7 +422,7 @@ export class MediaToolbar extends BaseToolbar {
 
 		const duckMount = this.container?.querySelector("[data-duck-panel-mount]");
 		if (duckMount) {
-			this.duckPanel = new DuckPanel(this.edit);
+			this.duckPanel = new DuckPanel(this.edit, this.context);
 			this.duckPanel.mount(duckMount as HTMLElement);
 		}
 	}

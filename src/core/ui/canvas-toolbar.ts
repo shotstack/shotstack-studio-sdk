@@ -1,6 +1,7 @@
 import type { ToolItem, ViewItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import type { PluginContext } from "@core/plugins";
 import { injectShotstackStyles } from "@styles/inject";
 import { MoreMenu, type MoreMenuItem, type MoreMenuPlacement } from "@timeline/components/action-bar/more-menu";
 
@@ -164,8 +165,12 @@ export class CanvasToolbar {
 	// Constraint configuration
 	private maxPixels?: number;
 
-	constructor(edit?: Edit, options: CanvasToolbarOptions = {}) {
-		this.edit = edit ?? null;
+	constructor(
+		edit: Edit,
+		private readonly context: PluginContext,
+		options: CanvasToolbarOptions = {}
+	) {
+		this.edit = edit;
 		this.maxPixels = options.maxPixels;
 		injectShotstackStyles();
 	}

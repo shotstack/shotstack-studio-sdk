@@ -7,14 +7,14 @@ import { SelectionHandles } from "./selection-handles";
 export function selectionHandles(edit: Edit): StudioPlugin {
 	return {
 		name: "selection-handles",
-		setup: ({ unstable_registerCanvasOverlay }) => {
+		setup: context => {
 			// One per mount: the canvas disposes only the overlays it has mounted
 			let handles: SelectionHandles | null = null;
-			unstable_registerCanvasOverlay({
+			context.unstable_registerCanvasOverlay({
 				mount: layer => {
 					// Above other plugins' overlays, whose layers sit at 0
 					layer.zIndex = 17; // eslint-disable-line no-param-reassign -- placing its own layer is this overlay's job
-					handles = new SelectionHandles(edit);
+					handles = new SelectionHandles(edit, context);
 					handles.mount(layer, edit.getCanvas()!.application);
 				},
 				draw: () => {

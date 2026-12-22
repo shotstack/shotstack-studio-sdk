@@ -1,5 +1,6 @@
 import { lockReason, moveLockReason } from "@core/edit-actions";
 import type { Edit, Transaction } from "@core/edit-session";
+import type { PluginContext } from "@core/plugins";
 import type { Clip, ResolvedClip } from "@schemas";
 
 import { parseDecimal, ValueField, type ValueFieldConfig } from "../primitives/ValueField";
@@ -37,7 +38,10 @@ export class TransformFields {
 	private session: Session | null = null;
 	private rows: Row[];
 
-	constructor(private edit: Edit) {
+	constructor(
+		private edit: Edit,
+		private readonly context: PluginContext
+	) {
 		const positionLocked = (): string | null => (this.clipId ? moveLockReason(edit, this.clipId) : undefined) ?? null;
 
 		this.rows = [

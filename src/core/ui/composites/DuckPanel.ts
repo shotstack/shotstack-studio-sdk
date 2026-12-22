@@ -1,4 +1,5 @@
 import type { Edit } from "@core/edit-session";
+import type { PluginContext } from "@core/plugins";
 import { ensureClipAlias, findEligibleSourceClips } from "@core/shared/source-clip-finder";
 import type { AudioAsset, Duck, ResolvedClip } from "@schemas";
 import { DUCK_DEFAULT_VOLUME, findDuckIssues, planDuckMeasurements, scanDucking } from "@shotstack/shotstack-canvas/duck";
@@ -25,7 +26,7 @@ const UNKNOWN_ISSUE = "This setting can't be used with ducking.";
  *
  * @example
  * ```typescript
- * const duck = new DuckPanel(edit);
+ * const duck = new DuckPanel(edit, context);
  * duck.mount(container);
  * duck.setClip(trackIdx, clipIdx);
  * duck.sync();
@@ -47,7 +48,10 @@ export class DuckPanel extends UIComponent {
 	private errorNote: HTMLParagraphElement | null = null;
 	private hintNote: HTMLParagraphElement | null = null;
 
-	constructor(private readonly edit: Edit) {
+	constructor(
+		private readonly edit: Edit,
+		private readonly context: PluginContext
+	) {
 		super();
 	}
 
