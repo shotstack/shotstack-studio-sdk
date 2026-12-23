@@ -34,6 +34,8 @@ async function openEditor(phone: boolean, beforeUI?: () => void): Promise<void> 
 		output: { size: { width: 1280, height: 720 }, format: "mp4" }
 	});
 	await edit.load();
+	// As the canvas publishes them
+	edit.editorState.set({ tier: observer.tier, orientation: observer.orientation });
 	beforeUI?.();
 	ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => observer }), { selectionHandles: false });
 	const container = document.querySelector<HTMLDivElement>("[data-shotstack-timeline]")!;

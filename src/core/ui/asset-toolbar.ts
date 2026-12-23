@@ -1,17 +1,24 @@
 import { injectShotstackStyles } from "@styles/inject";
 
 import { makeToolbarDraggable, type ToolbarDragHandle, type ToolbarDragState } from "./toolbar-drag";
-import type { UIController } from "./ui-controller";
+import type { ToolbarButtonConfig } from "./ui-controller";
+
+/** The buttons the toolbar lists, and where their clicks go */
+export interface ButtonSource {
+	getButtons(): ToolbarButtonConfig[];
+	onButtonsChanged(listener: () => void): () => void;
+	emitButtonClick(id: string): void;
+}
 
 export class AssetToolbar {
 	private container: HTMLDivElement | null = null;
 	private buttonsContainer: HTMLDivElement | null = null;
-	private ui: UIController;
+	private buttons: ButtonSource;
 	private unsubscribe: (() => void) | null = null;
 	private dragResult: ToolbarDragHandle | null = null;
 
-	constructor(ui: UIController) {
-		this.ui = ui;
+	constructor(buttons: ButtonSource) {
+		this.buttons = buttons;
 		injectShotstackStyles();
 	}
 
@@ -51,14 +58,13 @@ export class AssetToolbar {
 			});
 		}
 
-		// Listen to UIController for button changes
-		this.unsubscribe = this.ui.onButtonsChanged(() => this.render());
+		this.unsubscribe = this.buttons.onButtonsChanged(() => this.render());
 	}
 
 	private render(): void {
 		if (!this.container || !this.buttonsContainer) return;
 
-		const buttons = this.ui.getButtons();
+		const buttons = this.buttons.getButtons();
 
 		// Hide toolbar if no buttons registered
 		this.container.style.display = buttons.length === 0 ? "none" : "flex";
@@ -86,8 +92,7 @@ export class AssetToolbar {
 			btn.addEventListener("click", () => {
 				const id = (btn as HTMLElement).dataset["buttonId"];
 				if (id) {
-					// Emit button click through UIController
-					this.ui.emitButtonClick(id);
+					this.buttons.emitButtonClick(id);
 				}
 			});
 		});

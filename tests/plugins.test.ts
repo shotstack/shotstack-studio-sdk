@@ -29,6 +29,8 @@ function openEditor(edit: Edit, phone = false) {
 	const root = document.querySelector<HTMLDivElement>("[data-shotstack-studio]")!;
 	root.getBoundingClientRect = () => ({ width: 390, height: 340 }) as DOMRect;
 	const observer = new LayoutTierObserver(root, root);
+	// As the canvas publishes them
+	edit.editorState.set({ tier: observer.tier, orientation: observer.orientation });
 	const canvas = standInCanvas({ getLayoutTier: () => observer });
 	const ui = UIController.create(edit, canvas, { selectionHandles: false });
 
@@ -119,17 +121,32 @@ describe("plugins", () => {
 		expect(openEditor(edit).labels()).toEqual(["Add title"]);
 	});
 
-	it("keeps buttons that share an id apart, after the host's own", () => {
+	it.each([
+		["a desktop", false],
+		["a phone", true]
+	])("keeps buttons that share an id apart, after the host's own, on %s", (_screen, phone) => {
 		const clicked: string[] = [];
 		["acme", "other"].forEach(name =>
 			edit.use({ name, setup: ({ registerButton }) => registerButton(button(`${name} title`, () => clicked.push(name))) })
 		);
-		const { ui, labels, press } = openEditor(edit);
+		const { ui, labels, press } = openEditor(edit, phone);
 		ui.registerButton({ id: "title", icon: "<svg></svg>", tooltip: "Host title" });
 		ui.on("button:title", () => clicked.push("host"));
 		expect(labels()).toEqual(["Host title", "acme title", "other title"]);
 		["other title", "Host title", "acme title"].forEach(press);
 		expect(clicked).toEqual(["other", "host", "acme"]);
+	});
+
+	it("keeps a host button registered again in its place, as the last config, holding one replacement however often, until unregistered", () => {
+		const { ui, labels } = openEditor(edit);
+		const register = (id: string, tooltip: string) => ui.registerButton({ id, icon: "<svg></svg>", tooltip });
+		register("title", "Add title");
+		register("logo", "Add logo");
+		["Add a title", "Add the title", "Title"].forEach(tooltip => register("title", tooltip));
+		const shown = [labels(), edit.areas.brought("canvas.buttons").length];
+		ui.unregisterButton("title");
+
+		expect([shown, labels(), edit.areas.brought("canvas.buttons").length]).toEqual([[["Title", "Add logo"], 3], ["Add logo"], 1]);
 	});
 
 	it("stops a removed plugin's listeners and signal, and lets it be installed again", () => {

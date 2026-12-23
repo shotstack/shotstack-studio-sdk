@@ -1,23 +1,11 @@
 /**
  * @jest-environment jsdom
  */
-/* eslint-disable import/first -- the mocks must be registered before the modules that use them */
-
-jest.mock("pixi.js", () => ({
-	Container: jest.fn().mockImplementation(() => ({ children: [], parent: null, addChild: jest.fn(), removeChild: jest.fn(), destroy: jest.fn() })),
-	Sprite: jest.fn(),
-	Texture: jest.fn()
-}));
-jest.mock("../src/components/canvas/players/player", () => ({ Player: jest.fn(), PlayerType: {} }));
-jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.assign(jest.fn(), { CanvasSelector: "[data-shotstack-studio]" }) }));
-jest.mock("../src/core/edit-session", () => ({}));
-
-import { Areas } from "../src/core/areas";
-import { EditorStateStore } from "../src/core/editor-state";
-import { EventEmitter } from "../src/core/events/event-emitter";
-import { CanvasToolbar } from "../src/core/ui/canvas-toolbar";
-import { LayoutTierObserver } from "../src/core/ui/layout-tier";
-import { UIController } from "../src/core/ui/ui-controller";
+import { Edit } from "@core/edit-session";
+import { InternalEvent } from "@core/events/edit-events";
+import { CanvasToolbar } from "@core/ui/canvas-toolbar";
+import { LayoutTierObserver } from "@core/ui/layout-tier";
+import { UIController } from "@core/ui/ui-controller";
 
 const POINTER = "(pointer: coarse)";
 const ORIENTATION = "(orientation: landscape)";
@@ -35,12 +23,12 @@ describe("canvas strip", () => {
 	let root: HTMLDivElement;
 	let observer: LayoutTierObserver;
 	let ui: UIController;
+	let edit: Edit;
 	let setStageReserve: jest.Mock;
-	let editorState: EditorStateStore;
 
 	// Stands in for the canvas, but publishes the raw orientation on purpose: the canvas holds it while a field has focus,
 	// and this skips that hold so the controller's own focus guard is what these tests reach
-	const publish = () => editorState.set({ tier: observer.tier, orientation: landscape ? "landscape" : "portrait" });
+	const publish = () => edit.editorState.set({ tier: observer.tier, orientation: landscape ? "landscape" : "portrait" });
 	const changed = (media: string) => {
 		publish();
 		mediaListeners.get(media)?.forEach(listener => listener());
@@ -50,6 +38,11 @@ describe("canvas strip", () => {
 	const zoomLabels = () => [...toolbar().querySelectorAll(".ss-canvas-zoom button")].map(button => button.getAttribute("aria-label"));
 	const dividers = () => [...toolbar().querySelectorAll<HTMLElement>(":scope > .ss-canvas-toolbar-divider")].filter(rule => !rule.hidden);
 	const menuItems = () => [...document.body.querySelectorAll<HTMLButtonElement>('.ss-action-menu [role="menuitem"]')];
+	/** As the canvas reports a zoom, a pan or a resize */
+	const frameMoved = () => {
+		ui.updateToolbarPositions();
+		edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
+	};
 
 	function start(options: { coarse: boolean; landscape?: boolean; width?: number; height?: number; withoutMatchMedia?: boolean }): void {
 		coarse = options.coarse;
@@ -57,7 +50,10 @@ describe("canvas strip", () => {
 		rootWidth = options.width ?? 390;
 		viewportHeight = options.height ?? 844;
 		observer = new LayoutTierObserver(root, root);
-		editorState = new EditorStateStore();
+		edit = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 1 }] }] },
+			output: { format: "mp4", size: { width: 1920, height: 1080 } }
+		});
 		publish();
 		observer.subscribe(publish);
 		setStageReserve = jest.fn();
@@ -66,40 +62,17 @@ describe("canvas strip", () => {
 			setStageInset: jest.fn(),
 			setStageReserve,
 			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
+			getFrame: () => ({ frame: { left: 100, right: 500, top: 50, bottom: 350 }, stage: { left: 0, top: 0, right: 800, bottom: 400 } }),
+			getViewportContainer: () => undefined,
 			getLayoutTier: () => observer,
 			zoomBy: jest.fn(),
 			zoomToFit: jest.fn(),
 			overlayContainer: {}
 		};
-		const events = new EventEmitter<never>();
-		const edit = {
-			events,
-			editorState,
-			getInternalEvents: () => events,
-			plugins: { has: () => true, on: () => () => {} },
-			areas: new Areas(),
-			size: { width: 1920, height: 1080 },
-			getOutputFps: () => 25,
-			getTimelineBackground: () => "#000000",
-			keyframes: { get: () => [], on: () => () => {} },
-			getSelectedClipInfo: () => null,
-			playbackTime: 0,
-			setOutputSize: jest.fn(),
-			setOutputFps: jest.fn(),
-			setTimelineBackground: jest.fn(),
-			// What the other toolbars read when they are built or mounted
-			getResolvedClip: () => null,
-			getPlayerClip: () => null,
-			getClip: () => null,
-			getClipId: () => null,
-			getDocument: () => ({ getFonts: () => [], getClipBinding: () => null }),
-			getFontMetadata: () => new Map(),
-			getMergeFieldForProperty: () => null,
-			hasAssetGenerator: () => false
-		};
+		edit.setCanvas(canvas as never);
 		// After the tier observer, which reads it when built
 		if (options.withoutMatchMedia) delete (window as Partial<Window>).matchMedia;
-		ui = UIController.create(edit as never, canvas as never, { selectionHandles: false });
+		ui = UIController.create(edit, canvas as never, { selectionHandles: false });
 	}
 
 	beforeEach(() => {
@@ -126,6 +99,7 @@ describe("canvas strip", () => {
 	afterEach(() => {
 		ui.dispose();
 		observer.dispose();
+		edit.dispose();
 		document.body.innerHTML = "";
 	});
 
@@ -313,7 +287,7 @@ describe("canvas strip", () => {
 	describe("with a mouse", () => {
 		it("keeps the sidebars, their positions and the toolbar's own DOM", () => {
 			start({ coarse: false, height: 900 });
-			ui.updateToolbarPositions();
+			frameMoved();
 
 			expect(observer.tier).toBe("desktop");
 			expect(toolbar().dataset["layout"]).toBeUndefined();
@@ -347,19 +321,19 @@ describe("canvas strip", () => {
 	describe("on a touch screen", () => {
 		it("leaves the sidebars alone, and clears a position they were given before the tier changed", () => {
 			start({ coarse: false, height: 900 });
-			ui.updateToolbarPositions();
+			frameMoved();
 			expect(toolbar().style.left).toBe("512px");
 
 			coarse = true;
 			changed(POINTER);
-			ui.updateToolbarPositions();
+			frameMoved();
 
 			expect(toolbar().dataset["layout"]).toBe("strip");
 			expect([toolbar().style.left, toolbar().style.top]).toEqual(["", ""]);
 			expect(root.querySelector<HTMLElement>(".ss-asset-toolbar")?.style.left).toBe("40px");
 		});
 
-		it("lists registered buttons in More and clicks them through, with no More until there are some", () => {
+		it("host buttons show in the strip and emit `button:` events", () => {
 			start({ coarse: true });
 			const clicked = jest.fn();
 			ui.on("button:logo", clicked);

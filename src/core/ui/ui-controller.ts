@@ -1,14 +1,5 @@
 import { Canvas } from "@canvas/shotstack-canvas";
-import {
-	type AreaButton,
-	type AreaItem,
-	type DecorationItem,
-	type PanelItem,
-	type ToolItem,
-	type ViewItem,
-	clickPayload,
-	isViewArea
-} from "@core/areas";
+import { type AreaItem, type DecorationItem, type PanelItem, type ToolItem, type ViewItem, isViewArea } from "@core/areas";
 import { lockReason } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
@@ -19,8 +10,9 @@ import { mergeFields } from "@core/merge/merge-fields-plugin";
 import { canCarryPrompt, isAiAsset, isPendingAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
 import { same } from "@core/transactions";
 
-import { AssetToolbar } from "./asset-toolbar";
+import { assetButtons } from "./asset-buttons-plugin";
 import { BaseToolbar, iconButton } from "./base-toolbar";
+import { canvasButtons } from "./canvas-chrome";
 import { CanvasSettings } from "./canvas-settings";
 import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
@@ -177,15 +169,16 @@ export class UIController {
 	private readonly canvasViews = new Map<UIRegistration, Element[]>();
 	/** Nodes out of the container while their view is off the tier or removed from ours, each with the comment keeping its place */
 	private readonly parked = new Map<Element, Comment>();
+	/** `canvas` views told they are hidden, which hear `show` when they come back */
+	private readonly hiddenViews = new Set<UIRegistration>();
 	private toolbarRoot: HTMLElement | null = null;
 	private tier: LayoutTier | null = null;
 	private syncingCanvas = false;
 	private canvasStale = false;
 
-	// Button registry
-	private buttonRegistry: ToolbarButtonConfig[] = [];
-	private buttonEvents = new EventEmitter<UIButtonEventMap & { "buttons:changed": void }>();
-	private assetToolbar: AssetToolbar | null = null;
+	/** The host's buttons, each with what undoes its changes to `canvas.buttons` */
+	private readonly hostButtons = new Map<string, Array<() => void>>();
+	private buttonEvents = new EventEmitter<UIButtonEventMap>();
 	private canvasToolbar: CanvasToolbar | null = null;
 	private zoomControls: CanvasZoomControls | null = null;
 	private layout: CanvasToolbarLayout = "sidebar";
@@ -193,8 +186,6 @@ export class UIController {
 	private stopWatchingLayout: Array<() => void> = [];
 
 	// Track auto-calculated positions for sidebar offset computation
-	private lastAutoAssetX = 0;
-	private lastAutoAssetY = 0;
 	private lastAutoCanvasX = 0;
 	private lastAutoCanvasY = 0;
 
@@ -219,7 +210,13 @@ export class UIController {
 	static create(edit: Edit, canvas: Canvas, options: UIControllerOptions = {}): UIController {
 		const ui = new UIController(edit, canvas, options);
 		// A host that installs one of ours itself keeps it
-		const ours = [ui.mergeFieldsEnabled && mergeFields(), keyframeMarkers(), generation(), ui.selectionHandlesEnabled && selectionHandles(edit)];
+		const ours = [
+			ui.mergeFieldsEnabled && mergeFields(),
+			keyframeMarkers(),
+			generation(),
+			ui.selectionHandlesEnabled && selectionHandles(edit),
+			assetButtons(edit)
+		];
 		ours.forEach(plugin => {
 			if (!plugin || edit.plugins.has(plugin.name)) return;
 			edit.use(plugin);
@@ -332,9 +329,6 @@ export class UIController {
 		this.canvasToolbar.onResolutionChange((w, h) => this.edit.setOutputSize(w, h));
 		this.canvasToolbar.onFpsChange(fps => this.edit.setOutputFps(fps));
 		this.canvasToolbar.onBackgroundChange(color => this.edit.setTimelineBackground(color));
-
-		this.assetToolbar = new AssetToolbar(this);
-		this.registerUtility(this.assetToolbar, "assets");
 
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
@@ -514,7 +508,7 @@ export class UIController {
 			() => this.canvas?.setStageReserve(null),
 			this.edit.areas.on(area => area === "layout" && onChange()),
 			() => root.removeAttribute("data-ss-toolbars"),
-			this.onButtonsChanged(() => this.syncHostButtons())
+			canvasButtons(this.edit).onButtonsChanged(() => this.syncHostButtons())
 		];
 		this.syncCanvasLayout(root);
 		this.syncHostButtons();
@@ -687,7 +681,6 @@ export class UIController {
 	}
 
 	private readonly onAreaChanged = (area: string): void => {
-		if (area === "canvas.assets") this.buttonEvents.emit("buttons:changed");
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (area === "modes") this.syncModes();
 		if (area === "canvas.settings") this.syncCanvasSections();
@@ -710,9 +703,9 @@ export class UIController {
 		return this.edit.areas.items<ViewItem>(`toolbar.${type}`, own, this.layoutTier).map(({ view }) => view);
 	}
 
-	/** `canvas` as the plugins leave ours. A view mounts when it first shows and a plugin's is disposed when it leaves; until then, one not shown waits outside the container. */
+	/** `canvas` as the plugins leave ours. A view mounts when it first shows and a plugin's is disposed when it leaves; until then, one not shown waits outside the container, told it is hidden. */
 	private syncCanvasViews(): void {
-		// A view can change what shows while it mounts, as a claim refitting the stage does. Such a change waits for the pass to end, so the nodes a mount adds are its own view's.
+		// A view can change what shows while it mounts, shows or hides, as a claim refitting the stage does. Such a change waits for the pass to end, so the nodes a mount adds are its own view's.
 		if (this.syncingCanvas) {
 			this.canvasStale = true;
 			return;
@@ -739,6 +732,7 @@ export class UIController {
 				nodes.forEach(node => this.unpark(node));
 				view.dispose();
 				this.canvasViews.delete(view);
+				this.hiddenViews.delete(view);
 				return;
 			}
 			nodes.forEach(node => {
@@ -747,11 +741,15 @@ export class UIController {
 				node.replaceWith(mark);
 				this.parked.set(node, mark);
 			});
+			if (this.hiddenViews.has(view)) return;
+			this.hiddenViews.add(view);
+			view.hide?.();
 		});
 		shown.forEach(view => {
 			const nodes = this.canvasViews.get(view);
-			if (nodes) nodes.forEach(node => this.unpark(node));
-			else this.canvasViews.set(view, this.mountCanvasView(view, root));
+			if (!nodes) this.canvasViews.set(view, this.mountCanvasView(view, root));
+			else nodes.forEach(node => this.unpark(node));
+			if (this.hiddenViews.delete(view)) view.show?.(-1, -1);
 		});
 	}
 
@@ -764,10 +762,8 @@ export class UIController {
 	/** Mounts the view and returns the nodes it put in the container */
 	private mountCanvasView(view: UIRegistration, root: HTMLElement): Element[] {
 		const before = new Set(root.children);
-		const onDragReset = () => this.updateToolbarPositions();
-		if (view === this.assetToolbar) this.assetToolbar.mount(root, { onDragReset });
-		else if (view === this.canvasToolbar) {
-			this.canvasToolbar.mount(root, { onDragReset });
+		if (view === this.canvasToolbar) {
+			this.canvasToolbar.mount(root, { onDragReset: () => this.updateToolbarPositions() });
 			this.syncCanvasSections();
 		} else view.mount(root);
 		return [...root.children].filter(node => !before.has(node));
@@ -782,12 +778,11 @@ export class UIController {
 		return view;
 	}
 
-	/** Plugin buttons can keep to some tiers. */
+	/** Canvas views can keep to some tiers. */
 	private readonly onEditorState = ({ tier, panel }: EditorState): void => {
 		if (panel !== this.openPanel) this.syncPanels(panel);
 		if (tier === this.tier) return;
 		this.tier = tier;
-		this.buttonEvents.emit("buttons:changed");
 		this.syncCanvasViews();
 	};
 
@@ -806,8 +801,9 @@ export class UIController {
 	}
 
 	private syncHostButtons(): void {
-		const items = this.getButtons().map(({ id, tooltip }) => ({ name: id, label: tooltip }));
-		this.canvasToolbar?.setHostButtons(items, id => this.emitButtonClick(id));
+		const buttons = canvasButtons(this.edit);
+		const items = buttons.getButtons().map(({ id, tooltip }) => ({ name: id, label: tooltip }));
+		this.canvasToolbar?.setHostButtons(items, id => buttons.emitButtonClick(id));
 	}
 
 	/**
@@ -833,21 +829,11 @@ export class UIController {
 		// A pane docked beside the stage covers that edge of the container
 		const inset = (name: string): number => parseFloat(containerEl?.style.getPropertyValue(name) ?? "") || 0;
 
-		// Left toolbar: to the left of video content
-		const leftX = Math.max(
-			inset("--ss-stage-inset-left") + inset("--ss-stage-claim-left") + TOOLBAR_PADDING,
-			bounds.left - TOOLBAR_WIDTH - TOOLBAR_PADDING
-		);
-
 		// Right toolbar: to the right of video content
 		const maxRightX = containerWidth - inset("--ss-stage-inset") - inset("--ss-stage-claim-right") - TOOLBAR_WIDTH - TOOLBAR_PADDING;
 		const rightX = Math.min(maxRightX, bounds.right + TOOLBAR_PADDING);
 
-		// Position sidebars with user drag offset applied
-		this.applySidebarPosition(this.assetToolbar, leftX, clampedY, this.lastAutoAssetX, this.lastAutoAssetY);
-		this.lastAutoAssetX = leftX;
-		this.lastAutoAssetY = clampedY;
-
+		// Position the sidebar with the user's drag offset applied
 		this.applySidebarPosition(this.canvasToolbar, rightX, clampedY, this.lastAutoCanvasX, this.lastAutoCanvasY);
 		this.lastAutoCanvasX = rightX;
 		this.lastAutoCanvasY = clampedY;
@@ -896,6 +882,8 @@ export class UIController {
 		this.tapEcho?.abort();
 		this.canvasSettings?.dispose();
 		this.canvasSettings = null;
+		this.hostButtons.forEach(undo => undo.forEach(change => change()));
+		this.hostButtons.clear();
 
 		for (const off of this.generationListeners) off();
 		this.generationListeners = [];
@@ -908,6 +896,7 @@ export class UIController {
 			if (!ours.includes(view)) view.dispose();
 		});
 		this.canvasViews.clear();
+		this.hiddenViews.clear();
 
 		this.pluginViews.forEach((_, view) => view.dispose());
 		this.pluginViews.clear();
@@ -948,13 +937,20 @@ export class UIController {
 	 * @returns this (for chaining)
 	 */
 	registerButton(config: ToolbarButtonConfig): this {
-		const existing = this.buttonRegistry.findIndex(b => b.id === config.id);
-		if (existing >= 0) {
-			this.buttonRegistry[existing] = config;
-		} else {
-			this.buttonRegistry.push(config);
-		}
-		this.buttonEvents.emit("buttons:changed");
+		if (this.isDisposed) return this;
+		const { id, icon, tooltip, dividerBefore } = config;
+		const item = {
+			id,
+			icon,
+			label: tooltip,
+			dividerBefore,
+			onClick: (payload: ButtonClickPayload) => this.buttonEvents.emit(`button:${id}`, payload)
+		};
+		// Its add, and the replacement showing its latest config, which keeps its place
+		const changes = this.hostButtons.get(id);
+		const change = this.edit.areas.change("ui", "canvas.buttons", changes ? { kind: "replace", item } : { kind: "add", item });
+		changes?.[1]?.();
+		this.hostButtons.set(id, changes ? [changes[0], change] : [change]);
 		return this;
 	}
 
@@ -965,25 +961,9 @@ export class UIController {
 	 * @returns this (for chaining)
 	 */
 	unregisterButton(id: string): this {
-		const index = this.buttonRegistry.findIndex(b => b.id === id);
-		if (index >= 0) {
-			this.buttonRegistry.splice(index, 1);
-			this.buttonEvents.emit("buttons:changed");
-		}
+		this.hostButtons.get(id)?.forEach(change => change());
+		this.hostButtons.delete(id);
 		return this;
-	}
-
-	/**
-	 * Get all registered toolbar buttons.
-	 * @internal
-	 */
-	getButtons(): ToolbarButtonConfig[] {
-		const plugins = this.edit.areas.items<AreaButton & Pick<ToolbarButtonConfig, "dividerBefore">>(
-			"canvas.assets",
-			[],
-			this.edit.editorState.get().tier
-		);
-		return [...this.buttonRegistry, ...plugins.map(({ id, icon, label, dividerBefore }) => ({ id, icon, tooltip: label, dividerBefore }))];
 	}
 
 	/**
@@ -1013,31 +993,8 @@ export class UIController {
 	}
 
 	/**
-	 * Subscribe to button registry changes.
-	 * Called when buttons are added or removed.
-	 *
-	 * @internal Used by AssetToolbar
-	 */
-	onButtonsChanged(handler: () => void): () => void {
-		return this.buttonEvents.on("buttons:changed", handler);
-	}
-
-	/**
-	 * Emit a button click event.
-	 * @internal Called by AssetToolbar when a button is clicked.
-	 */
-	emitButtonClick(buttonId: string): void {
-		const payload = clickPayload(this.edit.playbackTime, this.edit.getSelectedClipInfo());
-		this.edit.areas
-			.items<AreaButton>("canvas.assets", [])
-			.find(({ id }) => id === buttonId)
-			?.onClick(payload);
-		this.buttonEvents.emit(`button:${buttonId}`, payload);
-	}
-
-	/**
 	 * Get the current playback time in seconds.
-	 * @internal Used by AssetToolbar
+	 * @internal
 	 */
 	getPlaybackTime(): number {
 		return this.edit.playbackTime; // playbackTime is in seconds
@@ -1045,7 +1002,7 @@ export class UIController {
 
 	/**
 	 * Get the currently selected clip info.
-	 * @internal Used by AssetToolbar
+	 * @internal
 	 */
 	getSelectedClip(): { trackIndex: number; clipIndex: number } | null {
 		return this.edit.getSelectedClipInfo();

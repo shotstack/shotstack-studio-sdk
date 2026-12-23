@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
+import { InternalEvent } from "@core/events/edit-events";
 import type { PluginLayouts } from "@core/layouts";
 import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
@@ -41,15 +42,14 @@ describe("kit layouts", () => {
 		await edit.load();
 		publish();
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
-		ui = UIController.create(
-			edit,
-			standInCanvas({
-				setStageInset: (docked: boolean, side?: string) => insets.push([docked, side]),
-				getContentBounds: () => bounds,
-				getLayoutTier: () => layoutTier
-			}),
-			{ selectionHandles: false }
-		);
+		const canvas = standInCanvas({
+			setStageInset: (docked: boolean, side?: string) => insets.push([docked, side]),
+			getContentBounds: () => bounds,
+			getFrame: () => ({ frame: bounds, stage: bounds }),
+			getLayoutTier: () => layoutTier
+		});
+		edit.setCanvas(canvas);
+		ui = UIController.create(edit, canvas, { selectionHandles: false });
 	}
 
 	afterEach(() => {
@@ -61,6 +61,11 @@ describe("kit layouts", () => {
 	const install = (name: string, layouts: PluginLayouts): void =>
 		edit.use({ name, setup: ({ unstable_setLayout: setLayout }) => setLayout(layouts) });
 	const root = (): HTMLElement => document.querySelector<HTMLElement>("[data-shotstack-studio]")!;
+	/** As the canvas reports a zoom, a pan or a resize */
+	const frameMoved = (): void => {
+		ui.updateToolbarPositions();
+		edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
+	};
 	const pane = (): HTMLElement | null => document.querySelector<HTMLElement>(".ss-properties");
 
 	it("floats the toolbars at the bottom on desktop, and puts them back at the top with the kit's removal", async () => {
@@ -221,12 +226,29 @@ describe("kit layouts", () => {
 		Object.defineProperty(root(), "clientWidth", { value: 1000 });
 		bounds = { left: 380, right: 640, top: 0, bottom: 100 };
 		root().style.setProperty("--ss-stage-inset-left", "370px");
-		ui.updateToolbarPositions();
+		frameMoved();
 		const { left } = document.querySelector<HTMLElement>(".ss-asset-toolbar")!.style;
 		root().style.removeProperty("--ss-stage-inset-left");
 		root().style.setProperty("--ss-stage-inset", "370px");
-		ui.updateToolbarPositions();
+		frameMoved();
 
 		expect([left, document.querySelector<HTMLElement>(".ss-canvas-toolbar")!.style.left]).toEqual(["382px", "570px"]);
+	});
+
+	it("keeps a dragged sidebar where the user left it while a plugin hides it", async () => {
+		await start("desktop");
+		bounds = { left: 200, right: 600, top: 100, bottom: 300 };
+		frameMoved();
+		const bar = document.querySelector<HTMLElement>(".ss-asset-toolbar")!;
+		// jsdom has no PointerEvent, and the drag reads only what a mouse event carries
+		bar.querySelector(".ss-toolbar-drag-handle")!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+		document.dispatchEvent(new MouseEvent("pointermove", { clientX: 30, clientY: 40 }));
+		document.dispatchEvent(new MouseEvent("pointerup"));
+		const dragged = bar.style.left;
+
+		edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "asset-buttons:assets") });
+		edit.removePlugin("acme");
+
+		expect([dragged, bar.style.left]).toEqual(["30px", "30px"]);
 	});
 });

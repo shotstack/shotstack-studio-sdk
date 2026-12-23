@@ -226,7 +226,7 @@ describe("canvas room", () => {
 		const children = () => [...root().children];
 		const bar = root().querySelector(".ss-asset-toolbar")!;
 		const place = children().indexOf(bar);
-		edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "assets") });
+		edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "asset-buttons:assets") });
 		const removed = !root().contains(bar);
 		edit.plugins.remove("acme-bare");
 
@@ -241,7 +241,7 @@ describe("canvas room", () => {
 		const bar = host.querySelector(".ss-asset-toolbar")!;
 		const place = [...host.children].indexOf(bar);
 		host.remove();
-		edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "assets") });
+		edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "asset-buttons:assets") });
 		document.body.append(host);
 		const out = !host.contains(bar);
 		edit.plugins.remove("acme-bare");

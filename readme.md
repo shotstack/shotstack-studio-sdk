@@ -805,12 +805,13 @@ const tidy: StudioPlugin = {
 
 | Area | Where | Our items, in order |
 | --- | --- | --- |
-| `canvas.assets` | The canvas's left toolbar, or its strip on a touch screen | None. Buttons from `UIController.registerButton` come first |
+| `canvas.buttons` | The canvas's left toolbar, or its strip's More on a touch screen | The buttons from `UIController.registerButton`, in the order they were registered |
+| `canvas.assets` | After `canvas.buttons` | None |
 | `timeline.actions` | The timeline's touch action bar | `undo`, `redo`, `play`, `time`, `paste`, `split`, `trim-start`, `trim-end`, `delete`, `more`, `tracks`, `cancel` |
 | `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
 | `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
-| `canvas` | The canvas's container, over the stage | `settings`, the canvas toolbar; `zoom`; `assets`, the left toolbar |
+| `canvas` | The canvas's container, over the stage | `settings`, the canvas toolbar; `zoom`; `asset-buttons:assets`, the left toolbar |
 | `timeline` | The timeline's container | `timeline` |
 | `timeline.footer` | Rows below the timeline's last track, which scroll with the tracks. A press in one never reaches the timeline | None |
 | `properties.tools` | The properties panel's tools on a touch screen | `prompt`, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
@@ -825,9 +826,9 @@ const tidy: StudioPlugin = {
 - Changes apply in the order they were made, so a change naming another plugin's item works only once that item is there. What a plugin changes while its `setup` runs takes the plugin's rank instead: the place of its first change ever, kept when it leaves, so it returns to the same place among the others. The rank belongs to the plugin's name, so a plugin that replaces another by that name takes its place.
 - `items(area, { own, type })` reads an area as it shows on the current tier: `own` first, then every plugin's changes, kept to the items that apply to `type`. It returns new objects whose calls reach the view that was passed to `add` or `replace`, so `===` never matches it. `on(listener)` is called with the name of an area a plugin changes, as `properties.tools`, or `"layout"` after a layout changes, and returns a function that stops listening.
 - Replacing one of ours is silent. When two plugins replace the same item, the one made later shows, unless it was made while a returning plugin set up. That takes the plugin's old place, so it can sit beneath a replacement made in between. The console names the plugin whose replacement shows, then the one it hides.
-- `registerButton` adds to `canvas.assets`.
+- A plugin's `registerButton` adds to `canvas.assets`. `UIController.registerButton` adds to `canvas.buttons`, and `ui.on("button:<id>")` hears the clicks.
 - A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. On the `compact` and `touch-wide` tiers the properties panel shows the clip's tools in place of every toolbar, so change those in `properties.tools`.
-- A view in `canvas` mounts in the canvas's container the first time it shows, and places itself from the [frame](#reading-the-canvas). It is disposed when it leaves the area. Ours that a plugin removes wait outside the container until it leaves.
+- A view in `canvas` mounts in the canvas's container the first time it shows, and places itself from the [frame](#reading-the-canvas). It is disposed when it leaves the area. One off its tiers, or one of ours that a plugin removes, waits outside the container: its `hide` runs as it goes, and `show(-1, -1)` as it comes back. The left toolbar belongs to the plugin `asset-buttons`, so a kit can replace it whole.
 - A view that replaces ours in `timeline` mounts in the timeline's container, and is disposed when it leaves the area. Ours does no work while replaced. A replacement reads the edit as in [Reading the timeline](#reading-the-timeline) and changes it through the [actions](#actions-keys-and-gestures), so its edits undo like ours.
 - A tool in `properties.tools` applies to every clip, or to those whose asset type its `types` lists. On a touch screen it joins the panel's row, and picking it shows its view in place of our controls. On desktop, where that panel never shows, an added tool's view shows on the canvas while a clip it applies to is selected. Our tools are sections of our toolbars there, so removing or replacing one changes the touch panel only.
 - A mode in `modes` applies to the clips its `types` lists, or to every clip. It adds a button to the switch on our toolbars, and while picked its view shows in place of our toolbar, under the switch. On a touch screen a plugin's mode leads the panel's tools. A clip without the picked mode shows the first one, and the next clip with it shows it again.

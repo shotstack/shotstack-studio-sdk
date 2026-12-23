@@ -5,6 +5,7 @@ import type { AreaButton, AreaTool } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
 import { AssetToolbar } from "@core/ui/asset-toolbar";
+import { canvasButtons } from "@core/ui/canvas-chrome";
 import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
 import { ActionBar } from "@timeline/components/action-bar/action-bar";
@@ -67,8 +68,7 @@ describe("areas", () => {
 		["desktop", ["acme:tidy"], []],
 		["compact", [], ["acme:tidy"]]
 	] as const)("on %s, shows a plugin's button only where it says it sits", (tier, sidebar, actions) => {
-		const ui = UIController.minimal(edit);
-		const toolbar = new AssetToolbar(ui);
+		const toolbar = new AssetToolbar(canvasButtons(edit));
 		const host = document.createElement("div");
 		toolbar.mount(host);
 		const bar = new ActionBar(edit);
@@ -82,7 +82,6 @@ describe("areas", () => {
 		expect([inSidebar, inBar(bar).filter(id => id?.startsWith("acme"))]).toEqual([sidebar, actions]);
 		bar.dispose();
 		toolbar.dispose();
-		ui.dispose();
 	});
 
 	it("keeps ours on the tiers a replacement leaves out", () => {
@@ -145,12 +144,10 @@ describe("areas", () => {
 		const onClick = jest.fn();
 		edit.use({ name: "acme", setup: context => context.registerButton({ id: "tidy", icon: "", tooltip: "Tidy", onClick }) });
 		edit.selectClip(0, 0);
-		const ui = UIController.minimal(edit);
 
-		ui.emitButtonClick("acme:tidy");
+		canvasButtons(edit).emitButtonClick("acme:tidy");
 
 		expect(onClick.mock.calls).toEqual([[{ position: 0, selectedClip: { trackIndex: 0, clipIndex: 0 } }]]);
-		ui.dispose();
 	});
 
 	describe("reading", () => {
