@@ -20,8 +20,8 @@ import { keyframeMarkers } from "./keyframe-markers-plugin";
 import { isEditable, type LayoutTier } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { ModeToolbar } from "./mode-toolbar";
-import { PanelDock } from "./panel-dock";
-import { type PanelPosition, type PanelSide, PropertiesPanel, type PropertiesLayout } from "./properties-panel";
+import { panelDock } from "./panel-dock-plugin";
+import { placed, PropertiesPanel, type PropertiesLayout } from "./properties-panel";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
 import { selectionHandles } from "./selection-handles-plugin";
@@ -130,7 +130,6 @@ export class UIController {
 	private generateToolbar: GenerateToolbar | null = null;
 	private modeToolbar: ModeToolbar | null = null;
 	private panel: PropertiesPanel | null = null;
-	private dock: PanelDock | null = null;
 	/** The open panel, as this UI last showed it */
 	private openPanel: string | null = null;
 	private tapEcho: AbortController | null = null;
@@ -203,7 +202,8 @@ export class UIController {
 			ui.selectionHandlesEnabled && selectionHandles(edit),
 			assetButtons(edit),
 			canvasSettings(edit, { maxPixels: options.maxPixels }),
-			canvasZoom(edit, canvas)
+			canvasZoom(edit, canvas),
+			panelDock(edit)
 		];
 		ours.forEach(plugin => {
 			if (!plugin || edit.plugins.has(plugin.name)) return;
@@ -326,9 +326,11 @@ export class UIController {
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
 		this.modeToolbar = new ModeToolbar(this.edit);
-		const onDock = (side: PanelSide | null): void => this.canvas?.setStageInset(!!side, side ?? undefined);
-		this.panel = new PropertiesPanel(this.edit, onDock, tool => this.edit.actions.run("properties.tool", { tool }));
-		this.dock = new PanelDock(onDock, () => this.edit.actions.run("panel.close", undefined));
+		this.panel = new PropertiesPanel(
+			this.edit,
+			side => this.canvas?.setStageInset(!!side, side ?? undefined),
+			tool => this.edit.actions.run("properties.tool", { tool })
+		);
 	}
 
 	// ─── Public API ─────────────────────────────────────────────────────────────
@@ -395,7 +397,6 @@ export class UIController {
 		this.syncCanvasViews();
 
 		this.panel?.mount(canvasContainer);
-		this.dock?.mount(canvasContainer);
 		this.watchLayout(canvasContainer);
 
 		// Toolbars mount to canvasContainer, not this.container, so that is where the buttons live.
@@ -468,9 +469,8 @@ export class UIController {
 	}
 
 	private syncCanvasLayout(root: HTMLElement): void {
-		const { toolbars, panels } = this.edit.areas.layout(this.layoutTier);
+		const { toolbars } = this.edit.areas.layout(this.layoutTier);
 		this.syncPanel(root, this.panelLayout());
-		this.dock?.setPosition(this.placed(panels).position);
 		if (toolbars === "bottom") root.setAttribute("data-ss-toolbars", toolbars);
 		else root.removeAttribute("data-ss-toolbars");
 	}
@@ -478,14 +478,7 @@ export class UIController {
 	/** The properties panel's place in the layout of the tier, if it has one */
 	private panelLayout(): PropertiesLayout | null {
 		const { properties } = this.edit.areas.layout(this.layoutTier);
-		return properties && this.placed(properties);
-	}
-
-	/** Docked to a side a panel stays open. A phone's is a sheet, along the bottom while the screen is taller than wide and along a side otherwise. */
-	private placed(position: PanelPosition): PropertiesLayout {
-		if (this.layoutTier !== "compact") return { position, persistent: position !== "bottom" };
-		if (this.edit.editorState.get().orientation === "portrait") return { position: "bottom", persistent: false };
-		return { position: position === "bottom" ? "right" : position, persistent: false };
+		return properties && placed(properties, this.layoutTier, this.edit.editorState.get().orientation);
 	}
 
 	/** The panel comes or goes only while no field holds the focus, which either would hide, so while held only the layout follows. */
@@ -640,7 +633,6 @@ export class UIController {
 	}
 
 	private readonly onAreaChanged = (area: string): void => {
-		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (area === "modes") this.syncModes();
 		if (area === "canvas") this.syncCanvasViews();
 		if (area === "properties.settings") this.syncLauncher();
@@ -746,14 +738,8 @@ export class UIController {
 	private syncPanels(panel: string | null): void {
 		const was = this.openPanel;
 		this.openPanel = panel;
-		const item = this.edit.areas.items<PanelItem>("panels", []).find(({ id }) => id === panel);
-		if (item) {
-			this.panel?.close();
-			this.dock?.open(item);
-			return;
-		}
-		this.dock?.close();
-		if (was && was !== "properties") this.syncLauncher();
+		if (this.edit.areas.items<PanelItem>("panels", []).some(({ id }) => id === panel)) this.panel?.close();
+		else if (was && was !== "properties") this.syncLauncher();
 	}
 
 	/**
@@ -793,8 +779,6 @@ export class UIController {
 		this.modeToolbar?.dispose();
 		this.panel?.dispose();
 		this.panel = null;
-		this.dock?.dispose();
-		this.dock = null;
 		this.openPanel = null;
 		this.tapEcho?.abort();
 		this.settingsViews.forEach((wrapper, view) => {

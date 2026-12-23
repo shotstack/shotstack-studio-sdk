@@ -41,6 +41,11 @@ describe("kit layouts", () => {
 		});
 		await edit.load();
 		publish();
+		// The side a plugin's panel docks to, at each change to the room claimed. jsdom gives the root no width, so a docked panel claims its least
+		edit.roomClaims.on(() => {
+			const panel = edit.roomClaims.items().find(({ px }) => px === 296);
+			insets.push([!!panel, panel?.side]);
+		});
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
 		const canvas = standInCanvas({
 			setStageInset: (docked: boolean, side?: string) => insets.push([docked, side]),

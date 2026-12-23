@@ -9,7 +9,7 @@ import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import type { PluginCanvasOverlay, Rect, RoomClaim } from "@core/plugins";
 import { sanitizeColor } from "@core/shared/color-utils";
 import { ms } from "@core/timing/types";
-import { isEditable, LayoutTierObserver } from "@core/ui/layout-tier";
+import { contentSize, isEditable, LayoutTierObserver } from "@core/ui/layout-tier";
 import type { UIController } from "@core/ui/ui-controller";
 import { checkWebGLSupport, WebGLUnsupportedError } from "@core/webgl-support";
 import { type Size } from "@layouts/geometry";
@@ -34,17 +34,6 @@ const FIT_PADDING = 40;
 const TOUCH_FIT_PADDING = 16;
 
 type Side = RoomClaim["side"];
-
-// The canvas fills the root's content box, so a border-box measure would feed the root's padding and border back into the next fit
-const contentSize = (root: Element): Size => {
-	const { width, height } = root.getBoundingClientRect();
-	const style = getComputedStyle(root);
-	const inset = (...sides: string[]): number => sides.reduce((sum, side) => sum + (parseFloat(style.getPropertyValue(side)) || 0), 0);
-	return {
-		width: width - inset("padding-left", "padding-right", "border-left-width", "border-right-width"),
-		height: height - inset("padding-top", "padding-bottom", "border-top-width", "border-bottom-width")
-	};
-};
 
 export class Canvas {
 	/** @internal */

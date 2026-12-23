@@ -1,7 +1,11 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import type { PluginContext } from "@core/plugins";
+import { same } from "@core/transactions";
 
 import { TOOLBAR_ICONS } from "./base-toolbar";
+import { holdRoom } from "./canvas-chrome";
+import { contentSize, type LayoutTier } from "./layout-tier";
 
 export type PanelPosition = "left" | "right" | "bottom";
 export type PanelSide = Exclude<PanelPosition, "bottom">;
@@ -21,6 +25,45 @@ export const placePanel = (element: HTMLElement, position: PanelPosition): void 
 /** The edge a shown panel docks to, which takes room from the stage */
 export const dockedSide = (element: HTMLElement): PanelSide | null =>
 	element.hidden ? null : ((element.dataset["side"] as PanelSide | undefined) ?? null);
+
+/** Docked to a side a panel stays open. A phone's is a sheet, along the bottom while the screen is taller than wide and along a side otherwise. */
+export const placed = (position: PanelPosition, tier: LayoutTier, orientation: "portrait" | "landscape"): PropertiesLayout => {
+	if (tier !== "compact") return { position, persistent: position !== "bottom" };
+	if (orientation === "portrait") return { position: "bottom", persistent: false };
+	return { position: position === "bottom" ? "right" : position, persistent: false };
+};
+
+// A docked pane takes 30% of the root, held to 280–360px, with 8px either side
+const paneRoom = (rootWidth: number): number => Math.min(360, Math.max(280, rootWidth * 0.3)) + 16;
+
+/** Claims a docked pane's room from the stage as the root's width changes, and gives the stylesheet its width as `--ss-<name>-<side>` */
+export function dockRoom(context: PluginContext, root: HTMLElement, name: string): { dock(side: PanelSide | null): void; stop(): void } {
+	const claim = holdRoom(context);
+	let side: PanelSide | null = null;
+	let room: { side: PanelSide; px: number } | null = null;
+	const sync = (): void => {
+		const next = side && { side, px: paneRoom(contentSize(root).width) };
+		if (same(next, room)) return;
+		if (room) root.style.removeProperty(`--ss-${name}-${room.side}`);
+		if (next) root.style.setProperty(`--ss-${name}-${next.side}`, `${next.px}px`);
+		room = next;
+		claim(next);
+	};
+	// Followed even while a field has the focus, as a keyboard changes only the height
+	const resizes = new ResizeObserver(sync);
+	resizes.observe(root);
+	return {
+		dock: next => {
+			side = next;
+			sync();
+		},
+		stop: () => {
+			resizes.disconnect();
+			side = null;
+			sync();
+		}
+	};
+}
 
 export interface PanelTool {
 	id: string;

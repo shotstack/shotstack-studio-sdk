@@ -41,8 +41,6 @@
 		top: 8px;
 		right: 8px;
 		bottom: 8px;
-		/* The canvas sets the inset to this width plus 8px either side */
-		width: calc(var(--ss-stage-inset, 0px) - 16px);
 		padding: 6px 12px 0;
 		/* A landscape phone's notch can sit on this edge */
 		padding-right: max(12px, env(safe-area-inset-right));
@@ -55,9 +53,25 @@
 	.ss-panel[data-side="left"] {
 		left: 8px;
 		right: auto;
-		width: calc(var(--ss-stage-inset-left, 0px) - 16px);
 		padding-left: max(12px, env(safe-area-inset-left));
 		padding-right: 12px;
+	}
+
+	/* Each claims its own width plus 8px either side */
+	.ss-properties[data-position="side"] {
+		width: calc(var(--ss-stage-inset, 0px) - 16px);
+	}
+
+	.ss-properties[data-side="left"] {
+		width: calc(var(--ss-stage-inset-left, 0px) - 16px);
+	}
+
+	.ss-panel[data-position="side"] {
+		width: calc(var(--ss-panel-right, 0px) - 16px);
+	}
+
+	.ss-panel[data-side="left"] {
+		width: calc(var(--ss-panel-left, 0px) - 16px);
 	}
 
 	.ss-properties-header,

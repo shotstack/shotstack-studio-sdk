@@ -19,7 +19,8 @@ const PIECES: [name: string, shows: (root: HTMLElement, edit: Edit) => boolean][
 	["merge-fields", root => root.querySelector('[data-section="merge-fields:variables"]') !== null],
 	["asset-buttons", root => root.querySelector(".ss-asset-toolbar") !== null],
 	["canvas-settings", root => root.querySelector(".ss-canvas-toolbar") !== null],
-	["canvas-zoom", root => root.querySelector(".ss-canvas-zoom") !== null]
+	["canvas-zoom", root => root.querySelector(".ss-canvas-zoom") !== null],
+	["panel-dock", root => root.querySelector(".ss-panel") !== null]
 ];
 
 let edit: Edit;
@@ -121,7 +122,7 @@ describe("our pieces", () => {
 
 	it.each([false, true])("keeps every area ours fill in its default order, with merge fields %s", mergeFields => {
 		open({ mergeFields });
-		const ours = ["canvas-settings:settings", "canvas-zoom:zoom", "asset-buttons:assets"];
+		const ours = ["canvas-settings:settings", "canvas-zoom:zoom", "asset-buttons:assets", "panel-dock:dock"];
 		const merge = mergeFields
 			? {
 					sections: ["merge-fields:advanced"],

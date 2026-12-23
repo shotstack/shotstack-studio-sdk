@@ -3,6 +3,7 @@
  */
 import { Edit } from "@core/edit-session";
 import type { PluginContext } from "@core/plugins";
+import { holdRoom } from "@core/ui/canvas-chrome";
 import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
 
@@ -20,13 +21,25 @@ describe("plugin panels", () => {
 			output: { size: { width: 1280, height: 720 }, format: "mp4" }
 		});
 		await edit.load();
-		// The canvas publishes the orientation, and this one is a stub
-		edit.editorState.set({ orientation: landscape ? "landscape" : "portrait" });
+		// The canvas publishes the tier and orientation, and this one is a stub
+		edit.editorState.set({ orientation: landscape ? "landscape" : "portrait", ...(tier && { tier }) });
+		// Whether a pane docks beside the stage, at each change to its room. jsdom gives the root no width, so a plugin's docked panel claims its least
+		let pane = false;
+		const note = (): void => {
+			insets.push(pane || edit.roomClaims.items().some(({ px }) => px === 296));
+		};
+		edit.roomClaims.on(note);
 		if (tier) stubMatchMedia(media => landscape && media === "(orientation: landscape)");
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
 		ui = UIController.create(
 			edit,
-			standInCanvas({ setStageInset: (docked: boolean) => insets.push(docked), getLayoutTier: () => tier && { tier, subscribe: () => () => {} } }),
+			standInCanvas({
+				setStageInset: (docked: boolean) => {
+					pane = docked;
+					note();
+				},
+				getLayoutTier: () => tier && { tier, subscribe: () => () => {} }
+			}),
 			{ selectionHandles: false }
 		);
 	}
@@ -198,5 +211,21 @@ describe("plugin panels", () => {
 			'No panel "acme:gallery"',
 			"No plugin panel is open"
 		]);
+	});
+
+	it("asks again for the room a claim threw on", () => {
+		const giveBack = jest.fn();
+		const claimRoom = jest.fn((): (() => void) => giveBack);
+		const hold = holdRoom({ unstable_claimRoom: claimRoom } as unknown as PluginContext);
+		hold({ side: "left", px: 100 });
+		claimRoom.mockImplementationOnce(() => {
+			throw new Error("no room");
+		});
+		expect(() => hold({ side: "right", px: 200 })).toThrow("no room");
+		hold({ side: "right", px: 200 });
+		const claims = claimRoom.mock.calls.length;
+		hold(null);
+
+		expect([claims, giveBack.mock.calls.length]).toEqual([3, 2]);
 	});
 });

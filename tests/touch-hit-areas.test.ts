@@ -184,7 +184,10 @@ describe("canvas strip in the touch tiers", () => {
 			"max-width": "calc(100% - var(--ss-stage-left, 0px) - var(--ss-stage-right, 0px) - 16px)",
 			transform: "translateX(-50%)"
 		});
-		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({ right: "calc(var(--ss-stage-inset, 0px) + 8px)", top: "50%" });
+		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({
+			right: "calc(var(--ss-stage-inset, 0px) + var(--ss-panel-right, 0px) + 8px)",
+			top: "50%"
+		});
 	});
 
 	it("keeps the strip to one line, capped by the stage on its long side, so what overflows moves to More", () => {

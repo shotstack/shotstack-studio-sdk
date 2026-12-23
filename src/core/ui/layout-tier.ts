@@ -15,6 +15,17 @@ export const isEditable = (target: EventTarget | null): boolean =>
 	target instanceof HTMLTextAreaElement ||
 	(target instanceof HTMLElement && target.isContentEditable);
 
+// The canvas fills the root's content box, so a border-box measure would feed the root's padding and border back into the next fit
+export const contentSize = (root: Element): { width: number; height: number } => {
+	const { width, height } = root.getBoundingClientRect();
+	const style = getComputedStyle(root);
+	const inset = (...sides: string[]): number => sides.reduce((sum, side) => sum + (parseFloat(style.getPropertyValue(side)) || 0), 0);
+	return {
+		width: width - inset("padding-left", "padding-right", "border-left-width", "border-right-width"),
+		height: height - inset("padding-top", "padding-bottom", "border-top-width", "border-bottom-width")
+	};
+};
+
 /** Keeps a component's `data-ss-tier` in step with its own container and the primary pointer, and tells subscribers of a turn too */
 export class LayoutTierObserver {
 	private current: LayoutTier;

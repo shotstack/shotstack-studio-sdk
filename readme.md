@@ -811,7 +811,7 @@ const tidy: StudioPlugin = {
 | `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
 | `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
-| `canvas` | The canvas's container, over the stage | `canvas-settings:settings`, the canvas toolbar; `canvas-zoom:zoom`, on desktop; `asset-buttons:assets`, the left toolbar |
+| `canvas` | The canvas's container, over the stage | `canvas-settings:settings`, the canvas toolbar; `canvas-zoom:zoom`, on desktop; `asset-buttons:assets`, the left toolbar; `panel-dock:dock`, plugins' panels |
 | `canvas.strip` | The canvas strip on a touch screen, after its settings and sections | `canvas-zoom:zoom` |
 | `timeline` | The timeline's container | `timeline` |
 | `timeline.footer` | Rows below the timeline's last track, which scroll with the tracks. A press in one never reaches the timeline | None |
@@ -830,7 +830,7 @@ const tidy: StudioPlugin = {
 - Replacing one of ours is silent. When two plugins replace the same item, the one made later shows, unless it was made while a returning plugin set up. That takes the plugin's old place, so it can sit beneath a replacement made in between. The console names the plugin whose replacement shows, then the one it hides.
 - A plugin's `registerButton` adds to `canvas.assets`. `UIController.registerButton` adds to `canvas.buttons`, and `ui.on("button:<id>")` hears the clicks.
 - A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. Where the layout docks a properties panel, as on the `compact` and `touch-wide` tiers by default, the panel shows the clip's tools in place of every toolbar, so change those in `properties.tools`.
-- A view in `canvas` mounts in the canvas's container the first time it shows, and places itself from the [frame](#reading-the-canvas). It is disposed when it leaves the area. One off its tiers, or one of ours that a plugin removes, waits outside the container: its `hide` runs as it goes, and `show(-1, -1)` as it comes back. Ours belong to the plugins `asset-buttons`, `canvas-settings` and `canvas-zoom`, so a kit can replace each whole.
+- A view in `canvas` mounts in the canvas's container the first time it shows, and places itself from the [frame](#reading-the-canvas). It is disposed when it leaves the area. One off its tiers, or one of ours that a plugin removes, waits outside the container: its `hide` runs as it goes, and `show(-1, -1)` as it comes back. Ours belong to the plugins `asset-buttons`, `canvas-settings`, `canvas-zoom` and `panel-dock`, so a kit can replace each whole.
 - A view in `canvas.strip` mounts in the canvas strip, and mounts again when the strip moves between the bottom and the right edge. When the strip runs out of room it folds whole into More, the last view first, and stays there while More is open. There, a view that mounts a single element names its group by that element's `aria-label`. It is disposed when it leaves the area, and while a plugin removes or replaces `canvas-settings:settings` in `canvas`, which takes the strip and its room away until that plugin is removed.
 - A view that replaces ours in `timeline` mounts in the timeline's container, and is disposed when it leaves the area. Ours does no work while replaced. A replacement reads the edit as in [Reading the timeline](#reading-the-timeline) and changes it through the [actions](#actions-keys-and-gestures), so its edits undo like ours.
 - A tool in `properties.tools` applies to every clip, or to those whose asset type its `types` lists. Where the layout docks a properties panel it joins the panel's row, and picking it shows its view in place of our controls. Where none docks, as on desktop by default, an added tool's view shows on the canvas while a clip it applies to is selected. Ours are sections of our toolbars there, so `items` holds none of them, and removing or replacing one changes the panel only.
@@ -867,6 +867,7 @@ const gallery: StudioPlugin = {
 
 - A panel mounts the first time it opens and stays mounted while closed. Removing the plugin closes the panel and disposes it.
 - `panel.open` with the panel's id, as `{ id: "acme-gallery:gallery" }`, and `panel.close` open and close it from a key or a plugin's own control. `unstable_state` names the open panel.
+- A docked panel claims its room as [`unstable_claimRoom`](#layout) does, on desktop too, so the root carries `data-ss-claimed` while one shows. That holds the room in the root's flow, so a root sized by its canvas keeps its size as the stage refits.
 
 ### Layout
 

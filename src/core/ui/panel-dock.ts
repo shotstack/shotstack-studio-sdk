@@ -9,7 +9,6 @@ export class PanelDock {
 	private readonly body = document.createElement("div");
 	private readonly mounted = new Map<PanelItem["view"], HTMLElement>();
 	private opener: HTMLElement | null = null;
-	private docked: PanelSide | null = null;
 
 	/** `onDock` hears the side a showing panel is docked to, which takes room from the stage, or null. */
 	constructor(
@@ -86,9 +85,6 @@ export class PanelDock {
 	}
 
 	private syncDock(): void {
-		const docked = dockedSide(this.element);
-		if (docked === this.docked) return;
-		this.docked = docked;
-		this.onDock(docked);
+		this.onDock(dockedSide(this.element));
 	}
 }
