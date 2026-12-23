@@ -63,6 +63,34 @@ describe("AssetLoader", () => {
 		});
 	});
 
+	describe("blob addresses", () => {
+		const loadedWith = async (loadOptions: { src: string; parser?: string }) => {
+			pixiMock.Assets.load.mockResolvedValueOnce({});
+			await new AssetLoader().load(loadOptions.src, loadOptions);
+			return pixiMock.Assets.load.mock.calls[0][0];
+		};
+
+		it.each([
+			["photo", "texture", "blob:x#file.jpg"],
+			["video", "video", "blob:x#file.mp4"]
+		])("loads a named blob %s with the %s parser", async (_, parser, src) => {
+			const loadOptions = { src };
+
+			expect(await loadedWith(loadOptions)).toEqual({ src, parser });
+			expect(loadOptions).toEqual({ src });
+		});
+
+		it.each(["blob:x", "https://x/a.jpg#b"])("leaves %s as it is", async src => {
+			expect(await loadedWith({ src })).toEqual({ src });
+		});
+
+		it("keeps a parser the caller named", async () => {
+			const loadOptions = { src: "blob:x#file.mp4", parser: "AudioLoadParser" };
+
+			expect(await loadedWith(loadOptions)).toEqual(loadOptions);
+		});
+	});
+
 	describe("loadVideoUnique", () => {
 		/**
 		 * Regression test for video playback glitch with overlapping clips.
