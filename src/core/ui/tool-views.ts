@@ -68,22 +68,22 @@ const TOOL_ROWS: Record<string, ClipTool[]> = {
 
 type Bar = new (edit: Edit) => BaseToolbar;
 
-const BARS: Record<string, Bar> = {
-	text: TextToolbar,
-	"rich-text": RichTextToolbar,
-	"rich-caption": RichCaptionToolbar,
-	svg: SvgToolbar,
-	video: MediaToolbar,
-	image: MediaToolbar,
-	audio: MediaToolbar,
-	"image-to-video": MediaToolbar,
-	"text-to-image": TextToImageToolbar,
-	"text-to-speech": TextToSpeechToolbar
-};
+/** Each of our bars, with the clip types it serves */
+export const BARS: ReadonlyArray<[types: string[], Bar: Bar]> = [
+	[["text"], TextToolbar],
+	[["rich-text"], RichTextToolbar],
+	[["rich-caption"], RichCaptionToolbar],
+	[["svg"], SvgToolbar],
+	[["video", "image"], MediaToolbar],
+	[["audio"], MediaToolbar],
+	[["text-to-image"], TextToImageToolbar],
+	[["image-to-video"], MediaToolbar],
+	[["text-to-speech"], TextToSpeechToolbar]
+];
 
 /** The bars a tool shows for a clip type, in order */
 function barsFor(tool: PropertiesTool, type: string): Bar[] {
-	const own = BARS[type];
+	const own = BARS.find(([types]) => types.includes(type))?.[1];
 	if (tool === "prompt") return own === TextToImageToolbar || own === TextToSpeechToolbar ? [GenerateToolbar, own] : [GenerateToolbar];
 	if (tool === "position") return [ClipToolbar];
 	if (tool === "timing") return own === MediaToolbar ? [ClipToolbar, MediaToolbar] : [ClipToolbar];

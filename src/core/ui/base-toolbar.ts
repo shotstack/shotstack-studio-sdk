@@ -6,7 +6,7 @@ import { isEditable } from "./layout-tier";
 import type { PropertiesTool } from "./tool-views";
 import { makeToolbarDraggable, type ToolbarDragHandle } from "./toolbar-drag";
 
-/** Asset, clip and generate tabs. The controller keeps every copy's active tab in step. */
+/** Asset, clip and generate tabs. The `clip-toolbars` plugin keeps every copy's active tab in step. */
 export const MODE_TOGGLE = `
 	<div class="ss-toolbar-mode-toggle" data-mode="clip">
 		<button class="ss-toolbar-mode-btn" data-mode="asset" title="Asset properties (\`)">

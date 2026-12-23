@@ -146,11 +146,11 @@ describe("tool views", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => true,
 			roomClaims: new Registry<RoomClaim>(),
-			// Our panels and Prompt set up, as the sheet is theirs. Our other plugins install without setting up
+			// Our panels and their tools set up, as the sheet is theirs. Our other plugins install without setting up
 			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
 			use: (plugin: StudioPlugin) => {
 				installed.add(plugin.name);
-				if (["generation", "properties-panel", "panel-dock"].includes(plugin.name)) host?.use(plugin);
+				if (["generation", "clip-toolbars", "properties-panel", "panel-dock"].includes(plugin.name)) host?.use(plugin);
 			},
 			removePlugin: jest.fn(),
 			canDeleteClip: () => true,

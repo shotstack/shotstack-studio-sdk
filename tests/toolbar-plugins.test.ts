@@ -105,6 +105,28 @@ describe("plugins adding to our toolbars", () => {
 			expect([backtick(), backtick(), backtick()]).toEqual(["clip", "acme:ease", "asset"]);
 		});
 
+		it("keep to their own editor where a page has two", async () => {
+			await start();
+			edit.selectClip(0, 0);
+			const [first, firstUi, root] = [edit, ui, document.querySelector<HTMLElement>("[data-shotstack-studio]")!];
+			await start();
+			document.body.append(root);
+			install(areas => areas.add("modes", { ...view("Ease").item, id: "ease" } as AreaTool));
+			edit.selectClip(0, 0);
+			pick(".ss-text-toolbar", "clip");
+			const switches = [...document.querySelectorAll<HTMLElement>(".ss-text-toolbar .ss-toolbar-mode-toggle")].map(toggle => [
+				toggle.dataset["mode"],
+				[...toggle.querySelectorAll<HTMLElement>("button:not([hidden])")].map(button => button.dataset["mode"])
+			]);
+			firstUi.dispose();
+			first.dispose();
+
+			expect(switches).toEqual([
+				["clip", ["asset", "clip", "acme:ease"]],
+				["asset", ["asset", "clip"]]
+			]);
+		});
+
 		it("lets a plugin remove one of our modes from the switch", async () => {
 			await start();
 			install(areas => areas.remove("modes", "clip"));
@@ -123,7 +145,7 @@ describe("plugins adding to our toolbars", () => {
 			press("acme:ease");
 
 			expect([tools, visible(ease.element), !!ease.element.closest(".ss-properties"), ease.item.show.mock.calls]).toEqual([
-				["acme:ease", "edit", "style", "animate", "position", "timing"],
+				["acme:ease", "clip-toolbars:edit", "clip-toolbars:style", "clip-toolbars:animate", "clip-toolbars:position", "clip-toolbars:timing"],
 				true,
 				true,
 				[[0, 0]]
@@ -210,7 +232,12 @@ describe("plugins adding to our toolbars", () => {
 				visible(fields.element),
 				!!fields.element.closest(".ss-properties"),
 				document.querySelector(".ss-properties [data-section]")
-			]).toEqual([["edit", "style", "animate", "position", "timing", "acme:fields"], true, true, null]);
+			]).toEqual([
+				["clip-toolbars:edit", "clip-toolbars:style", "clip-toolbars:animate", "clip-toolbars:position", "clip-toolbars:timing", "acme:fields"],
+				true,
+				true,
+				null
+			]);
 		});
 
 		it("keeps our toolbar's sections in the order the area gives, through a move and a replace", async () => {
@@ -355,7 +382,7 @@ describe("plugins adding to our toolbars", () => {
 			const text = decoration("text", ["asset.font.lineHeight"]);
 			install(areas => areas.add("fields", text.item));
 			edit.selectClip(0, 0);
-			press("style");
+			press("clip-toolbars:style");
 
 			expect(text.made.map(({ element }) => !!element.closest('.ss-properties [data-path="asset.font.lineHeight"]'))).toEqual([true]);
 		});

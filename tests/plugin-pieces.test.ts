@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
-import { type AreaTool, type AreaView } from "@core/areas";
+import { type AreaTool, type AreaView, OUR_OWNERS } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginAreas, StudioPlugin } from "@core/plugins";
@@ -21,6 +21,7 @@ const PIECES: [name: string, shows: (root: HTMLElement, edit: Edit) => boolean][
 	["asset-buttons", root => root.querySelector(".ss-asset-toolbar") !== null],
 	["canvas-settings", root => root.querySelector(".ss-canvas-toolbar") !== null],
 	["canvas-zoom", root => root.querySelector(".ss-canvas-zoom") !== null],
+	["clip-toolbars", root => root.querySelector(".ss-text-toolbar") !== null],
 	[
 		"properties-panel",
 		(root, edit) => {
@@ -59,6 +60,7 @@ afterEach(() => {
 
 // The edit's clips
 const IMAGE = 0;
+const TEXT = 1;
 const TO_GENERATE = 2;
 
 describe("our pieces", () => {
@@ -108,7 +110,10 @@ describe("our pieces", () => {
 		return areas!;
 	};
 	const ids = (items: { id: string }[]) => items.map(({ id }) => id);
+	/** Our tools' ids, by name */
+	const tools = (...names: string[]) => names.map(name => `clip-toolbars:${name}`);
 	const panelRow = () => [...root.querySelectorAll(".ss-properties-tool")].map(tool => tool.textContent);
+	const pressTool = (id: string) => root.querySelector<HTMLElement>(`.ss-properties-tool[data-tool="${id}"]`)?.click();
 	/** A plugin's bar, which shows and hides as ours do */
 	const plainBar = () => {
 		const element = document.createElement("div");
@@ -121,6 +126,9 @@ describe("our pieces", () => {
 		};
 		return { element, view };
 	};
+	const TEXT_BAR = "ss-toolbar ss-text-toolbar visible";
+	const IMAGE_BAR = "ss-media-toolbar visible";
+	const PLUGIN_BAR = "acme-bar visible";
 	const shownBars = () => [...root.querySelectorAll(":scope > .visible")].map(({ className }) => className);
 
 	it.each(PIECES)("removes, replaces and restores %s", (name, shows) => {
@@ -188,7 +196,7 @@ describe("our pieces", () => {
 			takeOut();
 			edit.removePlugin("acme-bare");
 
-			root.querySelector<HTMLButtonElement>('.ss-properties-launcher [data-tool="timing"]')!.click();
+			root.querySelector<HTMLButtonElement>('.ss-properties-launcher [data-tool="clip-toolbars:timing"]')!.click();
 
 			const sheet = root.querySelector<HTMLElement>(".ss-properties")!;
 			expect([sheet.hidden, sheet.querySelector(".ss-plugin-tool:not([hidden]) > .ss-clip-toolbar.visible") !== null]).toEqual([false, true]);
@@ -214,7 +222,7 @@ describe("our pieces", () => {
 		});
 
 		expect([read, host.querySelector(".ss-media-toolbar.visible") !== null, root.querySelector(".ss-properties")]).toEqual([
-			["fit", "animate", "position", "timing"],
+			tools("fit", "animate", "position", "timing"),
 			true,
 			null
 		]);
@@ -241,8 +249,8 @@ describe("our pieces", () => {
 
 		expect(docked).toEqual(["right", false, [{ side: "right", px: 296 }], ["Fit", "Animate", "Position", "Timing"]]);
 		expect(read).toEqual([
-			["fit", "animate", "position", "timing"].map(id => [id, "function"]),
-			["edit", "style", "animate", "position", "timing"].map(id => [id, "function"])
+			tools("fit", "animate", "position", "timing").map(id => [id, "function"]),
+			tools("edit", "style", "animate", "position", "timing").map(id => [id, "function"])
 		]);
 		expect([root.querySelector(".ss-properties"), edit.roomClaims.items()]).toEqual([null, []]);
 	});
@@ -261,7 +269,14 @@ describe("our pieces", () => {
 
 	it.each([false, true])("keeps every area ours fill in its default order, with merge fields %s", mergeFields => {
 		open({ mergeFields });
-		const ours = ["canvas-settings:settings", "canvas-zoom:zoom", "asset-buttons:assets", "properties-panel:panel", "panel-dock:dock"];
+		const ours = [
+			"canvas-settings:settings",
+			"canvas-zoom:zoom",
+			"asset-buttons:assets",
+			"clip-toolbars:bars",
+			"properties-panel:panel",
+			"panel-dock:dock"
+		];
 		const merge = mergeFields
 			? {
 					sections: ["merge-fields:advanced"],
@@ -275,7 +290,7 @@ describe("our pieces", () => {
 			"canvas.strip": ["canvas-zoom:zoom"],
 			"properties.settings": ["canvas-settings:settings"],
 			// Prompt waits for a clip that can be generated
-			"properties.tools": ["edit", "style", "volume", "fade", "duck", "fit", "animate", "source", "position", "timing"],
+			"properties.tools": tools("edit", "style", "volume", "fade", "duck", "fit", "animate", "source", "position", "timing"),
 			...merge
 		};
 		const AREAS = [
@@ -302,7 +317,7 @@ describe("our pieces", () => {
 	});
 
 	it("keeps a tool that a kit installed first removes out of our panel once a layout docks one", () => {
-		edit.use({ name: "acme-kit", setup: ({ unstable_areas: areas }) => areas.remove("properties.tools", "timing") });
+		edit.use({ name: "acme-kit", setup: ({ unstable_areas: areas }) => areas.remove("properties.tools", "clip-toolbars:timing") });
 		open({});
 		select();
 		const undocked = root.querySelector(".ss-properties");
@@ -312,16 +327,111 @@ describe("our pieces", () => {
 		expect([undocked, panelRow(), ids(reader().items("properties.tools", { type: "image" }))]).toEqual([
 			null,
 			["Fit", "Animate", "Position"],
-			["fit", "animate", "position"]
+			tools("fit", "animate", "position")
 		]);
 	});
 
 	describe("the clip toolbars", () => {
+		const backtick = (): string => {
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "`" }));
+			return edit.editorState.get().picked.mode;
+		};
+		const takeOut = () => edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "clip-toolbars:bars") });
+		const replaceTextBar = () => {
+			const bar = plainBar();
+			edit.use({ name: "acme-bar", setup: ({ unstable_areas: areas }) => areas.replace("toolbar.text", "text", bar.view) });
+			return bar.element;
+		};
 		/** The edit's own selection, which a bar coming late reads. No player is built here. */
 		const preselect = (clipIndex: number): void => {
 			edit.editorState.set({ selection: [edit.getClipId(0, clipIndex)!] });
 			jest.spyOn(edit, "getSelectedClipInfo").mockReturnValue({ trackIndex: 0, clipIndex, player: {} as never });
 		};
+
+		it("a plugin that replaces `clip-toolbars` renders `toolbar.text` through the area read", () => {
+			open({});
+			const bar = plainBar();
+			edit.use({ name: "acme-bar", setup: ({ unstable_areas: areas }) => areas.add("toolbar.text", { id: "ink", ...bar.view }) });
+			const host = document.createElement("div");
+			let read: string[] = [];
+			edit.use({
+				name: "acme-kit",
+				setup: ({ unstable_replace }) =>
+					unstable_replace("clip-toolbars", {
+						name: "acme-toolbars",
+						setup: ({ on, unstable_areas: areas }) => {
+							areas.add("canvas", { id: "bars", mount: container => container.append(host), dispose: () => host.remove() });
+							on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => {
+								const views = areas.items<AreaView>("toolbar.text");
+								read = ids(views);
+								views.forEach(view => {
+									view.mount(host);
+									view.show?.(trackIndex, clipIndex);
+								});
+							});
+						}
+					})
+			});
+
+			select(TEXT);
+
+			expect([read, bar.element.parentElement === host, bar.element.className, root.querySelectorAll(".ss-text-toolbar").length]).toEqual([
+				["acme-bar:ink"],
+				true,
+				PLUGIN_BAR,
+				0
+			]);
+		});
+
+		it("a plugin replacing only `toolbar.text` leaves phones on our tool views, a clip of another type keeping the tool picked", () => {
+			open({});
+			replaceTextBar();
+			const viewIn = (selector: string) => root.querySelector(`.ss-properties .ss-plugin-tool:not([hidden]) > ${selector}.visible`) !== null;
+			select(TEXT);
+			const desktop = shownBars();
+
+			edit.editorState.set({ tier: "compact" });
+			pressTool("clip-toolbars:animate");
+			const phone = [shownBars(), viewIn(".ss-text-toolbar"), edit.editorState.get().tool];
+			select(IMAGE);
+
+			expect([desktop, phone, viewIn(".ss-media-toolbar"), edit.editorState.get().tool]).toEqual([
+				[PLUGIN_BAR],
+				[[], true, "clip-toolbars:animate"],
+				true,
+				"clip-toolbars:animate"
+			]);
+		});
+
+		it("our tools come back in today's order after a kit that replaced `clip-toolbars` leaves", () => {
+			open({}, "compact");
+			edit.use({
+				name: "acme-ease",
+				setup: ({ unstable_areas: areas }) => areas.add("properties.tools", { id: "ease", label: "Ease", icon: "", ...plainBar().view })
+			});
+			select(TO_GENERATE);
+			const before = panelRow();
+			edit.use(kit("clip-toolbars"));
+			const without = panelRow();
+			edit.removePlugin("acme-kit");
+
+			expect([before, without, panelRow()]).toEqual([
+				["Prompt", "Fit", "Animate", "Position", "Timing", "Ease"],
+				["Prompt", "Ease"],
+				["Prompt", "Fit", "Animate", "Position", "Timing", "Ease"]
+			]);
+		});
+
+		it("come back on the clip selected while a kit stood in for them", () => {
+			open({});
+			select(IMAGE);
+			preselect(IMAGE);
+			edit.use(kit("clip-toolbars"));
+			const without = [root.querySelectorAll(".ss-media-toolbar").length, edit.editorState.get().mode];
+			edit.removePlugin("acme-kit");
+
+			expect([without, shownBars(), edit.editorState.get().mode]).toEqual([[0, null], [IMAGE_BAR], "asset"]);
+		});
 
 		it("come with Prompt for a clip still to generate that was selected before our UI", () => {
 			preselect(TO_GENERATE);
@@ -329,6 +439,52 @@ describe("our pieces", () => {
 
 			expect([panelRow(), edit.editorState.get().tool]).toEqual([["Prompt", "Fit", "Animate", "Position", "Timing"], "generation:prompt"]);
 		});
+
+		it("leave `canvas` with everything they hold, and come back the same, whichever bar shows", () => {
+			open({});
+			edit.areas.setLayout({ desktop: { toolbars: "bottom" } });
+			replaceTextBar();
+			select(TEXT);
+			const nodes = [...root.children];
+			const edge = () => root.getAttribute("data-ss-toolbars");
+			const start = [shownBars(), edge()];
+
+			takeOut();
+			const out = [root.querySelectorAll(".ss-media-toolbar").length, shownBars(), edge(), backtick(), edit.editorState.get().mode];
+			edit.removePlugin("acme-bare");
+			const back = [shownBars(), edge(), root.children.length, [...root.children].every((node, at) => node === nodes[at])];
+
+			takeOut();
+			select(IMAGE);
+			const outAgain = shownBars();
+			edit.removePlugin("acme-bare");
+
+			expect([start, out, back]).toEqual([
+				[[PLUGIN_BAR], "bottom"],
+				[0, [], null, "asset", "asset"],
+				[[PLUGIN_BAR], "bottom", nodes.length, true]
+			]);
+			expect([outAgain, shownBars(), backtick()]).toEqual([[], [IMAGE_BAR], "clip"]);
+
+			ui?.dispose();
+			expect([[...root.children].map(({ tagName }) => tagName), edge()]).toEqual([["CANVAS"], null]);
+		});
+
+		it("don't bring back a plugin's bar that left while they were out", () => {
+			preselect(TEXT);
+			edit.use(kit("clip-toolbars"));
+			open({});
+			const bar = replaceTextBar();
+			edit.removePlugin("acme-kit");
+			const shown = shownBars();
+
+			takeOut();
+			edit.removePlugin("acme-bar");
+			edit.removePlugin("acme-bare");
+
+			expect([shown, bar.isConnected, shownBars()]).toEqual([[PLUGIN_BAR], false, [TEXT_BAR]]);
+		});
+
 		it('on desktop with `properties: "right"`, a clip that can be generated gets Prompt, and no second tool for the mode', () => {
 			open({});
 			edit.areas.setLayout({ desktop: { properties: "right" } });
@@ -336,6 +492,7 @@ describe("our pieces", () => {
 
 			expect([panelRow(), shownBars()]).toEqual([["Prompt", "Fit", "Animate", "Position", "Timing"], []]);
 		});
+
 		it("show the generate bar the first time its mode is picked, its switch in step with our other bars'", () => {
 			jest.spyOn(edit, "hasAssetGenerator").mockReturnValue(true);
 			open({});
@@ -357,6 +514,7 @@ describe("our pieces", () => {
 			// The text bars' switch has no generate segment
 			expect(root.querySelector('.ss-text-toolbar [data-mode="generate"]:not(.ss-toolbar-mode-toggle)')).toBeNull();
 		});
+
 		it("give a plugin's replacement for `generate` the place of the generate bar, under our switch and with no warning", () => {
 			const warn = jest.spyOn(console, "warn");
 			open({});
@@ -370,6 +528,91 @@ describe("our pieces", () => {
 
 			expect([shownBars(), bar.element.closest(".ss-mode-toolbar") !== null, warn.mock.calls]).toEqual([["ss-mode-toolbar visible"], true, []]);
 		});
+
+		it("take plugins' decorations off their fields in the panel as they go", () => {
+			open({}, "compact");
+			const made: jest.SpyInstance[] = [];
+			edit.use({
+				name: "acme-marks",
+				setup: ({ unstable_areas: areas }) =>
+					areas.add("fields", {
+						id: "mark",
+						decorate: () => {
+							const { view } = plainBar();
+							made.push(jest.spyOn(view, "dispose"));
+							return view;
+						}
+					})
+			});
+			select(IMAGE);
+			pressTool("clip-toolbars:position");
+			const decorated = made.length;
+
+			edit.removePlugin("clip-toolbars");
+
+			expect([decorated > 0, made.map(dispose => dispose.mock.calls.length).filter(calls => calls !== 1)]).toEqual([true, []]);
+		});
+
+		describe("`registerToolbar`", () => {
+			it("puts its toolbar in place of ours for the types it names, until the UI goes", () => {
+				open({});
+				const bar = plainBar();
+				const dispose = jest.spyOn(bar.view, "dispose");
+				ui!.registerToolbar(["text", "rich-text"], bar.view);
+
+				select(TEXT);
+				const text = shownBars();
+				select(IMAGE);
+				const image = shownBars();
+				ui!.dispose();
+
+				expect([text, image, bar.element.isConnected, dispose.mock.calls.length]).toEqual([[PLUGIN_BAR], [IMAGE_BAR], false, 1]);
+			});
+
+			it("adds a toolbar for a type we have none for", () => {
+				edit = new Edit({
+					timeline: { tracks: [{ clips: [{ asset: { type: "html", html: "<p>Hi</p>" }, start: 0, length: 1 }] }] },
+					output: { format: "mp4", size: { width: 1280, height: 720 } }
+				});
+				open({});
+				ui!.registerToolbar("html", plainBar().view);
+
+				select();
+
+				expect(shownBars()).toEqual([PLUGIN_BAR]);
+			});
+
+			it("gives way to a plugin's replacement, whichever came first", () => {
+				open({});
+				const plugins = replaceTextBar();
+				const registered = plainBar();
+				ui!.registerToolbar("text", registered.view);
+
+				select(TEXT);
+
+				expect([shownBars(), plugins.isConnected, registered.element.isConnected]).toEqual([[PLUGIN_BAR], true, false]);
+			});
+		});
+	});
+
+	it("a node that a plugin's view mounts elsewhere as it hides stays there", () => {
+		open();
+		const node = document.createElement("div");
+		const elsewhere = document.body.appendChild(document.createElement("section"));
+		edit.use({
+			name: "acme-view",
+			setup: ({ unstable_areas: areas }) =>
+				areas.add("canvas", {
+					id: "own",
+					mount: container => container.append(node),
+					hide: () => elsewhere.append(node),
+					dispose: () => node.remove()
+				})
+		});
+
+		edit.use({ name: "acme-kit", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "acme-view:own") });
+
+		expect(node.parentNode).toBe(elsewhere);
 	});
 
 	describe("a kit installed before `create()`", () => {
@@ -414,6 +657,13 @@ describe("our pieces", () => {
 			});
 
 			expect([plain.length > 20, unchanged.map(({ area, item }) => `${area} ${item.id}`)]).toEqual([true, []]);
+		});
+
+		it("finds our plugins ranked in the order `create()` installs them", () => {
+			const use = jest.spyOn(edit, "use");
+			open({ mergeFields: true });
+
+			expect(["ui", ...use.mock.calls.map(([{ name }]) => name)]).toEqual(OUR_OWNERS);
 		});
 	});
 

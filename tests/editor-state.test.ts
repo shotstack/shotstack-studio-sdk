@@ -177,20 +177,25 @@ describe("editor state", () => {
 			edit.selectClip(0, 0);
 			const opened = state.get().tool;
 
-			await run("properties.tool", { tool: "timing" });
+			await run("properties.tool", { tool: "clip-toolbars:timing" });
 			const picked = state.get().tool;
 			edit.selectClip(1, 0);
 
-			expect([opened, picked, state.get().tool, state.get().picked.tool]).toEqual(["fit", "timing", "timing", "timing"]);
+			expect([opened, picked, state.get().tool, state.get().picked.tool]).toEqual([
+				"clip-toolbars:fit",
+				"clip-toolbars:timing",
+				"clip-toolbars:timing",
+				"clip-toolbars:timing"
+			]);
 		});
 
 		it("keeps tool null where no panel docks, as on desktop by default, while properties.tool still picks", async () => {
 			const { state } = watch();
 			edit.selectClip(0, 0);
 
-			await run("properties.tool", { tool: "timing" });
+			await run("properties.tool", { tool: "clip-toolbars:timing" });
 
-			expect([state.get().tool, state.get().picked.tool]).toEqual([null, "timing"]);
+			expect([state.get().tool, state.get().picked.tool]).toEqual([null, "clip-toolbars:timing"]);
 		});
 
 		it.each([
@@ -209,7 +214,7 @@ describe("editor state", () => {
 		it("a selection tool lasts until a clip is selected, the same one too, or the selection clears", async () => {
 			const { state } = watch();
 			const hold = async () => {
-				await run("properties.tool", { tool: "timing", selection: true });
+				await run("properties.tool", { tool: "clip-toolbars:timing", selection: true });
 				return [state.get().tool, state.get().heldTool, state.get().picked.tool];
 			};
 			edit.areas.setLayout({ desktop: { properties: "right" } });
@@ -221,7 +226,11 @@ describe("editor state", () => {
 			await hold();
 			edit.clearSelection();
 
-			expect([held, reselected, state.get().heldTool]).toEqual([["timing", "timing", null], ["fit", null], null]);
+			expect([held, reselected, state.get().heldTool]).toEqual([
+				["clip-toolbars:timing", "clip-toolbars:timing", null],
+				["clip-toolbars:fit", null],
+				null
+			]);
 		});
 	});
 
@@ -249,13 +258,13 @@ describe("editor state", () => {
 		it("shows the picked tool again once a double-tapped clip moves", async () => {
 			const shown = () => document.querySelector<HTMLElement>(".ss-properties-tool[aria-current]")?.dataset["tool"];
 			edit.selectClip(0, 0);
-			await edit.actions.run("properties.tool", { tool: "timing" });
+			await edit.actions.run("properties.tool", { tool: "clip-toolbars:timing" });
 			edit.actions.gesture("doubleTap", { clipId });
 			const held = shown();
 
 			await edit.moveClipById(clipId, 0, sec(1));
 
-			expect([held, shown()]).toEqual(["fit", "timing"]);
+			expect([held, shown()]).toEqual(["clip-toolbars:fit", "clip-toolbars:timing"]);
 		});
 	});
 

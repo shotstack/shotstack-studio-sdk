@@ -3,6 +3,7 @@
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
 import { Edit } from "@core/edit-session";
+import { EditEvent } from "@core/events/edit-events";
 import { sec } from "@core/timing/types";
 import { UIController } from "@core/ui/ui-controller";
 import * as pixi from "pixi.js";
@@ -32,7 +33,7 @@ describe.each(["text", "rich-text"] as const)("while %s typed into a clip waits 
 		jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
 		const canvas = {
 			setUIController: jest.fn(),
-			getLayoutTier: () => ({ tier: edit.editorState.get().tier }),
+			getLayoutTier: () => undefined,
 			getContentBounds: () => ({ top: 0, left: 0, right: 1920, bottom: 1080 })
 		} as unknown as Canvas;
 		ui = UIController.create(edit, canvas, { selectionHandles: false });
@@ -57,6 +58,10 @@ describe.each(["text", "rich-text"] as const)("while %s typed into a clip waits 
 		area.dispatchEvent(new Event("input", { bubbles: true }));
 	}
 
+	const takeBarsOut = (): void => {
+		edit.use({ name: "acme-bare", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "clip-toolbars:bars") });
+	};
+
 	it("disposing the UI applies the text as one undoable edit", async () => {
 		typeText("Typed");
 		ui.dispose();
@@ -74,6 +79,20 @@ describe.each(["text", "rich-text"] as const)("while %s typed into a clip waits 
 
 		expect(texts()).toEqual(["Original", "Neighbour"]);
 		expect(edit.canUndo).toBe(false);
+	});
+
+	it("a plugin taking our bars out of `canvas` applies the text as one undoable edit, and nothing after it", async () => {
+		const changed = jest.fn();
+		edit.events.on(EditEvent.EditChanged, changed);
+		typeText("Typed");
+		takeBarsOut();
+		await jest.advanceTimersByTimeAsync(0);
+		const asTheyLeft = [texts(), changed.mock.calls.length];
+		await jest.advanceTimersByTimeAsync(1000);
+
+		expect([asTheyLeft, texts(), changed.mock.calls.length]).toEqual([[["Typed", "Neighbour"], 1], ["Typed", "Neighbour"], 1]);
+		await edit.undo();
+		expect([texts(), edit.canUndo]).toEqual([["Original", "Neighbour"], false]);
 	});
 
 	it("a size typed in a bar held as a panel docks reaches no other clip as its own is deleted", async () => {
@@ -281,7 +300,20 @@ describe.each(["text", "rich-text"] as const)("while %s typed into a clip waits 
 				0,
 				true,
 				false,
-				[["[ui-controller]", new Error("Refused")]]
+				[["[clip-toolbars]", new Error("Refused")]]
+			]);
+		});
+
+		it("the panel docks at once as a plugin takes our bars out of `canvas`, and the text lands", async () => {
+			typeText("Typed");
+
+			takeBarsOut();
+			const swapped = [onCanvas(), docked()];
+			await jest.advanceTimersByTimeAsync(1000);
+
+			expect([swapped, texts()]).toEqual([
+				[0, true],
+				["Typed", "Neighbour"]
 			]);
 		});
 	});

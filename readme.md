@@ -716,7 +716,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `panel.open`, `panel.close` | `{ id }` to open | |
 | `canvasTool.use` | `{ id }`, null for the select tool | |
 | `toolbar.mode` | `{ mode }`: `"asset"`, `"clip"`, `"generate"` or a plugin mode's id | |
-| `properties.tool` | `{ tool, selection? }`: ours by name, a plugin's as `name:id` | |
+| `properties.tool` | `{ tool, selection? }`: its id in `properties.tools`, as `clip-toolbars:style` or `generation:prompt` | |
 | `clip.add` | `{ clip, trackIndex?, start? }`, start in seconds | |
 | `clip.place` | `{ clipId, start, trackIndex? }`, start in seconds | |
 | `clip.split` | `{ clipId, time? }`, the playhead by default | |
@@ -754,7 +754,7 @@ const follow: StudioPlugin = {
 - `on` hears each change until the plugin is removed.
 - `selection` holds clip ids, the clip selected last at the end. The `selection.set` action selects several: the canvas and timeline show each, and the toolbars show the last.
 - `picked` holds the user's picks, `{ mode, tool }`, which `toolbar.mode` and `properties.tool` set. They outlast a clip that can't show them. `heldTool` is a tool picked with `selection: true`, dropped when a clip is selected, the same one included, or the selection clears.
-- `mode` is the selected clip's mode, on every tier, whether or not a bar shows it, and `tool` its tool in the docked properties panel: each pick while the clip has it, otherwise its first mode and its default tool, with `heldTool` shown over the picked tool. Both are null with no clip selected or without our UI. `tool` is also null wherever no properties panel docks, as on desktop by default, and under `UIController.minimal`, which has none.
+- `mode` is the selected clip's mode, on every tier, whether or not a bar shows it, and `tool` its tool in the docked properties panel: each pick while the clip has it, otherwise its first mode and its default tool, with `heldTool` shown over the picked tool. Both are null with no clip selected or without our UI. `mode` is also null while a plugin replaces `clip-toolbars`, `tool` wherever no properties panel docks, as on desktop by default, and both under `UIController.minimal`, which has neither.
 - `orientation` is the screen's, `"portrait"` or `"landscape"`, from the canvas, and `"landscape"` without one. While a field has focus it changes only with the width, so a keyboard that shrinks the viewport doesn't turn it. A host that draws its own panels can place them by it and `tier`.
 
 ### Keyframes
@@ -811,11 +811,11 @@ const tidy: StudioPlugin = {
 | `timeline.menu` | The menu a right click on a clip opens | `split`, `delete` |
 | `toolbar.<type>`, as `toolbar.text` | The toolbar a selected clip of that asset type shows | Ours, named by its type, as `text` |
 | `toolbar.clip` | The toolbar clip mode shows | `clip` |
-| `canvas` | The canvas's container, over the stage | `canvas-settings:settings`, the canvas toolbar; `canvas-zoom:zoom`, on desktop; `asset-buttons:assets`, the left toolbar; `properties-panel:panel`, the properties panel; `panel-dock:dock`, plugins' panels |
+| `canvas` | The canvas's container, over the stage | `canvas-settings:settings`, the canvas toolbar; `canvas-zoom:zoom`, on desktop; `asset-buttons:assets`, the left toolbar; `clip-toolbars:bars`, the selected clip's toolbars; `properties-panel:panel`, the properties panel; `panel-dock:dock`, plugins' panels |
 | `canvas.strip` | The canvas strip on a touch screen, after its settings and sections | `canvas-zoom:zoom` |
 | `timeline` | The timeline's container | `timeline` |
 | `timeline.footer` | Rows below the timeline's last track, which scroll with the tracks. A press in one never reaches the timeline | None |
-| `properties.tools` | The properties panel's tools, where the layout docks one | `generation:prompt` while the selected clip can be generated, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
+| `properties.tools` | The properties panel's tools, where the layout docks one | `generation:prompt` while the selected clip can be generated, `clip-toolbars:edit`, `clip-toolbars:style`, `clip-toolbars:volume`, `clip-toolbars:fade`, `clip-toolbars:duck`, `clip-toolbars:fit`, `clip-toolbars:animate`, `clip-toolbars:source`, `clip-toolbars:position`, `clip-toolbars:timing`, each for the clips it applies to |
 | `modes` | The mode switch on the selected clip's toolbar | `asset`, `clip`, and `generate` while a plugin has a view for it, as `generation` does while the clip can be generated |
 | `sections` | Buttons in the selected clip's toolbar, each opening its menu | None |
 | `canvas.settings` | Buttons in the canvas toolbar after its settings, each opening its menu | None |
@@ -830,7 +830,7 @@ const tidy: StudioPlugin = {
 - Replacing one of ours is silent. When two plugins replace the same item, the one made later shows, unless it was made while a returning plugin set up. That takes the plugin's old place, so it can sit beneath a replacement made in between. The console names the plugin whose replacement shows, then the one it hides.
 - A plugin's `registerButton` adds to `canvas.assets`. `UIController.registerButton` adds to `canvas.buttons`, and `ui.on("button:<id>")` hears the clicks.
 - A view in a `toolbar.` area mounts on the canvas the first time it shows, and is disposed when it leaves the area. Where the layout docks a properties panel, as on the `compact` and `touch-wide` tiers by default, the panel shows the clip's tools in place of every toolbar, so change those in `properties.tools`.
-- A view in `canvas` mounts in the canvas's container the first time it shows, and places itself from the [frame](#reading-the-canvas). It is disposed when it leaves the area. One off its tiers, or one of ours that a plugin removes, waits outside the container: its `hide` runs as it goes, and `show(-1, -1)` as it comes back. Ours belong to the plugins `asset-buttons`, `canvas-settings`, `canvas-zoom`, `properties-panel` and `panel-dock`, so a kit can replace each whole.
+- A view in `canvas` mounts in the canvas's container the first time it shows, and places itself from the [frame](#reading-the-canvas). It is disposed when it leaves the area. One off its tiers, or one of ours that a plugin removes, waits outside the container: its `hide` runs as it goes, and `show(-1, -1)` as it comes back. Ours belong to the plugins `asset-buttons`, `canvas-settings`, `canvas-zoom`, `clip-toolbars`, `properties-panel` and `panel-dock`, so a kit can replace each whole. A kit that replaces `clip-toolbars` draws the `toolbar.` areas, `modes`, `sections` and `fields` itself, and takes our tools but `generation:prompt` out of `properties.tools`. One that only wants our toolbars gone calls `areas.remove("canvas", "clip-toolbars:bars")`: a clip's tools then show in the properties panel where the layout docks one, and nowhere else.
 - A view in `canvas.strip` mounts in the canvas strip, and mounts again when the strip moves between the bottom and the right edge. When the strip runs out of room it folds whole into More, the last view first, and stays there while More is open. There, a view that mounts a single element names its group by that element's `aria-label`. It is disposed when it leaves the area, and while a plugin removes or replaces `canvas-settings:settings` in `canvas`, which takes the strip and its room away until that plugin is removed.
 - A view that replaces ours in `timeline` mounts in the timeline's container, and is disposed when it leaves the area. Ours does no work while replaced. A replacement reads the edit as in [Reading the timeline](#reading-the-timeline) and changes it through the [actions](#actions-keys-and-gestures), so its edits undo like ours.
 - A tool in `properties.tools` applies to every clip, or to those whose asset type its `types` lists. Where the layout docks a properties panel it joins the panel's row, and picking it shows its view in place of our controls. Where none docks, as on desktop by default, an added tool's view shows on the canvas while a clip it applies to is selected. Ours are sections of our toolbars there, so `items` holds none of them, and removing or replacing one changes the panel only.
@@ -1225,7 +1225,7 @@ const designKit: StudioPlugin = {
   name: "acme-design",
   setup({ signal, unstable_use: use, unstable_areas: areas, unstable_setLayout: setLayout }) {
     use(stills("https://example.com/still.jpg"));
-    areas.remove("properties.tools", "timing");
+    areas.remove("properties.tools", "clip-toolbars:timing");
     setLayout({ desktop: { toolbars: "bottom", panels: "left" } });
     const { style } = document.documentElement;
     style.setProperty("--ss-accent", "#7c3aed");

@@ -4,7 +4,7 @@ import type { LayoutTier } from "./ui/layout-tier";
 import type { ButtonClickPayload } from "./ui/ui-controller";
 
 export type ButtonArea = "canvas.assets" | "canvas.buttons" | "timeline.actions" | "timeline.menu";
-/** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. `canvas` holds what sits over the stage: ours are `canvas-settings:settings`, `canvas-zoom:zoom`, `asset-buttons:assets`, `properties-panel:panel` and `panel-dock:dock`. */
+/** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. `canvas` holds what sits over the stage: ours are `canvas-settings:settings`, `canvas-zoom:zoom`, `asset-buttons:assets`, `clip-toolbars:bars`, `properties-panel:panel` and `panel-dock:dock`. */
 export type ViewArea = `toolbar.${string}` | "timeline" | "timeline.footer" | "canvas" | "canvas.strip" | "properties.settings";
 /** `modes` holds the switch on the selected clip's toolbar. While a mode is picked, its view shows in place of our toolbar. `sections` holds buttons on that toolbar whose menus hold their views, and `canvas.settings` those on the canvas toolbar. Where the layout docks a properties panel, modes and sections are among its tools, the modes first. */
 export type ToolArea = "properties.tools" | "modes" | "sections" | "canvas.settings";
@@ -114,16 +114,17 @@ export const clickPayload = (position: number, clip: { trackIndex: number; clipI
 	selectedClip: clip && { trackIndex: clip.trackIndex, clipIndex: clip.clipIndex }
 });
 
-/** @internal Our plugins in the order `UIController.create()` installs them, with the UI after `generation`, whose Prompt leads the UI's own tools */
+/** @internal The UI and our plugins, in the order `UIController.create()` installs them */
 export const OUR_OWNERS: readonly string[] = [
+	"ui",
 	"merge-fields",
 	"keyframe-markers",
 	"generation",
-	"ui",
 	"selection-handles",
 	"asset-buttons",
 	"canvas-settings",
 	"canvas-zoom",
+	"clip-toolbars",
 	"properties-panel",
 	"panel-dock"
 ];

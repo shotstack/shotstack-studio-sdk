@@ -327,11 +327,11 @@ describe("properties sheet", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,
 			roomClaims,
-			// Our generate bar, canvas settings and panels set up. Our other plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
+			// Our canvas settings, toolbars and panels set up. Our other plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
 			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
 			use: (plugin: StudioPlugin) => {
 				installed.add(plugin.name);
-				if (["generation", "canvas-settings", "properties-panel", "panel-dock"].includes(plugin.name)) host.use(plugin);
+				if (["generation", "canvas-settings", "clip-toolbars", "properties-panel", "panel-dock"].includes(plugin.name)) host.use(plugin);
 			},
 			removePlugin: (name: string) => {
 				installed.delete(name);
@@ -423,7 +423,7 @@ describe("properties sheet", () => {
 
 			done().click();
 
-			expect([opened.panel, opened.tool, editorState.get().panel]).toEqual(["properties", "position", null]);
+			expect([opened.panel, opened.tool, editorState.get().panel]).toEqual(["properties", "clip-toolbars:position", null]);
 		});
 
 		it("shows the row for a selected image, and a tool opens the sheet on that tool's sections, titled as the tool", () => {
@@ -2074,51 +2074,50 @@ describe("properties sheet", () => {
 		expect(root.querySelectorAll("[data-ss-off]").length).toBe(0);
 	});
 
+	/** One of ours leaves for a kit's, and comes back once the kit goes, hearing everything after our others */
+	const restore = (piece = "properties-panel"): void => {
+		host.use({ name: "acme-kit", setup: ({ unstable_replace }) => unstable_replace(piece, { name: "acme-piece", setup: () => {} }) });
+		host.remove("acme-kit");
+	};
+
 	describe("as a plugin", () => {
-		const kit = (): StudioPlugin => ({
-			name: "acme-kit",
-			setup: ({ unstable_replace }) => unstable_replace("properties-panel", { name: "acme-panel", setup: () => {} })
-		});
-		/** Ours leaves for a kit's panel, and comes back once the kit goes */
-		const restore = (): void => {
-			host.use(kit());
-			host.remove("acme-kit");
-		};
+		it.each(["properties-panel", "clip-toolbars"])(
+			"mounts each plugin view once per place after %s comes back, as a tablet turns to a mouse and back",
+			piece => {
+				start({ coarse: true, width: 1180, height: 820 });
+				const log: string[] = [];
+				const view = (id: string) => ({
+					id,
+					label: id,
+					icon: "<svg></svg>",
+					types: ["image"],
+					mount: () => log.push(`${id}:mount`),
+					dispose: () => log.push(`${id}:dispose`)
+				});
+				host.use({
+					name: "acme-views",
+					setup: ({ unstable_areas: areas }) => {
+						areas.add("properties.tools", view("tune"));
+						areas.add("modes", view("grade"));
+						areas.add("sections", view("more"));
+					}
+				});
+				restore(piece);
+				select(0);
+				const pickEach = () => ["tune", "grade", "more"].forEach(label => tool(label).click());
 
-		it("mounts each plugin view once per place after it comes back, as a tablet turns to a mouse and back", () => {
-			start({ coarse: true, width: 1180, height: 820 });
-			const log: string[] = [];
-			const view = (id: string) => ({
-				id,
-				label: id,
-				icon: "<svg></svg>",
-				types: ["image"],
-				mount: () => log.push(`${id}:mount`),
-				dispose: () => log.push(`${id}:dispose`)
-			});
-			host.use({
-				name: "acme-views",
-				setup: ({ unstable_areas: areas }) => {
-					areas.add("properties.tools", view("tune"));
-					areas.add("modes", view("grade"));
-					areas.add("sections", view("more"));
-				}
-			});
-			restore();
-			select(0);
-			const pickEach = () => ["tune", "grade", "more"].forEach(label => tool(label).click());
+				pickEach();
+				coarse = false;
+				changed(POINTER);
+				modeTab(root.querySelector(".ss-media-toolbar.visible")!, "acme-views:grade").click();
+				coarse = true;
+				changed(POINTER);
+				pickEach();
 
-			pickEach();
-			coarse = false;
-			changed(POINTER);
-			modeTab(root.querySelector(".ss-media-toolbar.visible")!, "acme-views:grade").click();
-			coarse = true;
-			changed(POINTER);
-			pickEach();
-
-			const places = (id: string) => log.filter(entry => entry.startsWith(`${id}:`)).map(entry => entry.slice(id.length + 1));
-			expect(["tune", "grade", "more"].map(places)).toEqual(["tune", "grade", "more"].map(() => ["mount", "dispose", "mount", "dispose", "mount"]));
-		});
+				const places = (id: string) => log.filter(entry => entry.startsWith(`${id}:`)).map(entry => entry.slice(id.length + 1));
+				expect(["tune", "grade", "more"].map(places)).toEqual(["tune", "grade", "more"].map(() => ["mount", "dispose", "mount", "dispose", "mount"]));
+			}
+		);
 
 		it("shows the clip's prompt and that it is generating once our panel comes back", () => {
 			generator = true;
@@ -2185,8 +2184,9 @@ describe("properties sheet", () => {
 
 	describe("a pane whose layout stops docking it while a field has the focus", () => {
 		const held = ["Fit", "Animate", "Position", "Timing"];
-		const toMouse = (): void => {
+		const toMouse = (restored?: string): void => {
 			start({ coarse: true, width: 1180, height: 820 });
+			if (restored) restore(restored);
 			selectInClipMode();
 			xField().focus();
 			coarse = false;
@@ -2205,6 +2205,15 @@ describe("properties sheet", () => {
 			expect([rowOf(), currentTool(), showing(field), document.activeElement === field]).toEqual([held, "Position", true, true]);
 			field.blur();
 			expect([sheet(), mediaBar() !== null]).toEqual([null, true]);
+		});
+
+		it.each(["properties-panel", "clip-toolbars"])("gives way to the canvas's bars as the field lets go, once %s has come back", piece => {
+			toMouse(piece);
+			const whileFocused = [showing(xField()), mediaBar() !== null];
+
+			xField().blur();
+
+			expect([whileFocused, sheet(), mediaBar() !== null]).toEqual([[true, false], null, true]);
 		});
 
 		it("keeps them as the same clip is selected again", () => {

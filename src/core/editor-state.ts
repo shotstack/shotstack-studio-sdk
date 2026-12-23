@@ -13,13 +13,13 @@ export interface EditorState {
 	readonly timelineZoom: number;
 	/**
 	 * The selected clip's tool in the docked properties panel: `heldTool`, or else `picked.tool`, while the clip's row has it, otherwise the
-	 * row's default. Ours by name, a plugin's as `name:id`. Null where no panel docks, with no clip selected, and under `UIController.minimal`,
-	 * which has no properties panel.
+	 * row's default. Its id in `properties.tools`, as `clip-toolbars:style` or `generation:prompt`. Null where no panel docks, with no clip selected, and
+	 * under `UIController.minimal`, which has no properties panel.
 	 */
 	readonly tool: string | null;
 	/**
 	 * The selected clip's mode, on every tier, whether or not the desktop bar shows: `picked.mode` while the clip offers it, otherwise its first.
-	 * `asset`, `clip`, `generate` or a plugin mode's id. Null with no clip selected, and without our UI.
+	 * `asset`, `clip`, `generate` or a plugin mode's id. Null with no clip selected, and without the `clip-toolbars` plugin.
 	 */
 	readonly mode: string | null;
 	/** The mode and tool the user picked last. They outlast a clip that can't show them, so the next clip that can opens on them. */

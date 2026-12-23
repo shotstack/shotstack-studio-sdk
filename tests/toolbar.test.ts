@@ -65,6 +65,7 @@ import { PluginHost } from "../src/core/plugins";
 import { Areas } from "../src/core/areas";
 import { AssetToolbar } from "../src/core/ui/asset-toolbar";
 import { CanvasToolbar } from "../src/core/ui/canvas-toolbar";
+import { clipToolbars } from "../src/core/ui/clip-toolbars-plugin";
 import { BUILT_IN_FONTS, FONT_SIZES } from "../src/core/ui/base-toolbar";
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { generation } from "../src/core/generation/generation-plugin";
@@ -174,7 +175,6 @@ function createMockEdit(overrides: Record<string, unknown> = {}) {
 		getToolbarButtons: jest.fn((): ToolbarButtonConfig[] => []),
 		getSelectedClipInfo: jest.fn((): { trackIndex: number; clipIndex: number } | null => null),
 		hasAssetGenerator: jest.fn(() => false),
-		getGenerationModels: jest.fn(),
 		events,
 		playbackTime: 0,
 		updateMergeFieldValueLive: jest.fn(),
@@ -1852,13 +1852,14 @@ describe("getSelectedClipId (BaseToolbar)", () => {
 	});
 });
 
-/** A controller over the mock edit, with the generation its mode switches offer */
-function uiWithGeneration(mockEdit: ReturnType<typeof createMockEdit>): UIController {
+/** A controller over the mock edit with our clip toolbars, which run the mode switches, and the generation they offer */
+function uiWithToolbars(mockEdit: ReturnType<typeof createMockEdit>): UIController {
 	const calls = Object.fromEntries(["getClipPositionById", "generateClip", "undo", "redo"].map(name => [name, jest.fn()]));
 	// The one clip the mock has, by its id too
 	mockEdit.getResolvedClipById.mockImplementation(() => mockEdit.getResolvedClip());
 	const host = new PluginHost({ ...uncalled(), ...calls, ...mockEdit } as never);
 	host.use(generation(mockEdit as never));
+	host.use(clipToolbars(mockEdit as never));
 	return UIController.minimal(mockEdit as never);
 }
 
@@ -1880,7 +1881,7 @@ describe("Mode Toggle (Regression)", () => {
 				getResolvedClip: jest.fn(() => ({ asset })),
 				hasAssetGenerator: jest.fn(() => hasGenerator)
 			});
-			const ui = uiWithGeneration(mockEdit);
+			const ui = uiWithToolbars(mockEdit);
 			const container = createTestContainer();
 			container.innerHTML = '<div class="ss-toolbar-mode-toggle"><button class="ss-toolbar-mode-btn" data-mode="generate"></button></div>';
 			ui.mount(container);
@@ -1931,7 +1932,7 @@ describe("Mode Toggle (Regression)", () => {
 				hasAssetGenerator,
 				getResolvedClip: jest.fn(() => ({ asset: { type: "image", src: "https://cdn/image.png" } }))
 			});
-			const ui = uiWithGeneration(mockEdit);
+			const ui = uiWithToolbars(mockEdit);
 			const container = createTestContainer();
 			container.innerHTML = '<div class="ss-toolbar-mode-toggle"><button data-mode="generate"></button></div>';
 			ui.mount(container);
@@ -1950,7 +1951,7 @@ describe("Mode Toggle (Regression)", () => {
 			const mockEdit = createMockEdit({
 				getResolvedClip: jest.fn(() => ({ asset: { type: "image", prompt: "a cat" } }))
 			});
-			const ui = uiWithGeneration(mockEdit);
+			const ui = uiWithToolbars(mockEdit);
 			const container = createTestContainer();
 			container.innerHTML = `
 				<div class="ss-toolbar-mode-toggle" data-mode="clip">
@@ -1974,7 +1975,7 @@ describe("Mode Toggle (Regression)", () => {
 		it("shows asset mode when generate mode is unavailable for the selected clip", () => {
 			const getResolvedClip = jest.fn(() => ({ asset: { type: "image", prompt: "a cat" } }));
 			const mockEdit = createMockEdit({ getResolvedClip });
-			const ui = uiWithGeneration(mockEdit);
+			const ui = uiWithToolbars(mockEdit);
 			const container = createTestContainer();
 			container.innerHTML = `
 				<div class="ss-toolbar-mode-toggle" data-mode="asset">
@@ -2005,7 +2006,7 @@ describe("Mode Toggle (Regression)", () => {
 				});
 
 			const mountWithToggle = (): { ui: UIController; container: HTMLDivElement; toggle: Element } => {
-				const ui = uiWithGeneration(createMockEdit());
+				const ui = uiWithToolbars(createMockEdit());
 				const container = createTestContainer();
 				container.innerHTML = `
 					<div class="ss-toolbar-mode-toggle" data-mode="asset">

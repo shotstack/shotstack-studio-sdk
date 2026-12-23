@@ -81,7 +81,7 @@ describe("plugin property tools", () => {
 		await start("compact");
 		const { element, item } = tool("Ease", ["text"]);
 		install(areas => {
-			areas.add("properties.tools", { ...item, id: "ease" } as AreaTool, "position");
+			areas.add("properties.tools", { ...item, id: "ease" } as AreaTool, "clip-toolbars:position");
 			areas.add("properties.tools", { ...tool("Grade", ["video"]).item, id: "grade" } as AreaTool);
 		});
 		edit.selectClip(0, 0);
@@ -95,7 +95,13 @@ describe("plugin property tools", () => {
 			item.show.mock.calls,
 			off("text-edit-toggle"),
 			document.querySelector(".ss-properties")?.getAttribute("aria-label")
-		]).toEqual([["edit", "style", "animate", "acme:ease", "position", "timing"], true, [[0, 0]], true, "Ease"]);
+		]).toEqual([
+			["clip-toolbars:edit", "clip-toolbars:style", "clip-toolbars:animate", "acme:ease", "clip-toolbars:position", "clip-toolbars:timing"],
+			true,
+			[[0, 0]],
+			true,
+			"Ease"
+		]);
 	});
 
 	it("shows a plugin's added tool on desktop beside our toolbar while a clip it applies to is selected, leaving replacements to the touch panel", async () => {
@@ -104,7 +110,7 @@ describe("plugin property tools", () => {
 		const look = tool("Look");
 		install(areas => {
 			areas.add("properties.tools", { ...item, id: "ease" } as AreaTool);
-			areas.replace("properties.tools", "style", look.item);
+			areas.replace("properties.tools", "clip-toolbars:style", look.item);
 		});
 		edit.selectClip(0, 0);
 		const shown = [visible(element), element.closest(".ss-properties") === null, item.show.mock.calls[0], visible(look.element)];
@@ -136,11 +142,11 @@ describe("plugin property tools", () => {
 		await start("compact");
 		const text = tool("Look", ["text"]);
 		install(areas => {
-			areas.replace("properties.tools", "style", text.item);
-			areas.replace("properties.tools", "style", tool("Grade", ["video"]).item);
+			areas.replace("properties.tools", "clip-toolbars:style", text.item);
+			areas.replace("properties.tools", "clip-toolbars:style", tool("Grade", ["video"]).item);
 		});
 		edit.selectClip(0, 0);
-		press("style");
+		press("clip-toolbars:style");
 
 		edit.use({
 			name: "other",
@@ -159,21 +165,25 @@ describe("plugin property tools", () => {
 
 		edit.removePlugin("acme");
 
-		expect([row(), item.dispose.mock.calls.length, element.isConnected]).toEqual([["edit", "style", "animate", "position", "timing"], 1, false]);
+		expect([row(), item.dispose.mock.calls.length, element.isConnected]).toEqual([
+			["clip-toolbars:edit", "clip-toolbars:style", "clip-toolbars:animate", "clip-toolbars:position", "clip-toolbars:timing"],
+			1,
+			false
+		]);
 	});
 
 	it("lets a plugin remove, move and replace our tools, the replacement showing its own view and label", async () => {
 		await start("compact");
 		const { element, item } = tool("Look");
 		install(areas => {
-			areas.remove("properties.tools", "animate");
-			areas.move("properties.tools", "timing", "edit");
-			areas.replace("properties.tools", "style", item);
+			areas.remove("properties.tools", "clip-toolbars:animate");
+			areas.move("properties.tools", "clip-toolbars:timing", "clip-toolbars:edit");
+			areas.replace("properties.tools", "clip-toolbars:style", item);
 		});
 		edit.selectClip(0, 0);
 		const tools = [row(), labels()];
 
-		press("style");
+		press("clip-toolbars:style");
 		edit.use({
 			name: "other",
 			setup: ({ unstable_areas: areas }) => areas.add("properties.tools", { ...tool("Grade").item, id: "grade" } as AreaTool)
@@ -181,7 +191,7 @@ describe("plugin property tools", () => {
 
 		expect([tools, visible(element) && item.dispose.mock.calls.length === 0, off("bold"), off("text-edit-toggle")]).toEqual([
 			[
-				["timing", "edit", "style", "position"],
+				["clip-toolbars:timing", "clip-toolbars:edit", "clip-toolbars:style", "clip-toolbars:position"],
 				["Timing", "Edit text", "Look", "Position"]
 			],
 			true,
@@ -194,7 +204,7 @@ describe("plugin property tools", () => {
 		await start("compact");
 		edit.selectClip(0, 0);
 
-		press("style");
+		press("clip-toolbars:style");
 
 		const shown = [...document.querySelectorAll(".ss-properties .ss-plugin-tool:not([hidden])")];
 		expect([
@@ -206,12 +216,12 @@ describe("plugin property tools", () => {
 	it("shows a plugin's view in place of the tool of ours it replaces, and our other tools' views beside it", async () => {
 		await start("compact");
 		const look = tool("Look");
-		install(areas => areas.replace("properties.tools", "style", look.item));
+		install(areas => areas.replace("properties.tools", "clip-toolbars:style", look.item));
 		edit.selectClip(0, 0);
-		press("style");
+		press("clip-toolbars:style");
 		const replaced = [labels(), visible(look.element), inView('[data-action="bold"]')];
 
-		press("animate");
+		press("clip-toolbars:animate");
 
 		expect([replaced, visible(look.element), !!inView('[data-action="transition-toggle"]')]).toEqual([
 			[["Edit text", "Look", "Animate", "Position", "Timing"], true, null],
@@ -229,7 +239,7 @@ describe("plugin property tools", () => {
 		kit.item.show.mockClear();
 
 		setTier("compact");
-		press("style");
+		press("clip-toolbars:style");
 
 		expect([desktop, kit.item.show.mock.calls, !!inView('.ss-text-toolbar [data-action="bold"]')]).toEqual([[[[0, 0]], false], [], true]);
 	});
@@ -240,11 +250,11 @@ describe("plugin property tools", () => {
 		it("applies to its clip after a switch to another tool", async () => {
 			await start("compact");
 			edit.selectClip(0, 0);
-			press("edit");
+			press("clip-toolbars:edit");
 			jest.useFakeTimers();
 			typeText("Hello there");
 
-			press("style");
+			press("clip-toolbars:style");
 			await jest.advanceTimersByTimeAsync(1000);
 
 			expect(edit.getResolvedClip(0, 0)?.asset).toMatchObject({ text: "Hello there" });
@@ -253,7 +263,7 @@ describe("plugin property tools", () => {
 		it("applies to its clip after the tier goes from compact to touch-wide", async () => {
 			await start("compact");
 			edit.selectClip(0, 0);
-			press("edit");
+			press("clip-toolbars:edit");
 			jest.useFakeTimers();
 			typeText("Hello there");
 
