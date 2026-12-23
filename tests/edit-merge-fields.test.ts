@@ -10,6 +10,7 @@
 
 import { ShotstackEdit } from "@core/shotstack-edit";
 import { PlayerType } from "@canvas/players/player";
+import { EditEvent } from "@core/events/edit-events";
 import type { EventEmitter } from "@core/events/event-emitter";
 import type { Clip, ResolvedClip } from "@schemas";
 
@@ -642,6 +643,25 @@ describe("Edit Merge Fields", () => {
 	});
 
 	describe("updateMergeFieldValueLive()", () => {
+		it("emits TimelineUpdated without cloning the edit", async () => {
+			const clip = createImageClip(0, 3);
+			await edit.addClip(0, clip);
+
+			const clipId = getClipIdOrFail(edit, 0, 0);
+			edit.applyMergeField(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
+			const getEdit = jest.spyOn(edit, "getEdit");
+			let payload: { current: unknown } | undefined;
+			edit.events.on(EditEvent.TimelineUpdated, event => {
+				payload = event;
+			});
+
+			edit.updateMergeFieldValueLive("LIVE_UPDATE", "https://example.com/updated.jpg");
+
+			expect(getEdit).not.toHaveBeenCalled();
+			expect(payload?.current).toHaveProperty("timeline");
+			expect(getEdit).toHaveBeenCalledTimes(1);
+		});
+
 		it("updates field defaultValue in registry", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);

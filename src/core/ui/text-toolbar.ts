@@ -1,4 +1,4 @@
-import { InternalEvent } from "@core/events/edit-events";
+import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import type { TextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
@@ -560,9 +560,24 @@ export class TextToolbar extends BaseToolbar {
 		const asset = this.getCurrentAsset();
 		if (!asset) return;
 
-		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
-			asset: { ...asset, ...updates } as TextAsset
-		});
+		const reportUpdateFailure = (error: unknown) => {
+			this.edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, {
+				trackIndex: this.selectedTrackIdx,
+				clipIndex: this.selectedClipIdx,
+				error: error instanceof Error ? error.message : String(error),
+				assetType: asset.type
+			});
+		};
+
+		try {
+			this.edit
+				.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
+					asset: { ...asset, ...updates } as TextAsset
+				})
+				?.catch(reportUpdateFailure);
+		} catch (error) {
+			reportUpdateFailure(error);
+		}
 	}
 
 	// Text content
