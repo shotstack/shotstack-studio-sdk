@@ -1,3 +1,4 @@
+import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { MEDIA_LOAD_DEADLINE_MS, toVideoElementSrc, warnIfCorsBlocked } from "@core/shared/utils";
 import * as pixi from "pixi.js";
 
@@ -62,7 +63,7 @@ export class AssetLoader {
 
 			const resolvedAsset = useSafari
 				? await this.loadVideoForSafari<TResolvedAsset>(identifier, loadOptions)
-				: await pixi.Assets.load<TResolvedAsset>(loadOptions, progress => {
+				: await pixi.Assets.load<TResolvedAsset>(this.withBlobParser(loadOptions), progress => {
 						this.updateAssetLoadMetadata(identifier, "loading", progress);
 					});
 
@@ -183,6 +184,13 @@ export class AssetLoader {
 		if (typeof opts === "string") return opts;
 		const src = Array.isArray(opts.src) ? opts.src[0] : opts.src;
 		return typeof src === "string" ? src : src?.src;
+	}
+
+	// Pixi picks a parser by file extension and ignores the file name after a blob address's "#".
+	private withBlobParser(options: pixi.UnresolvedAsset): pixi.UnresolvedAsset {
+		const url = this.extractUrl(options);
+		if (!url?.startsWith("blob:") || !url.includes("#") || options.parser) return options;
+		return { ...options, parser: inferAssetTypeFromUrl(url) === "video" ? "video" : "texture" };
 	}
 
 	private hasVideoExtension(url: string): boolean {

@@ -205,6 +205,8 @@ setInterval(showPreparing, 250);
 showPreparing();
 ```
 
+A `blob:` address has no file name of its own, so add one after a `#`, for example `` `${URL.createObjectURL(file)}#photo.jpg` ``.
+
 #### Events
 
 Listen using string event names:
