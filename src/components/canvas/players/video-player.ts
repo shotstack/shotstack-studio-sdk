@@ -1,7 +1,7 @@
 import { KeyframeBuilder } from "@animations/keyframe-builder";
 import type { Edit } from "@core/edit-session";
 import { calculateFitScale, type FitMode } from "@core/layout/fit-system";
-import { toLoadUrl } from "@core/shared/utils";
+import { MEDIA_LOAD_DEADLINE_MS, toLoadUrl } from "@core/shared/utils";
 import { type Size } from "@layouts/geometry";
 import { type ResolvedClip, type VideoAsset } from "@schemas";
 import * as pixi from "pixi.js";
@@ -282,18 +282,34 @@ export class VideoPlayer extends Player {
 		// This prevents WebGL errors when GPU tries to upload uninitialized texture data
 		const video = (this.texture.source as pixi.VideoSource).resource;
 		if (video instanceof HTMLVideoElement && video.readyState < 2) {
-			await new Promise<void>(resolve => {
+			await new Promise<void>((resolve, reject) => {
 				const { muted } = video;
 				let settled = false;
-				const settle = () => {
-					if (settled) return;
-					settled = true;
+				let deadline: ReturnType<typeof setTimeout>;
+				let settle: () => void;
+				let fail: () => void;
+				const cleanup = () => {
+					clearTimeout(deadline);
 					video.removeEventListener("loadeddata", settle);
+					video.removeEventListener("error", fail);
 					video.pause();
 					video.muted = muted;
+				};
+				settle = () => {
+					if (settled) return;
+					settled = true;
+					cleanup();
 					resolve();
 				};
+				fail = () => {
+					if (settled) return;
+					settled = true;
+					cleanup();
+					reject(new Error("Video decoding failed"));
+				};
+				deadline = setTimeout(fail, MEDIA_LOAD_DEADLINE_MS);
 				video.addEventListener("loadeddata", settle);
+				video.addEventListener("error", fail);
 				// iOS decodes no frame before playback starts; muted inline playback needs no user gesture.
 				video.muted = true;
 				video.play().catch(settle);
