@@ -160,7 +160,7 @@ export class Edit {
 	private lastGenerationConfigKey: string | null = null;
 	private playerByClipId = new Map<string, Player>();
 	private lumaContentRelations = new Map<string, string>();
-	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number }>();
+	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number; italic: boolean }>();
 	private isBatchingEvents: boolean = false;
 	private isExporting: boolean = false;
 	private lastResolved: ResolvedEdit | null = null;
@@ -298,7 +298,13 @@ export class Edit {
 				if (fontFace?.family) {
 					const family = fontFace.family.replace(/^["']|["']$/g, "");
 					const { baseFontFamily, fontWeight } = parseFontFamily(family);
-					this.fontMetadata.set(identifier, { baseFamilyName: baseFontFamily, weight: fontWeight });
+					// A weight in the name wins. Browsers may report 700 as "bold".
+					const fileWeight = fontFace.weight === "bold" ? 700 : Number(fontFace.weight) || 400;
+					this.fontMetadata.set(identifier, {
+						baseFamilyName: baseFontFamily,
+						weight: fontWeight === 400 ? fileWeight : fontWeight,
+						italic: fontFace.style === "italic"
+					});
 				}
 
 				return fontFace;
@@ -2851,7 +2857,7 @@ export class Edit {
 	}
 
 	/**
-	 * Look up a font URL by family name and weight.
+	 * Look up a font URL by family name and weight: upright files first, then the nearest weight.
 	 * @internal
 	 */
 	public getFontUrlByFamilyAndWeight(familyName: string, weight: number): string | null {
@@ -2859,21 +2865,13 @@ export class Edit {
 		const { baseFontFamily } = parseFontFamily(familyName);
 		const lowerBase = baseFontFamily.toLowerCase();
 
-		// First try exact family + weight match
-		for (const [url, meta] of this.fontMetadata) {
-			if (meta.baseFamilyName.toLowerCase() === lowerBase && meta.weight === weight) {
-				return url;
-			}
-		}
+		const [closest] = [...this.fontMetadata]
+			.filter(([, meta]) => meta.baseFamilyName.toLowerCase() === lowerBase)
+			.sort(
+				([, a], [, b]) => Number(a.italic) - Number(b.italic) || Math.abs(a.weight - weight) - Math.abs(b.weight - weight) || a.weight - b.weight
+			);
 
-		// Fallback: match just family (for single-weight fonts or variable fonts)
-		for (const [url, meta] of this.fontMetadata) {
-			if (meta.baseFamilyName.toLowerCase() === lowerBase) {
-				return url;
-			}
-		}
-
-		return null;
+		return closest?.[0] ?? null;
 	}
 
 	/** @internal */

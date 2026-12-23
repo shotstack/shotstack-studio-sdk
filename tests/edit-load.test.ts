@@ -835,6 +835,31 @@ describe("Edit loadEdit()", () => {
 			expect(mockAssetLoader.load).toHaveBeenCalledWith("https://example.com/font2.woff2", expect.any(Object));
 		});
 
+		it("picks the file nearest the requested weight, whichever loads first", async () => {
+			const faces: Record<string, Partial<FontFace>> = {
+				"https://example.com/regular.ttf": { family: "Acme", weight: "400", style: "normal" },
+				"https://example.com/italic.ttf": { family: "Acme", weight: "400", style: "italic" },
+				"https://example.com/bold.ttf": { family: "Acme", weight: "bold", style: "normal" },
+				"https://example.com/light.ttf": { family: "Acme Light", weight: "400", style: "normal" }
+			};
+			const slowest = Object.keys(faces);
+			mockAssetLoader.load.mockImplementation(async (src: string) => {
+				await new Promise(resolve => {
+					setTimeout(resolve, (slowest.length - slowest.indexOf(src)) * 2);
+				});
+				return faces[src] ?? {};
+			});
+
+			await edit.loadEdit({
+				timeline: { tracks: [{ clips: [MINIMAL_CLIP] }], fonts: slowest.map(src => ({ src })) },
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			mockAssetLoader.load.mockResolvedValue({});
+
+			const pick = (weight: number) => edit.getFontUrlByFamilyAndWeight("Acme", weight)?.match(/(\w+)\.ttf/)?.[1];
+			expect([300, 400, 600, 700, 900].map(pick)).toEqual(["light", "regular", "bold", "bold", "bold"]);
+		});
+
 		it("handles empty fonts array", async () => {
 			const editConfig: EditConfig = {
 				timeline: {
