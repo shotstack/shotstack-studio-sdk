@@ -12,9 +12,9 @@ export interface EditorState {
 	/** Pixels per second. */
 	readonly timelineZoom: number;
 	/**
-	 * The selected clip's tool in the properties panel, on every tier, whether or not the panel shows: `heldTool`, or else `picked.tool`, while
-	 * the clip's row has it, otherwise the row's default. Ours by name, a plugin's as `name:id`. Null with no clip selected, and under
-	 * `UIController.minimal`, which has no properties panel.
+	 * The selected clip's tool in the docked properties panel: `heldTool`, or else `picked.tool`, while the clip's row has it, otherwise the
+	 * row's default. Ours by name, a plugin's as `name:id`. Null where no panel docks, with no clip selected, and under `UIController.minimal`,
+	 * which has no properties panel.
 	 */
 	readonly tool: string | null;
 	/**

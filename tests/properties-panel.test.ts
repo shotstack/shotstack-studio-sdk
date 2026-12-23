@@ -23,6 +23,7 @@ import { PluginHost, type RoomClaim, type StudioPlugin } from "../src/core/plugi
 import { Registry } from "../src/core/registry";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
+import uncalled from "./helpers/uncalled";
 
 const POINTER = "(pointer: coarse)";
 const ORIENTATION = "(orientation: landscape)";
@@ -91,7 +92,10 @@ describe("properties sheet", () => {
 	let editorState: EditorStateStore;
 	// A new UI over the same edit and canvas
 	let remount: () => void;
-	let setStageInset: jest.Mock;
+	let host: PluginHost;
+	let roomClaims: Registry<RoomClaim>;
+	// How often the docked pane's room changed, which moves the stage
+	let paneMoves: number;
 	let setOutputSize: jest.Mock;
 	let updateClip: jest.Mock;
 	let transaction: Record<"update" | "commit" | "cancel", jest.Mock>;
@@ -147,7 +151,9 @@ describe("properties sheet", () => {
 		events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
 	};
 	const doubleTap = () => events.emit(InternalEvent.CanvasClipDoubleClicked, { player: null as never });
-	const docked = () => setStageInset.mock.calls.at(-1)?.[0];
+	// The strip claims 62px, and a docked pane 296px or more
+	const paneRoom = () => roomClaims.items().find(({ px }) => px > 62);
+	const docked = () => paneRoom() !== undefined;
 	const header = () => sheet()!.querySelector<HTMLElement>(".ss-properties-header")!;
 	const title = () => header().querySelector<HTMLElement>(".ss-properties-title")!;
 	const actions = () => [...header().querySelectorAll<HTMLButtonElement>(".ss-properties-action")];
@@ -191,10 +197,16 @@ describe("properties sheet", () => {
 		rootWidth = options.width ?? 390;
 		viewportHeight = options.height ?? 844;
 		observer = new LayoutTierObserver(root, root);
-		setStageInset = jest.fn();
+		roomClaims = new Registry<RoomClaim>();
+		paneMoves = 0;
+		let pane = paneRoom();
+		roomClaims.on(() => {
+			if (paneRoom() === pane) return;
+			pane = paneRoom();
+			paneMoves += 1;
+		});
 		const canvas = {
 			setUIController: jest.fn(),
-			setStageInset,
 			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 			getLayoutTier: () => observer,
 			zoomBy: jest.fn(),
@@ -248,8 +260,8 @@ describe("properties sheet", () => {
 		publish();
 		observer.subscribe(publish);
 		const installed = new Set<string>();
-		let host: PluginHost | null = null;
 		const edit = {
+			...uncalled(),
 			actions: new Actions(),
 			editorState,
 			events,
@@ -284,6 +296,8 @@ describe("properties sheet", () => {
 			getClipGenerationState: () => generation,
 			getPlayerClip: () => null,
 			getClip: () => null,
+			// No frame to place a sidebar beside
+			getCanvas: () => null,
 			getDocument: () => ({
 				getFonts: () => [],
 				getClipBinding: () => null,
@@ -312,23 +326,22 @@ describe("properties sheet", () => {
 			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,
-			roomClaims: new Registry<RoomClaim>(),
-			// Our canvas settings set up, as the docked pane holds them. Our other plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
+			roomClaims,
+			// Our canvas settings and panels set up. Our other plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
 			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
 			use: (plugin: StudioPlugin) => {
 				installed.add(plugin.name);
-				if (plugin.name === "canvas-settings") host?.use(plugin);
+				if (["canvas-settings", "properties-panel", "panel-dock"].includes(plugin.name)) host.use(plugin);
 			},
 			removePlugin: (name: string) => {
 				installed.delete(name);
-				host?.remove(name);
+				host.remove(name);
 			},
 			canDeleteClip: () => deletable,
 			deleteClip
 		};
 		addEditActions(edit as never);
-		// A host binds every public call as it is built, and this sheet makes none of those the stand-in leaves out
-		host = new PluginHost(new Proxy(edit, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as never);
+		host = new PluginHost(edit as never);
 		const create = () =>
 			UIController.create(edit as never, canvas as never, {
 				selectionHandles: false,
@@ -1279,7 +1292,7 @@ describe("properties sheet", () => {
 		it("keeps the pane docked on deselect and on another tool, so the stage never moves", () => {
 			start({ coarse: true, width: 1180, height: 820 });
 			expect(docked()).toBe(true);
-			setStageInset.mockClear();
+			const moves = paneMoves;
 			selectInClipMode();
 
 			events.emit(EditEvent.SelectionCleared);
@@ -1291,14 +1304,14 @@ describe("properties sheet", () => {
 			tool("Fit").click();
 			expect([sheet()?.hidden, canvasSettings().hidden, title().hidden, sheet()?.getAttribute("aria-label")]).toEqual([false, true, false, "Fit"]);
 			expect(showing(mediaBar()!.querySelector('[data-action="fit"]')!)).toBe(true);
-			expect(setStageInset).not.toHaveBeenCalledWith(false);
+			expect(paneMoves).toBe(moves);
 		});
 
 		it.each([...MEDIA, ...TEXT, ...GENERATED])(
 			"swaps the edit's settings for %s properties in the docked pane, and back on deselect, with the stage held",
 			type => {
 				start({ coarse: true, width: 1180, height: 820 });
-				setStageInset.mockClear();
+				const moves = paneMoves;
 
 				selectAsset(type);
 				expect([canvasSettings().hidden, toolRow().hidden, title().hidden, sheet()?.getAttribute("aria-label")]).toEqual([
@@ -1312,7 +1325,7 @@ describe("properties sheet", () => {
 
 				events.emit(EditEvent.SelectionCleared);
 				expect([canvasSettings().hidden, properties()]).toEqual([false, null]);
-				expect(setStageInset).not.toHaveBeenCalled();
+				expect(paneMoves).toBe(moves);
 			}
 		);
 
@@ -2045,7 +2058,7 @@ describe("properties sheet", () => {
 		expect(root.querySelector(".ss-properties, .ss-properties-launcher, [data-ss-off]")).toBeNull();
 		expect(clipBar().parentElement).toBe(root);
 		expect(clipBar().classList.contains("visible")).toBe(true);
-		expect(setStageInset).not.toHaveBeenCalled();
+		expect(paneMoves).toBe(0);
 	});
 
 	it("with a mouse, leaves no section off once a touch screen picked a tool, even with nothing selected", () => {
@@ -2059,6 +2072,175 @@ describe("properties sheet", () => {
 		changed(POINTER);
 
 		expect(root.querySelectorAll("[data-ss-off]").length).toBe(0);
+	});
+
+	describe("as a plugin", () => {
+		const kit = (): StudioPlugin => ({
+			name: "acme-kit",
+			setup: ({ unstable_replace }) => unstable_replace("properties-panel", { name: "acme-panel", setup: () => {} })
+		});
+		/** Ours leaves for a kit's panel, and comes back once the kit goes */
+		const restore = (): void => {
+			host.use(kit());
+			host.remove("acme-kit");
+		};
+
+		it("mounts each plugin view once per place after it comes back, as a tablet turns to a mouse and back", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			const log: string[] = [];
+			const view = (id: string) => ({
+				id,
+				label: id,
+				icon: "<svg></svg>",
+				types: ["image"],
+				mount: () => log.push(`${id}:mount`),
+				dispose: () => log.push(`${id}:dispose`)
+			});
+			host.use({
+				name: "acme-views",
+				setup: ({ unstable_areas: areas }) => {
+					areas.add("properties.tools", view("tune"));
+					areas.add("modes", view("grade"));
+					areas.add("sections", view("more"));
+				}
+			});
+			restore();
+			select(0);
+			const pickEach = () => ["tune", "grade", "more"].forEach(label => tool(label).click());
+
+			pickEach();
+			coarse = false;
+			changed(POINTER);
+			modeTab(root.querySelector(".ss-media-toolbar.visible")!, "acme-views:grade").click();
+			coarse = true;
+			changed(POINTER);
+			pickEach();
+
+			const places = (id: string) => log.filter(entry => entry.startsWith(`${id}:`)).map(entry => entry.slice(id.length + 1));
+			expect(["tune", "grade", "more"].map(places)).toEqual(["tune", "grade", "more"].map(() => ["mount", "dispose", "mount", "dispose", "mount"]));
+		});
+
+		it("shows the clip's prompt and that it is generating once our panel comes back", () => {
+			generator = true;
+			models = [{ model: "fast", name: "Fast", type: "image", optionNames: [], options: [], unsupported: [] }];
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset("text-to-image");
+			generation = { status: "generating" };
+			events.emit(EditEvent.ClipGenerationStarted, { clipId: "clip-0" });
+
+			restore();
+
+			const generate = inGenerateBar<HTMLButtonElement>('[data-action="generate"]');
+			expect([currentTool(), inGenerateBar<HTMLInputElement>("[data-prompt-input]").value, generate.textContent?.trim()]).toEqual([
+				"Prompt",
+				"A red fox",
+				"Generating…"
+			]);
+			expect(toolRow().hasAttribute("data-generating")).toBe(true);
+		});
+
+		it("follows the root's width with the docked pane's room, while a field keeps its focus", () => {
+			const resized: Array<() => void> = [];
+			const { ResizeObserver } = globalThis;
+			globalThis.ResizeObserver = jest.fn((callback: () => void) => {
+				resized.push(callback);
+				return { observe: () => {}, disconnect: () => {} };
+			}) as unknown as typeof ResizeObserver;
+			try {
+				start({ coarse: true, width: 1180, height: 820 });
+				selectInClipMode();
+				xField().focus();
+				const wide = [paneRoom()?.px, root.style.getPropertyValue("--ss-properties-right")];
+
+				rootWidth = 820;
+				resized.forEach(callback => callback());
+
+				expect([wide, [paneRoom()?.px, root.style.getPropertyValue("--ss-properties-right")]]).toEqual([
+					[370, "370px"],
+					[296, "296px"]
+				]);
+				expect(document.activeElement).toBe(xField());
+			} finally {
+				globalThis.ResizeObserver = ResizeObserver;
+			}
+		});
+
+		it.each(["text", "rich-text"])("opens Edit text on the first double tap on the %s once our panel comes back, even from Style", type => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectAsset(type);
+			restore();
+			tool("Style").click();
+			const field = textField();
+			// jsdom focuses a field in a hidden wrapper, which a browser doesn't, so the field must show by the time it takes the focus
+			let showingOnFocus = false;
+			field.addEventListener("focus", () => {
+				showingOnFocus = showing(field);
+			});
+
+			doubleTap();
+
+			expect([currentTool(), document.activeElement, showingOnFocus]).toEqual(["Edit text", field, true]);
+		});
+	});
+
+	describe("a pane whose layout stops docking it while a field has the focus", () => {
+		const held = ["Fit", "Animate", "Position", "Timing"];
+		const toMouse = (): void => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectInClipMode();
+			xField().focus();
+			coarse = false;
+			changed(POINTER);
+		};
+
+		it("keeps our tools and the field's view as a plugin adds a section, then goes as the field lets go", () => {
+			toMouse();
+			const field = xField();
+
+			host.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas }) => areas.add("sections", { id: "z", label: "z", icon: "<svg></svg>", mount: () => {}, dispose: () => {} })
+			});
+
+			expect([rowOf(), currentTool(), showing(field), document.activeElement === field]).toEqual([held, "Position", true, true]);
+			field.blur();
+			expect([sheet(), mediaBar() !== null]).toEqual([null, true]);
+		});
+
+		it("keeps them as the same clip is selected again", () => {
+			toMouse();
+			const field = xField();
+
+			select(0);
+
+			expect([rowOf(), currentTool(), showing(field), document.activeElement === field]).toEqual([held, "Position", true, true]);
+		});
+
+		it("goes at once as another clip is selected, whose bar shows, and what was typed lands on the field's own clip", () => {
+			toMouse();
+			const field = xField();
+			field.value = "960";
+			// A browser fires no focusout from a field already hidden, which the canvas's bars wait for, so it must blur while the pane shows
+			let openOnBlur: boolean | undefined;
+			field.addEventListener("blur", () => {
+				openOnBlur = sheet()?.hidden === false;
+			});
+
+			select(1);
+
+			expect([sheet(), docked(), mediaBar() !== null, openOnBlur]).toEqual([null, false, true, true]);
+			expect(transaction.update.mock.calls).toEqual([["clip-0", { offset: { x: 0.5, y: 0 } }]]);
+		});
+
+		it("goes at once as the selection clears", () => {
+			toMouse();
+
+			selected = null;
+			editorState.set({ selection: [], heldTool: null });
+			events.emit(EditEvent.SelectionCleared);
+
+			expect([sheet(), docked(), root.querySelector(":scope > .visible")]).toEqual([null, false, null]);
+		});
 	});
 
 	it("with a mouse, a double click changes no tab, shows no panel and cancels no mousedown", () => {

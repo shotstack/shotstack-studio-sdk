@@ -36,11 +36,11 @@ async function mount(asset: Clip["asset"] = { type: "image", prompt: "A harbour 
 const shown = () => ({
 	bar: document.querySelector(".ss-generate-toolbar")?.classList.contains("visible"),
 	segment: document.querySelector(".visible .ss-toolbar-mode-toggle")?.hasAttribute("data-generative"),
-	tool: edit.editorState.get().tool
+	mode: edit.editorState.get().mode
 });
 
-const GENERATING = { bar: true, segment: true, tool: "prompt" };
-const WITHOUT = { bar: false, segment: false, tool: "fit" };
+const GENERATING = { bar: true, segment: true, mode: "generate" };
+const WITHOUT = { bar: false, segment: false, mode: "asset" };
 
 afterEach(() => {
 	ui.dispose();
@@ -58,7 +58,7 @@ describe("the generation plugin", () => {
 		expect(shown()).toEqual(GENERATING);
 	});
 
-	it("taken out, leaves such a clip on its own bar, with no generate segment or Prompt tool", async () => {
+	it("taken out, leaves such a clip on its own bar, with no generate segment or mode", async () => {
 		await mount();
 		edit.removePlugin("generation");
 		edit.selectClip(0, 0);

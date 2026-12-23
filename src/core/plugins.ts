@@ -121,6 +121,10 @@ type Area = ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea;
 
 // One copy per item, so the same item reads as the same object until it is replaced, and one reader can't change what another reads
 const copies = new WeakMap<AreaItem, AreaItem>();
+const copiedViews = new WeakMap<AreaItem, ViewItem["view"]>();
+
+/** @internal The view behind a copy that `items` returned */
+export const viewOf = (copy: AreaItem): ViewItem["view"] | undefined => copiedViews.get(copy);
 
 const publicItem = (item: AreaItem): AreaItem => {
 	const copied = copies.get(item);
@@ -142,6 +146,7 @@ const publicItem = (item: AreaItem): AreaItem => {
 			: { ...item }
 	);
 	copies.set(item, made);
+	if (view) copiedViews.set(made, view);
 	return made;
 };
 

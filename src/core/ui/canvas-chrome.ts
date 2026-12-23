@@ -27,11 +27,12 @@ function layoutOf(edit: Edit): CanvasToolbarLayout {
 	return tier === "compact" && orientation === "landscape" ? "strip-vertical" : "strip";
 }
 
-/** Calls back with the canvas toolbar's layout now, as the tier or the orientation changes, and as focus leaves a field. A field in focus holds the layout, so nothing comes or goes from under it. */
-export function followLayout(edit: Edit, onLayout: (layout: CanvasToolbarLayout) => void): () => void {
+/** Calls back with the canvas toolbar's layout now, as the tier or the orientation changes, and as focus leaves a field. A field in focus holds the layout, so nothing comes or goes from under it: `onHeld` hears the change instead. */
+export function followLayout(edit: Edit, onLayout: (layout: CanvasToolbarLayout) => void, onHeld?: () => void): () => void {
 	let { tier, orientation } = edit.editorState.get();
 	const sync = (focused: EventTarget | null): void => {
 		if (!isEditable(focused)) onLayout(layoutOf(edit));
+		else onHeld?.();
 	};
 	const onFocusOut = (e: FocusEvent): void => sync(e.relatedTarget ?? document.activeElement);
 	document.addEventListener("focusout", onFocusOut);

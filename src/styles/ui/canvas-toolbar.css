@@ -598,7 +598,7 @@
 	}
 
 	.ss-canvas-toolbar[data-layout="strip-vertical"] {
-		right: calc(var(--ss-stage-inset, 0px) + var(--ss-panel-right, 0px) + 8px);
+		right: calc(var(--ss-properties-right, 0px) + var(--ss-panel-right, 0px) + 8px);
 		top: 50%;
 		box-sizing: border-box;
 		max-height: calc(100% - 16px);

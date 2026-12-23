@@ -81,8 +81,8 @@ describe("canvas strip overflow", () => {
 			else if (part.classList.contains("ss-canvas-toolbar-zoom-slot")) natural += [...part.querySelectorAll("button")].filter(shown).length * ITEM;
 			else natural += ITEM;
 		});
-		const inset = parseFloat(root.style.getPropertyValue("--ss-stage-inset")) || 0;
-		const room = (vertical ? rootHeight : rootWidth - inset) - 16;
+		const claimed = (side: string): number => parseFloat(root.style.getPropertyValue(`--ss-stage-claim-${side}`)) || 0;
+		const room = (vertical ? rootHeight : rootWidth - claimed("left") - claimed("right")) - 16;
 		const size = (vertical ? strip.style.maxHeight : strip.style.maxWidth) === "none" ? natural : Math.min(natural, room);
 		return (vertical ? { width: 54, height: size } : { width: size, height: 54 }) as DOMRect;
 	}
@@ -96,7 +96,6 @@ describe("canvas strip overflow", () => {
 		zoomBy = jest.fn();
 		const canvas = {
 			setUIController: jest.fn(),
-			setStageInset: jest.fn(),
 			getLayoutTier: () => observer,
 			zoomBy,
 			zoomToFit: jest.fn(),
@@ -290,16 +289,16 @@ describe("canvas strip overflow", () => {
 			expect(toolsShown()).toEqual(["resolution", "background"]);
 		});
 
-		it("folds when a docked pane writes its inset on the root, and unfolds when it takes it away", async () => {
+		it("folds when a docked pane's room is written on the root, and unfolds when it is given back", async () => {
 			// Under 640 px, so the strip still holds the settings a tablet's pane would take
 			start({ width: 639 });
 			expect(toolsShown()).toHaveLength(4);
 
-			root.style.setProperty("--ss-stage-inset", "296px");
+			root.style.setProperty("--ss-stage-claim-right", "296px");
 			await settled();
 			expect(toolsShown()).toEqual(["resolution", "background"]);
 
-			root.style.removeProperty("--ss-stage-inset");
+			root.style.removeProperty("--ss-stage-claim-right");
 			await settled();
 			expect(toolsShown()).toHaveLength(4);
 		});
@@ -464,9 +463,9 @@ describe("canvas strip overflow", () => {
 		it.each<[string, () => Promise<void> | void]>([
 			["the root resizing", () => resized()],
 			[
-				"an inset written on the root",
+				"room written on the root",
 				async () => {
-					root.style.setProperty("--ss-stage-inset", "296px");
+					root.style.setProperty("--ss-stage-claim-right", "296px");
 					await settled();
 				}
 			]

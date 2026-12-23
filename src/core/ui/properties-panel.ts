@@ -88,7 +88,7 @@ export class PropertiesPanel {
 	private readonly redoButton = this.createAction("redo", "Redo", "redo", () => this.edit.redo());
 	private readonly deleteButton = this.createAction("delete", "Delete", "trash", () => this.deleteSelected());
 	private readonly deleteReason = document.createElement("span");
-	private readonly stopSyncingActions: () => void;
+	private stopSyncingActions: (() => void) | null = null;
 	private toolKey = "";
 	private current: string | null = null;
 	private root: HTMLElement | null = null;
@@ -129,17 +129,17 @@ export class PropertiesPanel {
 		this.tools.setAttribute("aria-label", "Properties");
 		this.tools.addEventListener("click", this.onToolClick);
 		this.launcher.append(this.tools);
-
-		this.stopSyncingActions = edit.events.on(EditEvent.EditChanged, this.syncActions);
-		this.syncActions();
 	}
 
 	get isOpen(): boolean {
 		return !this.element.hidden;
 	}
 
+	/** Can mount again after `unmount`, with the same elements */
 	mount(root: HTMLElement): void {
 		this.root = root;
+		this.stopSyncingActions = this.edit.events.on(EditEvent.EditChanged, this.syncActions);
+		this.syncActions();
 	}
 
 	setLayout(layout: PropertiesLayout | null): void {
@@ -231,8 +231,9 @@ export class PropertiesPanel {
 		if (moved) this.revealCurrent();
 	}
 
-	dispose(): void {
-		this.stopSyncingActions();
+	unmount(): void {
+		this.stopSyncingActions?.();
+		this.stopSyncingActions = null;
 		this.setLayout(null);
 		this.root = null;
 	}

@@ -18,10 +18,14 @@ import { addEditActions } from "../src/core/edit-actions";
 import { EditorStateStore } from "../src/core/editor-state";
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
+import { PluginHost, type RoomClaim, type StudioPlugin } from "../src/core/plugins";
+import { Registry } from "../src/core/registry";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
+
 import stubMatchMedia from "./helpers/match-media";
 import standInCanvas from "./helpers/stand-in-canvas";
+import uncalled from "./helpers/uncalled";
 
 const POINTER = "(pointer: coarse)";
 const FONT = { family: "Brand Sans", weight: 700, size: 48, color: "#ff0000" };
@@ -78,7 +82,9 @@ describe("tool views", () => {
 			id
 		});
 		const installed = new Set<string>();
+		let host: PluginHost | undefined;
 		const edit = {
+			...uncalled(),
 			actions: new Actions(),
 			editorState: new EditorStateStore(),
 			events,
@@ -132,15 +138,21 @@ describe("tool views", () => {
 			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => true,
+			roomClaims: new Registry<RoomClaim>(),
+			// Our panels set up, as the sheet is theirs. Our other plugins install without setting up
 			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
-			use: ({ name }: { name: string }) => installed.add(name),
+			use: (plugin: StudioPlugin) => {
+				installed.add(plugin.name);
+				if (plugin.name === "properties-panel" || plugin.name === "panel-dock") host?.use(plugin);
+			},
 			removePlugin: jest.fn(),
 			canDeleteClip: () => true,
 			deleteClip: jest.fn()
 		};
 		addEditActions(edit as never);
-		// Stands in for the canvas, which publishes its tier observer's orientation: portrait here, as only the pointer query matches
-		edit.editorState.set({ orientation: observer.orientation });
+		host = new PluginHost(edit as never);
+		// Stands in for the canvas, which publishes its tier observer's tier and orientation: portrait here, as only the pointer query matches
+		edit.editorState.set({ tier: observer.tier, orientation: observer.orientation });
 		ui = UIController.create(edit as never, standInCanvas({ getLayoutTier: () => observer }), { selectionHandles: false });
 	}
 

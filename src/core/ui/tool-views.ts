@@ -1,6 +1,6 @@
-import type { ToolItem } from "@core/areas";
+import type { Areas, ToolItem, ViewItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
-import { canCarryPrompt } from "@core/shared/ai-asset-utils";
+import { canCarryPrompt, isAiAsset } from "@core/shared/ai-asset-utils";
 
 import { type BaseToolbar, TOOLBAR_ICONS } from "./base-toolbar";
 import { ClipToolbar } from "./clip-toolbar";
@@ -153,4 +153,59 @@ export function toolItems(edit: Edit): ToolItem[] {
 		else item.types = rows.filter(type => TOOL_ROWS[type]?.includes(id));
 		return item;
 	});
+}
+
+/** Whether the clip offers generate and Prompt */
+export const canGenerate = (edit: Edit, asset: unknown): boolean =>
+	edit.plugins.has("generation") && (isAiAsset(asset) || (edit.hasAssetGenerator() && canCarryPrompt(asset)));
+
+// Each view's host, so a view moving between the panel and the canvas leaves one before it mounts in the other, whichever hears the move first
+const hosts = new WeakMap<ViewItem["view"], ToolViews>();
+
+/** Tools', modes' and sections' views, each mounted in a wrapper of ours the first time it shows */
+export class ToolViews {
+	private readonly wrappers = new Map<ViewItem["view"], HTMLElement>();
+
+	constructor(private readonly areas: Areas) {}
+
+	/** Shows each view in its parent and hides the rest */
+	show(shown: ReadonlyMap<ViewItem["view"], HTMLElement>, trackIndex: number, clipIndex: number): void {
+		for (const [view, parent] of shown) {
+			const host = hosts.get(view);
+			if (host !== this) host?.release(view);
+			const wrapper = this.wrappers.get(view) ?? document.createElement("div");
+			if (wrapper.parentElement !== parent) parent.append(wrapper);
+			if (!this.wrappers.has(view)) {
+				wrapper.className = "ss-plugin-tool";
+				this.wrappers.set(view, wrapper);
+				hosts.set(view, this);
+				view.mount(wrapper);
+			}
+		}
+		for (const [view, wrapper] of this.wrappers) {
+			const on = shown.has(view);
+			wrapper.hidden = !on;
+			if (on) view.show?.(trackIndex, clipIndex);
+			else view.hide?.();
+		}
+	}
+
+	/** Disposes the views of tools that left their areas */
+	keep(): void {
+		const kept = (["properties.tools", "modes", "sections"] as const).flatMap(area => this.areas.brought<ToolItem>(area).map(({ view }) => view));
+		[...this.wrappers.keys()].forEach(view => kept.includes(view) || this.release(view));
+	}
+
+	dispose(): void {
+		[...this.wrappers.keys()].forEach(view => this.release(view));
+	}
+
+	private release(view: ViewItem["view"]): void {
+		const wrapper = this.wrappers.get(view);
+		if (!wrapper) return;
+		this.wrappers.delete(view);
+		hosts.delete(view);
+		view.dispose();
+		wrapper.remove();
+	}
 }

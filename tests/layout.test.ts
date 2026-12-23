@@ -41,17 +41,13 @@ describe("kit layouts", () => {
 		});
 		await edit.load();
 		publish();
-		// The side a plugin's panel docks to, at each change to the room claimed. jsdom gives the root no width, so a docked panel claims its least
+		// The side a pane docks to, at each change to the room claimed. jsdom gives the root no width, so a docked pane claims its least
 		edit.roomClaims.on(() => {
-			const panel = edit.roomClaims.items().find(({ px }) => px === 296);
-			insets.push([!!panel, panel?.side]);
+			const pane = edit.roomClaims.items().find(({ px }) => px === 296);
+			insets.push([!!pane, pane?.side]);
 		});
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
-		const canvas = standInCanvas({
-			setStageInset: (docked: boolean, side?: string) => insets.push([docked, side]),
-			getFrame: () => ({ frame: bounds, stage: bounds }),
-			getLayoutTier: () => layoutTier
-		});
+		const canvas = standInCanvas({ getFrame: () => ({ frame: bounds, stage: bounds }), getLayoutTier: () => layoutTier });
 		edit.setCanvas(canvas);
 		ui = UIController.create(edit, canvas, { selectionHandles: false });
 	}
@@ -231,11 +227,11 @@ describe("kit layouts", () => {
 		await start("desktop");
 		Object.defineProperty(root(), "clientWidth", { value: 1000 });
 		bounds = { left: 380, right: 640, top: 0, bottom: 100 };
-		root().style.setProperty("--ss-stage-inset-left", "370px");
+		root().style.setProperty("--ss-stage-claim-left", "370px");
 		frameMoved();
 		const { left } = document.querySelector<HTMLElement>(".ss-asset-toolbar")!.style;
-		root().style.removeProperty("--ss-stage-inset-left");
-		root().style.setProperty("--ss-stage-inset", "370px");
+		root().style.removeProperty("--ss-stage-claim-left");
+		root().style.setProperty("--ss-stage-claim-right", "370px");
 		frameMoved();
 
 		expect([left, document.querySelector<HTMLElement>(".ss-canvas-toolbar")!.style.left]).toEqual(["382px", "570px"]);

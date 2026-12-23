@@ -23,25 +23,11 @@ describe("plugin panels", () => {
 		await edit.load();
 		// The canvas publishes the tier and orientation, and this one is a stub
 		edit.editorState.set({ orientation: landscape ? "landscape" : "portrait", ...(tier && { tier }) });
-		// Whether a pane docks beside the stage, at each change to its room. jsdom gives the root no width, so a plugin's docked panel claims its least
-		let pane = false;
-		const note = (): void => {
-			insets.push(pane || edit.roomClaims.items().some(({ px }) => px === 296));
-		};
-		edit.roomClaims.on(note);
+		// Whether a pane docks beside the stage, at each change to the room claimed. jsdom gives the root no width, so a docked pane claims its least
+		edit.roomClaims.on(() => insets.push(edit.roomClaims.items().some(({ px }) => px === 296)));
 		if (tier) stubMatchMedia(media => landscape && media === "(orientation: landscape)");
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
-		ui = UIController.create(
-			edit,
-			standInCanvas({
-				setStageInset: (docked: boolean) => {
-					pane = docked;
-					note();
-				},
-				getLayoutTier: () => tier && { tier, subscribe: () => () => {} }
-			}),
-			{ selectionHandles: false }
-		);
+		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => tier && { tier, subscribe: () => () => {} } }), { selectionHandles: false });
 	}
 
 	beforeEach(() => {
@@ -213,19 +199,42 @@ describe("plugin panels", () => {
 		]);
 	});
 
-	it("asks again for the room a claim threw on", () => {
-		const giveBack = jest.fn();
-		const claimRoom = jest.fn((): (() => void) => giveBack);
-		const hold = holdRoom({ unstable_claimRoom: claimRoom } as unknown as PluginContext);
-		hold({ side: "left", px: 100 });
-		claimRoom.mockImplementationOnce(() => {
-			throw new Error("no room");
-		});
-		expect(() => hold({ side: "right", px: 200 })).toThrow("no room");
-		hold({ side: "right", px: 200 });
-		const claims = claimRoom.mock.calls.length;
-		hold(null);
+	describe("holds the room of one pane, whatever hears its claim", () => {
+		const panes = () => edit.roomClaims.items().filter(({ px }) => px === 296).length;
 
-		expect([claims, giveBack.mock.calls.length]).toEqual([3, 2]);
+		it("lays the editor out again, as the focus that a plugin's panel hands back does", async () => {
+			await start("touch-wide");
+			install();
+			edit.selectClip(0, 0);
+			const error = jest.spyOn(console, "error").mockImplementation(() => {});
+			// As the canvas restages on a claim
+			edit.roomClaims.on(() => edit.editorState.set({ canvasZoom: 1 / (1 + edit.roomClaims.items().length) }));
+			const opener = document.body.appendChild(document.createElement("button"));
+			const over = async (): Promise<number> => {
+				opener.focus();
+				await edit.actions.run("panel.open", { id: "acme:gallery" });
+				await edit.actions.run("panel.close", undefined);
+				return panes();
+			};
+
+			expect([await over(), await over(), properties(), edit.editorState.get().panel]).toEqual([1, 1, true, "properties"]);
+			expect(error.mock.calls.filter(([from]) => from === "[properties-panel]")).toEqual([]);
+		});
+
+		it("asks again for the room a claim threw on", () => {
+			const giveBack = jest.fn();
+			const claimRoom = jest.fn((): (() => void) => giveBack);
+			const hold = holdRoom({ unstable_claimRoom: claimRoom } as unknown as PluginContext);
+			hold({ side: "left", px: 100 });
+			claimRoom.mockImplementationOnce(() => {
+				throw new Error("no room");
+			});
+			expect(() => hold({ side: "right", px: 200 })).toThrow("no room");
+			hold({ side: "right", px: 200 });
+			const claims = claimRoom.mock.calls.length;
+			hold(null);
+
+			expect([claims, giveBack.mock.calls.length]).toEqual([3, 2]);
+		});
 	});
 });

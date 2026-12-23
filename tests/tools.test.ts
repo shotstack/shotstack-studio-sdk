@@ -32,6 +32,7 @@ describe("plugin property tools", () => {
 			output: { size: { width: 1280, height: 720 }, format: "mp4" }
 		});
 		await edit.load();
+		if (tier) edit.editorState.set({ tier });
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
 		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => (tier ? layout : undefined) }), { selectionHandles: false });
 	}
@@ -115,7 +116,7 @@ describe("plugin property tools", () => {
 		expect([shown, clipMode, visible(element), item.hide.mock.calls.length > 0]).toEqual([[true, true, [0, 0], false], true, false, true]);
 	});
 
-	it("moves a plugin's tool view from beside our toolbar into the panel when the panel comes", async () => {
+	it("moves a plugin's tool view from beside our toolbar into the panel when the panel comes, mounting it once in each", async () => {
 		await start("desktop");
 		const { element, item } = tool("Ease");
 		install(areas => areas.add("properties.tools", { ...item, id: "ease" } as AreaTool));
@@ -125,9 +126,9 @@ describe("plugin property tools", () => {
 		setTier("compact");
 		press("acme:ease");
 
-		expect([desktop, [visible(element), !!element.closest(".ss-properties"), item.mount.mock.calls.length]]).toEqual([
+		expect([desktop, [visible(element), !!element.closest(".ss-properties"), item.mount.mock.calls.length, item.dispose.mock.calls.length]]).toEqual([
 			[true, false],
-			[true, true, 1]
+			[true, true, 2, 1]
 		]);
 	});
 

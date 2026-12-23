@@ -65,7 +65,6 @@ describe("canvas strip", () => {
 		observer.subscribe(publish);
 		const canvas = {
 			setUIController: jest.fn(),
-			setStageInset: jest.fn(),
 			getFrame: () => ({ frame: { left: 100, right: 500, top: 50, bottom: 350 }, stage: { left: 0, top: 0, right: 800, bottom: 400 } }),
 			getViewportContainer: () => undefined,
 			getLayoutTier: () => observer,

@@ -1,5 +1,5 @@
 import { Canvas } from "@canvas/shotstack-canvas";
-import { type AreaItem, type DecorationItem, type PanelItem, type ToolItem, type ViewItem, isViewArea } from "@core/areas";
+import { type AreaItem, type DecorationItem, type ToolItem, type ViewItem, isViewArea } from "@core/areas";
 import { lockReason } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
 import type { EditorState } from "@core/editor-state";
@@ -7,11 +7,11 @@ import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { generation } from "@core/generation/generation-plugin";
 import { mergeFields } from "@core/merge/merge-fields-plugin";
-import { canCarryPrompt, isAiAsset, isPendingAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
-import { same } from "@core/transactions";
+import { isPendingAiAsset } from "@core/shared/ai-asset-utils";
 
 import { assetButtons } from "./asset-buttons-plugin";
 import { BaseToolbar, iconButton } from "./base-toolbar";
+import { followLayout } from "./canvas-chrome";
 import { canvasSettings } from "./canvas-settings-plugin";
 import { canvasZoom } from "./canvas-zoom-plugin";
 import { ClipToolbar } from "./clip-toolbar";
@@ -21,7 +21,7 @@ import { isEditable, type LayoutTier } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { ModeToolbar } from "./mode-toolbar";
 import { panelDock } from "./panel-dock-plugin";
-import { placed, PropertiesPanel, type PropertiesLayout } from "./properties-panel";
+import { propertiesPanel } from "./properties-panel-plugin";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
 import { selectionHandles } from "./selection-handles-plugin";
@@ -29,7 +29,7 @@ import { SvgToolbar } from "./svg-toolbar";
 import { TextToImageToolbar } from "./text-to-image-toolbar";
 import { TextToSpeechToolbar } from "./text-to-speech-toolbar";
 import { TextToolbar } from "./text-toolbar";
-import { TOOL_ROWS, TOOLS, toolItems } from "./tool-views";
+import { canGenerate, TOOL_ROWS, TOOLS, toolItems, ToolViews } from "./tool-views";
 
 function modeButton({ id, label, icon }: ToolItem): HTMLElement {
 	const button = iconButton("ss-toolbar-mode-btn", label, icon);
@@ -129,21 +129,19 @@ export class UIController {
 	private clipToolbar: ClipToolbar | null = null;
 	private generateToolbar: GenerateToolbar | null = null;
 	private modeToolbar: ModeToolbar | null = null;
-	private panel: PropertiesPanel | null = null;
-	/** The open panel, as this UI last showed it */
-	private openPanel: string | null = null;
-	private tapEcho: AbortController | null = null;
-	/** Plugins' `properties.settings` views, each in a wrapper of ours in the panel */
-	private readonly settingsViews = new Map<ViewItem["view"], HTMLElement>();
 	private generationListeners: Array<() => void> = [];
-	/** Tools' views, ours and plugins', each in a wrapper of ours, so a plugin's moves between the canvas and the panel as the panel comes and goes */
-	private readonly toolViews = new Map<ViewItem["view"], HTMLElement>();
+	/** Plugins' tools', modes' and sections' views on the canvas */
+	private readonly views: ToolViews;
 	/** Ours, built once so each tool keeps its view from clip to clip */
 	private readonly ownTools: ToolItem[];
-	/** What takes ours out of `properties.tools` */
+	/** Where the panel mounted each of ours */
+	private readonly ownContainers = new Map<ToolItem["view"], HTMLElement>();
+	/** What takes ours out of `properties.tools`, and stops following the selection for them */
 	private stopTools: Array<() => void> = [];
 	/** Takes Prompt out of ours while the selected clip can't be generated */
 	private hidePrompt: (() => void) | null = null;
+	/** Whether the layout docks a properties panel, which holds the selected clip's tools in place of the toolbars */
+	private hosted = false;
 	/** The shown toolbars, whose fields' locks follow the edit */
 	private fieldRoots: readonly HTMLElement[] = [];
 	/** Plugins' decorations on each of our fields, by the item that made them */
@@ -170,7 +168,6 @@ export class UIController {
 	/** The host's buttons, each with what undoes its changes to `canvas.buttons` */
 	private readonly hostButtons = new Map<string, Array<() => void>>();
 	private buttonEvents = new EventEmitter<UIButtonEventMap>();
-	private layoutWidth = 0;
 	private stopWatchingLayout: Array<() => void> = [];
 
 	// ─── Static Factory Methods ─────────────────────────────────────────────────
@@ -203,6 +200,7 @@ export class UIController {
 			assetButtons(edit),
 			canvasSettings(edit, { maxPixels: options.maxPixels }),
 			canvasZoom(edit, canvas),
+			propertiesPanel(edit),
 			panelDock(edit)
 		];
 		ours.forEach(plugin => {
@@ -253,7 +251,8 @@ export class UIController {
 	private constructor(edit: Edit, canvas: Canvas | null, options: UIControllerOptions) {
 		this.edit = edit;
 		this.canvas = canvas;
-		this.ownTools = toolItems(edit);
+		this.views = new ToolViews(edit.areas);
+		this.ownTools = toolItems(edit).map(item => ({ ...item, view: this.decorated(item.view) }));
 		this.mergeFieldsEnabled = options.mergeFields ?? false;
 		this.selectionHandlesEnabled = options.selectionHandles ?? true;
 		this.onKeyDownBound = this.onKeyDown.bind(this);
@@ -267,43 +266,65 @@ export class UIController {
 	private subscribeToEvents(): void {
 		this.edit.events.on(EditEvent.ClipSelected, this.onClipSelected);
 		this.edit.events.on(EditEvent.SelectionCleared, this.onSelectionCleared);
-		// Before any bar's, so the edit view shows and the sheet opens first; a text bar built for the tap still hears it, as listeners are a live set
-		this.edit.getInternalEvents().on(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
 		this.edit.getInternalEvents().on(EditEvent.EditChanged, this.onEditChanged);
 		this.stopListening = [this.edit.areas.on(this.onAreaChanged), this.edit.editorState.on(this.onEditorState), this.followPicks()];
 	}
 
-	/** Shows each pick, ours or a plugin's. A hold a new selection drops waits for that selection's event, which redraws the lot. */
+	/** Shows each mode picked, ours or a plugin's */
 	private followPicks(): () => void {
-		let was = this.edit.editorState.get();
-		return this.edit.editorState.on(state => {
-			const before = was;
-			was = state;
-			if (state.picked.mode !== before.picked.mode) {
-				this.syncModes();
-				this.updateToolbarVisibility();
-			} else if ((state.picked.tool !== before.picked.tool || state.heldTool !== before.heldTool) && same(state.selection, before.selection)) {
-				this.syncLauncher();
-				this.applyTool();
-			}
+		let { mode } = this.edit.editorState.get().picked;
+		return this.edit.editorState.on(({ picked }) => {
+			if (picked.mode === mode) return;
+			({ mode } = picked);
+			this.syncModes();
+			this.updateToolbarVisibility();
 		});
 	}
 
 	/** Ours, first in `properties.tools`, with Prompt while the selected clip can be generated */
 	private offerTools(): void {
+		const { areas, events } = this.edit;
+		// Ahead of our pieces' listeners, so the panel finds Prompt as the new clip has it
+		const onSelected = ({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void => this.syncPrompt(trackIndex, clipIndex);
+		const onCleared = (): void => this.syncPrompt(-1, -1);
+		events.on(EditEvent.ClipSelected, onSelected);
+		events.on(EditEvent.SelectionCleared, onCleared);
 		this.stopTools = [
-			...this.ownTools.map(item => this.edit.areas.change("ui", "properties.tools", { kind: "add", item }, true)),
+			...this.ownTools.map(item => areas.change("ui", "properties.tools", { kind: "add", item }, true)),
+			() => events.off(EditEvent.ClipSelected, onSelected),
+			() => events.off(EditEvent.SelectionCleared, onCleared),
 			() => this.hidePrompt?.()
 		];
 		this.syncPrompt();
 	}
 
-	private syncPrompt(): void {
+	private syncPrompt(trackIndex = this.currentTrackIndex, clipIndex = this.currentClipIndex): void {
 		if (!this.stopTools.length) return;
-		const offered = this.isGenerateModeAvailable();
+		const offered = canGenerate(this.edit, this.edit.getResolvedClip(trackIndex, clipIndex)?.asset);
 		if (offered === !this.hidePrompt) return;
 		this.hidePrompt?.();
 		this.hidePrompt = offered ? null : this.edit.areas.change("ui", "properties.tools", { kind: "remove", id: "prompt" }, true);
+	}
+
+	/** Ours show in the panel, whose fields are decorated and locked as each shows */
+	private decorated(view: ToolItem["view"]): ToolItem["view"] {
+		return {
+			mount: container => {
+				this.ownContainers.set(view, container);
+				view.mount(container);
+			},
+			show: (trackIndex, clipIndex) => {
+				view.show?.(trackIndex, clipIndex);
+				this.fieldRoots = [...this.ownContainers.values()];
+				this.decorateFields(this.fieldRoots);
+				this.lockFields();
+			},
+			hide: () => view.hide?.(),
+			dispose: () => {
+				this.ownContainers.delete(view);
+				view.dispose();
+			}
+		};
 	}
 
 	/**
@@ -326,11 +347,6 @@ export class UIController {
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
 		this.modeToolbar = new ModeToolbar(this.edit);
-		this.panel = new PropertiesPanel(
-			this.edit,
-			side => this.canvas?.setStageInset(!!side, side ?? undefined),
-			tool => this.edit.actions.run("properties.tool", { tool })
-		);
 	}
 
 	// ─── Public API ─────────────────────────────────────────────────────────────
@@ -395,9 +411,7 @@ export class UIController {
 		this.modeToolbar?.mount(canvasContainer);
 
 		this.syncCanvasViews();
-
-		this.panel?.mount(canvasContainer);
-		this.watchLayout(canvasContainer);
+		this.followLayout(canvasContainer);
 
 		// Toolbars mount to canvasContainer, not this.container, so that is where the buttons live.
 		canvasContainer.addEventListener("click", this.onModeClick);
@@ -434,119 +448,24 @@ export class UIController {
 		// A clip selected before mount sent its event before these bars could show it
 		const selected = this.edit.getSelectedClipInfo();
 		if (selected) this.onClipSelected(selected);
-		this.syncPanels(this.edit.editorState.get().panel);
 	}
 
-	/** The panel and the toolbars follow the tier, the orientation and the plugins' layouts. */
-	private watchLayout(root: HTMLElement): void {
+	/** The toolbars follow the tier, the orientation and the plugins' layouts. A field in focus holds them until focusout, so nothing comes or goes from under it. */
+	private followLayout(root: HTMLElement): void {
 		this.stopWatchingLayout.forEach(stop => stop());
-		// A host without matchMedia, such as jsdom, has no touch layout to watch, so it keeps the desktop sidebars
-		if (!this.panel || !window.matchMedia) return;
-
-		let { tier, orientation } = this.edit.editorState.get();
-		// A field in focus holds the layout until focusout, so nothing comes or goes from under it
-		const sync = (focused: EventTarget | null): void => {
-			if (!isEditable(focused)) this.syncCanvasLayout(root);
-			// A turn or a fold changes the width, and docking moves no node, so typing goes on
-			else if (root.getBoundingClientRect().width !== this.layoutWidth) this.syncPanel(root, this.panelLayout(), true);
+		const sync = (): void => {
+			const { toolbars, properties } = this.edit.areas.layout(this.layoutTier);
+			if (toolbars === "bottom") root.setAttribute("data-ss-toolbars", toolbars);
+			else root.removeAttribute("data-ss-toolbars");
+			if (!!properties === this.hosted) return;
+			this.hosted = !!properties;
+			this.updateToolbarVisibility();
 		};
-		const onChange = (): void => sync(document.activeElement);
-		const onFocusOut = (e: FocusEvent): void => sync(e.relatedTarget ?? document.activeElement);
-
-		document.addEventListener("focusout", onFocusOut);
 		this.stopWatchingLayout = [
-			// The canvas publishes both in one write, so a turn that changes the tier lays out once, with both
-			this.edit.editorState.on(state => {
-				if (state.tier === tier && state.orientation === orientation) return;
-				({ tier, orientation } = state);
-				onChange();
-			}),
-			() => document.removeEventListener("focusout", onFocusOut),
-			this.edit.areas.on(area => area === "layout" && onChange()),
+			followLayout(this.edit, sync),
+			this.edit.areas.on(area => area === "layout" && !isEditable(document.activeElement) && sync()),
 			() => root.removeAttribute("data-ss-toolbars")
 		];
-		this.syncCanvasLayout(root);
-	}
-
-	private syncCanvasLayout(root: HTMLElement): void {
-		const { toolbars } = this.edit.areas.layout(this.layoutTier);
-		this.syncPanel(root, this.panelLayout());
-		if (toolbars === "bottom") root.setAttribute("data-ss-toolbars", toolbars);
-		else root.removeAttribute("data-ss-toolbars");
-	}
-
-	/** The properties panel's place in the layout of the tier, if it has one */
-	private panelLayout(): PropertiesLayout | null {
-		const { properties } = this.edit.areas.layout(this.layoutTier);
-		return properties && placed(properties, this.layoutTier, this.edit.editorState.get().orientation);
-	}
-
-	/** The panel comes or goes only while no field holds the focus, which either would hide, so while held only the layout follows. */
-	private syncPanel(root: HTMLElement, layout: PropertiesLayout | null, held = false): void {
-		const { panel } = this;
-		if (!panel) return;
-		this.layoutWidth = root.getBoundingClientRect().width;
-		if (!!layout === this.isHosting()) {
-			if (layout) panel.setLayout(layout);
-			this.syncLauncher();
-			return;
-		}
-		if (held) return;
-
-		panel.setLayout(layout);
-		this.updateToolbarVisibility();
-	}
-
-	/** The selected clip's tools stand in for its toolbars. With no clip the sheet closes, and the docked pane shows the plugins' settings. */
-	private syncLauncher(): void {
-		const { panel } = this;
-		if (!panel) return;
-		const row = this.toolRow();
-		const tool = this.currentTool(row);
-		panel.setHosted(row.length > 0);
-		panel.setTools(row, tool);
-		this.edit.editorState.set({ tool });
-		this.syncSettingsViews();
-		const settings = panel.isOpen && row.length === 0;
-		this.settingsViews.forEach((wrapper, view) => {
-			if (wrapper.hidden === !settings) return;
-			wrapper.toggleAttribute("hidden", !settings);
-			if (settings) view.show?.(-1, -1);
-			else view.hide?.();
-		});
-	}
-
-	/** Each view mounts once the panel is hosted, at the top of its body in the area's order, and is disposed when it leaves the area. */
-	private syncSettingsViews(): void {
-		const body = this.panel?.body;
-		if (!body) return;
-		const views = this.edit.areas.items<ViewItem>("properties.settings", [], this.layoutTier).map(({ view }) => view);
-		this.settingsViews.forEach((wrapper, view) => {
-			if (views.includes(view)) return;
-			view.dispose();
-			wrapper.remove();
-			this.settingsViews.delete(view);
-		});
-		if (!this.isHosting()) return;
-		const wrappers = views.map(view => this.settingsViews.get(view) ?? this.mountSettingsView(view, body));
-		// Moved only when out of order, so a field in one keeps the focus
-		if (wrappers.some((wrapper, at) => body.children[at] !== wrapper)) body.prepend(...wrappers);
-	}
-
-	private mountSettingsView(view: ViewItem["view"], body: HTMLElement): HTMLElement {
-		const wrapper = document.createElement("div");
-		wrapper.className = "ss-plugin-tool";
-		wrapper.hidden = true;
-		body.prepend(wrapper);
-		this.settingsViews.set(view, wrapper);
-		view.mount(wrapper);
-		return wrapper;
-	}
-
-	/** The plugins' modes lead the selected clip's tools, and their sections follow. */
-	private toolRow(): ToolItem[] {
-		if (!this.hasVisibleToolbar()) return [];
-		return [...this.modes().filter((mode): mode is ToolItem => "view" in mode), ...this.tools(), ...this.sections()];
 	}
 
 	private sections(): ToolItem[] {
@@ -562,72 +481,7 @@ export class UIController {
 		return this.edit.areas.items<ToolItem>("properties.tools", items, this.layoutTier, type);
 	}
 
-	/** The tool picked last while this row has it, as `effectiveMode` keeps generate. */
-	private currentTool(row: ReadonlyArray<AreaItem>): string | null {
-		const ids = row.map(({ id }) => id);
-		const { heldTool, picked } = this.edit.editorState.get();
-		return [heldTool, picked.tool].find(tool => tool !== null && ids.includes(tool)) ?? this.defaultTool(ids);
-	}
-
-	private defaultTool(row: string[]): string | null {
-		const asset = this.edit.getResolvedClip(this.currentTrackIndex, this.currentClipIndex)?.asset;
-		const prompt: unknown = asset && Reflect.get(asset, promptProperty(asset));
-		if (row[0] === "prompt" && typeof prompt === "string" && prompt.trim()) return "prompt";
-		const modes = new Set(this.modes().map(({ id }) => id));
-		return row.find(tool => tool !== "prompt" && !modes.has(tool)) ?? null;
-	}
-
-	private isHosting(): boolean {
-		return !!this.panel?.element.parentElement;
-	}
-
-	/** Shows the current tool's view in the panel. A view builds its fields as it first shows, so ours are decorated and locked each time. */
-	private applyTool(): void {
-		const body = this.panel?.body;
-		if (!body || !this.isHosting()) return;
-		const row = this.toolRow();
-		const tool = row.find(({ id }) => id === this.currentTool(row));
-		this.showToolViews(new Map(tool ? [[tool.view, body]] : []));
-		this.fieldRoots = this.hasVisibleToolbar() ? this.ownTools.flatMap(({ view }) => this.toolViews.get(view) ?? []) : [];
-		this.decorateFields(this.fieldRoots);
-		this.lockFields();
-	}
-
-	/** Mounts each view the first time it shows, in its parent */
-	private showToolViews(shown: ReadonlyMap<ViewItem["view"], HTMLElement>): void {
-		for (const [view, parent] of shown) {
-			const wrapper = this.toolViews.get(view) ?? document.createElement("div");
-			if (wrapper.parentElement !== parent) parent.append(wrapper);
-			if (!this.toolViews.has(view)) {
-				wrapper.className = "ss-plugin-tool";
-				this.toolViews.set(view, wrapper);
-				view.mount(wrapper);
-			}
-		}
-		for (const [view, wrapper] of this.toolViews) {
-			const on = shown.has(view);
-			wrapper.hidden = !on;
-			if (on) view.show?.(this.currentTrackIndex, this.currentClipIndex);
-			else view.hide?.();
-		}
-	}
-
-	/** Disposes the views of tools that left the area */
-	private keepToolViews(): void {
-		const { areas } = this.edit;
-		const views = [this.ownTools, ...(["properties.tools", "modes", "sections"] as const).map(area => areas.brought<ToolItem>(area))].flatMap(items =>
-			items.map(({ view }) => view)
-		);
-		this.toolViews.forEach((wrapper, view) => {
-			if (views.includes(view)) return;
-			view.dispose();
-			wrapper.remove();
-			this.toolViews.delete(view);
-		});
-		if (this.toolbarRoot) this.updateToolbarVisibility();
-	}
-
-	/** The tier the panel placement follows */
+	/** The tier the layout follows */
 	private get layoutTier(): LayoutTier {
 		return this.canvas?.getLayoutTier()?.tier ?? "desktop";
 	}
@@ -635,9 +489,11 @@ export class UIController {
 	private readonly onAreaChanged = (area: string): void => {
 		if (area === "modes") this.syncModes();
 		if (area === "canvas") this.syncCanvasViews();
-		if (area === "properties.settings") this.syncLauncher();
 		if (area === "fields" && this.toolbarRoot) this.updateToolbarVisibility();
-		if (area === "properties.tools" || area === "modes" || area === "sections") this.keepToolViews();
+		if (area === "properties.tools" || area === "modes" || area === "sections") {
+			this.views.keep();
+			if (this.toolbarRoot) this.updateToolbarVisibility();
+		}
 		if (!isViewArea(area)) return;
 		this.pluginViews.forEach((type, view) => {
 			if (this.edit.areas.brought<ViewItem>(`toolbar.${type}`).some(item => item.view === view)) return;
@@ -727,20 +583,11 @@ export class UIController {
 	}
 
 	/** Canvas views can keep to some tiers. */
-	private readonly onEditorState = ({ tier, panel }: EditorState): void => {
-		if (panel !== this.openPanel) this.syncPanels(panel);
+	private readonly onEditorState = ({ tier }: EditorState): void => {
 		if (tier === this.tier) return;
 		this.tier = tier;
 		this.syncCanvasViews();
 	};
-
-	/** One panel shows at a time. A docked pane comes back when a plugin's panel closes. */
-	private syncPanels(panel: string | null): void {
-		const was = this.openPanel;
-		this.openPanel = panel;
-		if (this.edit.areas.items<PanelItem>("panels", []).some(({ id }) => id === panel)) this.panel?.close();
-		else if (was && was !== "properties") this.syncLauncher();
-	}
 
 	/**
 	 * Dispose all registered UI components and clean up event listeners.
@@ -751,11 +598,10 @@ export class UIController {
 
 		this.edit.events.off(EditEvent.ClipSelected, this.onClipSelected);
 		this.edit.events.off(EditEvent.SelectionCleared, this.onSelectionCleared);
-		this.edit.getInternalEvents().off(InternalEvent.CanvasClipDoubleClicked, this.onClipDoubleClicked);
 		this.edit.getInternalEvents().off(EditEvent.EditChanged, this.onEditChanged);
 		this.stopListening.forEach(stop => stop());
 		this.stopListening = [];
-		this.edit.editorState.set({ mode: null, tool: null });
+		this.edit.editorState.set({ mode: null });
 		this.installed.forEach(name => this.edit.removePlugin(name));
 
 		// Remove keyboard listener
@@ -777,15 +623,6 @@ export class UIController {
 		this.clipToolbar?.dispose();
 		this.generateToolbar?.dispose();
 		this.modeToolbar?.dispose();
-		this.panel?.dispose();
-		this.panel = null;
-		this.openPanel = null;
-		this.tapEcho?.abort();
-		this.settingsViews.forEach((wrapper, view) => {
-			view.dispose();
-			wrapper.remove();
-		});
-		this.settingsViews.clear();
 		this.hostButtons.forEach(undo => undo.forEach(change => change()));
 		this.hostButtons.clear();
 
@@ -804,11 +641,7 @@ export class UIController {
 
 		this.pluginViews.forEach((_, view) => view.dispose());
 		this.pluginViews.clear();
-		this.toolViews.forEach((wrapper, view) => {
-			view.dispose();
-			wrapper.remove();
-		});
-		this.toolViews.clear();
+		this.views.dispose();
 		this.stopTools.forEach(stop => stop());
 		this.stopTools = [];
 		this.decorations.forEach(made => made.forEach(({ view }) => view.dispose()));
@@ -931,7 +764,7 @@ export class UIController {
 		this.generateToolbar?.hide?.();
 		this.modeToolbar?.hide();
 		this.pluginViews.forEach((_, view) => view.hide?.());
-		this.showToolViews(new Map());
+		this.views.show(new Map(), this.currentTrackIndex, this.currentClipIndex);
 	}
 
 	/**
@@ -939,11 +772,12 @@ export class UIController {
 	 */
 	private updateToolbarVisibility(): void {
 		this.hideAllToolbars();
-		this.syncLauncher();
 
-		// The panel shows the current tool's view in place of the toolbars
-		if (this.isHosting()) {
-			this.applyTool();
+		// The panel shows the current tool's view in place of the toolbars, and its fields are ours to decorate and lock
+		if (this.hosted) {
+			this.fieldRoots = this.hasVisibleToolbar() ? [...this.ownContainers.values()] : [];
+			this.decorateFields(this.fieldRoots);
+			this.lockFields();
 			return;
 		}
 
@@ -983,7 +817,7 @@ export class UIController {
 			// Without the panel our tools are our toolbar's sections, so only the tools plugins add show beside it
 			for (const tool of this.tools()) if (!(tool.id in TOOLS)) views.set(tool.view, this.toolbarRoot);
 		}
-		this.showToolViews(views);
+		this.views.show(views, this.currentTrackIndex, this.currentClipIndex);
 		this.fieldRoots = roots;
 		this.decorateFields(roots);
 		this.lockFields();
@@ -1042,9 +876,7 @@ export class UIController {
 	}
 
 	private isGenerateModeAvailable(): boolean {
-		if (!this.edit.plugins.has("generation")) return false;
-		const clip = this.edit.getResolvedClip(this.currentTrackIndex, this.currentClipIndex);
-		return isAiAsset(clip?.asset) || (this.edit.hasAssetGenerator() && canCarryPrompt(clip?.asset));
+		return canGenerate(this.edit, this.edit.getResolvedClip(this.currentTrackIndex, this.currentClipIndex)?.asset);
 	}
 
 	/** The selected clip's modes: ours, as the plugins leave them, with the plugins' modes for its type */
@@ -1088,7 +920,6 @@ export class UIController {
 			});
 			toggle.style.setProperty("--ss-mode-index", String(modes.findIndex(({ id }) => id === mode)));
 		});
-		this.panel?.tools.toggleAttribute("data-generating", generating);
 		this.edit.editorState.set({ mode: this.hasVisibleToolbar() ? mode : null });
 	}
 
@@ -1137,7 +968,6 @@ export class UIController {
 		this.currentAssetType = assetType ?? null;
 		this.currentTrackIndex = trackIndex;
 		this.currentClipIndex = clipIndex;
-		this.syncPrompt();
 
 		// A prompt-bearing clip with no output yet opens on generate: until it has been
 		// generated there is nothing for the other modes to act on.
@@ -1156,46 +986,9 @@ export class UIController {
 		this.currentAssetType = null;
 		this.currentTrackIndex = -1;
 		this.currentClipIndex = -1;
-		this.syncPrompt();
 
 		// Hide all toolbars
 		this.hideAllToolbars();
-		this.syncLauncher();
 		this.edit.editorState.set({ mode: null });
 	};
-
-	/** Picks the tool before the bars hear the double tap, so a text bar finds its field showing and focuses it. */
-	private onClipDoubleClicked = (): void => {
-		const { panel } = this;
-		// Desktop never attaches the panel and keeps its double click
-		if (!panel?.element.isConnected) return;
-		// An action's body runs before its first await, so the tool shows before this returns
-		this.edit.actions.run("properties.tool", { tool: this.defaultTool(this.toolRow().map(({ id }) => id)), selection: true });
-		panel.open();
-		this.swallowTapEcho();
-	};
-
-	/** The tap's compatibility mousedown, click and dblclick follow the double tap, and would blur what it focused or press or edit what the sheet now covers. */
-	private swallowTapEcho(): void {
-		this.tapEcho?.abort();
-		const echo = new AbortController();
-		this.tapEcho = echo;
-		const options = { capture: true, signal: echo.signal };
-		const swallow = (e: Event): void => {
-			e.preventDefault();
-			e.stopPropagation();
-		};
-		document.addEventListener("mousedown", e => e.preventDefault(), options);
-		document.addEventListener("click", swallow, options);
-		document.addEventListener(
-			"dblclick",
-			e => {
-				swallow(e);
-				echo.abort();
-			},
-			options
-		);
-		// The next gesture or keystroke is the user's own
-		for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => echo.abort(), options);
-	}
 }

@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
+import type { AreaTool } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginAreas, StudioPlugin } from "@core/plugins";
@@ -20,6 +21,13 @@ const PIECES: [name: string, shows: (root: HTMLElement, edit: Edit) => boolean][
 	["asset-buttons", root => root.querySelector(".ss-asset-toolbar") !== null],
 	["canvas-settings", root => root.querySelector(".ss-canvas-toolbar") !== null],
 	["canvas-zoom", root => root.querySelector(".ss-canvas-zoom") !== null],
+	[
+		"properties-panel",
+		(root, edit) => {
+			edit.areas.setLayout({ desktop: { properties: "right" } });
+			return root.querySelector(".ss-properties") !== null;
+		}
+	],
 	["panel-dock", root => root.querySelector(".ss-panel") !== null]
 ];
 
@@ -108,6 +116,106 @@ describe("our pieces", () => {
 		]);
 	});
 
+	describe("taken out of `canvas` by a plugin that then leaves", () => {
+		const PARTS = [".ss-properties", ".ss-properties-launcher", ".ss-panel"];
+		const count = () => PARTS.map(part => root.querySelectorAll(part).length);
+		const takeOut = (): void => {
+			edit.use({
+				name: "acme-bare",
+				setup: ({ unstable_areas: areas }) => ["properties-panel:panel", "panel-dock:dock"].forEach(id => areas.remove("canvas", id))
+			});
+		};
+
+		it.each<[LayoutTier, number[]]>([
+			["compact", [1, 1, 1]],
+			["touch-wide", [1, 0, 1]]
+		])("our panel and dock come back once each on %s, and leave nothing once disposed", (tier, ours) => {
+			open({}, tier);
+			select();
+			const before = count();
+			takeOut();
+			const out = [count(), edit.roomClaims.items().filter(({ px }) => px === 296).length, edit.editorState.get().tool];
+			edit.removePlugin("acme-bare");
+			const back = count();
+			ui?.dispose();
+
+			expect([before, out, back, count()]).toEqual([ours, [[0, 0, 0], 0, null], ours, [0, 0, 0]]);
+		});
+
+		it.each<LayoutTier>(["compact", "touch-wide"])("leaves nothing on %s when the UI goes while they are out", tier => {
+			open({}, tier);
+			select();
+			takeOut();
+			ui?.dispose();
+
+			expect(count()).toEqual([0, 0, 0]);
+		});
+
+		it("a tool still opens the sheet from the launcher on a phone", () => {
+			open({}, "compact");
+			select();
+			takeOut();
+			edit.removePlugin("acme-bare");
+
+			root.querySelector<HTMLButtonElement>('.ss-properties-launcher [data-tool="timing"]')!.click();
+
+			const sheet = root.querySelector<HTMLElement>(".ss-properties")!;
+			expect([sheet.hidden, sheet.querySelector(".ss-plugin-tool:not([hidden]) > .ss-clip-toolbar.visible") !== null]).toEqual([false, true]);
+		});
+	});
+
+	it("a plugin that replaces `properties-panel` renders our tool views through the area read", () => {
+		open({}, "touch-wide");
+		const host = root.appendChild(document.createElement("div"));
+		let read: string[] = [];
+		edit.use({
+			name: "acme-kit",
+			setup: ({ unstable_replace }) =>
+				unstable_replace("properties-panel", {
+					name: "acme-panel",
+					setup: ({ unstable_areas: areas }) => {
+						const tools = areas.items<AreaTool>("properties.tools", { type: "image" });
+						read = ids(tools);
+						tools[0]!.mount(host);
+						tools[0]!.show?.(0, 0);
+					}
+				})
+		});
+
+		expect([read, host.querySelector(".ss-media-toolbar.visible") !== null, root.querySelector(".ss-properties")]).toEqual([
+			["fit", "animate", "position", "timing"],
+			true,
+			null
+		]);
+	});
+
+	it('on desktop with `properties: "right"`, docks our panel right, and a replacement reads our tool views by clip type', () => {
+		open({});
+		edit.areas.setLayout({ desktop: { properties: "right" } });
+		select();
+		const pane = root.querySelector<HTMLElement>(".ss-properties");
+		const docked = [pane?.dataset["side"], pane?.hidden, edit.roomClaims.items(), panelRow()];
+		let read: unknown[] = [];
+
+		edit.use({
+			name: "acme-kit",
+			setup: ({ unstable_replace }) =>
+				unstable_replace("properties-panel", {
+					name: "acme-panel",
+					setup: ({ unstable_areas: areas }) => {
+						read = ["image", "text"].map(type => areas.items<AreaTool>("properties.tools", { type }).map(({ id, mount }) => [id, typeof mount]));
+					}
+				})
+		});
+
+		expect(docked).toEqual(["right", false, [{ side: "right", px: 296 }], ["Fit", "Animate", "Position", "Timing"]]);
+		expect(read).toEqual([
+			["fit", "animate", "position", "timing"].map(id => [id, "function"]),
+			["edit", "style", "animate", "position", "timing"].map(id => [id, "function"])
+		]);
+		expect([root.querySelector(".ss-properties"), edit.roomClaims.items()]).toEqual([null, []]);
+	});
+
 	it('on desktop with the default layout, `items("properties.tools")` holds no tools of ours', () => {
 		open();
 		select();
@@ -122,7 +230,7 @@ describe("our pieces", () => {
 
 	it.each([false, true])("keeps every area ours fill in its default order, with merge fields %s", mergeFields => {
 		open({ mergeFields });
-		const ours = ["canvas-settings:settings", "canvas-zoom:zoom", "asset-buttons:assets", "panel-dock:dock"];
+		const ours = ["canvas-settings:settings", "canvas-zoom:zoom", "asset-buttons:assets", "properties-panel:panel", "panel-dock:dock"];
 		const merge = mergeFields
 			? {
 					sections: ["merge-fields:advanced"],

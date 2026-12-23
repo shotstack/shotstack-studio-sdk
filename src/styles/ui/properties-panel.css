@@ -59,11 +59,11 @@
 
 	/* Each claims its own width plus 8px either side */
 	.ss-properties[data-position="side"] {
-		width: calc(var(--ss-stage-inset, 0px) - 16px);
+		width: calc(var(--ss-properties-right, 0px) - 16px);
 	}
 
 	.ss-properties[data-side="left"] {
-		width: calc(var(--ss-stage-inset-left, 0px) - 16px);
+		width: calc(var(--ss-properties-left, 0px) - 16px);
 	}
 
 	.ss-panel[data-position="side"] {

@@ -171,8 +171,9 @@ describe("editor state", () => {
 			expect([opened, switched, state.get().mode, state.get().picked.mode]).toEqual(["asset", ["clip", true], null, "clip"]);
 		});
 
-		it("properties.tool picks the panel tool", async () => {
+		it("properties.tool picks the docked panel's tool", async () => {
 			const { state } = watch();
+			edit.areas.setLayout({ desktop: { properties: "right" } });
 			edit.selectClip(0, 0);
 			const opened = state.get().tool;
 
@@ -181,6 +182,15 @@ describe("editor state", () => {
 			edit.selectClip(1, 0);
 
 			expect([opened, picked, state.get().tool, state.get().picked.tool]).toEqual(["fit", "timing", "timing", "timing"]);
+		});
+
+		it("keeps tool null where no panel docks, as on desktop by default, while properties.tool still picks", async () => {
+			const { state } = watch();
+			edit.selectClip(0, 0);
+
+			await run("properties.tool", { tool: "timing" });
+
+			expect([state.get().tool, state.get().picked.tool]).toEqual([null, "timing"]);
 		});
 
 		it.each([
@@ -202,6 +212,7 @@ describe("editor state", () => {
 				await run("properties.tool", { tool: "timing", selection: true });
 				return [state.get().tool, state.get().heldTool, state.get().picked.tool];
 			};
+			edit.areas.setLayout({ desktop: { properties: "right" } });
 			edit.selectClip(0, 0);
 
 			const held = await hold();

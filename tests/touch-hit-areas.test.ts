@@ -185,7 +185,7 @@ describe("canvas strip in the touch tiers", () => {
 			transform: "translateX(-50%)"
 		});
 		expect(strip('[data-layout="strip-vertical"]')).toMatchObject({
-			right: "calc(var(--ss-stage-inset, 0px) + var(--ss-panel-right, 0px) + 8px)",
+			right: "calc(var(--ss-properties-right, 0px) + var(--ss-panel-right, 0px) + 8px)",
 			top: "50%"
 		});
 	});
@@ -235,7 +235,7 @@ describe("properties sheet and pane", () => {
 		expect(panel(rulesIn([styles]))).toEqual(panel(panelRules));
 	});
 
-	// The controller attaches the panel only where it hosts, and a held layout can outlast the tier, so the panel styles itself
+	// A held layout can outlast the tier, so the panel styles itself
 	it("keys on the panel, not the tier", () => {
 		expect(panel(panelRules).filter(rule => rule.selector.includes("data-ss-tier"))).toEqual([]);
 	});
@@ -276,13 +276,13 @@ describe("properties sheet and pane", () => {
 		expect(coarse(".ss-properties-launcher")).toMatchObject({ position: "absolute", top: "8px" });
 	});
 
-	it("docks the side pane 8px inside the root, as wide as the stage inset leaves it, clear of a landscape notch", () => {
+	it("docks the side pane 8px inside the root, as wide as the room it claims less 8px either side, clear of a landscape notch", () => {
 		expect(coarse('.ss-properties[data-position="side"]')).toMatchObject({
 			position: "absolute",
 			top: "8px",
 			right: "8px",
 			bottom: "8px",
-			width: "calc(var(--ss-stage-inset, 0px) - 16px)",
+			width: "calc(var(--ss-properties-right, 0px) - 16px)",
 			"padding-right": "max(12px, env(safe-area-inset-right))"
 		});
 	});
@@ -291,7 +291,7 @@ describe("properties sheet and pane", () => {
 		expect(coarse('.ss-properties[data-side="left"]')).toMatchObject({
 			left: "8px",
 			right: "auto",
-			width: "calc(var(--ss-stage-inset-left, 0px) - 16px)",
+			width: "calc(var(--ss-properties-left, 0px) - 16px)",
 			"padding-left": "max(12px, env(safe-area-inset-left))",
 			"padding-right": "12px"
 		});
