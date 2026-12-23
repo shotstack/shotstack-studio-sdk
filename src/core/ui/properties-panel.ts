@@ -31,7 +31,7 @@ export interface PanelTool {
 // A page can hold more than one editor, and each Delete's description needs an id of its own
 let reasonIds = 0;
 
-/** Selected-clip properties on touch screens. One element in the canvas root whatever the layout, so a layout change never moves a focused field. */
+/** Selected-clip properties where the layout docks a panel. One element in the canvas root whatever the layout, so a layout change never moves a focused field. */
 export class PropertiesPanel {
 	readonly element = document.createElement("div");
 	readonly body = document.createElement("div");

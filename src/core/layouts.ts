@@ -4,6 +4,8 @@ import type { PanelPosition } from "./ui/properties-panel";
 export interface DesktopLayout {
 	/** The selected clip's toolbars */
 	toolbars?: "top" | "bottom";
+	/** A properties panel docked to a side holds the selected clip's tools in place of the toolbars. Null docks none, as by default. */
+	properties?: "left" | "right" | null;
 	/** Where plugins' panels open */
 	panels?: "left" | "right" | "bottom";
 }
@@ -24,7 +26,7 @@ export interface PluginLayouts {
 /** Where the editor's parts sit on a tier, with plugins' layouts applied */
 export interface Placement {
 	toolbars: "top" | "bottom";
-	/** Null where the properties panel never shows, as on desktop */
+	/** Null where no properties panel docks, as on desktop by default */
 	properties: PanelPosition | null;
 	panels: PanelPosition;
 }
@@ -41,8 +43,9 @@ const isEdge = (value: unknown): value is PanelPosition => value === "left" || v
 export const placement = (layouts: readonly PluginLayouts[], tier: LayoutTier): Placement => {
 	const placed = { ...OURS[tier] };
 	for (const layout of layouts) {
-		const { toolbars, properties, panels }: DesktopLayout & TouchLayout = layout[tier] ?? {};
+		const { toolbars, properties, panels }: { toolbars?: unknown; properties?: unknown; panels?: unknown } = layout[tier] ?? {};
 		if (tier === "desktop" && (toolbars === "top" || toolbars === "bottom")) placed.toolbars = toolbars;
+		if (tier === "desktop" && (properties === null || properties === "left" || properties === "right")) placed.properties = properties;
 		if (tier !== "desktop" && isEdge(properties)) placed.properties = properties;
 		if (isEdge(panels)) placed.panels = panels;
 	}

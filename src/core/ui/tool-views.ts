@@ -141,14 +141,16 @@ function toolView(edit: Edit, tool: PropertiesTool): ToolItem["view"] {
 	};
 }
 
-/** Our properties panel tools, each a view of its own. They keep to touch tiers, where the panel shows. */
+/** Our properties panel tools, each a view of its own */
 export function toolItems(edit: Edit): ToolItem[] {
 	return (Object.keys(TOOLS) as PropertiesTool[]).map(id => {
 		const [label, icon] = TOOLS[id];
-		const item: ToolItem = { id, label, icon, tiers: ["touch-wide", "compact"], view: toolView(edit, id) };
-		// Position and timing apply to every clip
+		const item: ToolItem = { id, label, icon, docked: true, view: toolView(edit, id) };
+		const rows = Object.keys(TOOL_ROWS);
 		if (id === "prompt") item.types = Object.keys(BARS).filter(type => canCarryPrompt({ type }));
-		else if (id !== "position" && id !== "timing") item.types = Object.keys(TOOL_ROWS).filter(type => TOOL_ROWS[type]?.includes(id));
+		// Position and timing are the row of a type without one of its own, which a plugin's clip renderer can bring
+		else if (id === "position" || id === "timing") item.except = rows.filter(type => !TOOL_ROWS[type]?.includes(id));
+		else item.types = rows.filter(type => TOOL_ROWS[type]?.includes(id));
 		return item;
 	});
 }

@@ -119,20 +119,30 @@ export interface PluginActions {
 
 type Area = ButtonArea | ViewArea | ToolArea | FieldArea | CompletionArea;
 
+// One copy per item, so the same item reads as the same object until it is replaced, and one reader can't change what another reads
+const copies = new WeakMap<AreaItem, AreaItem>();
+
 const publicItem = (item: AreaItem): AreaItem => {
-	if (!("view" in item)) return { ...item };
-	const { view, label, icon, types } = item as ToolItem;
-	return {
-		id: item.id,
-		tiers: item.tiers,
-		label,
-		icon,
-		types,
-		mount: container => view.mount(container),
-		show: view.show && ((trackIndex, clipIndex) => view.show?.(trackIndex, clipIndex)),
-		hide: view.hide && (() => view.hide?.()),
-		dispose: () => view.dispose()
-	} as AreaTool;
+	const copied = copies.get(item);
+	if (copied) return copied;
+	const { view, label, icon, types } = item as Partial<ToolItem>;
+	const made = Object.freeze(
+		view
+			? ({
+					id: item.id,
+					tiers: item.tiers,
+					label,
+					icon,
+					types,
+					mount: container => view.mount(container),
+					show: view.show && ((trackIndex, clipIndex) => view.show?.(trackIndex, clipIndex)),
+					hide: view.hide && (() => view.hide?.()),
+					dispose: () => view.dispose()
+				} as AreaTool)
+			: { ...item }
+	);
+	copies.set(item, made);
+	return made;
 };
 
 export interface PluginAreas {
@@ -151,7 +161,7 @@ export interface PluginAreas {
 	replace(area: ToolArea, id: string, item: Omit<AreaTool, "id">): void;
 	replace(area: FieldArea, id: string, item: Omit<AreaDecoration, "id">): void;
 	replace(area: CompletionArea, id: string, item: Omit<AreaCompletion, "id">): void;
-	/** The area as it shows on the current tier. `own` is what the area starts from, and `type` keeps to the items that apply to that asset type. The items are new objects whose calls reach the plugin's own view, so `===` never matches what was passed to `add` or `replace`. */
+	/** The area as it shows on the current tier. `own` is what the area starts from, and `type` keeps to the items that apply to that asset type. The items are frozen copies whose calls reach the plugin's own view: `===` never matches what was passed to `add` or `replace`, but matches the same item from an earlier read. */
 	items<Item extends AreaItem = AreaItem>(area: Area, options?: { own?: readonly AreaItem[]; type?: string }): Item[];
 	/** Called with the name of each area `items` reads that a plugin changes, and `"layout"` when a layout changes. Returns a function that stops listening, and listening ends with the plugin. */
 	on(listener: (area: Area | "layout") => void): () => void;

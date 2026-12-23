@@ -3,7 +3,9 @@
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
 import { Edit } from "@core/edit-session";
-import type { StudioPlugin } from "@core/plugins";
+import { EditEvent } from "@core/events/edit-events";
+import type { PluginAreas, StudioPlugin } from "@core/plugins";
+import type { LayoutTier } from "@core/ui/layout-tier";
 import { UIController, type UIControllerOptions } from "@core/ui/ui-controller";
 import type { Container } from "pixi.js";
 
@@ -57,10 +59,29 @@ describe("our pieces", () => {
 		});
 	});
 
-	/** Our editor over a stand-in canvas */
-	const open = (options: UIControllerOptions = { mergeFields: true }): void => {
-		ui = UIController.create(edit, standInCanvas(), options);
+	/** Our editor over a stand-in canvas, which publishes its tier as the canvas does */
+	const open = (options: UIControllerOptions = { mergeFields: true }, tier: LayoutTier = "desktop"): void => {
+		edit.editorState.set({ tier });
+		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => ({ tier }) }), options);
 	};
+	// The edit writes the selection before it tells anyone
+	const select = (): void => {
+		edit.editorState.set({ selection: [edit.getClipId(0, 0)!], heldTool: null });
+		edit.getInternalEvents().emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex: 0 } as never);
+	};
+	/** A plugin's view of the areas */
+	const reader = (): PluginAreas => {
+		let areas: PluginAreas | undefined;
+		edit.use({
+			name: "acme-reader",
+			setup: ({ unstable_areas: read }) => {
+				areas = read;
+			}
+		});
+		return areas!;
+	};
+	const ids = (items: { id: string }[]) => items.map(({ id }) => id);
+	const panelRow = () => [...root.querySelectorAll(".ss-properties-tool")].map(tool => tool.textContent);
 
 	it.each(PIECES)("removes, replaces and restores %s", (name, shows) => {
 		open();
@@ -83,6 +104,75 @@ describe("our pieces", () => {
 		expect([held, [shows(root, edit), stubbed()]]).toEqual([
 			[false, true],
 			[true, false]
+		]);
+	});
+
+	it('on desktop with the default layout, `items("properties.tools")` holds no tools of ours', () => {
+		open();
+		select();
+		const areas = reader();
+
+		expect([areas.items("properties.tools"), areas.items("properties.tools", { type: "image" }), root.querySelector(".ss-properties")]).toEqual([
+			[],
+			[],
+			null
+		]);
+	});
+
+	it.each([false, true])("keeps every area ours fill in its default order, with merge fields %s", mergeFields => {
+		open({ mergeFields });
+		const ours = ["canvas-settings:settings", "canvas-zoom:zoom", "asset-buttons:assets"];
+		const merge = mergeFields
+			? {
+					sections: ["merge-fields:advanced"],
+					"canvas.settings": ["merge-fields:variables"],
+					fields: ["merge-fields:labels"],
+					completions: ["merge-fields:fields"]
+				}
+			: {};
+		const touch = {
+			canvas: ours.filter(id => id !== "canvas-zoom:zoom"),
+			"canvas.strip": ["canvas-zoom:zoom"],
+			"properties.settings": ["canvas-settings:settings"],
+			// Prompt waits for a clip that can be generated
+			"properties.tools": ["edit", "style", "volume", "fade", "duck", "fit", "animate", "source", "position", "timing"],
+			...merge
+		};
+		const AREAS = [
+			"canvas.buttons",
+			"canvas.assets",
+			"canvas",
+			"canvas.strip",
+			"properties.settings",
+			"properties.tools",
+			"modes",
+			"sections",
+			"canvas.settings",
+			"fields",
+			"completions"
+		];
+		const shown = (tier: LayoutTier) =>
+			Object.fromEntries(AREAS.map(area => [area, ids(edit.areas.items(area, [], tier))]).filter(([, items]) => items.length > 0));
+
+		expect({ desktop: shown("desktop"), "touch-wide": shown("touch-wide"), compact: shown("compact") }).toEqual({
+			desktop: { canvas: ours, "properties.settings": ["canvas-settings:settings"], ...merge },
+			"touch-wide": touch,
+			compact: touch
+		});
+	});
+
+	it("keeps a tool that a kit installed first removes out of our panel once a layout docks one", () => {
+		edit.use({ name: "acme-kit", setup: ({ unstable_areas: areas }) => areas.remove("properties.tools", "timing") });
+		open({});
+		select();
+		const undocked = root.querySelector(".ss-properties");
+
+		edit.areas.setLayout({ desktop: { properties: "right" } });
+
+		expect([undocked, panelRow(), ids(reader().items("properties.tools", { type: "image" }))]).toEqual([
+			null,
+			["Fit", "Animate", "Position"],
+			["fit", "animate", "position"]
 		]);
 	});
 

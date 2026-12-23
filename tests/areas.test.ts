@@ -198,7 +198,7 @@ describe("areas", () => {
 			]);
 		});
 
-		it("keeps ours where a replacement leaves the tier out, and returns copies that call through to the same view", () => {
+		it("keeps ours where a replacement leaves the tier out, and returns one copy per item that calls through to its view", () => {
 			const mine = ownTool("position");
 			const areas = install("acme");
 			areas.replace("properties.tools", "position", { ...tool("where"), tiers: ["desktop"] });
@@ -210,7 +210,10 @@ describe("areas", () => {
 			first?.hide?.();
 			first?.dispose();
 			const [second] = areas.items<AreaTool>("properties.tools", { own: [mine as never] });
+			areas.replace("properties.tools", "position", tool("there"));
+			const [replaced] = areas.items<AreaTool>("properties.tools", { own: [mine as never] });
 
+			expect([replaced?.label, replaced === first]).toEqual(["there", false]);
 			expect([
 				first?.label,
 				first === second,
@@ -218,7 +221,7 @@ describe("areas", () => {
 				mine.view.show.mock.calls,
 				mine.view.hide.mock.calls.length,
 				mine.view.dispose.mock.calls.length
-			]).toEqual(["position", false, 1, [[1, 2]], 1, 1]);
+			]).toEqual(["position", true, 1, [[1, 2]], 1, 1]);
 		});
 
 		it("hears an area change until it goes", () => {

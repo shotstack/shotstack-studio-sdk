@@ -237,8 +237,25 @@ describe("properties sheet and pane", () => {
 		expect(panel(panelRules).filter(rule => rule.selector.includes("data-ss-tier"))).toEqual([]);
 	});
 
-	it("caps a value field at the panel's width, so its range wraps under the input", () => {
-		expect(coarse(".ss-properties .ss-value-field")).toEqual({ "box-sizing": "border-box", "max-width": "100%" });
+	it("wraps X, Y, Scale and Rotation to the panel on any pointer, each field capped at its width so its range wraps under the input", () => {
+		expect(declared(panelRules, ".ss-properties .ss-value-field")).toMatchObject({
+			"box-sizing": "border-box",
+			"max-width": "100%",
+			"flex-wrap": "wrap",
+			height: "auto"
+		});
+		expect(declared(panelRules, ".ss-properties .ss-transform-fields")).toEqual({ "flex-wrap": "wrap" });
+		expect(declared(panelRules, ".ss-properties .ss-clip-toolbar-transform")).toEqual({ flex: "1 1 100%", "margin-left": "0" });
+	});
+
+	it("keeps a value field 28px high with a mouse and 44px on touch, which the panel's stronger selector would override", () => {
+		const heights = (rules: Rule[], selector: string) =>
+			rules.filter(rule => rule.selector === selector).flatMap(({ declarations }) => declarations["min-height"] ?? []);
+		const mouse = rulesIn(mediaBlocks(styles, "@media not all and (pointer: coarse)"));
+
+		expect(heights(mouse, ".ss-properties .ss-value-field")).toEqual(["28px"]);
+		expect(heights(rulesIn([styles]), ".ss-properties .ss-value-field")).toEqual(["28px"]);
+		expect(heights(primaryCoarse, ".ss-value-field")).toEqual(["44px"]);
 	});
 
 	it("pins the sheet to the screen's bottom edge, out of the canvas's flow, clear of the home indicator", () => {

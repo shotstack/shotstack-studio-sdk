@@ -120,12 +120,17 @@ describe("kit layouts", () => {
 		expect([pane()?.dataset["position"], pane()?.dataset["side"], done?.hidden, insets.at(-1)?.[0]]).toEqual(["bottom", undefined, false, false]);
 	});
 
-	it("keeps desktop's toolbars floating when a kit asks it for a properties panel", async () => {
+	it("docks a properties panel on desktop's left in place of the toolbars when a kit asks for one", async () => {
 		await start("desktop");
-		install("kit", { desktop: { properties: "left" } } as PluginLayouts);
+		install("kit", { desktop: { properties: "left" } });
 		edit.selectClip(0, 0);
+		const bars = [...document.querySelectorAll(".ss-toolbar.visible")];
 
-		expect([pane(), insets]).toEqual([null, []]);
+		expect([pane()?.dataset["side"], insets.at(-1), bars.length > 0 && bars.every(bar => pane()?.contains(bar))]).toEqual([
+			"left",
+			[true, "left"],
+			true
+		]);
 	});
 
 	it("switches layouts as a resize crosses tiers", async () => {

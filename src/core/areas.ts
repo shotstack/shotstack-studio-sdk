@@ -6,7 +6,7 @@ import type { ButtonClickPayload } from "./ui/ui-controller";
 export type ButtonArea = "canvas.assets" | "canvas.buttons" | "timeline.actions" | "timeline.menu";
 /** `toolbar.clip`, or named by asset type, as `toolbar.text`. `timeline` holds the timeline, ours by default. `canvas` holds what sits over the stage: ours are `canvas-settings:settings`, `canvas-zoom:zoom` and `asset-buttons:assets`. */
 export type ViewArea = `toolbar.${string}` | "timeline" | "timeline.footer" | "canvas" | "canvas.strip" | "properties.settings";
-/** `modes` holds the switch on the selected clip's toolbar. While a mode is picked, its view shows in place of our toolbar. `sections` holds buttons on that toolbar whose menus hold their views, and `canvas.settings` those on the canvas toolbar. On a touch screen modes and sections are among the properties panel's tools, the modes first. */
+/** `modes` holds the switch on the selected clip's toolbar. While a mode is picked, its view shows in place of our toolbar. `sections` holds buttons on that toolbar whose menus hold their views, and `canvas.settings` those on the canvas toolbar. Where the layout docks a properties panel, modes and sections are among its tools, the modes first. */
 export type ToolArea = "properties.tools" | "modes" | "sections" | "canvas.settings";
 export type FieldArea = "fields";
 export type CompletionArea = "completions";
@@ -34,7 +34,7 @@ export interface AreaView extends AreaItem {
 	dispose(): void;
 }
 
-/** An item of a `ToolArea`: a labelled button with a view. On desktop, where the properties panel never shows, the view of a tool added to `properties.tools` shows on the canvas beside our toolbar. */
+/** An item of a `ToolArea`: a labelled button with a view. In `properties.tools`, ours show wherever the layout docks that panel. Where none docks, the view of an added tool shows on the canvas beside our toolbar. */
 export interface AreaTool extends AreaView {
 	label: string;
 	/** SVG markup */
@@ -65,7 +65,13 @@ export interface ViewItem extends AreaItem {
 }
 
 /** @internal */
-export type ToolItem = ViewItem & Pick<AreaTool, "label" | "icon" | "types">;
+export type ToolItem = ViewItem &
+	Pick<AreaTool, "label" | "icon" | "types"> & {
+		/** On the tiers where the layout docks a properties panel, whatever its `tiers` */
+		docked?: true;
+		/** Asset types it never applies to, whatever its `types` */
+		except?: readonly string[];
+	};
 
 /** @internal */
 export interface DecorationItem extends AreaItem {
@@ -99,8 +105,8 @@ interface Entry {
 }
 
 /** @internal An item sits on `tier` and applies to `type`. A null tier or no type keeps it. */
-export const appliesTo = ({ tiers, types }: Partial<ToolItem>, tier?: LayoutTier | null, type?: string): boolean =>
-	(!tier || !tiers || tiers.includes(tier)) && (type === undefined || !types || types.includes(type));
+export const appliesTo = ({ tiers, types, except }: Partial<ToolItem>, tier?: LayoutTier | null, type?: string): boolean =>
+	(!tier || !tiers || tiers.includes(tier)) && (type === undefined || ((!types || types.includes(type)) && !except?.includes(type)));
 
 /** @internal A clip's place, never its player: a player leads back to the whole edit. */
 export const clickPayload = (position: number, clip: { trackIndex: number; clipIndex: number } | null): ButtonClickPayload => ({
@@ -112,8 +118,8 @@ export const clickPayload = (position: number, clip: { trackIndex: number; clipI
 export class Areas extends Listeners<string> {
 	private readonly entries: Entry[] = [];
 	private seq = 0;
-	/** The `seq` of an owner's first change, kept when it leaves so what it sets up on return sorts where it did before */
-	private readonly ranks = new Map<string, number>();
+	/** The `seq` of an owner's first change, kept when it leaves so what it sets up on return sorts where it did before. The UI's own items sort before every plugin's change, so a kit installed first still changes them. */
+	private readonly ranks = new Map<string, number>([["ui", -1]]);
 	private readonly layouts: PluginLayouts[] = [];
 
 	change(owner: string, area: string, change: AreaChange, setup = false): () => void {
@@ -148,7 +154,9 @@ export class Areas extends Listeners<string> {
 			const at = find(before);
 			list.splice(at < 0 ? list.length : at, 0, item);
 		};
-		const applies = ({ change }: Entry): boolean => !("item" in change) || appliesTo(change.item, tier, type);
+		const docks = this.layout(tier ?? "desktop").properties !== null;
+		const applies = ({ change }: Entry): boolean =>
+			!("item" in change) || (appliesTo(change.item, tier, type) && (docks || !(change.item as ToolItem).docked));
 		for (const { change } of this.ordered(area).filter(applies)) {
 			const at = find("item" in change ? change.item.id : change.id);
 			if (change.kind === "add" && at < 0) insert(change.item, change.before);

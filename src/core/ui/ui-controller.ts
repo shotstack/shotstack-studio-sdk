@@ -141,6 +141,10 @@ export class UIController {
 	private readonly toolViews = new Map<ViewItem["view"], HTMLElement>();
 	/** Ours, built once so each tool keeps its view from clip to clip */
 	private readonly ownTools: ToolItem[];
+	/** What takes ours out of `properties.tools` */
+	private stopTools: Array<() => void> = [];
+	/** Takes Prompt out of ours while the selected clip can't be generated */
+	private hidePrompt: (() => void) | null = null;
 	/** The shown toolbars, whose fields' locks follow the edit */
 	private fieldRoots: readonly HTMLElement[] = [];
 	/** Plugins' decorations on each of our fields, by the item that made them */
@@ -190,6 +194,7 @@ export class UIController {
 	 */
 	static create(edit: Edit, canvas: Canvas, options: UIControllerOptions = {}): UIController {
 		const ui = new UIController(edit, canvas, options);
+		ui.offerTools();
 		// A host that installs one of ours itself keeps it
 		const ours = [
 			ui.mergeFieldsEnabled && mergeFields(),
@@ -282,6 +287,23 @@ export class UIController {
 				this.applyTool();
 			}
 		});
+	}
+
+	/** Ours, first in `properties.tools`, with Prompt while the selected clip can be generated */
+	private offerTools(): void {
+		this.stopTools = [
+			...this.ownTools.map(item => this.edit.areas.change("ui", "properties.tools", { kind: "add", item }, true)),
+			() => this.hidePrompt?.()
+		];
+		this.syncPrompt();
+	}
+
+	private syncPrompt(): void {
+		if (!this.stopTools.length) return;
+		const offered = this.isGenerateModeAvailable();
+		if (offered === !this.hidePrompt) return;
+		this.hidePrompt?.();
+		this.hidePrompt = offered ? null : this.edit.areas.change("ui", "properties.tools", { kind: "remove", id: "prompt" }, true);
 	}
 
 	/**
@@ -392,6 +414,7 @@ export class UIController {
 
 		// Registering a generator after mount can make the generate segment newly available.
 		const onGeneratorChanged = (): void => {
+			this.syncPrompt();
 			this.syncModes();
 			this.updateToolbarVisibility();
 		};
@@ -802,6 +825,8 @@ export class UIController {
 			wrapper.remove();
 		});
 		this.toolViews.clear();
+		this.stopTools.forEach(stop => stop());
+		this.stopTools = [];
 		this.decorations.forEach(made => made.forEach(({ view }) => view.dispose()));
 		this.decorations.clear();
 		this.toolbarRoot = null;
@@ -1128,6 +1153,7 @@ export class UIController {
 		this.currentAssetType = assetType ?? null;
 		this.currentTrackIndex = trackIndex;
 		this.currentClipIndex = clipIndex;
+		this.syncPrompt();
 
 		// A prompt-bearing clip with no output yet opens on generate: until it has been
 		// generated there is nothing for the other modes to act on.
@@ -1146,6 +1172,7 @@ export class UIController {
 		this.currentAssetType = null;
 		this.currentTrackIndex = -1;
 		this.currentClipIndex = -1;
+		this.syncPrompt();
 
 		// Hide all toolbars
 		this.hideAllToolbars();
