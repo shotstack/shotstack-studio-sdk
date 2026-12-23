@@ -1,3 +1,5 @@
+import { isEditable } from "@core/ui/layout-tier";
+
 import type { ActionBarPlacement } from "./action-bar";
 
 /** The action bar's placements, plus the canvas strip's: straight above its trigger, or beside it on the left */
@@ -8,6 +10,8 @@ export interface MoreMenuItem {
 	label: string;
 	/** Stays open when chosen, for a step worth repeating */
 	keepOpen?: boolean;
+	/** Listed as it is, in place of a button: controls a toolbar folds into its More */
+	element?: HTMLElement;
 }
 
 const MARGIN = 4;
@@ -16,6 +20,12 @@ const GAP = 8;
 const BOTTOM_GAP = GAP + 36;
 // A scroll closes the menu, and iOS can scroll to a focused element
 const NO_SCROLL: FocusOptions = { preventScroll: true };
+// The arrow keys reach a listed element's controls too, as Tab leaves the menu
+const FOCUSABLE = '[role="menuitem"], [role="group"] button, [role="group"] input, [role="group"] select, [role="group"] textarea';
+// Inputs the arrow keys do nothing in. Every other input, a list and text move by them.
+const KEYLESS = new Set(["button", "checkbox", "color", "file", "image", "reset", "submit"]);
+const usesArrows = (target: EventTarget | null): boolean =>
+	target instanceof HTMLInputElement ? !KEYLESS.has(target.type) : target instanceof HTMLSelectElement || isEditable(target);
 
 /** The action bar's More button and the menu that opens beside it */
 export class MoreMenu {
@@ -23,6 +33,7 @@ export class MoreMenu {
 	private placement: MoreMenuPlacement = "bottom";
 	private dimmed: ReadonlySet<string> = new Set();
 	private bounds: (() => DOMRect | null) | null = null;
+	private width = 0;
 
 	constructor(
 		private readonly trigger: HTMLButtonElement,
@@ -50,7 +61,8 @@ export class MoreMenu {
 	/** Items named in `dimmed` look unavailable but still act when chosen, as the check behind them is made again on the tap. */
 	update(dimmed: ReadonlySet<string>): void {
 		this.dimmed = dimmed;
-		this.menu?.querySelectorAll<HTMLElement>("[data-action]").forEach(item => {
+		// Its own items only, as a listed element's controls keep their own state
+		this.menu?.querySelectorAll<HTMLElement>(":scope > [data-action]").forEach(item => {
 			item.setAttribute("aria-disabled", String(dimmed.has(item.dataset["action"] ?? "")));
 		});
 	}
@@ -71,7 +83,7 @@ export class MoreMenu {
 		this.menu.remove();
 		this.menu = null;
 		document.removeEventListener("pointerdown", this.onPointerDown);
-		window.removeEventListener("resize", this.dismiss);
+		window.removeEventListener("resize", this.onResize);
 		window.removeEventListener("scroll", this.onScroll, true);
 		this.trigger.setAttribute("aria-expanded", "false");
 		if (restoreFocus) this.trigger.focus(NO_SCROLL);
@@ -90,14 +102,25 @@ export class MoreMenu {
 		this.position();
 		this.trigger.setAttribute("aria-expanded", "true");
 		document.addEventListener("pointerdown", this.onPointerDown);
-		window.addEventListener("resize", this.dismiss);
+		this.width = window.innerWidth;
+		window.addEventListener("resize", this.onResize);
 		// Captured, as a scroll doesn't bubble and any scrolling container moves what the menu is anchored to
 		window.addEventListener("scroll", this.onScroll, true);
-		this.focusables()[0]?.focus(NO_SCROLL);
+		// Not a field, which would raise a touch screen's keyboard
+		this.focusables()
+			.find(item => !isEditable(item))
+			?.focus(NO_SCROLL);
 	}
 
 	// aria-disabled, not disabled: a disabled button can't be tapped to hear why it can't act.
-	private createItem({ name, label, keepOpen }: MoreMenuItem): HTMLButtonElement {
+	private createItem({ name, label, keepOpen, element }: MoreMenuItem): HTMLElement {
+		if (element) {
+			const group = document.createElement("div");
+			group.setAttribute("role", "group");
+			if (label) group.setAttribute("aria-label", label);
+			group.append(element);
+			return group;
+		}
 		const item = document.createElement("button");
 		item.type = "button";
 		item.className = "ss-clip-context-menu-item";
@@ -113,7 +136,7 @@ export class MoreMenu {
 	}
 
 	private focusables(): HTMLElement[] {
-		return [...(this.menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+		return [...(this.menu?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
 	}
 
 	/** Centred on the trigger and kept on screen: above it for `bottom` and `above`, below it for `toolbar`, beside it on the left for `left` */
@@ -145,7 +168,11 @@ export class MoreMenu {
 		menu.style.top = `${inside(top, height, from, to)}px`;
 	}
 
-	private readonly dismiss = (): void => this.close();
+	// A keyboard rising for a field in the menu changes only the height, so the menu stays and follows its trigger
+	private readonly onResize = (): void => {
+		if (window.innerWidth !== this.width) this.close();
+		else this.position();
+	};
 
 	// The menu's own list scrolling is not the page moving out from under it
 	private readonly onScroll = (event: Event): void => {
@@ -166,6 +193,8 @@ export class MoreMenu {
 
 		// The editor's shortcuts would otherwise move the selected clip or start playback
 		event.stopPropagation();
+		// A listed element's control keeps the keys it moves by
+		if (usesArrows(event.target) && event.key !== "Escape") return;
 		const items = this.focusables();
 		const last = items.length - 1;
 		const at = items.indexOf(document.activeElement as HTMLElement);

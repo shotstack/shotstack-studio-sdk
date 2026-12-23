@@ -15,7 +15,8 @@ const PIECES: [name: string, shows: (root: HTMLElement, edit: Edit) => boolean][
 	["selection-handles", (_root, edit) => edit.canvasOverlays.items().length > 0],
 	["keyframe-markers", (_root, edit) => edit.clipDecorations.items().length > 0],
 	["merge-fields", root => root.querySelector('[data-section="merge-fields:variables"]') !== null],
-	["asset-buttons", root => root.querySelector(".ss-asset-toolbar") !== null]
+	["asset-buttons", root => root.querySelector(".ss-asset-toolbar") !== null],
+	["canvas-zoom", root => root.querySelector(".ss-canvas-zoom") !== null]
 ];
 
 let edit: Edit;

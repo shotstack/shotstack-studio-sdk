@@ -1,4 +1,4 @@
-import type { ToolItem } from "@core/areas";
+import type { ToolItem, ViewItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import { injectShotstackStyles } from "@styles/inject";
@@ -99,6 +99,13 @@ interface Section {
 	view: ToolItem["view"];
 }
 
+/** A plugin's view in the strip, in a wrapper of ours that More holds while it is folded */
+interface StripView {
+	id: string;
+	view: ViewItem["view"];
+	wrapper: HTMLElement;
+}
+
 export class CanvasToolbar {
 	private container: HTMLDivElement | null = null;
 	private edit: Edit | null = null;
@@ -152,6 +159,7 @@ export class CanvasToolbar {
 	private onHostSelect: (id: string) => void = () => {};
 	private settingsHidden = false;
 	private sections: Section[] = [];
+	private stripViews: StripView[] = [];
 
 	// Constraint configuration
 	private maxPixels?: number;
@@ -179,11 +187,6 @@ export class CanvasToolbar {
 			this.container.style.left = `${screenX}px`;
 			this.container.style.top = `${screenY}px`;
 		}
-	}
-
-	/** @internal */
-	getZoomMount(): HTMLElement | null {
-		return this.layout === "sidebar" ? null : (this.strip?.zoom ?? null);
 	}
 
 	/** @internal */
@@ -230,13 +233,14 @@ export class CanvasToolbar {
 	}
 
 	/**
-	 * Moves what the strip has no room for into More, the last tool first and the zoom pair only once nothing else is left.
+	 * Moves what the strip has no room for into More: plugins' views, then sections, then settings, each the last first, and our zoom pair only once nothing else is left.
 	 * @internal
 	 */
 	fitStrip(): void {
 		const { container, strip } = this;
 		if (!container || !strip) return;
-		const folded = new Set<string>();
+		// A view open in More stays there, so a refit never pulls it from under the user
+		const folded = new Set(this.stripViews.filter(({ wrapper }) => this.inMore(wrapper)).map(({ id }) => `view:${id}`));
 		this.syncStrip(folded);
 		if (this.layout !== "sidebar") {
 			for (const step of this.foldSteps()) {
@@ -250,11 +254,17 @@ export class CanvasToolbar {
 		this.syncMore(folded);
 	}
 
+	/** Plugins' views fold whole, the last first; our zoom keeps Fit, folding only once nothing else is left */
 	private foldSteps(): string[][] {
 		const zoom = this.strip?.zoom.querySelector(".ss-canvas-zoom-out") ? [["zoom"]] : [];
+		const views = this.stripViews.filter(({ wrapper }) => !wrapper.querySelector(".ss-canvas-zoom-out")).map(({ id }) => [`view:${id}`]);
 		// Vertically, the three settings share one button
 		const settings = this.layout === "strip-vertical" ? [["fps", "background", "resolution"]] : [["fps"], ["background"], ["resolution"]];
-		return [...this.sections.map(({ id }) => [id]).reverse(), ...(this.settingsHidden ? [] : settings), ...zoom];
+		return [...views.reverse(), ...this.sections.map(({ id }) => [id]).reverse(), ...(this.settingsHidden ? [] : settings), ...zoom];
+	}
+
+	private inMore(wrapper: HTMLElement): boolean {
+		return !!this.moreMenu?.isOpen && wrapper.closest(".ss-action-menu") !== null;
 	}
 
 	private overflows(container: HTMLElement): boolean {
@@ -282,9 +292,19 @@ export class CanvasToolbar {
 						keepOpen: true
 					}))
 				: []),
+			// A view that mounts a single element names its group by that element's label
+			...this.stripViews
+				.filter(({ id }) => folded.has(`view:${id}`))
+				.map(({ id, wrapper }) => ({
+					name: `view:${id}`,
+					label: wrapper.querySelector(":scope > [aria-label]:only-child")?.getAttribute("aria-label") ?? "",
+					element: wrapper
+				})),
 			...this.hostItems.map(({ name, label }) => ({ name: `host:${name}`, label }))
 		];
-		if (JSON.stringify(items) === JSON.stringify(this.moreItems)) return;
+		// JSON leaves a view's wrapper out, so a replaced view under the same id is told apart by identity
+		const key = (list: MoreMenuItem[]): string => JSON.stringify(list.map(({ element, ...item }) => item));
+		if (key(items) === key(this.moreItems) && items.every(({ element }, at) => element === this.moreItems[at].element)) return;
 		this.moreItems = items;
 		this.moreMenu?.close(this.moreMenu.holdsFocus && !this.strip?.more.hidden);
 		this.moreMenu = null;
@@ -350,6 +370,16 @@ export class CanvasToolbar {
 		SETTINGS.forEach(name => tools[name]?.toggleAttribute("hidden", !sidebar && (gone.has(name) || vertical)));
 		this.sections.forEach(({ id, btn }) => btn.toggleAttribute("hidden", !sidebar && gone.has(id)));
 		zoomButtons.forEach(button => button.toggleAttribute("hidden", folded.has("zoom") && !button.classList.contains("ss-canvas-zoom-fit")));
+		// A folded view waits outside the strip for More. One moves back only if out of place, so a field in it keeps the focus.
+		let next: Element | null = null;
+		[...this.stripViews].reverse().forEach(({ id, wrapper }) => {
+			if (folded.has(`view:${id}`)) {
+				if (wrapper.parentElement === zoom) wrapper.remove();
+				return;
+			}
+			if (wrapper.parentElement !== zoom || wrapper.nextElementSibling !== next) zoom.insertBefore(wrapper, next);
+			next = wrapper;
+		});
 		settings.hidden = !vertical || gone.has("resolution");
 		zoom.hidden = sidebar;
 		more.hidden = sidebar || (this.hostItems.length === 0 && folded.size === 0);
@@ -363,7 +393,7 @@ export class CanvasToolbar {
 		const groups: Array<[boolean, HTMLElement | undefined]> = [
 			[shown(settings, tools.resolution, tools.background, tools.fps), undefined],
 			...this.sections.map(({ btn, rule }): [boolean, HTMLElement] => [shown(btn), rule]),
-			[shown(more, ...zoomButtons), divider]
+			[shown(more, ...zoomButtons, ...this.stripViews.map(({ wrapper }) => wrapper).filter(wrapper => wrapper.parentElement === zoom)), divider]
 		];
 		let drawn = false;
 		groups.forEach(([visible, rule]) => {
@@ -375,6 +405,7 @@ export class CanvasToolbar {
 	mount(parent: HTMLElement, options?: { onDragReset?: () => void }): void {
 		this.sections.forEach(({ view }) => view.dispose());
 		this.sections = [];
+		this.setStripViews([]);
 		this.container?.remove();
 		this.settingsMenu?.close();
 		this.moreMenu?.close();
@@ -646,6 +677,27 @@ export class CanvasToolbar {
 		this.sections = theirs;
 	}
 
+	/** @internal The strip's views in order, in its zoom slot. Each mounts once in a wrapper of ours, and is disposed when it leaves. */
+	setStripViews(items: readonly ViewItem[]): void {
+		const slot = this.strip?.zoom;
+		this.stripViews.forEach(({ view, wrapper }) => {
+			if (slot && items.some(item => item.view === view)) return;
+			view.dispose();
+			wrapper.remove();
+		});
+		this.stripViews = !slot
+			? []
+			: items.map(({ id, view }) => {
+					const held = this.stripViews.find(other => other.view === view);
+					if (held) return { ...held, id };
+					const wrapper = document.createElement("div");
+					wrapper.className = "ss-plugin-tool";
+					slot.append(wrapper);
+					view.mount(wrapper);
+					return { id, view, wrapper };
+				});
+	}
+
 	private createSection(container: HTMLElement, { id, label, icon, view }: ToolItem): Section {
 		const rule = document.createElement("div");
 		rule.className = "ss-canvas-toolbar-divider";
@@ -854,6 +906,7 @@ export class CanvasToolbar {
 		this.moreMenu?.close();
 		this.settingsMenu = null;
 		this.moreMenu = null;
+		this.setStripViews([]);
 		this.strip = null;
 		this.sections.forEach(({ view }) => view.dispose());
 		this.sections = [];

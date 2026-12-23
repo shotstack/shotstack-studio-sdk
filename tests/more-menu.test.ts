@@ -115,6 +115,90 @@ describe("MoreMenu", () => {
 		expect(focused()).toBe(2);
 	});
 
+	it("lists an element as it is, its controls among the arrow keys' stops, opening past a field and leaving it its own keys", () => {
+		const element = document.createElement("div");
+		const field = element.appendChild(document.createElement("input"));
+		const button = element.appendChild(document.createElement("button"));
+		menu = new MoreMenu(trigger, [{ name: "view", label: "", element }, ...ITEMS], onSelect);
+		const press = (target: HTMLElement, name: string) =>
+			target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+
+		menu.toggle();
+		const opened = [element.parentElement?.getAttribute("role"), document.activeElement === button];
+		press(button, "ArrowDown");
+		const next = document.activeElement?.textContent;
+		field.focus();
+		const typed = press(field, "ArrowDown");
+
+		expect([opened, next, typed, document.activeElement === field]).toEqual([["group", true], "One", true, true]);
+	});
+
+	it("dims only its own items, leaving a listed element's controls their own state", () => {
+		const element = document.createElement("div");
+		const [bold, play] = ["bold", "play"].map(action => {
+			const control = element.appendChild(document.createElement("button"));
+			control.dataset["action"] = action;
+			return control;
+		});
+		bold.setAttribute("aria-disabled", "true");
+		menu = new MoreMenu(trigger, [{ name: "view", label: "", element }, ...ITEMS], onSelect);
+
+		menu.update(new Set(["play", "one"]));
+		menu.toggle();
+
+		expect([bold.getAttribute("aria-disabled"), play.getAttribute("aria-disabled"), items()[0].getAttribute("aria-disabled")]).toEqual([
+			"true",
+			null,
+			"true"
+		]);
+	});
+
+	it.each(["select", "range", "radio", "date"])("leaves the arrow keys to a listed %s, which moves by them itself", kind => {
+		const element = document.createElement("div");
+		const control = element.appendChild(
+			kind === "select" ? document.createElement("select") : Object.assign(document.createElement("input"), { type: kind })
+		);
+		element.appendChild(document.createElement("button"));
+		menu = new MoreMenu(trigger, [{ name: "view", label: "", element }, ...ITEMS], onSelect);
+		menu.toggle();
+		control.focus();
+
+		const kept = control.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+
+		expect([kept, document.activeElement === control]).toEqual([true, true]);
+	});
+
+	it("names a listed element's group by its label, and leaves one without a label unnamed", () => {
+		const [named, unnamed] = [document.createElement("div"), document.createElement("div")];
+		menu = new MoreMenu(
+			trigger,
+			[
+				{ name: "captions", label: "Captions", element: named },
+				{ name: "other", label: "", element: unnamed }
+			],
+			onSelect
+		);
+
+		menu.toggle();
+
+		expect([named, unnamed].map(element => element.parentElement?.getAttribute("aria-label"))).toEqual(["Captions", null]);
+	});
+
+	it("stays open with a listed field focused when only the height changes, as a keyboard rising for the field does", () => {
+		const element = document.createElement("div");
+		const field = element.appendChild(document.createElement("input"));
+		menu = new MoreMenu(trigger, [{ name: "view", label: "", element }, ...ITEMS], onSelect);
+		menu.toggle();
+		field.focus();
+		const height = window.innerHeight;
+
+		Object.defineProperty(window, "innerHeight", { configurable: true, value: height / 2 });
+		window.dispatchEvent(new Event("resize"));
+		Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+
+		expect([open() !== null, document.activeElement === field]).toEqual([true, true]);
+	});
+
 	it("moves focus without scrolling, as a scroll while it opens would close it", () => {
 		const focus = jest.spyOn(HTMLElement.prototype, "focus");
 
@@ -168,7 +252,15 @@ describe("MoreMenu", () => {
 	});
 
 	it.each<[string, () => void]>([
-		["the window resizing", () => window.dispatchEvent(new Event("resize"))],
+		[
+			"the window narrowing",
+			() => {
+				const width = window.innerWidth;
+				Object.defineProperty(window, "innerWidth", { configurable: true, value: width - 100 });
+				window.dispatchEvent(new Event("resize"));
+				Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+			}
+		],
 		["anything scrolling", () => document.body.dispatchEvent(new Event("scroll"))],
 		["a new placement", () => menu.setPlacement("toolbar")],
 		["being closed", () => menu.close()]
@@ -247,6 +339,24 @@ describe("MoreMenu", () => {
 			menu.toggle();
 
 			expect([open()!.style.left, open()!.style.top]).toEqual([`${x}px`, `${y}px`]);
+		});
+
+		it("follows its trigger when only the height changes, as the page settles over a rising keyboard", () => {
+			const at = (top: number) => {
+				trigger.getBoundingClientRect = () => ({ left: 400, top, width: 44, height: 44, right: 444, bottom: top + 44 }) as DOMRect;
+			};
+			const height = window.innerHeight;
+			at(500);
+			menu.setPlacement("above");
+			menu.toggle();
+			const opened = open()!.style.top;
+
+			at(300);
+			Object.defineProperty(window, "innerHeight", { configurable: true, value: height - 200 });
+			window.dispatchEvent(new Event("resize"));
+			Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+
+			expect([opened, open()?.style.top]).toEqual(["342px", "142px"]);
 		});
 	});
 

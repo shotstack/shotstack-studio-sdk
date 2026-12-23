@@ -115,6 +115,14 @@ describe("canvas strip", () => {
 		expect(toolbar().querySelector<HTMLElement>('[data-action="fps"]')?.hidden).toBe(false);
 	});
 
+	it("zooms by a fifth and fits the edit from its buttons", () => {
+		start({ coarse: true });
+		["Zoom out", "Zoom in", "Fit to screen"].forEach(name => label(name)!.click());
+		const { zoomBy, zoomToFit } = edit.getCanvas() as unknown as Record<string, jest.Mock>;
+
+		expect([zoomBy.mock.calls, zoomToFit.mock.calls.length]).toEqual([[[1 / 1.2], [1.2]], 1]);
+	});
+
 	it("shows only zoom in the strip on a tablet with nothing selected, as the pane holds the settings", () => {
 		start({ coarse: true, width: 820, height: 1180 });
 
@@ -250,6 +258,41 @@ describe("canvas strip", () => {
 			fire();
 
 			expect([setLayout, setHostButtons].map(spy => spy.mock.calls.length)).toEqual([0, 0]);
+		});
+	});
+
+	describe("with a kit standing in for ours", () => {
+		const kit = (name: string) =>
+			edit.use({ name: "acme-kit", setup: ({ unstable_replace: replace }) => replace(name, { name: `acme-${name}`, setup: () => {} }) });
+		const turn = () => {
+			landscape = !landscape;
+			changed(ORIENTATION);
+		};
+		/** Builds the UI with no canvas in the root yet, so it mounts only when told */
+		const startUnmounted = () => {
+			root.querySelector("canvas")!.remove();
+			start({ coarse: true });
+		};
+
+		it("takes our zoom out of the strip, and keeps it out through a turn", () => {
+			start({ coarse: true });
+
+			kit("canvas-zoom");
+			const replaced = toolbar().querySelectorAll(".ss-canvas-zoom").length;
+			turn();
+
+			expect([replaced, toolbar().querySelectorAll(".ss-canvas-zoom").length]).toEqual([0, 0]);
+		});
+
+		it("brings our zoom back once when a kit installed before the UI mounted leaves, through a turn", () => {
+			startUnmounted();
+			kit("canvas-zoom");
+			ui.mount(root);
+
+			edit.removePlugin("acme-kit");
+			turn();
+
+			expect(zoomLabels()).toEqual(["Zoom in", "Fit to screen", "Zoom out"]);
 		});
 	});
 

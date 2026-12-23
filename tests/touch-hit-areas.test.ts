@@ -985,3 +985,22 @@ describe("folded timeline", () => {
 		});
 	});
 });
+
+describe("canvas zoom buttons CSS", () => {
+	const coarse: string[] = styles.match(/@media \(pointer: coarse\) \{[\s\S]*?\n\}/g) ?? [];
+	const outside = coarse.reduce((css, block) => css.replace(block, ""), styles as string);
+
+	it("hides the buttons everywhere but under a coarse primary pointer", () => {
+		const bodies = [...outside.matchAll(/[^{}]*ss-canvas-zoom[^{}]*\{([^}]*)\}/g)].map(([, body]) => body.trim());
+
+		expect(bodies).toEqual(["display: none;"]);
+		expect(coarse.join("\n")).toMatch(/\.ss-canvas-zoom \{[^}]*display: flex;/);
+	});
+
+	it("gives each button a target of at least 44px", () => {
+		const [, width, height] = coarse.join("\n").match(/\.ss-canvas-zoom-btn \{[^}]*width: (\d+)px;[^}]*height: (\d+)px;/) ?? [];
+
+		expect(Number(width)).toBeGreaterThanOrEqual(44);
+		expect(Number(height)).toBeGreaterThanOrEqual(44);
+	});
+});

@@ -1,23 +1,11 @@
 /**
  * @jest-environment jsdom
  */
-/* eslint-disable import/first -- the mocks must be registered before the modules that use them */
-
-jest.mock("pixi.js", () => ({
-	Container: jest.fn().mockImplementation(() => ({ children: [], parent: null, addChild: jest.fn(), removeChild: jest.fn(), destroy: jest.fn() })),
-	Sprite: jest.fn(),
-	Texture: jest.fn()
-}));
-jest.mock("../src/components/canvas/players/player", () => ({ Player: jest.fn(), PlayerType: {} }));
-jest.mock("../src/components/canvas/shotstack-canvas", () => ({ Canvas: Object.assign(jest.fn(), { CanvasSelector: "[data-shotstack-studio]" }) }));
-jest.mock("../src/core/edit-session", () => ({}));
-
-import { Areas } from "../src/core/areas";
-import { EditorStateStore } from "../src/core/editor-state";
-import { EventEmitter } from "../src/core/events/event-emitter";
-import { CanvasToolbar } from "../src/core/ui/canvas-toolbar";
-import { LayoutTierObserver } from "../src/core/ui/layout-tier";
-import { UIController } from "../src/core/ui/ui-controller";
+import { Edit } from "@core/edit-session";
+import { EventEmitter } from "@core/events/event-emitter";
+import { CanvasToolbar } from "@core/ui/canvas-toolbar";
+import { LayoutTierObserver } from "@core/ui/layout-tier";
+import { UIController } from "@core/ui/ui-controller";
 
 const POINTER = "(pointer: coarse)";
 const ORIENTATION = "(orientation: landscape)";
@@ -45,6 +33,7 @@ describe("canvas strip overflow", () => {
 	let root: HTMLDivElement;
 	let observer: LayoutTierObserver;
 	let ui: UIController;
+	let edit: Edit;
 	let zoomBy: jest.Mock;
 	let originalRect: typeof Element.prototype.getBoundingClientRect;
 	let originalObserver: typeof ResizeObserver;
@@ -115,37 +104,14 @@ describe("canvas strip overflow", () => {
 			zoomToFit: jest.fn(),
 			overlayContainer: {}
 		};
-		const events = new EventEmitter<never>();
-		const areas = new Areas();
-		areas.change("merge-fields", "canvas.settings", { kind: "add", item: MERGE_FIELDS });
-		// The canvas publishes the orientation, and this one is a stub
-		const editorState = new EditorStateStore();
-		editorState.set({ orientation: landscape ? "landscape" : "portrait" });
-		const edit = {
-			events,
-			editorState,
-			getInternalEvents: () => events,
-			areas,
-			size: { width: 1920, height: 1080 },
-			getOutputFps: () => 25,
-			getTimelineBackground: () => "#000000",
-			keyframes: { get: () => [], on: () => () => {} },
-			plugins: { has: () => true, on: () => () => {} },
-			getSelectedClipInfo: () => null,
-			playbackTime: 0,
-			setOutputSize: jest.fn(),
-			setOutputFps: jest.fn(),
-			setTimelineBackground: jest.fn(),
-			getResolvedClip: () => null,
-			getPlayerClip: () => null,
-			getClip: () => null,
-			getClipId: () => null,
-			getDocument: () => ({ getFonts: () => [], getClipBinding: () => null }),
-			getFontMetadata: () => new Map(),
-			getMergeFieldForProperty: () => null,
-			hasAssetGenerator: () => false
-		};
-		ui = UIController.create(edit as never, canvas as never, { selectionHandles: false });
+		edit = new Edit({
+			timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 1 }] }] },
+			output: { format: "mp4", size: { width: 1920, height: 1080 } }
+		});
+		edit.areas.change("merge-fields", "canvas.settings", { kind: "add", item: MERGE_FIELDS });
+		// The canvas publishes its tier and orientation, and this one is a stub
+		edit.editorState.set({ tier: observer.tier, orientation: landscape ? "landscape" : "portrait" });
+		ui = UIController.create(edit, canvas as never, { selectionHandles: false });
 		if (options.hosts ?? true) HOSTS.forEach(button => ui.registerButton(button));
 	}
 
@@ -183,6 +149,7 @@ describe("canvas strip overflow", () => {
 	afterEach(() => {
 		ui?.dispose();
 		observer?.dispose();
+		edit?.dispose();
 		Element.prototype.getBoundingClientRect = originalRect;
 		globalThis.ResizeObserver = originalObserver;
 		document.body.innerHTML = "";
@@ -420,13 +387,13 @@ describe("canvas strip overflow", () => {
 			layout => {
 				rootWidth = 60;
 				rootHeight = 60;
-				const edit = {
+				const standIn = {
 					events: new EventEmitter<never>(),
 					size: { width: 1920, height: 1080 },
 					getOutputFps: () => 25,
 					getTimelineBackground: () => "#000000"
 				};
-				const bar = new CanvasToolbar(edit as never);
+				const bar = new CanvasToolbar(standIn as never);
 				bar.mount(root);
 				bar.setSections([MERGE_FIELDS]);
 				bar.setLayout(layout);
@@ -440,6 +407,59 @@ describe("canvas strip overflow", () => {
 				bar.dispose();
 			}
 		);
+	});
+
+	describe("with a plugin's view in the strip", () => {
+		/** A view holding one control, which the strip measures as one of its own */
+		const install = () => {
+			const control = document.createElement("button");
+			control.textContent = "Captions";
+			control.setAttribute("aria-label", "Captions");
+			edit.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas }) =>
+					areas.add("canvas.strip", { id: "captions", mount: container => container.append(control), dispose: () => {} })
+			});
+			return control;
+		};
+
+		it("the strip folds a plugin's strip view into More", () => {
+			start({ width: FULL + 16 });
+			const control = install();
+			const folded = [toolbar().contains(control), toolsShown().length, zoomShown().length];
+
+			label("More").click();
+			const listed = [control.closest('.ss-action-menu [role="group"]') !== null, menuItems().map(item => item.textContent)];
+			label("More").click();
+			rootWidth = FULL + 16 + ITEM;
+			resized();
+
+			expect([folded, listed, toolbar().contains(control), moreLabels()]).toEqual([
+				[false, 4, 3],
+				[true, ["Add title", "Add logo"]],
+				true,
+				["Add title", "Add logo"]
+			]);
+		});
+
+		it("names a folded view's group in More by the label of the element it mounts", () => {
+			start({ width: FULL + 16 });
+			const control = install();
+			label("More").click();
+
+			expect(control.closest('.ss-action-menu [role="group"]')?.getAttribute("aria-label")).toBe("Captions");
+		});
+
+		it("keeps a folded view in an open More through a refit, so a control in it is not pulled from under the user", () => {
+			start({ width: FULL + 16 });
+			const control = install();
+			label("More").click();
+
+			resized();
+			document.dispatchEvent(new FocusEvent("focusout"));
+
+			expect(control.closest('.ss-action-menu [role="group"]')).not.toBeNull();
+		});
 	});
 
 	describe("once disposed", () => {

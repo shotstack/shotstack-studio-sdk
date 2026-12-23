@@ -15,7 +15,7 @@ import { BaseToolbar, iconButton } from "./base-toolbar";
 import { canvasButtons } from "./canvas-chrome";
 import { CanvasSettings } from "./canvas-settings";
 import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
-import { CanvasZoomControls } from "./canvas-zoom-controls";
+import { canvasZoom } from "./canvas-zoom-plugin";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
 import { keyframeMarkers } from "./keyframe-markers-plugin";
@@ -180,7 +180,6 @@ export class UIController {
 	private readonly hostButtons = new Map<string, Array<() => void>>();
 	private buttonEvents = new EventEmitter<UIButtonEventMap>();
 	private canvasToolbar: CanvasToolbar | null = null;
-	private zoomControls: CanvasZoomControls | null = null;
 	private layout: CanvasToolbarLayout = "sidebar";
 	private layoutWidth = 0;
 	private stopWatchingLayout: Array<() => void> = [];
@@ -215,7 +214,8 @@ export class UIController {
 			keyframeMarkers(),
 			generation(),
 			ui.selectionHandlesEnabled && selectionHandles(edit),
-			assetButtons(edit)
+			assetButtons(edit),
+			canvasZoom(edit, canvas)
 		];
 		ours.forEach(plugin => {
 			if (!plugin || edit.plugins.has(plugin.name)) return;
@@ -224,7 +224,7 @@ export class UIController {
 		});
 		ui.subscribeToEvents();
 		canvas.setUIController(ui);
-		ui.registerStandardToolbars(canvas);
+		ui.registerStandardToolbars();
 
 		// Auto-mount if canvas is already loaded (element exists in DOM)
 		// This handles the case where UIController is created after canvas.load()
@@ -305,7 +305,7 @@ export class UIController {
 	/**
 	 * Register all standard toolbars. Called by create() factory.
 	 */
-	private registerStandardToolbars(canvas: Canvas): void {
+	private registerStandardToolbars(): void {
 		// Asset-specific toolbars
 		this.registerToolbar("text", new TextToolbar(this.edit));
 		this.registerToolbar("rich-text", new RichTextToolbar(this.edit));
@@ -322,8 +322,6 @@ export class UIController {
 		// Utilities
 		this.canvasToolbar = new CanvasToolbar(this.edit, { maxPixels: this.maxPixels });
 		this.registerUtility(this.canvasToolbar, "settings");
-		this.zoomControls = new CanvasZoomControls(canvas);
-		this.registerUtility(this.zoomControls, "zoom");
 
 		// Wire up toolbar callbacks to Edit methods
 		this.canvasToolbar.onResolutionChange((w, h) => this.edit.setOutputSize(w, h));
@@ -530,17 +528,19 @@ export class UIController {
 		if (layout !== this.layout) {
 			this.layout = layout;
 			canvasToolbar.setLayout(layout);
+			// Mounted again on a turn, as a view's order can follow the strip's direction
+			canvasToolbar.setStripViews([]);
 			this.canvas?.setStageReserve(STRIP_EDGE[layout]);
-			this.zoomControls?.dispose();
-			this.zoomControls?.mount(canvasToolbar.getZoomMount() ?? root, layout === "strip-vertical");
 			this.updateToolbarPositions();
 		}
 		this.syncCanvasSections();
 	}
 
-	/** Plugins' sections for the tier, then the strip refit around them */
+	/** Plugins' sections and strip views for the tier, then the strip refit around them */
 	private syncCanvasSections(): void {
-		this.canvasToolbar?.setSections(this.edit.areas.items<ToolItem>("canvas.settings", [], this.layoutTier));
+		const { areas } = this.edit;
+		this.canvasToolbar?.setSections(areas.items<ToolItem>("canvas.settings", [], this.layoutTier));
+		this.canvasToolbar?.setStripViews(this.layout === "sidebar" ? [] : areas.items<ViewItem>("canvas.strip", [], this.layoutTier));
 		this.canvasToolbar?.fitStrip();
 	}
 
@@ -683,7 +683,7 @@ export class UIController {
 	private readonly onAreaChanged = (area: string): void => {
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (area === "modes") this.syncModes();
-		if (area === "canvas.settings") this.syncCanvasSections();
+		if (area === "canvas.settings" || area === "canvas.strip") this.syncCanvasSections();
 		if (area === "canvas") this.syncCanvasViews();
 		if (area === "fields" && this.toolbarRoot) this.updateToolbarVisibility();
 		if (area === "properties.tools" || area === "modes" || area === "sections") this.keepToolViews();
