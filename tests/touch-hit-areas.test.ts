@@ -569,7 +569,7 @@ describe("properties sheet and pane", () => {
 			height: "52px"
 		});
 		expect(coarse(".ss-properties-tool span")).toMatchObject({ "font-size": "10px", "white-space": "nowrap" });
-		expect(coarse('.ss-properties-tools[data-generating] [data-tool="prompt"]')).toEqual({
+		expect(coarse('.ss-properties-tools[data-generating] [data-tool="generation:prompt"]')).toEqual({
 			animation: "ss-generate-pulse 1.4s ease-in-out infinite"
 		});
 		expect(coarse(".ss-properties-done")).toMatchObject({ "min-width": "44px", height: "44px" });

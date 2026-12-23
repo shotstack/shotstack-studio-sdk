@@ -327,11 +327,11 @@ describe("properties sheet", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,
 			roomClaims,
-			// Our canvas settings and panels set up. Our other plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
+			// Our generate bar, canvas settings and panels set up. Our other plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
 			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
 			use: (plugin: StudioPlugin) => {
 				installed.add(plugin.name);
-				if (["canvas-settings", "properties-panel", "panel-dock"].includes(plugin.name)) host.use(plugin);
+				if (["generation", "canvas-settings", "properties-panel", "panel-dock"].includes(plugin.name)) host.use(plugin);
 			},
 			removePlugin: (name: string) => {
 				installed.delete(name);
@@ -2632,7 +2632,7 @@ describe("properties sheet", () => {
 		host.use({
 			name: "acme",
 			setup: ({ unstable_areas: areas }) =>
-				areas.replace("properties.tools", "prompt", { label: "Prompt", icon: "<svg></svg>", mount: () => {}, show, dispose: () => {} })
+				areas.replace("properties.tools", "generation:prompt", { label: "Prompt", icon: "<svg></svg>", mount: () => {}, show, dispose: () => {} })
 		});
 		selectAsset("text-to-image");
 		show.mockClear();

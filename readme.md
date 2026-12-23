@@ -815,8 +815,8 @@ const tidy: StudioPlugin = {
 | `canvas.strip` | The canvas strip on a touch screen, after its settings and sections | `canvas-zoom:zoom` |
 | `timeline` | The timeline's container | `timeline` |
 | `timeline.footer` | Rows below the timeline's last track, which scroll with the tracks. A press in one never reaches the timeline | None |
-| `properties.tools` | The properties panel's tools, where the layout docks one | `prompt` while the selected clip can be generated, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
-| `modes` | The mode switch on the selected clip's toolbar | `asset`, `clip`, and `generate` while the clip can be generated |
+| `properties.tools` | The properties panel's tools, where the layout docks one | `generation:prompt` while the selected clip can be generated, `edit`, `style`, `volume`, `fade`, `duck`, `fit`, `animate`, `source`, `position`, `timing`, each for the clips it applies to |
+| `modes` | The mode switch on the selected clip's toolbar | `asset`, `clip`, and `generate` while a plugin has a view for it, as `generation` does while the clip can be generated |
 | `sections` | Buttons in the selected clip's toolbar, each opening its menu | None |
 | `canvas.settings` | Buttons in the canvas toolbar after its settings, each opening its menu | None |
 | `properties.settings` | The docked pane while nothing is selected | `canvas-settings:settings`, the edit's size, background and frame rate |
@@ -825,7 +825,7 @@ const tidy: StudioPlugin = {
 
 - `add` and `move` put an item last, or before the item named by their last argument. A plugin's ids get its name in front, as `acme-tidy:tidy`.
 - `tiers` keeps an item to the layout tiers it names, so a replacement kept to one tier leaves ours on the others. `unstable_state` reports the tier, and the canvas and timeline carry it as `data-ss-tier` for plugin CSS.
-- Changes apply in the order they were made, so a change naming another plugin's item works only once that item is there. What a plugin changes while its `setup` runs takes the plugin's rank instead: the place of its first change ever, kept when it leaves, so it returns to the same place among the others. The rank belongs to the plugin's name, so a plugin that replaces another by that name takes its place.
+- Changes apply in the order they were made, so a change naming another plugin's item works only once that item is there. What a plugin changes while its `setup` runs takes the plugin's rank instead: the place of its first change ever, kept when it leaves, so it returns to the same place among the others. The rank belongs to the plugin's name, so a plugin that replaces another by that name takes its place. Our plugins rank before every other, so a kit installed before `UIController.create()` can still change their items.
 - `items(area, { own, type })` reads an area as it shows on the current tier: `own` first, then every plugin's changes, kept to the items that apply to `type`. It returns frozen copies whose calls reach the view that was passed to `add` or `replace`: `===` never matches what was passed, but matches the same item from an earlier read. `on(listener)` is called with the name of an area a plugin changes, as `properties.tools`, or `"layout"` after a layout changes, and returns a function that stops listening.
 - Replacing one of ours is silent. When two plugins replace the same item, the one made later shows, unless it was made while a returning plugin set up. That takes the plugin's old place, so it can sit beneath a replacement made in between. The console names the plugin whose replacement shows, then the one it hides.
 - A plugin's `registerButton` adds to `canvas.assets`. `UIController.registerButton` adds to `canvas.buttons`, and `ui.on("button:<id>")` hears the clicks.
@@ -1194,7 +1194,7 @@ const acmeGenerator: StudioPlugin = {
 - Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
 - What a plugin's generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. `registerAssetGenerator` keeps the prompt beside `src`.
 
-Our generate bar, its segment in each toolbar's mode switch, and the Prompt tool show while the `generation()` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`.
+Our generate bar, its segment in each toolbar's mode switch, and the Prompt tool show while the `generation(edit)` plugin is installed. `UIController.create()` installs it unless you install it first. Call `edit.removePlugin("generation")` to leave generating to your own UI, which can start one with `edit.generateClip(clipId)`.
 
 ### Using another plugin
 

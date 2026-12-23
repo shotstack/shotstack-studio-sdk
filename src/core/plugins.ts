@@ -521,8 +521,8 @@ export class PluginHost extends Listeners {
 				return { id, tiers, paths, decorate: (path: string) => attempt(() => guarded(decorate(path))) ?? null };
 			}
 			if (area === "properties.tools" || area === "modes" || area === "sections" || area === "canvas.settings") {
-				const { label, icon, types, tiers } = entry as AreaTool;
-				return { id, tiers, label, icon, types, view: guarded(entry as AreaView) };
+				const { label, icon, types, tiers, docked, except } = entry as AreaTool & ToolItem;
+				return { id, tiers, label, icon, types, docked, except, view: guarded(entry as AreaView) };
 			}
 			return isViewArea(area) ? { id, tiers: entry.tiers, view: guarded(entry as AreaView) } : button(entry as AreaButton, id);
 		};

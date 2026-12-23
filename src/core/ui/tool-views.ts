@@ -1,11 +1,10 @@
-import type { Areas, ToolItem, ViewItem } from "@core/areas";
+import { type AreaItem, type Areas, appliesTo, type ToolItem, type ViewItem } from "@core/areas";
 import type { Edit } from "@core/edit-session";
-import { canCarryPrompt, isAiAsset } from "@core/shared/ai-asset-utils";
 
 import { type BaseToolbar, TOOLBAR_ICONS } from "./base-toolbar";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
-import { blurWithin } from "./layout-tier";
+import { blurWithin, type LayoutTier } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
@@ -16,11 +15,15 @@ import { TextToolbar } from "./text-toolbar";
 
 export type PropertiesTool = "prompt" | "edit" | "style" | "volume" | "fade" | "duck" | "fit" | "animate" | "source" | "position" | "timing";
 
-const toolIcon = (body: string, box = 24, stroke = box === 24 ? 2 : 1.5): string =>
+/** The Prompt tool's id in `properties.tools`, where the `generation` plugin adds it */
+export const PROMPT_TOOL = "generation:prompt";
+
+export const toolIcon = (body: string, box = 24, stroke = box === 24 ? 2 : 1.5): string =>
 	`<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
-export const TOOLS: Record<PropertiesTool, [label: string, icon: string]> = {
-	prompt: ["Prompt", toolIcon(`<path d="M8 2.5l1.3 3.2 3.2 1.3-3.2 1.3L8 11.5 6.7 8.3 3.5 7l3.2-1.3z"/>`, 16)],
+type ClipTool = Exclude<PropertiesTool, "prompt">;
+
+const TOOLS: Record<ClipTool, [label: string, icon: string]> = {
 	edit: ["Edit text", toolIcon(TOOLBAR_ICONS.edit)],
 	style: [
 		"Style",
@@ -46,11 +49,11 @@ export const TOOLS: Record<PropertiesTool, [label: string, icon: string]> = {
 	timing: ["Timing", toolIcon(`<circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/>`, 16)]
 };
 
-const IMAGE_TOOLS: PropertiesTool[] = ["fit", "animate", "position", "timing"];
-const TEXT_TOOLS: PropertiesTool[] = ["edit", "style", "animate", "position", "timing"];
+const IMAGE_TOOLS: ClipTool[] = ["fit", "animate", "position", "timing"];
+const TEXT_TOOLS: ClipTool[] = ["edit", "style", "animate", "position", "timing"];
 
-/** Each asset type's own tools, in order. Prompt leads where the clip can be generated. */
-export const TOOL_ROWS: Record<string, PropertiesTool[]> = {
+/** Each asset type's own tools, in order */
+const TOOL_ROWS: Record<string, ClipTool[]> = {
 	video: ["volume", "fit", "animate", "position", "timing"],
 	image: IMAGE_TOOLS,
 	"image-to-video": IMAGE_TOOLS,
@@ -88,7 +91,7 @@ function barsFor(tool: PropertiesTool, type: string): Bar[] {
 }
 
 /** One tool's controls, from the bars of the selected clip's type, each built the first time it shows */
-function toolView(edit: Edit, tool: PropertiesTool): ToolItem["view"] {
+export function toolView(edit: Edit, tool: PropertiesTool): ToolItem["view"] {
 	let parent: HTMLElement | null = null;
 	const bars = new Map<Bar, BaseToolbar>();
 	// The clip and type each bar shows: showing a rich-text bar again fills its field and rebuilds its font list
@@ -145,23 +148,24 @@ function toolView(edit: Edit, tool: PropertiesTool): ToolItem["view"] {
 	};
 }
 
-/** Our properties panel tools, each a view of its own */
+/** The clip's own properties panel tools, each a view of its own */
 export function toolItems(edit: Edit): ToolItem[] {
-	return (Object.keys(TOOLS) as PropertiesTool[]).map(id => {
+	return (Object.keys(TOOLS) as ClipTool[]).map(id => {
 		const [label, icon] = TOOLS[id];
 		const item: ToolItem = { id, label, icon, docked: true, view: toolView(edit, id) };
 		const rows = Object.keys(TOOL_ROWS);
-		if (id === "prompt") item.types = Object.keys(BARS).filter(type => canCarryPrompt({ type }));
 		// Position and timing are the row of a type without one of its own, which a plugin's clip renderer can bring
-		else if (id === "position" || id === "timing") item.except = rows.filter(type => !TOOL_ROWS[type]?.includes(id));
+		if (id === "position" || id === "timing") item.except = rows.filter(type => !TOOL_ROWS[type]?.includes(id));
 		else item.types = rows.filter(type => TOOL_ROWS[type]?.includes(id));
 		return item;
 	});
 }
 
-/** Whether the clip offers generate and Prompt */
-export const canGenerate = (edit: Edit, asset: unknown): boolean =>
-	edit.plugins.has("generation") && (isAiAsset(asset) || (edit.hasAssetGenerator() && canCarryPrompt(asset)));
+/** Our modes for a clip type, which `modes` starts from. Generate is one while a view for it applies, on a tier that docks the panel too, where Prompt stands for it. */
+export function ownModes(areas: Areas, tier: LayoutTier | null, type: string): AreaItem[] {
+	const generates = areas.brought<ToolItem>("modes").some(item => item.id === "generate" && appliesTo(item, tier, type));
+	return ["asset", "clip", ...(generates ? ["generate"] : [])].map(id => ({ id }));
+}
 
 // Each view's host, so a view moving between the panel and the canvas leaves one before it mounts in the other, whichever hears the move first
 const hosts = new WeakMap<ViewItem["view"], ToolViews>();

@@ -312,7 +312,7 @@
 		color: color-mix(in srgb, var(--ss-toolbar-fg) 95%, transparent);
 	}
 
-	.ss-properties-tools[data-generating] [data-tool="prompt"] {
+	.ss-properties-tools[data-generating] [data-tool="generation:prompt"] {
 		animation: ss-generate-pulse 1.4s ease-in-out infinite;
 	}
 

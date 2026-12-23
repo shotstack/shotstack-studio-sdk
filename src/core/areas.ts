@@ -67,8 +67,8 @@ export interface ViewItem extends AreaItem {
 /** @internal */
 export type ToolItem = ViewItem &
 	Pick<AreaTool, "label" | "icon" | "types"> & {
-		/** On the tiers where the layout docks a properties panel, whatever its `tiers` */
-		docked?: true;
+		/** True only where the layout docks a properties panel, false only where none docks. Left out, either. */
+		docked?: boolean;
 		/** Asset types it never applies to, whatever its `types` */
 		except?: readonly string[];
 	};
@@ -114,12 +114,26 @@ export const clickPayload = (position: number, clip: { trackIndex: number; clipI
 	selectedClip: clip && { trackIndex: clip.trackIndex, clipIndex: clip.clipIndex }
 });
 
+/** @internal Our plugins in the order `UIController.create()` installs them, with the UI after `generation`, whose Prompt leads the UI's own tools */
+export const OUR_OWNERS: readonly string[] = [
+	"merge-fields",
+	"keyframe-markers",
+	"generation",
+	"ui",
+	"selection-handles",
+	"asset-buttons",
+	"canvas-settings",
+	"canvas-zoom",
+	"properties-panel",
+	"panel-dock"
+];
+
 /** @internal Each area starts from its host's own items and takes the plugins' changes in the order they were made, except those made as a plugin sets up, which take its rank, so removing a plugin drops only its own. */
 export class Areas extends Listeners<string> {
 	private readonly entries: Entry[] = [];
 	private seq = 0;
-	/** The `seq` of an owner's first change, kept when it leaves so what it sets up on return sorts where it did before. The UI's own items sort before every plugin's change, so a kit installed first still changes them. */
-	private readonly ranks = new Map<string, number>([["ui", -1]]);
+	/** The `seq` of an owner's first change, kept when it leaves so what it sets up on return sorts where it did before. Ours sort before every other plugin's, so a kit installed first still changes them. */
+	private readonly ranks = new Map(OUR_OWNERS.map((owner, at) => [owner, at - OUR_OWNERS.length]));
 	private readonly layouts: PluginLayouts[] = [];
 
 	change(owner: string, area: string, change: AreaChange, setup = false): () => void {
@@ -132,7 +146,9 @@ export class Areas extends Listeners<string> {
 			const replaced = this.ordered(area).filter(({ change: other }) => other.kind === "replace" && other.item.id === change.item.id);
 			const shown = replaced[replaced.length - 1];
 			const hidden = replaced.reverse().find(other => other.owner !== shown?.owner);
-			if (shown && hidden) console.warn(`Plugin "${shown.owner}" replaces "${change.item.id}" in ${area}, which plugin "${hidden.owner}" replaced`);
+			// Our own replacements are part of what a plugin replaces
+			if (shown && hidden && !OUR_OWNERS.includes(hidden.owner))
+				console.warn(`Plugin "${shown.owner}" replaces "${change.item.id}" in ${area}, which plugin "${hidden.owner}" replaced`);
 		}
 		this.emit(area);
 		return () => {
@@ -156,7 +172,7 @@ export class Areas extends Listeners<string> {
 		};
 		const docks = this.layout(tier ?? "desktop").properties !== null;
 		const applies = ({ change }: Entry): boolean =>
-			!("item" in change) || (appliesTo(change.item, tier, type) && (docks || !(change.item as ToolItem).docked));
+			!("item" in change) || (appliesTo(change.item, tier, type) && ((change.item as ToolItem).docked ?? docks) === docks);
 		for (const { change } of this.ordered(area).filter(applies)) {
 			const at = find("item" in change ? change.item.id : change.id);
 			if (change.kind === "add" && at < 0) insert(change.item, change.before);

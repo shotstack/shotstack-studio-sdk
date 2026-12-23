@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
-import type { AreaTool } from "@core/areas";
+import { type AreaTool, type AreaView } from "@core/areas";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginAreas, StudioPlugin } from "@core/plugins";
@@ -51,32 +51,50 @@ afterEach(() => {
 	ui?.dispose();
 	canvas?.dispose();
 	edit.dispose();
+	jest.restoreAllMocks();
 	ui = undefined;
 	canvas = undefined;
 	document.body.innerHTML = "";
 });
 
+// The edit's clips
+const IMAGE = 0;
+const TO_GENERATE = 2;
+
 describe("our pieces", () => {
 	let root: HTMLElement;
+	const newEdit = () =>
+		new Edit({
+			timeline: {
+				tracks: [
+					{
+						clips: [
+							{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 1 },
+							{ asset: { type: "text", text: "Hi" }, start: 1, length: 1 },
+							// Still to generate
+							{ asset: { type: "image", prompt: "A harbour at dusk" }, start: 2, length: 1 }
+						]
+					}
+				]
+			},
+			output: { format: "mp4", size: { width: 1280, height: 720 } }
+		});
 
 	beforeEach(() => {
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
 		root = document.querySelector<HTMLElement>("[data-shotstack-studio]")!;
-		edit = new Edit({
-			timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 1 }] }] },
-			output: { format: "mp4", size: { width: 1280, height: 720 } }
-		});
+		edit = newEdit();
 	});
 
 	/** Our editor over a stand-in canvas, which publishes its tier as the canvas does */
 	const open = (options: UIControllerOptions = { mergeFields: true }, tier: LayoutTier = "desktop"): void => {
 		edit.editorState.set({ tier });
-		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => ({ tier }) }), options);
+		ui = UIController.create(edit, standInCanvas({ getLayoutTier: () => ({ tier: edit.editorState.get().tier }) }), options);
 	};
 	// The edit writes the selection before it tells anyone
-	const select = (): void => {
-		edit.editorState.set({ selection: [edit.getClipId(0, 0)!], heldTool: null });
-		edit.getInternalEvents().emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex: 0 } as never);
+	const select = (clipIndex = IMAGE): void => {
+		edit.editorState.set({ selection: [edit.getClipId(0, clipIndex)!], heldTool: null });
+		edit.getInternalEvents().emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex } as never);
 	};
 	/** A plugin's view of the areas */
 	const reader = (): PluginAreas => {
@@ -91,6 +109,19 @@ describe("our pieces", () => {
 	};
 	const ids = (items: { id: string }[]) => items.map(({ id }) => id);
 	const panelRow = () => [...root.querySelectorAll(".ss-properties-tool")].map(tool => tool.textContent);
+	/** A plugin's bar, which shows and hides as ours do */
+	const plainBar = () => {
+		const element = document.createElement("div");
+		element.className = "acme-bar";
+		const view: Omit<AreaView, "id"> = {
+			mount: container => container.prepend(element),
+			show: () => element.classList.add("visible"),
+			hide: () => element.classList.remove("visible"),
+			dispose: () => element.remove()
+		};
+		return { element, view };
+	};
+	const shownBars = () => [...root.querySelectorAll(":scope > .visible")].map(({ className }) => className);
 
 	it.each(PIECES)("removes, replaces and restores %s", (name, shows) => {
 		open();
@@ -174,10 +205,10 @@ describe("our pieces", () => {
 				unstable_replace("properties-panel", {
 					name: "acme-panel",
 					setup: ({ unstable_areas: areas }) => {
-						const tools = areas.items<AreaTool>("properties.tools", { type: "image" });
-						read = ids(tools);
-						tools[0]!.mount(host);
-						tools[0]!.show?.(0, 0);
+						const items = areas.items<AreaTool>("properties.tools", { type: "image" });
+						read = ids(items);
+						items[0]!.mount(host);
+						items[0]!.show?.(0, 0);
 					}
 				})
 		});
@@ -283,6 +314,107 @@ describe("our pieces", () => {
 			["Fit", "Animate", "Position"],
 			["fit", "animate", "position"]
 		]);
+	});
+
+	describe("the clip toolbars", () => {
+		/** The edit's own selection, which a bar coming late reads. No player is built here. */
+		const preselect = (clipIndex: number): void => {
+			edit.editorState.set({ selection: [edit.getClipId(0, clipIndex)!] });
+			jest.spyOn(edit, "getSelectedClipInfo").mockReturnValue({ trackIndex: 0, clipIndex, player: {} as never });
+		};
+
+		it("come with Prompt for a clip still to generate that was selected before our UI", () => {
+			preselect(TO_GENERATE);
+			open({}, "compact");
+
+			expect([panelRow(), edit.editorState.get().tool]).toEqual([["Prompt", "Fit", "Animate", "Position", "Timing"], "generation:prompt"]);
+		});
+		it('on desktop with `properties: "right"`, a clip that can be generated gets Prompt, and no second tool for the mode', () => {
+			open({});
+			edit.areas.setLayout({ desktop: { properties: "right" } });
+			select(TO_GENERATE);
+
+			expect([panelRow(), shownBars()]).toEqual([["Prompt", "Fit", "Animate", "Position", "Timing"], []]);
+		});
+		it("show the generate bar the first time its mode is picked, its switch in step with our other bars'", () => {
+			jest.spyOn(edit, "hasAssetGenerator").mockReturnValue(true);
+			open({});
+			edit.use({
+				name: "acme-ease",
+				setup: ({ unstable_areas: areas }) => areas.add("modes", { id: "ease", label: "Ease", icon: "", ...plainBar().view })
+			});
+
+			select(IMAGE);
+			root.querySelector<HTMLElement>('.ss-media-toolbar.visible [data-mode="generate"]')!.click();
+
+			const toggle = root.querySelector<HTMLElement>(":scope > .ss-generate-toolbar.visible .ss-toolbar-mode-toggle");
+			const offered = [...(toggle?.querySelectorAll<HTMLElement>(".ss-toolbar-mode-btn") ?? [])].map(button => button.dataset["mode"]);
+			expect([shownBars(), offered, toggle?.style.getPropertyValue("--ss-mode-index")]).toEqual([
+				["ss-generate-toolbar visible"],
+				["asset", "clip", "generate", "acme-ease:ease"],
+				"2"
+			]);
+			// The text bars' switch has no generate segment
+			expect(root.querySelector('.ss-text-toolbar [data-mode="generate"]:not(.ss-toolbar-mode-toggle)')).toBeNull();
+		});
+		it("give a plugin's replacement for `generate` the place of the generate bar, under our switch and with no warning", () => {
+			const warn = jest.spyOn(console, "warn");
+			open({});
+			const bar = plainBar();
+			edit.use({
+				name: "acme-generate",
+				setup: ({ unstable_areas: areas }) => areas.replace("modes", "generate", { label: "Make", icon: "", ...bar.view })
+			});
+
+			select(TO_GENERATE);
+
+			expect([shownBars(), bar.element.closest(".ss-mode-toolbar") !== null, warn.mock.calls]).toEqual([["ss-mode-toolbar visible"], true, []]);
+		});
+	});
+
+	describe("a kit installed before `create()`", () => {
+		const TIERS: LayoutTier[] = ["desktop", "touch-wide", "compact"];
+		const MARK = "acme-kit:mark";
+		/** Fits any area */
+		const filler = () => ({ label: "", icon: "", mount: () => {}, dispose: () => {}, decorate: () => null, trigger: /$^/, suggest: () => [] });
+		type Shown = { id: string }[];
+
+		it.each<[string, (areas: PluginAreas, area: "canvas", id: string) => void, (shown: Shown, item: { id: string }) => boolean]>([
+			["removes", (areas, area, id) => areas.remove(area, id), (shown, { id }) => !ids(shown).includes(id)],
+			// Ours come before the kit's own until it moves them last
+			["moves", (areas, area, id) => areas.move(area, id), (shown, { id }) => ids(shown).indexOf(id) > ids(shown).indexOf(MARK)],
+			["replaces", (areas, area, id) => areas.replace(area, id, filler()), (shown, item) => ids(shown).includes(item.id) && !shown.includes(item)]
+		])("%s any item our plugins add to an area", (_, change, changed) => {
+			/** Our items, each with its area as the tiers that show the area's items have it, for a clip that has every one */
+			const ours = () => {
+				const made = jest.spyOn(edit.areas, "change");
+				open({ mergeFields: true });
+				select(TO_GENERATE);
+				return made.mock.calls.flatMap(([owner, area, { kind, ...rest }]) =>
+					kind === "add" && owner !== "acme-kit" && "item" in rest
+						? [{ area, item: rest.item, shown: TIERS.map(tier => edit.areas.items(area, [], tier)) }]
+						: []
+				);
+			};
+			const plain = ours();
+			ui?.dispose();
+			edit.dispose();
+			edit = newEdit();
+			edit.use({
+				name: "acme-kit",
+				setup: ({ unstable_areas: areas }) => {
+					new Set(plain.map(({ area }) => area)).forEach(area => areas.add(area as "canvas", { ...filler(), id: "mark" }));
+					plain.forEach(({ area, item }) => change(areas, area as "canvas", item.id));
+				}
+			});
+			const unchanged = ours().filter(({ item, shown }, at) => {
+				// Where the item shows without the kit
+				const tiers = plain[at]!.shown.map(items => ids(items).includes(item.id));
+				return !tiers.includes(true) || shown.some((items, tier) => tiers[tier] && !changed(items, item));
+			});
+
+			expect([plain.length > 20, unchanged.map(({ area, item }) => `${area} ${item.id}`)]).toEqual([true, []]);
+		});
 	});
 
 	it("`minimal()` installs none of our pieces", () => {

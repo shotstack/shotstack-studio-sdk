@@ -52,13 +52,20 @@ describe("tool views", () => {
 	let selected: number | null;
 
 	const sheet = () => root.querySelector<HTMLElement>(".ss-properties")!;
-	const row = () => [...root.querySelectorAll<HTMLElement>(".ss-properties-tool")].map(button => button.dataset["tool"]!);
-	const press = (id: string) => root.querySelector<HTMLElement>(`.ss-properties-tool[data-tool="${id}"]`)!.click();
+	const nameOfTool = (button: HTMLElement) => button.dataset["tool"]!.replace(/^.*:/, "");
+	const row = () => [...root.querySelectorAll<HTMLElement>(".ss-properties-tool")];
+	const press = (name: string) =>
+		row()
+			.find(button => nameOfTool(button) === name)!
+			.click();
 	const select = (clipIndex: number) => {
 		selected = clipIndex;
 		events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex });
 	};
-	const current = () => root.querySelector<HTMLElement>(".ss-properties-tool[aria-current]")?.dataset["tool"];
+	const current = () =>
+		row()
+			.filter(button => button.hasAttribute("aria-current"))
+			.map(nameOfTool)[0];
 	const inView = <T extends Element = HTMLElement>(selector: string) => sheet().querySelector<T>(`.ss-plugin-tool:not([hidden]) ${selector}`);
 	const nameOf = (el: Element) =>
 		el.getAttribute("data-action") ?? el.getAttribute("data-path") ?? [...el.attributes].find(({ name }) => MOUNT.test(name))?.name;
@@ -139,11 +146,11 @@ describe("tool views", () => {
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => true,
 			roomClaims: new Registry<RoomClaim>(),
-			// Our panels set up, as the sheet is theirs. Our other plugins install without setting up
+			// Our panels and Prompt set up, as the sheet is theirs. Our other plugins install without setting up
 			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
 			use: (plugin: StudioPlugin) => {
 				installed.add(plugin.name);
-				if (plugin.name === "properties-panel" || plugin.name === "panel-dock") host?.use(plugin);
+				if (["generation", "properties-panel", "panel-dock"].includes(plugin.name)) host?.use(plugin);
 			},
 			removePlugin: jest.fn(),
 			canDeleteClip: () => true,
@@ -181,10 +188,12 @@ describe("tool views", () => {
 			assetType = type;
 			start();
 			select(0);
-			row().forEach(tool => {
-				press(tool);
-				shown[`${type} › ${tool}`] = controls();
-			});
+			row()
+				.map(nameOfTool)
+				.forEach(tool => {
+					press(tool);
+					shown[`${type} › ${tool}`] = controls();
+				});
 		});
 
 		expect(shown).toMatchInlineSnapshot(`

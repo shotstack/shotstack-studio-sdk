@@ -6,6 +6,7 @@ import { same } from "@core/transactions";
 import { TOOLBAR_ICONS } from "./base-toolbar";
 import { holdRoom } from "./canvas-chrome";
 import { contentSize, type LayoutTier } from "./layout-tier";
+import { PROMPT_TOOL } from "./tool-views";
 
 export type PanelPosition = "left" | "right" | "bottom";
 export type PanelSide = Exclude<PanelPosition, "bottom">;
@@ -216,7 +217,7 @@ export class PropertiesPanel {
 					const name = document.createElement("span");
 					name.textContent = label;
 					button.append(name);
-					if (id !== "prompt") return [button];
+					if (id !== PROMPT_TOOL) return [button];
 					const divider = document.createElement("span");
 					divider.className = "ss-properties-tools-divider";
 					return [button, divider];

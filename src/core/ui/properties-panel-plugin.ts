@@ -8,7 +8,7 @@ import { same } from "@core/transactions";
 import { followLayout } from "./canvas-chrome";
 import { blurWithin, isEditable } from "./layout-tier";
 import { dockRoom, placed, PropertiesPanel, type PropertiesLayout } from "./properties-panel";
-import { canGenerate, ToolViews } from "./tool-views";
+import { ownModes, PROMPT_TOOL, ToolViews } from "./tool-views";
 
 interface Row {
 	/** Plugins' modes with a view, then the tools and the sections */
@@ -46,8 +46,7 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			const row = (): Row => {
 				if (!selected) return { tools: [], modes: [] };
 				const type = asset()?.type ?? "";
-				const own = ["asset", "clip", ...(canGenerate(edit, asset()) ? ["generate"] : [])].map(id => ({ id }));
-				const modes = areas.items("modes", { own, type });
+				const modes = areas.items("modes", { own: ownModes(edit.areas, edit.editorState.get().tier, type), type });
 				const tools = [
 					...modes.filter((mode): mode is AreaTool => "mount" in mode),
 					...areas.items<AreaTool>("properties.tools", { type }),
@@ -59,9 +58,9 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 				const ids = tools.map(({ id }) => id);
 				const clip = asset();
 				const prompt: unknown = clip && Reflect.get(clip, promptProperty(clip));
-				if (ids[0] === "prompt" && typeof prompt === "string" && prompt.trim()) return "prompt";
+				if (ids[0] === PROMPT_TOOL && typeof prompt === "string" && prompt.trim()) return PROMPT_TOOL;
 				const modeIds = new Set(modes.map(({ id }) => id));
-				return ids.find(tool => tool !== "prompt" && !modeIds.has(tool)) ?? null;
+				return ids.find(tool => tool !== PROMPT_TOOL && !modeIds.has(tool)) ?? null;
 			};
 			/** The tool picked last while the row has it, as the toolbar keeps a mode */
 			const currentTool = (shown: Row): string | null => {

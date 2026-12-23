@@ -35,7 +35,7 @@ async function mount(asset: Clip["asset"] = { type: "image", prompt: "A harbour 
 }
 
 const shown = () => ({
-	bar: document.querySelector(".ss-generate-toolbar")?.classList.contains("visible"),
+	bar: document.querySelector(".ss-generate-toolbar.visible") !== null,
 	segment: document.querySelector(".visible .ss-toolbar-mode-toggle")?.hasAttribute("data-generative"),
 	mode: edit.editorState.get().mode
 });
@@ -79,9 +79,20 @@ describe("the generation plugin", () => {
 		edit.selectClip(0, 0);
 		edit.removePlugin("generation");
 		const without = shown();
-		edit.use(generation());
+		edit.use(generation(edit));
 
 		expect([without, shown()]).toEqual([WITHOUT, GENERATING]);
+	});
+
+	it("applies a prompt typed and still waiting as our UI goes", async () => {
+		await mount();
+		edit.selectClip(0, 0);
+		jest.useFakeTimers();
+		typePrompt("A harbour at dawn");
+		ui.dispose();
+		await jest.advanceTimersByTimeAsync(1000);
+
+		expect((edit.getEdit().timeline.tracks[0].clips[0].asset as { prompt?: string }).prompt).toBe("A harbour at dawn");
 	});
 
 	describe.each([
