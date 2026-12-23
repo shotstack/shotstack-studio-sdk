@@ -80,6 +80,54 @@ describe("canvas room", () => {
 		expect([away, element.parentElement === root(), item.mount.mock.calls.length, item.dispose.mock.calls.length]).toEqual([false, true, 1, 0]);
 	});
 
+	it("mounts a canvas view once when another arrives as it mounts, each with its own nodes", async () => {
+		await mount();
+		withUI();
+		const first = view();
+		const second = view();
+		edit.use({
+			name: "acme-pane",
+			setup: ({ unstable_areas: areas }) => {
+				first.item.mount.mockImplementationOnce((container: HTMLElement) => {
+					container.append(first.element);
+					areas.add("canvas", { id: "second", tiers: ["desktop"], ...second.item });
+				});
+				areas.add("canvas", { id: "first", ...first.item });
+			}
+		});
+		jest.spyOn(canvas.getLayoutTier()!, "tier", "get").mockReturnValue("compact");
+		edit.editorState.set({ tier: "compact" });
+
+		const mounts = [first.item.mount.mock.calls.length, second.item.mount.mock.calls.length];
+		expect([mounts, first.element.isConnected, second.element.isConnected]).toEqual([[1, 1], true, false]);
+	});
+
+	it("lays out for the tier a view's mount publishes once that mount returns, mounting the view once", async () => {
+		await mount();
+		const [first, desktop, compact] = [view(), view(), view()];
+		first.item.mount.mockImplementationOnce((container: HTMLElement) => {
+			container.append(first.element);
+			jest.spyOn(canvas.getLayoutTier()!, "tier", "get").mockReturnValue("compact");
+			edit.editorState.set({ tier: "compact" });
+		});
+		edit.use({
+			name: "acme-pane",
+			setup: ({ unstable_areas: areas }) => {
+				areas.add("canvas", { id: "first", ...first.item });
+				areas.add("canvas", { id: "desktop", tiers: ["desktop"], ...desktop.item });
+				areas.add("canvas", { id: "compact", tiers: ["compact"], ...compact.item });
+			}
+		});
+		withUI();
+
+		expect([first.item.mount.mock.calls.length, ...[first, desktop, compact].map(({ element }) => element.isConnected)]).toEqual([
+			1,
+			true,
+			false,
+			true
+		]);
+	});
+
 	it("claimed room narrows the stage as the docked pane does", async () => {
 		await mount();
 		canvas.setStageInset(true, "right");

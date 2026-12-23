@@ -179,6 +179,8 @@ export class UIController {
 	private readonly parked = new Map<Element, Comment>();
 	private toolbarRoot: HTMLElement | null = null;
 	private tier: LayoutTier | null = null;
+	private syncingCanvas = false;
+	private canvasStale = false;
 
 	// Button registry
 	private buttonRegistry: ToolbarButtonConfig[] = [];
@@ -710,6 +712,23 @@ export class UIController {
 
 	/** `canvas` as the plugins leave ours. A view mounts when it first shows and a plugin's is disposed when it leaves; until then, one not shown waits outside the container. */
 	private syncCanvasViews(): void {
+		// A view can change what shows while it mounts, as a claim refitting the stage does. Such a change waits for the pass to end, so the nodes a mount adds are its own view's.
+		if (this.syncingCanvas) {
+			this.canvasStale = true;
+			return;
+		}
+		this.syncingCanvas = true;
+		try {
+			do {
+				this.canvasStale = false;
+				this.placeCanvasViews();
+			} while (this.canvasStale);
+		} finally {
+			this.syncingCanvas = false;
+		}
+	}
+
+	private placeCanvasViews(): void {
 		const root = this.toolbarRoot;
 		if (!root) return;
 		const shown = this.edit.areas.items<ViewItem>("canvas", this.utilities, this.layoutTier).map(({ view }) => view);
