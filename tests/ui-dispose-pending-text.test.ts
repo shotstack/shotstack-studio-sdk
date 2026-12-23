@@ -32,7 +32,6 @@ describe.each(["text", "rich-text"] as const)("disposing the UI while %s typed i
 		const canvas = {
 			setUIController: jest.fn(),
 			getLayoutTier: () => undefined,
-			setStageReserve: jest.fn(),
 			getContentBounds: () => ({ top: 0, left: 0, right: 1920, bottom: 1080 })
 		} as unknown as Canvas;
 		ui = UIController.create(edit, canvas, { selectionHandles: false });

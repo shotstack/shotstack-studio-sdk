@@ -6,8 +6,8 @@
 /* The room beside the stage on each edge, ours and plugins'. Our panes take their widths from ours alone. */
 [data-shotstack-studio] {
 	--ss-stage-left: calc(var(--ss-stage-inset-left, 0px) + var(--ss-stage-claim-left, 0px));
-	--ss-stage-right: calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px) + var(--ss-stage-claim-right, 0px));
-	--ss-stage-bottom: calc(var(--ss-stage-reserve-bottom, 0px) + var(--ss-stage-claim-bottom, 0px));
+	--ss-stage-right: calc(var(--ss-stage-inset, 0px) + var(--ss-stage-claim-right, 0px));
+	--ss-stage-bottom: var(--ss-stage-claim-bottom, 0px);
 }
 
 /* The stage starts past a pane docked on the left and the room plugins claimed there */

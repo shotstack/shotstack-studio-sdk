@@ -5,7 +5,6 @@ export default function standInCanvas<Parts extends object>(parts?: Parts): Part
 	return {
 		setUIController: () => {},
 		setStageInset: () => {},
-		setStageReserve: () => {},
 		getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 		getLayoutTier: () => undefined,
 		zoomBy: () => {},

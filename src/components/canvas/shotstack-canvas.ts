@@ -32,8 +32,6 @@ const TRACK_Z_INDEX_PADDING = 100;
 const FIT_PADDING = 40;
 // Touch screens have little room to spare
 const TOUCH_FIT_PADDING = 16;
-// The canvas strip's 54px plus the 8px it sits in from the stage's edge
-const STRIP_RESERVE = 62;
 
 type Side = RoomClaim["side"];
 
@@ -91,7 +89,6 @@ export class Canvas {
 	private rootObserver?: ResizeObserver;
 	private refitFrame = 0;
 	private pane: "left" | "right" | null = null;
-	private reserveSide: "bottom" | "right" | null = null;
 	/** Where the stage starts in the root, past the room taken on the left */
 	private stageLeft = 0;
 	private stopClaims: (() => void) | null = null;
@@ -204,7 +201,6 @@ export class Canvas {
 		});
 
 		// Auto-mount UIController to canvas root (toolbars sit inside canvas)
-		// mount() handles deferred positioning via double rAF
 		this.uiController?.mount(root);
 	}
 
@@ -395,17 +391,6 @@ export class Canvas {
 		});
 	}
 
-	/**
-	 * Keeps the stage clear of the canvas strip along its bottom or right edge, as the pane's inset does for the pane.
-	 * @internal
-	 */
-	public setStageReserve(side: "bottom" | "right" | null): void {
-		if (side === this.reserveSide) return;
-		this.restage(() => {
-			this.reserveSide = side;
-		});
-	}
-
 	private restage(change?: () => void): void {
 		const atFit = this.isAtFit();
 		const { rootWidth } = this;
@@ -419,24 +404,19 @@ export class Canvas {
 		this.edit.getInternalEvents().emit(InternalEvent.CanvasRefitted);
 	}
 
-	private get stripReserve(): { right: number; bottom: number } {
-		return { right: this.reserveSide === "right" ? STRIP_RESERVE : 0, bottom: this.reserveSide === "bottom" ? STRIP_RESERVE : 0 };
-	}
-
 	// The pane takes 30% of the root, held to 280–360px, with 8px either side
 	private stageInset(rootWidth: number): number {
 		return this.pane ? Math.min(360, Math.max(280, rootWidth * 0.3)) + 16 : 0;
 	}
 
-	// What the pane, the strip and plugins' claims leave of the root, with the claims summed by side
+	// What the pane and plugins' claims leave of the root, with the claims summed by side
 	private fit(size: Size): { viewport: Size; claimed: Record<Side, number> } {
 		const claimed = { left: 0, right: 0, bottom: 0 };
 		this.edit.roomClaims.items().forEach(({ side, px }) => {
 			claimed[side] += px;
 		});
-		const reserve = this.stripReserve;
-		const width = size.width - this.stageInset(size.width) - reserve.right - claimed.left - claimed.right;
-		return { viewport: { width, height: size.height - reserve.bottom - claimed.bottom }, claimed };
+		const width = size.width - this.stageInset(size.width) - claimed.left - claimed.right;
+		return { viewport: { width, height: size.height - claimed.bottom }, claimed };
 	}
 
 	// Sizes the stage to what is left of the root, and publishes the room taken for the stylesheet
@@ -454,8 +434,6 @@ export class Canvas {
 		// Plugins' room has names of its own, so our pane's width never takes it in
 		publish("--ss-stage-inset", inset - left);
 		publish("--ss-stage-inset-left", left);
-		publish("--ss-stage-reserve-right", this.stripReserve.right);
-		publish("--ss-stage-reserve-bottom", this.stripReserve.bottom);
 		Object.entries(claimed).forEach(([side, px]) => publish(`--ss-stage-claim-${side}`, px));
 		// The stylesheet holds plugins' room in the root's flow on any pointer, and leaves a root without any as it is
 		root.toggleAttribute("data-ss-claimed", claimed.left + claimed.right + claimed.bottom > 0);
@@ -616,7 +594,7 @@ export class Canvas {
 	}
 
 	/**
-	 * Sync overlay container and toolbar positions after content transforms change.
+	 * Sync overlay container and frame listeners after content transforms change.
 	 * Single point of update for all position-dependent UI elements.
 	 */
 	private syncContentTransforms(): void {
@@ -626,7 +604,6 @@ export class Canvas {
 		this.overlayContainer.scale.y = this.currentZoom;
 		this.overlayContainer.position.x = this.viewportContainer.position.x;
 		this.overlayContainer.position.y = this.viewportContainer.position.y;
-		this.uiController?.updateToolbarPositions();
 		this.edit.editorState.set({ canvasZoom: this.currentZoom });
 		// Listeners read the frame, which only a loaded canvas has
 		if (this.canvasRoot) this.edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
@@ -980,19 +957,12 @@ export class Canvas {
 		cancelAnimationFrame(this.refitFrame);
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
-		[
-			"--ss-stage-inset",
-			"--ss-stage-inset-left",
-			"--ss-stage-reserve-right",
-			"--ss-stage-reserve-bottom",
-			"--ss-stage-claim-left",
-			"--ss-stage-claim-right",
-			"--ss-stage-claim-bottom"
-		].forEach(name => this.canvasRoot?.style.removeProperty(name));
+		["--ss-stage-inset", "--ss-stage-inset-left", "--ss-stage-claim-left", "--ss-stage-claim-right", "--ss-stage-claim-bottom"].forEach(name =>
+			this.canvasRoot?.style.removeProperty(name)
+		);
 		this.canvasRoot?.removeAttribute("data-ss-claimed");
 		this.stopClaims?.();
 		this.pane = null;
-		this.reserveSide = null;
 		this.stageLeft = 0;
 		this.canvasRoot = null;
 

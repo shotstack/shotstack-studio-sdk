@@ -876,8 +876,8 @@ describe("canvas root", () => {
 	it("sums the room on each edge of the stage on the root, ours with plugins'", () => {
 		expect(declared(rulesIn([styles]), "[data-shotstack-studio]")).toMatchObject({
 			"--ss-stage-left": "calc(var(--ss-stage-inset-left, 0px) + var(--ss-stage-claim-left, 0px))",
-			"--ss-stage-right": "calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px) + var(--ss-stage-claim-right, 0px))",
-			"--ss-stage-bottom": "calc(var(--ss-stage-reserve-bottom, 0px) + var(--ss-stage-claim-bottom, 0px))"
+			"--ss-stage-right": "calc(var(--ss-stage-inset, 0px) + var(--ss-stage-claim-right, 0px))",
+			"--ss-stage-bottom": "var(--ss-stage-claim-bottom, 0px)"
 		});
 	});
 

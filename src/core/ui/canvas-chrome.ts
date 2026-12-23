@@ -1,10 +1,11 @@
 import { type AreaButton, clickPayload } from "@core/areas";
 import type { Edit } from "@core/edit-session";
-import type { PluginContext } from "@core/plugins";
+import type { PluginContext, RoomClaim } from "@core/plugins";
+import { same } from "@core/transactions";
 
 import type { ButtonSource } from "./asset-toolbar";
 import type { CanvasToolbarLayout } from "./canvas-toolbar";
-import { isEditable } from "./layout-tier";
+import { isEditable, MAX_PASSES } from "./layout-tier";
 import type { ToolbarDragState } from "./toolbar-drag";
 import type { ToolbarButtonConfig } from "./ui-controller";
 
@@ -44,6 +45,32 @@ export function followLayout(edit: Edit, onLayout: (layout: CanvasToolbarLayout)
 	return () => {
 		stop();
 		document.removeEventListener("focusout", onFocusOut);
+	};
+}
+
+/** Keeps one claim on the stage's room, or none. A claim restages the canvas before it returns, and what hears that can ask for other room meanwhile: the last asked for is what stays. */
+export function holdRoom(context: PluginContext): (room: RoomClaim | null) => void {
+	let wanted: RoomClaim | null = null;
+	let claimed: RoomClaim | null = null;
+	let giveBack = (): void => {};
+	let claiming = false;
+	return room => {
+		wanted = room;
+		if (claiming) return;
+		claiming = true;
+		try {
+			for (let passes = 0; !same(claimed, wanted) && passes < MAX_PASSES; passes += 1) {
+				claimed = null;
+				giveBack();
+				giveBack = () => {};
+				const next = wanted;
+				if (next) giveBack = context.unstable_claimRoom(next.side, next.px);
+				claimed = next;
+			}
+		} finally {
+			claiming = false;
+		}
+		if (!same(claimed, wanted)) console.error("The room claimed changes each time it is claimed, so it stays as it is");
 	};
 }
 

@@ -12,9 +12,7 @@ import { same } from "@core/transactions";
 
 import { assetButtons } from "./asset-buttons-plugin";
 import { BaseToolbar, iconButton } from "./base-toolbar";
-import { canvasButtons } from "./canvas-chrome";
-import { CanvasSettings } from "./canvas-settings";
-import { CanvasToolbar, type CanvasToolbarLayout } from "./canvas-toolbar";
+import { canvasSettings } from "./canvas-settings-plugin";
 import { canvasZoom } from "./canvas-zoom-plugin";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
@@ -32,12 +30,6 @@ import { TextToImageToolbar } from "./text-to-image-toolbar";
 import { TextToSpeechToolbar } from "./text-to-speech-toolbar";
 import { TextToolbar } from "./text-toolbar";
 import { TOOL_ROWS, TOOLS, toolItems } from "./tool-views";
-import type { ToolbarDragState } from "./toolbar-drag";
-
-// Toolbar positioning constants
-const TOOLBAR_WIDTH = 48;
-const TOOLBAR_PADDING = 12;
-const TOOLBAR_MIN_Y = 80; // Minimum Y to avoid overlapping with top navigation
 
 function modeButton({ id, label, icon }: ToolItem): HTMLElement {
 	const button = iconButton("ss-toolbar-mode-btn", label, icon);
@@ -46,9 +38,6 @@ function modeButton({ id, label, icon }: ToolItem): HTMLElement {
 	button.title = label;
 	return button;
 }
-
-/** The stage edge each canvas toolbar layout sits along, which the edit has to stay clear of */
-const STRIP_EDGE = { sidebar: null, strip: "bottom", "strip-vertical": "right" } as const;
 
 /**
  * Configuration for a toolbar button.
@@ -135,8 +124,6 @@ export class UIController {
 	private readonly installed: string[] = [];
 	/** Whether selection handles are enabled for drag/resize/rotate */
 	private readonly selectionHandlesEnabled: boolean;
-	/** Maximum total pixels for resolution picker (undefined = unlimited) */
-	private readonly maxPixels?: number;
 
 	// Toolbar mode switching
 	private clipToolbar: ClipToolbar | null = null;
@@ -147,7 +134,8 @@ export class UIController {
 	/** The open panel, as this UI last showed it */
 	private openPanel: string | null = null;
 	private tapEcho: AbortController | null = null;
-	private canvasSettings: CanvasSettings | null = null;
+	/** Plugins' `properties.settings` views, each in a wrapper of ours in the panel */
+	private readonly settingsViews = new Map<ViewItem["view"], HTMLElement>();
 	private generationListeners: Array<() => void> = [];
 	/** Tools' views, ours and plugins', each in a wrapper of ours, so a plugin's moves between the canvas and the panel as the panel comes and goes */
 	private readonly toolViews = new Map<ViewItem["view"], HTMLElement>();
@@ -179,14 +167,8 @@ export class UIController {
 	/** The host's buttons, each with what undoes its changes to `canvas.buttons` */
 	private readonly hostButtons = new Map<string, Array<() => void>>();
 	private buttonEvents = new EventEmitter<UIButtonEventMap>();
-	private canvasToolbar: CanvasToolbar | null = null;
-	private layout: CanvasToolbarLayout = "sidebar";
 	private layoutWidth = 0;
 	private stopWatchingLayout: Array<() => void> = [];
-
-	// Track auto-calculated positions for sidebar offset computation
-	private lastAutoCanvasX = 0;
-	private lastAutoCanvasY = 0;
 
 	// ─── Static Factory Methods ─────────────────────────────────────────────────
 
@@ -215,6 +197,7 @@ export class UIController {
 			generation(),
 			ui.selectionHandlesEnabled && selectionHandles(edit),
 			assetButtons(edit),
+			canvasSettings(edit, { maxPixels: options.maxPixels }),
 			canvasZoom(edit, canvas)
 		];
 		ours.forEach(plugin => {
@@ -230,7 +213,7 @@ export class UIController {
 		// This handles the case where UIController is created after canvas.load()
 		const root = document.querySelector<HTMLElement>(Canvas.CanvasSelector);
 		if (root && root.querySelector("canvas")) {
-			ui.mount(root); // mount() handles deferred positioning via double rAF
+			ui.mount(root);
 		}
 
 		return ui;
@@ -268,7 +251,6 @@ export class UIController {
 		this.ownTools = toolItems(edit);
 		this.mergeFieldsEnabled = options.mergeFields ?? false;
 		this.selectionHandlesEnabled = options.selectionHandles ?? true;
-		this.maxPixels = options.maxPixels;
 		this.onKeyDownBound = this.onKeyDown.bind(this);
 	}
 
@@ -318,15 +300,6 @@ export class UIController {
 		this.registerToolbar("text-to-image", new TextToImageToolbar(this.edit));
 		this.registerToolbar("image-to-video", new MediaToolbar(this.edit));
 		this.registerToolbar("text-to-speech", new TextToSpeechToolbar(this.edit));
-
-		// Utilities
-		this.canvasToolbar = new CanvasToolbar(this.edit, { maxPixels: this.maxPixels });
-		this.registerUtility(this.canvasToolbar, "settings");
-
-		// Wire up toolbar callbacks to Edit methods
-		this.canvasToolbar.onResolutionChange((w, h) => this.edit.setOutputSize(w, h));
-		this.canvasToolbar.onFpsChange(fps => this.edit.setOutputFps(fps));
-		this.canvasToolbar.onBackgroundChange(color => this.edit.setTimelineBackground(color));
 
 		this.clipToolbar = new ClipToolbar(this.edit);
 		this.generateToolbar = new GenerateToolbar(this.edit);
@@ -438,41 +411,13 @@ export class UIController {
 		const selected = this.edit.getSelectedClipInfo();
 		if (selected) this.onClipSelected(selected);
 		this.syncPanels(this.edit.editorState.get().panel);
-
-		// Position toolbars after DOM is ready
-		// Using nested rAF to ensure layout is complete before measuring
-		requestAnimationFrame(() => {
-			requestAnimationFrame(() => {
-				this.updateToolbarPositions();
-			});
-		});
 	}
 
-	/**
-	 * Position a sidebar toolbar at autoX/autoY, applying the user's drag offset if present.
-	 */
-	private applySidebarPosition(
-		toolbar: { getDragState(): ToolbarDragState | null; setPosition(x: number, y: number): void } | null,
-		autoX: number,
-		autoY: number,
-		lastAutoX: number,
-		lastAutoY: number
-	): void {
-		if (!toolbar) return;
-		const drag = toolbar.getDragState();
-		if (drag?.hasUserPosition) {
-			toolbar.setPosition(autoX + (drag.userX - lastAutoX), autoY + (drag.userY - lastAutoY));
-		} else {
-			toolbar.setPosition(autoX, autoY);
-		}
-	}
-
-	/** Touch screens get the strip in place of the sidebars; the tier, the orientation and the registered buttons decide what it holds. */
+	/** The panel and the toolbars follow the tier, the orientation and the plugins' layouts. */
 	private watchLayout(root: HTMLElement): void {
 		this.stopWatchingLayout.forEach(stop => stop());
-		this.layout = "sidebar";
 		// A host without matchMedia, such as jsdom, has no touch layout to watch, so it keeps the desktop sidebars
-		if (!this.canvasToolbar || !window.matchMedia) return;
+		if (!this.panel || !window.matchMedia) return;
 
 		let { tier, orientation } = this.edit.editorState.get();
 		// A field in focus holds the layout until focusout, so nothing comes or goes from under it
@@ -483,14 +428,6 @@ export class UIController {
 		};
 		const onChange = (): void => sync(document.activeElement);
 		const onFocusOut = (e: FocusEvent): void => sync(e.relatedTarget ?? document.activeElement);
-		// The strip's room follows the stage's size and the inset a docked pane writes on it; a field in focus holds it, as it holds the layout
-		const fit = (): void => {
-			if (!isEditable(document.activeElement)) this.canvasToolbar?.fitStrip();
-		};
-		const resizes = new ResizeObserver(fit);
-		const insets = new MutationObserver(fit);
-		resizes.observe(root);
-		insets.observe(root, { attributes: true, attributeFilter: ["style"] });
 
 		document.addEventListener("focusout", onFocusOut);
 		this.stopWatchingLayout = [
@@ -501,47 +438,18 @@ export class UIController {
 				onChange();
 			}),
 			() => document.removeEventListener("focusout", onFocusOut),
-			() => resizes.disconnect(),
-			() => insets.disconnect(),
-			() => this.canvas?.setStageReserve(null),
 			this.edit.areas.on(area => area === "layout" && onChange()),
-			() => root.removeAttribute("data-ss-toolbars"),
-			canvasButtons(this.edit).onButtonsChanged(() => this.syncHostButtons())
+			() => root.removeAttribute("data-ss-toolbars")
 		];
 		this.syncCanvasLayout(root);
-		this.syncHostButtons();
 	}
 
 	private syncCanvasLayout(root: HTMLElement): void {
-		const { canvasToolbar } = this;
-		const tier = this.layoutTier;
-		const { toolbars, panels } = this.edit.areas.layout(tier);
+		const { toolbars, panels } = this.edit.areas.layout(this.layoutTier);
 		this.syncPanel(root, this.panelLayout());
 		this.dock?.setPosition(this.placed(panels).position);
 		if (toolbars === "bottom") root.setAttribute("data-ss-toolbars", toolbars);
 		else root.removeAttribute("data-ss-toolbars");
-		let layout: CanvasToolbarLayout = "strip";
-		if (tier === "desktop") layout = "sidebar";
-		else if (tier === "compact" && this.edit.editorState.get().orientation === "landscape") layout = "strip-vertical";
-		if (!canvasToolbar) return;
-
-		if (layout !== this.layout) {
-			this.layout = layout;
-			canvasToolbar.setLayout(layout);
-			// Mounted again on a turn, as a view's order can follow the strip's direction
-			canvasToolbar.setStripViews([]);
-			this.canvas?.setStageReserve(STRIP_EDGE[layout]);
-			this.updateToolbarPositions();
-		}
-		this.syncCanvasSections();
-	}
-
-	/** Plugins' sections and strip views for the tier, then the strip refit around them */
-	private syncCanvasSections(): void {
-		const { areas } = this.edit;
-		this.canvasToolbar?.setSections(areas.items<ToolItem>("canvas.settings", [], this.layoutTier));
-		this.canvasToolbar?.setStripViews(this.layout === "sidebar" ? [] : areas.items<ViewItem>("canvas.strip", [], this.layoutTier));
-		this.canvasToolbar?.fitStrip();
 	}
 
 	/** The properties panel's place in the layout of the tier, if it has one */
@@ -570,14 +478,10 @@ export class UIController {
 		if (held) return;
 
 		panel.setLayout(layout);
-		if (layout && !this.canvasSettings) {
-			this.canvasSettings = new CanvasSettings(this.edit, (width, height) => this.canvasToolbar?.handleCustomSizeChange(width, height));
-			panel.body.prepend(this.canvasSettings.element);
-		}
 		this.updateToolbarVisibility();
 	}
 
-	/** The selected clip's tools stand in for its toolbars. With no clip the sheet closes, and the docked pane shows the edit's settings in the strip's place. */
+	/** The selected clip's tools stand in for its toolbars. With no clip the sheet closes, and the docked pane shows the plugins' settings. */
 	private syncLauncher(): void {
 		const { panel } = this;
 		if (!panel) return;
@@ -586,9 +490,41 @@ export class UIController {
 		panel.setHosted(row.length > 0);
 		panel.setTools(row, tool);
 		this.edit.editorState.set({ tool });
+		this.syncSettingsViews();
 		const settings = panel.isOpen && row.length === 0;
-		this.canvasSettings?.element.toggleAttribute("hidden", !settings);
-		this.canvasToolbar?.setSettingsHidden(settings);
+		this.settingsViews.forEach((wrapper, view) => {
+			if (wrapper.hidden === !settings) return;
+			wrapper.toggleAttribute("hidden", !settings);
+			if (settings) view.show?.(-1, -1);
+			else view.hide?.();
+		});
+	}
+
+	/** Each view mounts once the panel is hosted, at the top of its body in the area's order, and is disposed when it leaves the area. */
+	private syncSettingsViews(): void {
+		const body = this.panel?.body;
+		if (!body) return;
+		const views = this.edit.areas.items<ViewItem>("properties.settings", [], this.layoutTier).map(({ view }) => view);
+		this.settingsViews.forEach((wrapper, view) => {
+			if (views.includes(view)) return;
+			view.dispose();
+			wrapper.remove();
+			this.settingsViews.delete(view);
+		});
+		if (!this.isHosting()) return;
+		const wrappers = views.map(view => this.settingsViews.get(view) ?? this.mountSettingsView(view, body));
+		// Moved only when out of order, so a field in one keeps the focus
+		if (wrappers.some((wrapper, at) => body.children[at] !== wrapper)) body.prepend(...wrappers);
+	}
+
+	private mountSettingsView(view: ViewItem["view"], body: HTMLElement): HTMLElement {
+		const wrapper = document.createElement("div");
+		wrapper.className = "ss-plugin-tool";
+		wrapper.hidden = true;
+		body.prepend(wrapper);
+		this.settingsViews.set(view, wrapper);
+		view.mount(wrapper);
+		return wrapper;
 	}
 
 	/** The plugins' modes lead the selected clip's tools, and their sections follow. */
@@ -683,8 +619,8 @@ export class UIController {
 	private readonly onAreaChanged = (area: string): void => {
 		if (area === "panels") this.dock?.keep(this.edit.areas.items<PanelItem>("panels", []).map(({ view }) => view));
 		if (area === "modes") this.syncModes();
-		if (area === "canvas.settings" || area === "canvas.strip") this.syncCanvasSections();
 		if (area === "canvas") this.syncCanvasViews();
+		if (area === "properties.settings") this.syncLauncher();
 		if (area === "fields" && this.toolbarRoot) this.updateToolbarVisibility();
 		if (area === "properties.tools" || area === "modes" || area === "sections") this.keepToolViews();
 		if (!isViewArea(area)) return;
@@ -762,10 +698,7 @@ export class UIController {
 	/** Mounts the view and returns the nodes it put in the container */
 	private mountCanvasView(view: UIRegistration, root: HTMLElement): Element[] {
 		const before = new Set(root.children);
-		if (view === this.canvasToolbar) {
-			this.canvasToolbar.mount(root, { onDragReset: () => this.updateToolbarPositions() });
-			this.syncCanvasSections();
-		} else view.mount(root);
+		view.mount(root);
 		return [...root.children].filter(node => !before.has(node));
 	}
 
@@ -798,45 +731,6 @@ export class UIController {
 		}
 		this.dock?.close();
 		if (was && was !== "properties") this.syncLauncher();
-	}
-
-	private syncHostButtons(): void {
-		const buttons = canvasButtons(this.edit);
-		const items = buttons.getButtons().map(({ id, tooltip }) => ({ name: id, label: tooltip }));
-		this.canvasToolbar?.setHostButtons(items, id => buttons.emitButtonClick(id));
-	}
-
-	/**
-	 * Update toolbar positions to be adjacent to the canvas content.
-	 * Uses position: absolute within the canvas container.
-	 * Called by Canvas after zoom, pan, or resize operations.
-	 * @internal
-	 */
-	updateToolbarPositions(): void {
-		if (!this.canvas || this.layout !== "sidebar") return;
-
-		const bounds = this.canvas.getContentBounds();
-		const containerEl = document.querySelector<HTMLElement>(Canvas.CanvasSelector);
-		const containerWidth = containerEl?.clientWidth ?? window.innerWidth;
-		const containerHeight = containerEl?.clientHeight ?? window.innerHeight;
-
-		// Coordinates are already relative to the container (bounds come from PixiJS viewport)
-		const videoCenterY = (bounds.top + bounds.bottom) / 2;
-
-		// Clamp Y within container bounds
-		const clampedY = Math.max(TOOLBAR_MIN_Y, Math.min(containerHeight - TOOLBAR_MIN_Y, videoCenterY));
-
-		// A pane docked beside the stage covers that edge of the container
-		const inset = (name: string): number => parseFloat(containerEl?.style.getPropertyValue(name) ?? "") || 0;
-
-		// Right toolbar: to the right of video content
-		const maxRightX = containerWidth - inset("--ss-stage-inset") - inset("--ss-stage-claim-right") - TOOLBAR_WIDTH - TOOLBAR_PADDING;
-		const rightX = Math.min(maxRightX, bounds.right + TOOLBAR_PADDING);
-
-		// Position the sidebar with the user's drag offset applied
-		this.applySidebarPosition(this.canvasToolbar, rightX, clampedY, this.lastAutoCanvasX, this.lastAutoCanvasY);
-		this.lastAutoCanvasX = rightX;
-		this.lastAutoCanvasY = clampedY;
 	}
 
 	/**
@@ -880,8 +774,11 @@ export class UIController {
 		this.dock = null;
 		this.openPanel = null;
 		this.tapEcho?.abort();
-		this.canvasSettings?.dispose();
-		this.canvasSettings = null;
+		this.settingsViews.forEach((wrapper, view) => {
+			view.dispose();
+			wrapper.remove();
+		});
+		this.settingsViews.clear();
 		this.hostButtons.forEach(undo => undo.forEach(change => change()));
 		this.hostButtons.clear();
 

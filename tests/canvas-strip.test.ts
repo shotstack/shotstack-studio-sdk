@@ -3,6 +3,7 @@
  */
 import { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
+import type { PluginAreas } from "@core/plugins";
 import { CanvasToolbar } from "@core/ui/canvas-toolbar";
 import { LayoutTierObserver } from "@core/ui/layout-tier";
 import { UIController } from "@core/ui/ui-controller";
@@ -24,10 +25,9 @@ describe("canvas strip", () => {
 	let observer: LayoutTierObserver;
 	let ui: UIController;
 	let edit: Edit;
-	let setStageReserve: jest.Mock;
 
 	// Stands in for the canvas, but publishes the raw orientation on purpose: the canvas holds it while a field has focus,
-	// and this skips that hold so the controller's own focus guard is what these tests reach
+	// and this skips that hold so the focus guard in `followLayout`, which lays the strip out, is what these tests reach
 	const publish = () => edit.editorState.set({ tier: observer.tier, orientation: landscape ? "landscape" : "portrait" });
 	const changed = (media: string) => {
 		publish();
@@ -39,12 +39,17 @@ describe("canvas strip", () => {
 	const dividers = () => [...toolbar().querySelectorAll<HTMLElement>(":scope > .ss-canvas-toolbar-divider")].filter(rule => !rule.hidden);
 	const menuItems = () => [...document.body.querySelectorAll<HTMLButtonElement>('.ss-action-menu [role="menuitem"]')];
 	/** As the canvas reports a zoom, a pan or a resize */
-	const frameMoved = () => {
-		ui.updateToolbarPositions();
-		edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
-	};
+	const frameMoved = () => edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
 
-	function start(options: { coarse: boolean; landscape?: boolean; width?: number; height?: number; withoutMatchMedia?: boolean }): void {
+	/** `uiFirst` creates the UI before the canvas loads, which publishes the tier and then mounts the UI */
+	function start(options: {
+		coarse: boolean;
+		landscape?: boolean;
+		width?: number;
+		height?: number;
+		withoutMatchMedia?: boolean;
+		uiFirst?: boolean;
+	}): void {
 		coarse = options.coarse;
 		landscape = options.landscape ?? false;
 		rootWidth = options.width ?? 390;
@@ -54,14 +59,13 @@ describe("canvas strip", () => {
 			timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 1 }] }] },
 			output: { format: "mp4", size: { width: 1920, height: 1080 } }
 		});
-		publish();
+		// As the canvas restages on a claim, and an edit fitted along the strip's axis zooms with it
+		edit.roomClaims.on(() => edit.editorState.set({ canvasZoom: 1 / (1 + edit.roomClaims.items().length) }));
+		if (!options.uiFirst) publish();
 		observer.subscribe(publish);
-		setStageReserve = jest.fn();
 		const canvas = {
 			setUIController: jest.fn(),
 			setStageInset: jest.fn(),
-			setStageReserve,
-			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 			getFrame: () => ({ frame: { left: 100, right: 500, top: 50, bottom: 350 }, stage: { left: 0, top: 0, right: 800, bottom: 400 } }),
 			getViewportContainer: () => undefined,
 			getLayoutTier: () => observer,
@@ -72,7 +76,13 @@ describe("canvas strip", () => {
 		edit.setCanvas(canvas as never);
 		// After the tier observer, which reads it when built
 		if (options.withoutMatchMedia) delete (window as Partial<Window>).matchMedia;
+		const element = root.querySelector("canvas")!;
+		if (options.uiFirst) element.remove();
 		ui = UIController.create(edit, canvas as never, { selectionHandles: false });
+		if (!options.uiFirst) return;
+		publish();
+		root.append(element);
+		ui.mount(root);
 	}
 
 	beforeEach(() => {
@@ -172,25 +182,59 @@ describe("canvas strip", () => {
 	});
 
 	describe("room the stage leaves for it", () => {
-		const reserved = () => setStageReserve.mock.calls.map(([side]) => side);
+		const claimed = () => edit.roomClaims.items().map(({ side, px }) => [side, px]);
 
 		it("is asked for along the bottom for the strip, and along the right for the vertical one", () => {
 			start({ coarse: true });
-			expect(reserved()).toEqual(["bottom"]);
+			expect(claimed()).toEqual([["bottom", 62]]);
 
 			landscape = true;
 			changed(ORIENTATION);
-			expect(reserved()).toEqual(["bottom", "right"]);
+			expect(claimed()).toEqual([["right", 62]]);
+		});
+
+		it.each([
+			["after the canvas loaded", false],
+			["before the canvas loads", true]
+		])("is asked for once, by one strip, for a UI created %s, which leaves nothing laying it out once disposed", (_order, uiFirst) => {
+			const mounts = jest.spyOn(CanvasToolbar.prototype, "mount");
+			const fits = jest.spyOn(CanvasToolbar.prototype, "fitStrip");
+			start({ coarse: true, uiFirst });
+			const laidOut = [mounts.mock.calls.length, claimed(), toolbar().dataset["layout"], zoomLabels()];
+			ui.dispose();
+			fits.mockClear();
+			document.dispatchEvent(new FocusEvent("focusout"));
+			const refits = fits.mock.calls.length;
+			jest.restoreAllMocks();
+
+			expect([...laidOut, refits]).toEqual([1, [["bottom", 62]], "strip", ["Zoom out", "Fit to screen", "Zoom in"], 0]);
 		});
 
 		it("is asked for once per layout, not on every refit of the same one", () => {
 			start({ coarse: true });
+			const claim = jest.spyOn(edit.roomClaims, "add");
 
 			changed(ORIENTATION);
 			document.dispatchEvent(new FocusEvent("focusout"));
 			ui.registerButton(BUTTONS[0]);
 
-			expect(reserved()).toEqual(["bottom"]);
+			expect([claim.mock.calls.length, claimed()]).toEqual([0, [["bottom", 62]]]);
+		});
+
+		it("is given back when a plugin takes the strip out as it hears the claim", () => {
+			start({ coarse: false, height: 900 });
+			const mount = jest.fn();
+			edit.use({
+				name: "acme-bare",
+				setup: ({ unstable_areas: areas, unstable_state: state }) => {
+					areas.add("canvas.strip", { id: "view", mount, dispose: () => {} });
+					state.on(({ canvasZoom }) => canvasZoom === 0.5 && areas.remove("canvas", "canvas-settings:settings"));
+				}
+			});
+			coarse = true;
+			changed(POINTER);
+
+			expect([root.querySelector(".ss-canvas-toolbar"), claimed(), mount.mock.calls.length]).toEqual([null, [], 0]);
 		});
 
 		it("is given back when the strip gives way to the sidebars, and never asked for on a desktop", () => {
@@ -198,12 +242,13 @@ describe("canvas strip", () => {
 
 			coarse = false;
 			changed(POINTER);
-			expect(reserved()).toEqual(["bottom", null]);
+			expect(claimed()).toEqual([]);
 			ui.dispose();
 			observer.dispose();
+			edit.dispose();
 
 			start({ coarse: false, height: 900 });
-			expect(reserved()).toEqual([]);
+			expect(claimed()).toEqual([]);
 		});
 
 		it.each([
@@ -211,11 +256,11 @@ describe("canvas strip", () => {
 			["along the right", true, "right"]
 		])("is given back when the controller goes with the strip %s", (_, isLandscape, side) => {
 			start({ coarse: true, landscape: isLandscape, height: isLandscape ? 390 : 844 });
-			expect(setStageReserve).toHaveBeenLastCalledWith(side);
+			expect(claimed()).toEqual([[side, 62]]);
 
 			ui.dispose();
 
-			expect(setStageReserve).toHaveBeenLastCalledWith(null);
+			expect(claimed()).toEqual([]);
 		});
 	});
 
@@ -268,11 +313,40 @@ describe("canvas strip", () => {
 			landscape = !landscape;
 			changed(ORIENTATION);
 		};
+		const claimed = () => edit.roomClaims.items().map(({ side, px }) => [side, px]);
 		/** Builds the UI with no canvas in the root yet, so it mounts only when told */
 		const startUnmounted = () => {
 			root.querySelector("canvas")!.remove();
 			start({ coarse: true });
 		};
+
+		it("gives the strip's room back with our settings, and keeps it back through a turn", () => {
+			start({ coarse: true });
+
+			kit("canvas-settings");
+			const replaced = [root.querySelector(".ss-canvas-toolbar"), claimed()];
+			turn();
+
+			expect([replaced, [root.querySelector(".ss-canvas-toolbar"), claimed()]]).toEqual([
+				[null, []],
+				[null, []]
+			]);
+		});
+
+		it("gives back the room the strip claims as it mounts, where a plugin takes it out as it hears so", () => {
+			startUnmounted();
+			edit.use({
+				name: "acme-bare",
+				setup: ({ unstable_areas: areas, unstable_state: state }) => {
+					state.on(({ canvasZoom }) => canvasZoom === 0.5 && areas.remove("canvas", "canvas-settings:settings"));
+				}
+			});
+			ui.mount(root);
+			const taken = [root.querySelector(".ss-canvas-toolbar"), claimed()];
+			turn();
+
+			expect([taken, claimed()]).toEqual([[null, []], []]);
+		});
 
 		it("takes our zoom out of the strip, and keeps it out through a turn", () => {
 			start({ coarse: true });
@@ -282,6 +356,53 @@ describe("canvas strip", () => {
 			turn();
 
 			expect([replaced, toolbar().querySelectorAll(".ss-canvas-zoom").length]).toEqual([0, 0]);
+		});
+
+		it("brings our settings back as the strip, with its room, when a kit installed before the UI mounted leaves", () => {
+			startUnmounted();
+			kit("canvas-settings");
+			ui.mount(root);
+
+			edit.removePlugin("acme-kit");
+
+			expect([toolbar().dataset["layout"], claimed()]).toEqual(["strip", [["bottom", 62]]]);
+		});
+
+		it.each([
+			["removes", (areas: PluginAreas) => areas.remove("canvas", "canvas-settings:settings")],
+			["replaces", (areas: PluginAreas) => areas.replace("canvas", "canvas-settings:settings", { mount: () => {}, dispose: () => {} })]
+		])("gives the strip's room back while a kit %s our settings view, through a turn, and takes it again when the kit leaves", (_way, takeOut) => {
+			start({ coarse: true });
+
+			edit.use({ name: "acme-kit", setup: ({ unstable_areas: areas }) => takeOut(areas) });
+			const out = [root.querySelector(".ss-canvas-toolbar"), claimed()];
+			turn();
+			const turned = [root.querySelector(".ss-canvas-toolbar"), claimed()];
+			edit.removePlugin("acme-kit");
+
+			expect([out, turned, [toolbar().dataset["layout"], claimed()]]).toEqual([
+				[null, []],
+				[null, []],
+				["strip-vertical", [["right", 62]]]
+			]);
+		});
+
+		it("disposes a plugin's strip view while a kit takes our settings view out, and mounts it again when the kit leaves", () => {
+			start({ coarse: true });
+			const view = { mount: jest.fn(), dispose: jest.fn() };
+			const calls = () => [view.mount.mock.calls.length, view.dispose.mock.calls.length];
+			edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("canvas.strip", { id: "captions", ...view }) });
+			const shown = calls();
+
+			edit.use({ name: "acme-kit", setup: ({ unstable_areas: areas }) => areas.remove("canvas", "canvas-settings:settings") });
+			const out = calls();
+			edit.removePlugin("acme-kit");
+
+			expect([shown, out, calls()]).toEqual([
+				[1, 0],
+				[1, 1],
+				[2, 1]
+			]);
 		});
 
 		it("brings our zoom back once when a kit installed before the UI mounted leaves, through a turn", () => {

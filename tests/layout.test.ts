@@ -44,7 +44,6 @@ describe("kit layouts", () => {
 		document.body.innerHTML = "<div data-shotstack-studio><canvas></canvas></div>";
 		const canvas = standInCanvas({
 			setStageInset: (docked: boolean, side?: string) => insets.push([docked, side]),
-			getContentBounds: () => bounds,
 			getFrame: () => ({ frame: bounds, stage: bounds }),
 			getLayoutTier: () => layoutTier
 		});
@@ -62,10 +61,7 @@ describe("kit layouts", () => {
 		edit.use({ name, setup: ({ unstable_setLayout: setLayout }) => setLayout(layouts) });
 	const root = (): HTMLElement => document.querySelector<HTMLElement>("[data-shotstack-studio]")!;
 	/** As the canvas reports a zoom, a pan or a resize */
-	const frameMoved = (): void => {
-		ui.updateToolbarPositions();
-		edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
-	};
+	const frameMoved = (): void => edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
 	const pane = (): HTMLElement | null => document.querySelector<HTMLElement>(".ss-properties");
 
 	it("floats the toolbars at the bottom on desktop, and puts them back at the top with the kit's removal", async () => {
@@ -250,5 +246,18 @@ describe("kit layouts", () => {
 		edit.removePlugin("acme");
 
 		expect([dragged, bar.style.left]).toEqual(["30px", "30px"]);
+	});
+
+	it("a plugin's `properties.settings` view shows in the docked pane with no clip selected", async () => {
+		await start("touch-wide");
+		const element = document.createElement("p");
+		const view = { id: "notes", mount: (container: HTMLElement) => container.append(element), show: jest.fn(), hide: jest.fn(), dispose: jest.fn() };
+		edit.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("properties.settings", view) });
+		const showing = (): boolean => !!pane()?.contains(element) && !element.closest("[hidden]");
+		const unselected = [showing(), [...view.show.mock.calls]];
+
+		edit.selectClip(0, 0);
+
+		expect([unselected, showing(), view.hide.mock.calls.length]).toEqual([[true, [[-1, -1]]], false, 1]);
 	});
 });

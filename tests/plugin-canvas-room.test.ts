@@ -253,7 +253,6 @@ describe("canvas room", () => {
 		await mount();
 		const marked = (): boolean => root().hasAttribute("data-ss-claimed");
 		canvas.setStageInset(true, "right");
-		canvas.setStageReserve("bottom");
 		const ours = marked();
 		const giveBack = context.unstable_claimRoom("bottom", 120);
 		const theirs = marked();

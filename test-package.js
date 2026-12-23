@@ -29,7 +29,7 @@ const CONTRACT = {
 	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "UIController", "VideoExporter", "ExportError", "VERSION"],
 	internalRuntimeExports: ["Edit", "registerGenerationSettings", "registerGenerationStatus"],
 	dtsHiddenMembersByClass: {
-		UIController: ["updateToolbarPositions(", "registerToolbar(", "registerUtility(", "off<"],
+		UIController: ["registerToolbar(", "registerUtility(", "off<"],
 		Canvas: [
 			"overlayContainer:",
 			"getContentBounds(",
@@ -40,8 +40,7 @@ const CONTRACT = {
 			"resumeTicker(",
 			"zoomBy(",
 			"getLayoutTier(",
-			"setStageInset(",
-			"setStageReserve("
+			"setStageInset("
 		],
 		Timeline: [
 			"draw(): void;",

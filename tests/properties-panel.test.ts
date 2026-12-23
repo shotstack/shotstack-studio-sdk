@@ -19,6 +19,8 @@ import { addEditActions, DELETE_DISABLED_REASON } from "../src/core/edit-actions
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { GOOGLE_FONTS } from "../src/core/fonts/google-fonts";
+import { PluginHost, type RoomClaim, type StudioPlugin } from "../src/core/plugins";
+import { Registry } from "../src/core/registry";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
 
@@ -193,7 +195,6 @@ describe("properties sheet", () => {
 		const canvas = {
 			setUIController: jest.fn(),
 			setStageInset,
-			setStageReserve: jest.fn(),
 			getContentBounds: () => ({ left: 100, right: 500, top: 50, bottom: 350 }),
 			getLayoutTier: () => observer,
 			zoomBy: jest.fn(),
@@ -247,6 +248,7 @@ describe("properties sheet", () => {
 		publish();
 		observer.subscribe(publish);
 		const installed = new Set<string>();
+		let host: PluginHost | null = null;
 		const edit = {
 			actions: new Actions(),
 			editorState,
@@ -310,14 +312,23 @@ describe("properties sheet", () => {
 			pruneUnusedFonts: jest.fn(),
 			getMergeFieldForProperty: () => null,
 			hasAssetGenerator: () => generator,
-			// Our UI's plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
+			roomClaims: new Registry<RoomClaim>(),
+			// Our canvas settings set up, as the docked pane holds them. Our other plugins install without setting up: the merge-fields plugin adds only to the canvas toolbar, which this sheet never holds
 			plugins: { has: (name: string) => installed.has(name), on: () => () => {} },
-			use: ({ name }: { name: string }) => installed.add(name),
-			removePlugin: jest.fn(),
+			use: (plugin: StudioPlugin) => {
+				installed.add(plugin.name);
+				if (plugin.name === "canvas-settings") host?.use(plugin);
+			},
+			removePlugin: (name: string) => {
+				installed.delete(name);
+				host?.remove(name);
+			},
 			canDeleteClip: () => deletable,
 			deleteClip
 		};
 		addEditActions(edit as never);
+		// A host binds every public call as it is built, and this sheet makes none of those the stand-in leaves out
+		host = new PluginHost(new Proxy(edit, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as never);
 		const create = () =>
 			UIController.create(edit as never, canvas as never, {
 				selectionHandles: false,

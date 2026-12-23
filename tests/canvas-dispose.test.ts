@@ -219,8 +219,10 @@ describe("Canvas dispose", () => {
 			global.ResizeObserver = realResizeObserver;
 		});
 
+		let loaded: Edit;
 		// jsdom's zero viewport height reads as short, so a coarse pointer is compact.
 		const load = async (coarse = true, edit: Edit = makeEdit(0)): Promise<Canvas> => {
+			loaded = edit;
 			window.matchMedia = ((media: string) => ({
 				media,
 				matches: coarse && media === "(pointer: coarse)",
@@ -550,6 +552,12 @@ describe("Canvas dispose", () => {
 			const fitTall = (width: number, height: number): number => Math.min((width - 32) / 720, (height - 32) / 1280);
 			const editBottom = (canvas: Canvas): number => canvas.getViewportContainer().position.y + 1280 * canvas.getZoom();
 			const editRight = (canvas: Canvas): number => canvas.getViewportContainer().position.x + 720 * canvas.getZoom();
+			// The strip claims its room as a plugin does, along one edge at a time
+			let giveBack = (): void => {};
+			const reserve = (side: "bottom" | "right" | null): void => {
+				giveBack();
+				giveBack = side ? loaded.roomClaims.add({ side, px: STRIP }) : () => {};
+			};
 
 			it("refits a zoom the user chose when the root was turned before the layout asked for the reserve", async () => {
 				size = { width: 1180, height: 820 };
@@ -558,7 +566,7 @@ describe("Canvas dispose", () => {
 
 				// A rotation's orientation change reaches the layout before the root's own refit frame does
 				size = { width: 820, height: 1180 };
-				canvas.setStageReserve("right");
+				reserve("right");
 
 				expect(canvas.getZoom()).toBeCloseTo(fitZoom(820 - STRIP, 1180));
 				canvas.dispose();
@@ -584,7 +592,7 @@ describe("Canvas dispose", () => {
 				canvas.resize();
 				canvas.setZoom(1);
 
-				canvas.setStageReserve("bottom");
+				reserve("bottom");
 
 				expect(canvas.getZoom()).toBe(1);
 				canvas.dispose();
@@ -596,7 +604,7 @@ describe("Canvas dispose", () => {
 				canvas.setZoom(1);
 
 				size = { width: 1180, height: 700 };
-				canvas.setStageReserve("bottom");
+				reserve("bottom");
 
 				expect(canvas.getZoom()).toBe(1);
 				canvas.dispose();
@@ -607,7 +615,7 @@ describe("Canvas dispose", () => {
 				const canvas = await load(true, tall());
 				expect(editBottom(canvas)).toBeGreaterThan(820 - STRIP);
 
-				canvas.setStageReserve("bottom");
+				reserve("bottom");
 
 				expect(editBottom(canvas)).toBeLessThanOrEqual(820 - STRIP - 16 + 0.001);
 				expect(canvas.getZoom()).toBeCloseTo(fitTall(1180, 820 - STRIP));
@@ -619,12 +627,12 @@ describe("Canvas dispose", () => {
 				const canvas = await load();
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
 
-				canvas.setStageReserve("bottom");
+				reserve("bottom");
 
 				expect(renderer).toHaveBeenLastCalledWith(1180, 820 - STRIP);
 				expect((canvas.application.stage.hitArea as pixi.Rectangle).height).toBe(820 - STRIP);
 				expect(canvas.getViewportContainer().position.y + (720 * canvas.getZoom()) / 2).toBeCloseTo((820 - STRIP) / 2);
-				expect([property("--ss-stage-reserve-bottom"), property("--ss-stage-reserve-right"), property("--ss-stage-inset")]).toEqual(["62px", "", ""]);
+				expect([property("--ss-stage-claim-bottom"), property("--ss-stage-claim-right"), property("--ss-stage-inset")]).toEqual(["62px", "", ""]);
 				canvas.dispose();
 			});
 
@@ -632,11 +640,11 @@ describe("Canvas dispose", () => {
 				size = { width: 844, height: 285 };
 				const canvas = await load(true, tall());
 
-				canvas.setStageReserve("right");
+				reserve("right");
 
 				expect((canvas.application.stage.hitArea as pixi.Rectangle).width).toBe(844 - STRIP);
 				expect(editRight(canvas)).toBeLessThanOrEqual(844 - STRIP - 16 + 0.001);
-				expect([property("--ss-stage-reserve-right"), property("--ss-stage-reserve-bottom"), property("--ss-stage-inset")]).toEqual(["62px", "", ""]);
+				expect([property("--ss-stage-claim-right"), property("--ss-stage-claim-bottom"), property("--ss-stage-inset")]).toEqual(["62px", "", ""]);
 				canvas.dispose();
 			});
 
@@ -646,10 +654,10 @@ describe("Canvas dispose", () => {
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
 
 				canvas.setStageInset(true);
-				canvas.setStageReserve("right");
+				reserve("right");
 
 				expect(renderer).toHaveBeenLastCalledWith(844 - 296 - STRIP, 285);
-				expect([property("--ss-stage-inset"), property("--ss-stage-reserve-right")]).toEqual(["296px", "62px"]);
+				expect([property("--ss-stage-inset"), property("--ss-stage-claim-right")]).toEqual(["296px", "62px"]);
 				canvas.dispose();
 			});
 
@@ -659,10 +667,10 @@ describe("Canvas dispose", () => {
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
 
 				canvas.setStageInset(true);
-				canvas.setStageReserve("bottom");
+				reserve("bottom");
 
 				expect(renderer).toHaveBeenLastCalledWith(1180 - 370, 820 - STRIP);
-				expect([property("--ss-stage-inset"), property("--ss-stage-reserve-bottom")]).toEqual(["370px", "62px"]);
+				expect([property("--ss-stage-inset"), property("--ss-stage-claim-bottom")]).toEqual(["370px", "62px"]);
 				canvas.dispose();
 			});
 
@@ -672,7 +680,7 @@ describe("Canvas dispose", () => {
 			])("keeps the %s reserve through a refit, and stays quiet while the root keeps its size", async (side, resized) => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();
-				canvas.setStageReserve(side);
+				reserve(side);
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
 				const fit = jest.spyOn(canvas, "zoomToFit");
 
@@ -695,7 +703,7 @@ describe("Canvas dispose", () => {
 			it("keeps a user's zoom through a refit that changes only the height, with the reserve in place", async () => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();
-				canvas.setStageReserve("right");
+				reserve("right");
 				canvas.setZoom(1);
 
 				size = { width: 1180, height: 700 };
@@ -713,13 +721,13 @@ describe("Canvas dispose", () => {
 				canvas.setZoom(1);
 				stage.position.set(40, 50);
 
-				canvas.setStageReserve("bottom");
+				reserve("bottom");
 				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
 
-				canvas.setStageReserve("right");
+				reserve("right");
 				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
 
-				canvas.setStageReserve(null);
+				reserve(null);
 				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
 				canvas.dispose();
 			});
@@ -728,9 +736,9 @@ describe("Canvas dispose", () => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
-				canvas.setStageReserve("bottom");
+				reserve("bottom");
 
-				canvas.setStageReserve(null);
+				reserve(null);
 
 				expect(renderer).toHaveBeenLastCalledWith(1180, 820);
 				expect(canvas.getZoom()).toBeCloseTo(fitZoom(1180, 820));
@@ -749,14 +757,10 @@ describe("Canvas dispose", () => {
 				canvas.dispose();
 			});
 
-			it("clears what it wrote on dispose, and is not asked twice for the side it already has", async () => {
+			it("clears what it wrote on dispose", async () => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();
-				const renderer = jest.spyOn(canvas.application.renderer, "resize");
-
-				canvas.setStageReserve("bottom");
-				canvas.setStageReserve("bottom");
-				expect(renderer).toHaveBeenCalledTimes(1);
+				reserve("bottom");
 
 				canvas.dispose();
 				expect(root().getAttribute("style") ?? "").not.toContain("--ss-stage");

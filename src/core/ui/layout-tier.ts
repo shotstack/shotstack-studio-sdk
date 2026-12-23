@@ -1,5 +1,8 @@
 export type LayoutTier = "compact" | "touch-wide" | "desktop";
 
+/** A view or a plugin can change what shows each time it is laid out, which lays it out again. Past this many times it never settles. */
+export const MAX_PASSES = 100;
+
 /** With a coarse primary pointer, a container narrower than this, or a viewport shorter than COMPACT_HEIGHT, is compact */
 const COMPACT_WIDTH = 640;
 const COMPACT_HEIGHT = 480;
