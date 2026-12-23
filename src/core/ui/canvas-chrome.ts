@@ -75,7 +75,7 @@ export function holdRoom(context: PluginContext): (room: RoomClaim | null) => vo
 	};
 }
 
-/** Keeps a sidebar beside the frame while the layout has the sidebars, clear of the room docked or claimed along the root's edge, and moved by as much as the user dragged it */
+/** Keeps a sidebar beside the frame while the layout has the sidebars, clear of the room claimed along the root's edge, and moved by as much as the user dragged it */
 export function placeBeside(
 	edit: Edit,
 	context: PluginContext,
@@ -90,11 +90,8 @@ export function placeBeside(
 		const room = (name: string): number => parseFloat(root.style.getPropertyValue(name)) || 0;
 		const x =
 			side === "left"
-				? Math.max(room("--ss-stage-inset-left") + room("--ss-stage-claim-left") + SIDEBAR_GAP, frame.left - SIDEBAR_WIDTH - SIDEBAR_GAP)
-				: Math.min(
-						root.clientWidth - room("--ss-stage-inset") - room("--ss-stage-claim-right") - SIDEBAR_WIDTH - SIDEBAR_GAP,
-						frame.right + SIDEBAR_GAP
-					);
+				? Math.max(room("--ss-stage-claim-left") + SIDEBAR_GAP, frame.left - SIDEBAR_WIDTH - SIDEBAR_GAP)
+				: Math.min(root.clientWidth - room("--ss-stage-claim-right") - SIDEBAR_WIDTH - SIDEBAR_GAP, frame.right + SIDEBAR_GAP);
 		const y = Math.max(SIDEBAR_MIN_Y, Math.min(root.clientHeight - SIDEBAR_MIN_Y, (frame.top + frame.bottom) / 2));
 		const drag = bar.getDragState();
 		const last = lastPlaced.get(bar) ?? { x: 0, y: 0 };

@@ -893,10 +893,10 @@ describe("canvas root", () => {
 		expect(rootCanvas(rulesIn([styles])).flatMap(rule => Object.keys(rule.declarations))).not.toContain("margin-bottom");
 	});
 
-	it("sums the room on each edge of the stage on the root, ours with plugins'", () => {
+	it("takes the room on each edge of the stage from what is claimed there", () => {
 		expect(declared(rulesIn([styles]), "[data-shotstack-studio]")).toMatchObject({
-			"--ss-stage-left": "calc(var(--ss-stage-inset-left, 0px) + var(--ss-stage-claim-left, 0px))",
-			"--ss-stage-right": "calc(var(--ss-stage-inset, 0px) + var(--ss-stage-claim-right, 0px))",
+			"--ss-stage-left": "var(--ss-stage-claim-left, 0px)",
+			"--ss-stage-right": "var(--ss-stage-claim-right, 0px)",
 			"--ss-stage-bottom": "var(--ss-stage-claim-bottom, 0px)"
 		});
 	});

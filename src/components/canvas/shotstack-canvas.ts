@@ -77,8 +77,7 @@ export class Canvas {
 	private layoutTier?: LayoutTierObserver;
 	private rootObserver?: ResizeObserver;
 	private refitFrame = 0;
-	private pane: "left" | "right" | null = null;
-	/** Where the stage starts in the root, past the room taken on the left */
+	/** Where the stage starts in the root, past the room claimed on the left */
 	private stageLeft = 0;
 	private stopClaims: (() => void) | null = null;
 	private fitView?: View;
@@ -368,22 +367,9 @@ export class Canvas {
 		if (this.resizeViewport()) this.zoomToFit();
 	}
 
-	/**
-	 * Reserves room for a pane docked over the root's left or right edge, or gives it back. The stage narrows to what is left, so fitting, hit testing and gestures stay clear of the pane.
-	 * @internal
-	 */
-	public setStageInset(docked: boolean, side: "left" | "right" = "right"): void {
-		const pane = docked ? side : null;
-		if (pane === this.pane) return;
-		this.restage(() => {
-			this.pane = pane;
-		});
-	}
-
-	private restage(change?: () => void): void {
+	private restage(): void {
 		const atFit = this.isAtFit();
 		const { rootWidth } = this;
-		change?.();
 		if (!this.canvasRoot) return;
 		const size = contentSize(this.canvasRoot);
 		if (!this.resizeViewport(size)) return;
@@ -393,37 +379,25 @@ export class Canvas {
 		this.edit.getInternalEvents().emit(InternalEvent.CanvasRefitted);
 	}
 
-	// The pane takes 30% of the root, held to 280–360px, with 8px either side
-	private stageInset(rootWidth: number): number {
-		return this.pane ? Math.min(360, Math.max(280, rootWidth * 0.3)) + 16 : 0;
-	}
-
-	// What the pane and plugins' claims leave of the root, with the claims summed by side
+	// What the claims leave of the root, with their room summed by side
 	private fit(size: Size): { viewport: Size; claimed: Record<Side, number> } {
 		const claimed = { left: 0, right: 0, bottom: 0 };
 		this.edit.roomClaims.items().forEach(({ side, px }) => {
 			claimed[side] += px;
 		});
-		const width = size.width - this.stageInset(size.width) - claimed.left - claimed.right;
-		return { viewport: { width, height: size.height - claimed.bottom }, claimed };
+		return { viewport: { width: size.width - claimed.left - claimed.right, height: size.height - claimed.bottom }, claimed };
 	}
 
-	// Sizes the stage to what is left of the root, and publishes the room taken for the stylesheet
+	// Sizes the stage to what the claims leave of the root, and publishes their room for the stylesheet
 	private measure(root: HTMLElement, size: Size): boolean {
 		const { viewport, claimed } = this.fit(size);
 		if (viewport.width <= 0 || viewport.height <= 0) return false;
 
 		this.viewportSize = viewport;
-		const inset = this.stageInset(size.width);
-		const left = this.pane === "left" ? inset : 0;
-		this.stageLeft = left + claimed.left;
+		this.stageLeft = claimed.left;
 		// The same measure restage compares, whichever one sized the viewport
 		this.rootWidth = contentSize(root).width;
-		const publish = (name: string, px: number): void => root.style.setProperty(name, px ? `${px}px` : "");
-		// Plugins' room has names of its own, so our pane's width never takes it in
-		publish("--ss-stage-inset", inset - left);
-		publish("--ss-stage-inset-left", left);
-		Object.entries(claimed).forEach(([side, px]) => publish(`--ss-stage-claim-${side}`, px));
+		Object.entries(claimed).forEach(([side, px]) => root.style.setProperty(`--ss-stage-claim-${side}`, px ? `${px}px` : ""));
 		// The stylesheet holds plugins' room in the root's flow on any pointer, and leaves a root without any as it is
 		root.toggleAttribute("data-ss-claimed", claimed.left + claimed.right + claimed.bottom > 0);
 		return true;
@@ -946,12 +920,9 @@ export class Canvas {
 		cancelAnimationFrame(this.refitFrame);
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
-		["--ss-stage-inset", "--ss-stage-inset-left", "--ss-stage-claim-left", "--ss-stage-claim-right", "--ss-stage-claim-bottom"].forEach(name =>
-			this.canvasRoot?.style.removeProperty(name)
-		);
+		["--ss-stage-claim-left", "--ss-stage-claim-right", "--ss-stage-claim-bottom"].forEach(name => this.canvasRoot?.style.removeProperty(name));
 		this.canvasRoot?.removeAttribute("data-ss-claimed");
 		this.stopClaims?.();
-		this.pane = null;
 		this.stageLeft = 0;
 		this.canvasRoot = null;
 

@@ -393,9 +393,11 @@ describe("Canvas dispose", () => {
 			canvas.dispose();
 		});
 
-		describe("with a pane docked over the right edge", () => {
+		describe("with a pane docked over a side edge", () => {
 			const root = (): HTMLElement => document.querySelector<HTMLElement>("[data-shotstack-studio]")!;
-			const inset = (): string => root().style.getPropertyValue("--ss-stage-inset");
+			const inset = (): string => root().style.getPropertyValue("--ss-stage-claim-right");
+			// A docked pane claims its room as any plugin does
+			const pane = (px: number, side: "left" | "right" = "right"): (() => void) => loaded.roomClaims.add({ side, px });
 
 			it.each([
 				[1180, 370],
@@ -405,7 +407,7 @@ describe("Canvas dispose", () => {
 				const canvas = await load();
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
 
-				canvas.setStageInset(true);
+				pane(right);
 
 				expect(renderer).toHaveBeenLastCalledWith(width - right, 820);
 				expect((canvas.application.stage.hitArea as pixi.Rectangle).width).toBe(width - right);
@@ -418,7 +420,7 @@ describe("Canvas dispose", () => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
-				canvas.setStageInset(true);
+				pane(370);
 				renderer.mockClear();
 
 				fire();
@@ -429,10 +431,10 @@ describe("Canvas dispose", () => {
 				fire();
 				frame();
 
-				expect(inset()).toBe("296px");
-				expect(renderer).toHaveBeenLastCalledWith(524, 820);
+				expect(inset()).toBe("370px");
+				expect(renderer).toHaveBeenLastCalledWith(450, 820);
 				canvas.resize();
-				expect(renderer).toHaveBeenLastCalledWith(524, 820);
+				expect(renderer).toHaveBeenLastCalledWith(450, 820);
 
 				canvas.dispose();
 				expect(inset()).toBe("");
@@ -444,7 +446,7 @@ describe("Canvas dispose", () => {
 				const canvas = await load(true, makeEdit(0, emit));
 				const refits = (): number => emit.mock.calls.filter(([name]) => name === InternalEvent.CanvasRefitted).length;
 
-				canvas.setStageInset(true);
+				pane(296);
 				expect(refits()).toBe(1);
 
 				size = { width: 443, height: 764 };
@@ -461,9 +463,9 @@ describe("Canvas dispose", () => {
 				size = { width: 1180, height: 820 };
 				const canvas = await load();
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
-				canvas.setStageInset(true);
+				const undock = pane(370);
 
-				canvas.setStageInset(false);
+				undock();
 
 				expect(renderer).toHaveBeenLastCalledWith(1180, 820);
 				expect(canvas.getZoom()).toBeCloseTo(fitZoom(1180, 820));
@@ -491,18 +493,13 @@ describe("Canvas dispose", () => {
 				const canvas = await load();
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
 
-				canvas.setStageInset(true, "left");
-				const left = [root().style.getPropertyValue("--ss-stage-inset-left"), inset()];
+				const undock = pane(370, "left");
+				const left = [renderer.mock.calls.at(-1), root().style.getPropertyValue("--ss-stage-claim-left"), inset()];
 				const shift = canvas.getContentBounds().left - canvas.getViewportContainer().position.x;
-				canvas.setStageInset(true, "right");
+				undock();
+				pane(370);
 
-				expect([renderer.mock.calls.at(-2), left, shift, root().style.getPropertyValue("--ss-stage-inset-left"), inset()]).toEqual([
-					[810, 820],
-					["370px", ""],
-					370,
-					"",
-					"370px"
-				]);
+				expect([left, shift, root().style.getPropertyValue("--ss-stage-claim-left"), inset()]).toEqual([[[810, 820], "370px", ""], 370, "", "370px"]);
 				canvas.dispose();
 			});
 
@@ -510,7 +507,7 @@ describe("Canvas dispose", () => {
 				size = { width: 1180, height: 820 };
 				const playing = { update: () => {}, isPlaying: true, getPendingCaptures: () => ({ pending: 1 }), isPlaybackBuffering: () => true };
 				const canvas = await load(true, Object.assign(makeEdit(0), playing));
-				canvas.setStageInset(true, "left");
+				pane(370, "left");
 				canvas.getViewportContainer().position.x = -200;
 				const tick = (canvas as unknown as { onTick(ticker: { deltaTime: number; deltaMS: number }): void }).onTick.bind(canvas);
 
@@ -532,11 +529,11 @@ describe("Canvas dispose", () => {
 				canvas.setZoom(1);
 				stage.position.set(40, 50);
 
-				canvas.setStageInset(true);
+				const undock = pane(370);
 				expect(renderer).toHaveBeenLastCalledWith(810, 820);
 				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
 
-				canvas.setStageInset(false);
+				undock();
 				expect([canvas.getZoom(), stage.position.x, stage.position.y]).toEqual([1, 40, 50]);
 				canvas.dispose();
 			});
@@ -578,7 +575,7 @@ describe("Canvas dispose", () => {
 				canvas.setZoom(1);
 
 				size = { width: 820, height: 1180 };
-				canvas.setStageInset(true);
+				loaded.roomClaims.add({ side: "right", px: 296 });
 
 				expect(canvas.getZoom()).toBeCloseTo(fitZoom(820 - 296, 1180));
 				canvas.dispose();
@@ -632,7 +629,7 @@ describe("Canvas dispose", () => {
 				expect(renderer).toHaveBeenLastCalledWith(1180, 820 - STRIP);
 				expect((canvas.application.stage.hitArea as pixi.Rectangle).height).toBe(820 - STRIP);
 				expect(canvas.getViewportContainer().position.y + (720 * canvas.getZoom()) / 2).toBeCloseTo((820 - STRIP) / 2);
-				expect([property("--ss-stage-claim-bottom"), property("--ss-stage-claim-right"), property("--ss-stage-inset")]).toEqual(["62px", "", ""]);
+				expect([property("--ss-stage-claim-bottom"), property("--ss-stage-claim-right")]).toEqual(["62px", ""]);
 				canvas.dispose();
 			});
 
@@ -644,20 +641,20 @@ describe("Canvas dispose", () => {
 
 				expect((canvas.application.stage.hitArea as pixi.Rectangle).width).toBe(844 - STRIP);
 				expect(editRight(canvas)).toBeLessThanOrEqual(844 - STRIP - 16 + 0.001);
-				expect([property("--ss-stage-claim-right"), property("--ss-stage-claim-bottom"), property("--ss-stage-inset")]).toEqual(["62px", "", ""]);
+				expect([property("--ss-stage-claim-right"), property("--ss-stage-claim-bottom")]).toEqual(["62px", ""]);
 				canvas.dispose();
 			});
 
-			it("adds the right to a docked pane's inset, which the strip's own position still reads alone", async () => {
+			it("adds the right to a docked pane's room", async () => {
 				size = { width: 844, height: 285 };
 				const canvas = await load();
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
 
-				canvas.setStageInset(true);
+				loaded.roomClaims.add({ side: "right", px: 296 });
 				reserve("right");
 
 				expect(renderer).toHaveBeenLastCalledWith(844 - 296 - STRIP, 285);
-				expect([property("--ss-stage-inset"), property("--ss-stage-claim-right")]).toEqual(["296px", "62px"]);
+				expect(property("--ss-stage-claim-right")).toBe(`${296 + STRIP}px`);
 				canvas.dispose();
 			});
 
@@ -666,11 +663,11 @@ describe("Canvas dispose", () => {
 				const canvas = await load();
 				const renderer = jest.spyOn(canvas.application.renderer, "resize");
 
-				canvas.setStageInset(true);
+				loaded.roomClaims.add({ side: "right", px: 370 });
 				reserve("bottom");
 
 				expect(renderer).toHaveBeenLastCalledWith(1180 - 370, 820 - STRIP);
-				expect([property("--ss-stage-inset"), property("--ss-stage-claim-bottom")]).toEqual(["370px", "62px"]);
+				expect([property("--ss-stage-claim-right"), property("--ss-stage-claim-bottom")]).toEqual(["370px", "62px"]);
 				canvas.dispose();
 			});
 

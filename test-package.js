@@ -40,7 +40,7 @@ const CONTRACT = {
 			"resumeTicker(",
 			"zoomBy(",
 			"getLayoutTier(",
-			"setStageInset("
+			"getFrame("
 		],
 		Timeline: [
 			"draw(): void;",

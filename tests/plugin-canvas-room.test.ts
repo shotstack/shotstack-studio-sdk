@@ -128,15 +128,11 @@ describe("canvas room", () => {
 		]);
 	});
 
-	it("claimed room narrows the stage as the docked pane does", async () => {
+	it("claimed room narrows the stage", async () => {
 		await mount();
-		canvas.setStageInset(true, "right");
-		const docked = [context.unstable_getFrame(), root().style.getPropertyValue("--ss-stage-inset")];
-		canvas.setStageInset(false);
 		context.unstable_claimRoom("right", 370);
 
-		expect([context.unstable_getFrame(), claimed("right")]).toEqual(docked);
-		expect(context.unstable_getFrame()?.stage).toEqual({ left: 0, top: 0, right: 810, bottom: 820 });
+		expect([context.unstable_getFrame()?.stage, claimed("right")]).toEqual([{ left: 0, top: 0, right: 810, bottom: 820 }, "370px"]);
 	});
 
 	it("claims add up and give back", async () => {
@@ -249,15 +245,14 @@ describe("canvas room", () => {
 		expect([out, [...host.children].indexOf(bar)]).toEqual([true, place]);
 	});
 
-	it("marks the root only while plugins hold room", async () => {
+	it("marks the root only while room is claimed", async () => {
 		await mount();
 		const marked = (): boolean => root().hasAttribute("data-ss-claimed");
-		canvas.setStageInset(true, "right");
-		const ours = marked();
+		const before = marked();
 		const giveBack = context.unstable_claimRoom("bottom", 120);
-		const theirs = marked();
+		const held = marked();
 		giveBack();
 
-		expect([ours, theirs, marked()]).toEqual([false, true, false]);
+		expect([before, held, marked()]).toEqual([false, true, false]);
 	});
 });
