@@ -147,9 +147,11 @@ export class AssetLoader {
 				video.addEventListener("abort", onAbort);
 
 				this.updateAssetLoadMetadata(identifier, "loading", 0.5);
-				toVideoElementSrc(url).then(src => {
-					video.src = src;
-				}).catch(() => rejectVideo("Video loading failed", true));
+				toVideoElementSrc(url)
+					.then(src => {
+						video.src = src;
+					})
+					.catch(() => rejectVideo("Video loading failed", true));
 			});
 
 			this.updateAssetLoadMetadata(identifier, "success", 1);
@@ -272,9 +274,11 @@ export class AssetLoader {
 			video.addEventListener("abort", onAbort);
 
 			this.updateAssetLoadMetadata(identifier, "loading", 0.5);
-			toVideoElementSrc(url).then(src => {
-				video.src = src;
-			}).catch(() => rejectVideo("Video loading failed", true));
+			toVideoElementSrc(url)
+				.then(src => {
+					video.src = src;
+				})
+				.catch(() => rejectVideo("Video loading failed", true));
 		});
 
 		this.updateAssetLoadMetadata(identifier, "success", 1);
