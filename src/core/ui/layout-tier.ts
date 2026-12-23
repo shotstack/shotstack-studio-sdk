@@ -15,6 +15,12 @@ export const isEditable = (target: EventTarget | null): boolean =>
 	target instanceof HTMLTextAreaElement ||
 	(target instanceof HTMLElement && target.isContentEditable);
 
+/** Blurs what has the focus inside any of the nodes. A field removed with the focus sends no focusout in every browser, and a held layout waits for one. */
+export const blurWithin = (...nodes: (Node | null | undefined)[]): void => {
+	const field = document.activeElement;
+	if (field instanceof HTMLElement && nodes.some(node => node?.contains(field))) field.blur();
+};
+
 // The canvas fills the root's content box, so a border-box measure would feed the root's padding and border back into the next fit
 export const contentSize = (root: Element): { width: number; height: number } => {
 	const { width, height } = root.getBoundingClientRect();

@@ -16,7 +16,16 @@ describe("plugins adding to our toolbars", () => {
 
 	async function start(tier?: LayoutTier): Promise<void> {
 		edit = new Edit({
-			timeline: { tracks: [{ clips: [{ asset: { type: "text", text: "Hi" }, start: 0, length: 2 }] }] },
+			timeline: {
+				tracks: [
+					{
+						clips: [
+							{ asset: { type: "text", text: "Hi" }, start: 0, length: 2 },
+							{ asset: { type: "text", text: "Bye" }, start: 2, length: 2 }
+						]
+					}
+				]
+			},
 			output: { size: { width: 1280, height: 720 }, format: "mp4" }
 		});
 		await edit.load();
@@ -119,6 +128,29 @@ describe("plugins adding to our toolbars", () => {
 				true,
 				[[0, 0]]
 			]);
+		});
+
+		it("shows only the clip just selected as a plugin picks its mode from the change of selection", async () => {
+			await start();
+			const own = view("Own");
+			install(areas => areas.add("toolbar.clip", { ...own.item, id: "own" }));
+			const second = edit.getClipId(0, 1);
+			edit.use({
+				name: "acme-picker",
+				setup: ({ unstable_state: state, unstable_actions: actions }) => {
+					let [was] = state.get().selection;
+					state.on(({ selection: [clipId] }) => {
+						if (clipId === was) return;
+						was = clipId;
+						actions.run("toolbar.mode", { mode: clipId === second ? "clip" : "asset" });
+					});
+				}
+			});
+			edit.selectClip(0, 0);
+
+			edit.selectClip(0, 1);
+
+			expect([own.item.show.mock.calls, visible(own.element)]).toEqual([[[0, 1]], true]);
 		});
 
 		it("takes a removed plugin's mode out of the switch, disposing its view, and returns the toolbar to asset", async () => {

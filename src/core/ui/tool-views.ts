@@ -5,6 +5,7 @@ import { canCarryPrompt, isAiAsset } from "@core/shared/ai-asset-utils";
 import { type BaseToolbar, TOOLBAR_ICONS } from "./base-toolbar";
 import { ClipToolbar } from "./clip-toolbar";
 import { GenerateToolbar } from "./generate-toolbar";
+import { blurWithin } from "./layout-tier";
 import { MediaToolbar } from "./media-toolbar";
 import { RichCaptionToolbar } from "./rich-caption-toolbar";
 import { RichTextToolbar } from "./rich-text-toolbar";
@@ -117,7 +118,10 @@ function toolView(edit: Edit, tool: PropertiesTool): ToolItem["view"] {
 				shown.delete(bar);
 			});
 			wanted.forEach(bar => {
-				if (shown.get(bar) === key) return;
+				if (shown.get(bar) === key) {
+					bar.moveTo(trackIndex, clipIndex);
+					return;
+				}
 				bar.show(trackIndex, clipIndex);
 				shown.set(bar, key);
 			});
@@ -190,10 +194,19 @@ export class ToolViews {
 		}
 	}
 
+	/** Gives the views showing their clip's new place */
+	move(trackIndex: number, clipIndex: number): void {
+		this.wrappers.forEach((wrapper, view) => wrapper.hidden || view.show?.(trackIndex, clipIndex));
+	}
+
 	/** Disposes the views of tools that left their areas */
 	keep(): void {
 		const kept = (["properties.tools", "modes", "sections"] as const).flatMap(area => this.areas.brought<ToolItem>(area).map(({ view }) => view));
-		[...this.wrappers.keys()].forEach(view => kept.includes(view) || this.release(view));
+		[...this.wrappers].forEach(([view, wrapper]) => {
+			if (kept.includes(view)) return;
+			blurWithin(wrapper);
+			this.release(view);
+		});
 	}
 
 	dispose(): void {

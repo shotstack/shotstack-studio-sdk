@@ -19,7 +19,7 @@ import { addEditActions, DELETE_DISABLED_REASON } from "../src/core/edit-actions
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { GOOGLE_FONTS } from "../src/core/fonts/google-fonts";
-import { PluginHost, type RoomClaim, type StudioPlugin } from "../src/core/plugins";
+import { type PluginAreas, type PluginContext, PluginHost, type RoomClaim, type StudioPlugin } from "../src/core/plugins";
 import { Registry } from "../src/core/registry";
 import { LayoutTierObserver } from "../src/core/ui/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
@@ -2241,6 +2241,405 @@ describe("properties sheet", () => {
 
 			expect([sheet(), docked(), root.querySelector(":scope > .visible")]).toEqual([null, false, null]);
 		});
+	});
+
+	describe("the canvas's bars while a field has the focus and the layout turns", () => {
+		// Everything over the stage: bars, and tools' views beside them
+		const onCanvas = () => [...root.querySelectorAll(":scope > .visible, :scope > .ss-plugin-tool:not([hidden])")].map(({ className }) => className);
+		const section = { id: "z", label: "z", icon: "<svg></svg>", mount: () => {}, dispose: () => {} };
+		const addSection = () => host.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("sections", section) });
+		const toTouch = (): void => {
+			coarse = true;
+			changed(POINTER);
+		};
+		const clear = (): void => {
+			selected = null;
+			editorState.set({ selection: [], heldTool: null });
+			events.emit(EditEvent.SelectionCleared);
+		};
+		const hostField = (): HTMLInputElement => {
+			const field = document.body.appendChild(document.createElement("input"));
+			field.focus();
+			return field;
+		};
+		/** With a mouse, on a text clip's bar */
+		const onTextBar = (): HTMLTextAreaElement => {
+			start({ coarse: false, width: 1180, height: 820 });
+			selectAsset("text");
+			return root.querySelector<HTMLTextAreaElement>(":scope > .ss-text-toolbar [data-text-edit-area]")!;
+		};
+		/** With a mouse, on the generate bar */
+		const onGenerateBar = (): HTMLInputElement => {
+			start({ coarse: false, width: 1180, height: 820 });
+			assetType = "text-to-image";
+			clips = { ...GENERATED_CLIP[assetType] };
+			select(0);
+			return root.querySelector<HTMLInputElement>(":scope > .ss-generate-toolbar [data-prompt-input]")!;
+		};
+
+		beforeEach(() => jest.useFakeTimers());
+		afterEach(() => jest.useRealTimers());
+
+		describe.each([
+			["a text bar", onTextBar, "ss-toolbar ss-text-toolbar visible", "text"],
+			["the generate bar", onGenerateBar, "ss-generate-toolbar visible", "prompt"]
+		])("%s as a panel docks", (_, open, bar, property) => {
+			const type = (): HTMLElement => {
+				const field = open();
+				field.focus();
+				field.value = "Typed";
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+				return field;
+			};
+
+			it.each([
+				["a plugin adds a section on a tablet", () => [toTouch, addSection].forEach(act => act())],
+				[
+					"a kit docks the panel on desktop and adds a section",
+					() =>
+						host.use({
+							name: "acme",
+							setup: ({ unstable_areas: areas, unstable_setLayout: setLayout }) => {
+								setLayout({ desktop: { properties: "right" } });
+								areas.add("sections", section);
+							}
+						})
+				],
+				["the same clip is selected again", () => [toTouch, () => select(0)].forEach(act => act())]
+			])("stays alone over the stage, and what was typed lands, as %s", (__, act) => {
+				const field = type();
+
+				act();
+
+				expect([onCanvas(), docked(), document.activeElement === field]).toEqual([[bar], false, true]);
+				jest.advanceTimersByTime(1000);
+				expect(updateClip.mock.calls).toEqual([[0, 0, { asset: { [property]: "Typed" } }]]);
+			});
+
+			it.each([
+				["another clip is selected, which drops the text typed", () => select(1), []],
+				["the selection clears, which drops the text typed", clear, []],
+				[
+					"the field lets go, and lands the text typed",
+					() => (document.activeElement as HTMLElement).blur(),
+					[[0, 0, { asset: { [property]: "Typed" } }]]
+				]
+			])("gives way to the panel at once as %s", (__, act, landed) => {
+				const field = type();
+				toTouch();
+
+				act();
+
+				expect([onCanvas(), docked(), document.activeElement === field]).toEqual([[], true, false]);
+				jest.advanceTimersByTime(1000);
+				expect(updateClip.mock.calls).toEqual(landed);
+			});
+		});
+
+		it.each([
+			["another clip is selected", () => select(1), ["ss-media-toolbar visible"]],
+			["the selection clears", clear, []]
+		])("trade places with the panel at once as %s from a host's own field, which keeps the focus", (_, act, bars) => {
+			start({ coarse: false, width: 1180, height: 820 });
+			select(0);
+			const field = hostField();
+			toTouch();
+			act();
+			const docks = [onCanvas(), docked(), document.activeElement === field];
+			select(0);
+			coarse = false;
+			changed(POINTER);
+			act();
+
+			expect([docks, [onCanvas(), docked(), document.activeElement === field]]).toEqual([
+				[[], true, true],
+				[bars, false, true]
+			]);
+		});
+
+		it("a plugin's own bar and a tool beside it blur their field as another clip is selected", () => {
+			start({ coarse: false, width: 1180, height: 820 });
+			const field = document.createElement("input");
+			const view = { mount: (container: HTMLElement) => container.prepend(field), dispose: () => field.remove() };
+			const held = (use: () => void): boolean => {
+				use();
+				select(0);
+				field.focus();
+				toTouch();
+				select(1);
+				const focused = document.activeElement === field;
+				host.remove("acme");
+				coarse = false;
+				changed(POINTER);
+				return focused;
+			};
+
+			expect([
+				held(() => host.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.replace("toolbar.image", "image", view) })),
+				held(() =>
+					host.use({
+						name: "acme",
+						setup: ({ unstable_areas: areas }) => areas.add("properties.tools", { id: "own", label: "Own", icon: "", ...view })
+					})
+				)
+			]).toEqual([false, false]);
+		});
+
+		it("follow the layout at the next redraw once the field has gone with its plugin", () => {
+			start({ coarse: false, width: 1180, height: 820 });
+			const field = document.createElement("input");
+			host.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas }) =>
+					areas.add("properties.tools", { id: "own", label: "Own", icon: "", mount: body => body.append(field), dispose: () => {} })
+			});
+			select(0);
+			field.focus();
+			toTouch();
+			const held = onCanvas();
+
+			host.remove("acme");
+
+			expect([held, onCanvas()]).toEqual([["ss-media-toolbar visible", "ss-plugin-tool"], []]);
+		});
+
+		it.each([
+			["bars, with a tool and a section", "desktop", "asset", ["bar", "section", "tool"]],
+			["bars, in a plugin's mode", "desktop", "acme:mode", ["mode"]],
+			["panel", "touch-wide", "asset", ["tool"]]
+		])("give each view showing its clip's new place as that clip moves, once, while a field holds the %s", (_, tier, mode, views) => {
+			start({ coarse: tier !== "desktop", width: 1180, height: 820 });
+			const heard: unknown[] = [];
+			const view = (id: string) => ({
+				id,
+				label: id,
+				icon: "",
+				mount: () => {},
+				show: (...at: number[]) => heard.push([id, ...at]),
+				hide: () => heard.push([id, "hides"]),
+				dispose: () => {}
+			});
+			let run!: PluginContext["unstable_actions"]["run"];
+			host.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas, unstable_actions }) => {
+					({ run } = unstable_actions);
+					areas.add("toolbar.text", view("bar"));
+					areas.add("properties.tools", view("tool"));
+					areas.add("sections", view("section"));
+					areas.add("modes", view("mode"));
+				}
+			});
+			selectAsset("text");
+			run("toolbar.mode", { mode });
+			if (tier !== "desktop") run("properties.tool", { tool: "acme:tool" });
+			hostField();
+			coarse = tier === "desktop";
+			changed(POINTER);
+			heard.length = 0;
+			const moved = () => events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex: 2 });
+
+			moved();
+			moved();
+
+			expect(heard).toEqual(views.map(id => [id, 0, 2]));
+		});
+
+		it("tell a plugin's bar nothing once it has left, though they are held and the clip moves", () => {
+			start({ coarse: false, width: 1180, height: 820 });
+			const heard: string[] = [];
+			const own = { id: "own", mount: () => {}, show: () => heard.push("show"), dispose: () => heard.push("dispose") };
+			host.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("toolbar.image", own) });
+			select(0);
+			hostField();
+			toTouch();
+
+			host.remove("acme");
+			events.emit(EditEvent.ClipSelected, { trackIndex: 0, clipIndex: 2 });
+
+			expect(heard.slice(heard.indexOf("dispose"))).toEqual(["dispose"]);
+		});
+
+		it("leave a size typed as it is while held, as the same clip is selected again in its place", () => {
+			onTextBar();
+			const size = root.querySelector<HTMLInputElement>(":scope > .ss-text-toolbar [data-size-input]")!;
+			size.focus();
+			size.value = "99";
+			toTouch();
+
+			select(0);
+
+			expect([size.value, document.activeElement === size]).toEqual(["99", true]);
+		});
+
+		describe("give way at once as the field leaves with its plugin", () => {
+			let field: HTMLInputElement;
+			let dispose: jest.Mock;
+			const view = () => ({ id: "own", label: "Own", icon: "", mount: (to: HTMLElement) => to.append(field), dispose });
+
+			beforeEach(() => {
+				field = document.createElement("input");
+				dispose = jest.fn(() => field.remove());
+			});
+
+			it.each<[string, (areas: PluginAreas) => void]>([
+				["in its own bar", areas => areas.replace("toolbar.image", "image", view())],
+				["in a tool beside our bar", areas => areas.add("properties.tools", view())],
+				["on one of our fields", areas => areas.add("fields", { id: "own", paths: ["asset.volume"], decorate: view })]
+			])("%s, to the panel", (_, add) => {
+				start({ coarse: false, width: 1180, height: 820 });
+				host.use({ name: "acme", setup: ({ unstable_areas: areas }) => add(areas) });
+				select(0);
+				field.focus();
+				toTouch();
+				const held = [docked(), document.activeElement === field];
+
+				host.remove("acme");
+
+				expect([held, onCanvas(), docked(), dispose.mock.calls.length]).toEqual([[false, true], [], true, 1]);
+			});
+
+			it("on one of our fields, where another plugin's decoration hides with the bar", () => {
+				start({ coarse: false, width: 1180, height: 820 });
+				const heard: [HTMLElement, string][] = [];
+				const decorate = () => {
+					let at!: HTMLElement;
+					return {
+						mount: (to: HTMLElement) => {
+							at = to;
+						},
+						show: () => heard.push([at, "shows"]),
+						hide: () => heard.push([at, "hides"]),
+						dispose: () => {}
+					};
+				};
+				host.use({
+					name: "acme",
+					setup: ({ unstable_areas: areas }) => areas.add("fields", { id: "own", paths: ["asset.volume"], decorate: view })
+				});
+				host.use({ name: "other", setup: ({ unstable_areas: areas }) => areas.add("fields", { id: "mark", decorate }) });
+				select(0);
+				field.focus();
+				toTouch();
+
+				host.remove("acme");
+
+				const inBar = heard.filter(([at]) => at.closest(".ss-media-toolbar")?.parentElement === root);
+				expect(inBar.map(([, what]) => what).at(-1)).toBe("hides");
+			});
+
+			it("in the panel, to our bar", () => {
+				start({ coarse: true, width: 1180, height: 820 });
+				host.use({ name: "acme", setup: ({ unstable_areas: areas }) => areas.add("properties.tools", view()) });
+				select(0);
+				tool("Own").click();
+				field.focus();
+				coarse = false;
+				changed(POINTER);
+				const held = [docked(), document.activeElement === field];
+
+				host.remove("acme");
+
+				expect([held, onCanvas(), docked(), dispose.mock.calls.length]).toEqual([[true, true], ["ss-media-toolbar visible"], false, 1]);
+			});
+		});
+
+		it("let a plugin that leaves take its decorations, while they are held", () => {
+			const field = onTextBar();
+			const marks = () => root.querySelectorAll(":scope > .ss-text-toolbar .ss-field-decoration").length;
+			host.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas }) => areas.add("fields", { id: "mark", decorate: () => ({ mount: () => {}, dispose: () => {} }) })
+			});
+			const marked = marks();
+			field.focus();
+			toTouch();
+
+			host.remove("acme");
+
+			expect([marked > 0, marks(), onCanvas()]).toEqual([true, 0, ["ss-toolbar ss-text-toolbar visible"]]);
+		});
+
+		it("catch up with a mode and a section added while they were held, once the layout turns back", () => {
+			const field = onTextBar();
+			const added = () =>
+				["acme:ease", "acme:z"].map(id => root.querySelectorAll(`:scope > .ss-text-toolbar :is([data-mode="${id}"], [data-section="${id}"])`).length);
+			field.focus();
+			toTouch();
+			host.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas }) => {
+					areas.add("modes", { ...section, id: "ease" });
+					areas.add("sections", section);
+				}
+			});
+			const held = added();
+			coarse = false;
+			changed(POINTER);
+			field.blur();
+
+			expect([held, added()]).toEqual([
+				[0, 0],
+				[1, 1]
+			]);
+		});
+
+		it("mark their generate tab while held, as their clip starts to generate", () => {
+			const field = onGenerateBar();
+			field.focus();
+			toTouch();
+
+			generation = { status: "generating" };
+			events.emit(EditEvent.ClipGenerationStarted, { clipId: "clip-0" } as never);
+
+			expect(root.querySelector(':scope > .ss-generate-toolbar [data-mode="generate"].is-generating')).not.toBeNull();
+		});
+
+		it("don't keep a settings view that leaves while a field holds the panel out", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			const dispose = jest.fn();
+			host.use({
+				name: "acme",
+				setup: ({ unstable_areas: areas }) => areas.add("properties.settings", { id: "own", mount: () => {}, dispose })
+			});
+			coarse = false;
+			changed(POINTER);
+			hostField();
+			toTouch();
+
+			host.remove("acme");
+
+			expect([docked(), dispose.mock.calls.length]).toEqual([false, 1]);
+		});
+
+		it("stay out while a field in the panel holds it, whatever redraws them", () => {
+			start({ coarse: true, width: 1180, height: 820 });
+			selectInClipMode();
+			xField().focus();
+			coarse = false;
+			changed(POINTER);
+
+			addSection();
+			select(0);
+
+			expect([onCanvas(), showing(xField())]).toEqual([[], true]);
+		});
+	});
+
+	it("draws only the clip just selected as one still to generate opens on Prompt", () => {
+		start({ coarse: true, width: 1180, height: 820 });
+		const show = jest.fn();
+		host.use({
+			name: "acme",
+			setup: ({ unstable_areas: areas }) =>
+				areas.replace("properties.tools", "prompt", { label: "Prompt", icon: "<svg></svg>", mount: () => {}, show, dispose: () => {} })
+		});
+		selectAsset("text-to-image");
+		show.mockClear();
+
+		select(1);
+
+		expect([[...new Set(show.mock.calls.map(String))], currentTool()]).toEqual([["0,1"], "Prompt"]);
 	});
 
 	it("with a mouse, a double click changes no tab, shows no panel and cancels no mousedown", () => {

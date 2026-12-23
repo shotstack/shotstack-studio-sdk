@@ -6,7 +6,7 @@ import { promptProperty } from "@core/shared/ai-asset-utils";
 import { same } from "@core/transactions";
 
 import { followLayout } from "./canvas-chrome";
-import { isEditable } from "./layout-tier";
+import { blurWithin, isEditable } from "./layout-tier";
 import { dockRoom, placed, PropertiesPanel, type PropertiesLayout } from "./properties-panel";
 import { canGenerate, ToolViews } from "./tool-views";
 
@@ -140,19 +140,23 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			const held = (): void => {
 				if (root && root.getBoundingClientRect().width !== width) sync(true);
 			};
-			/** Where the layout stops docking an open pane, a field in focus holds the pane as it is while the clip stays selected */
-			const render = (): void => {
+			/** Where the layout starts or stops docking the pane, a field in focus holds it out or open while the clip stays selected, wherever it moves */
+			const render = (moved = false): void => {
 				if (!stops) return;
-				if (!layout || context.unstable_getLayout().properties) {
+				const turned = !layout !== !context.unstable_getLayout().properties;
+				const holds = isEditable(document.activeElement) && same(edit.editorState.get().selection, shownFor);
+				// One held out has nothing to show, and drawing it disposes the views that left
+				if (!turned || (holds && !layout)) {
 					draw();
 					return;
 				}
-				const focused = document.activeElement;
-				if (isEditable(focused) && same(edit.editorState.get().selection, shownFor)) return;
+				if (holds) {
+					if (moved && selected) views.move(selected.trackIndex, selected.clipIndex);
+					return;
+				}
 				// The bars drop their clip first, so what the field commits as it blurs can't land on the clip that took its place
 				views.show(new Map(), -1, -1);
-				// The canvas's own bars wait for the same field
-				if (focused instanceof HTMLElement && panel.element.contains(focused)) focused.blur();
+				blurWithin(panel.element);
 				sync();
 			};
 
@@ -194,8 +198,9 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 			signal.addEventListener("abort", () => internal.off(InternalEvent.CanvasClipDoubleClicked, onDoubleTap));
 
 			context.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => {
+				const before = selected;
 				selected = { trackIndex, clipIndex };
-				render();
+				render(!same(before, selected));
 			});
 			context.on(EditEvent.SelectionCleared, () => {
 				selected = null;
@@ -212,8 +217,8 @@ export function propertiesPanel(edit: Edit): StudioPlugin {
 				if (state.panel !== before.panel && edit.areas.items<PanelItem>("panels", []).some(({ id }) => id === state.panel)) panel.close();
 				else if (state.panel !== before.panel && before.panel && before.panel !== "properties") render();
 				const picked = state.picked.mode !== before.picked.mode || state.picked.tool !== before.picked.tool || state.heldTool !== before.heldTool;
-				// A hold that a new selection drops waits for that selection's event, which shows the lot
-				if (picked && same(state.selection, before.selection)) render();
+				// A pick or a hold that changes with the selection waits for that selection's event, which shows the lot
+				if (picked && same(state.selection, shownFor)) render();
 			});
 			areas.on(area => {
 				if (area === "properties.tools" || area === "modes" || area === "sections") views.keep();

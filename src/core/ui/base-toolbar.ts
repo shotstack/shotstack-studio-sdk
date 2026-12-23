@@ -252,14 +252,19 @@ export abstract class BaseToolbar {
 	 * Subclasses can override to add custom behavior.
 	 */
 	show(trackIndex: number, clipIndex: number): void {
-		this.selectedTrackIdx = trackIndex;
-		this.selectedClipIdx = clipIndex;
+		this.moveTo(trackIndex, clipIndex);
 		this.syncState();
 		this.refreshDeleteState();
 		if (this.container) {
 			this.container.classList.add("visible");
 			this.container.style.display = ""; // Clear inline style, let CSS control
 		}
+	}
+
+	/** @internal The clip shown has a new place. Its values are the same, so what is typed for it stays. */
+	moveTo(trackIndex: number, clipIndex: number): void {
+		this.selectedTrackIdx = trackIndex;
+		this.selectedClipIdx = clipIndex;
 	}
 
 	/**
@@ -289,7 +294,15 @@ export abstract class BaseToolbar {
 	 * Subclasses should call super.dispose() and then null their own references.
 	 */
 	dispose(): void {
-		this.flushTextEdit();
+		try {
+			this.flushTextEdit();
+		} finally {
+			// The edit can refuse the text by throwing, and the bar goes either way
+			this.takeDown();
+		}
+	}
+
+	private takeDown(): void {
 		this.dragResult?.dispose();
 		this.dragResult = null;
 
@@ -352,21 +365,23 @@ export abstract class BaseToolbar {
 		});
 	}
 
-	/** @internal Typed text applies once typing pauses, or when the bar is disposed, so the last characters survive a host tearing down mid-word. */
+	/** @internal Typed text applies once typing pauses, or when the bar is disposed or leaves the canvas, so the last characters survive a host tearing down mid-word. */
 	protected debounceTextEdit(apply: () => void, delayMs: number): void {
 		this.cancelTextEdit();
 		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 		this.pendingTextEdit = { clipId, apply, timer: setTimeout(() => this.flushTextEdit(), delayMs) };
 	}
 
-	private flushTextEdit(): void {
+	/** @internal Applies typed text still waiting. A hidden bar has let go of its clip, so this comes before `hide`. */
+	flushTextEdit(): void {
 		const pending = this.pendingTextEdit;
 		this.cancelTextEdit();
 		// A deleted or deselected clip's place may now hold another clip, which must not take its text
 		if (pending?.clipId && pending.clipId === this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx)) pending.apply();
 	}
 
-	protected cancelTextEdit(): void {
+	/** @internal Drops typed text still waiting, as an undo or redo does: applied after one, it would clear the redo. */
+	cancelTextEdit(): void {
 		if (this.pendingTextEdit) clearTimeout(this.pendingTextEdit.timer);
 		this.pendingTextEdit = null;
 	}

@@ -27,7 +27,7 @@ export interface AreaButton extends AreaItem {
 /** Mounts itself in the container it is given: a toolbar's and a `canvas` view's on the canvas, the timeline's in its place. */
 export interface AreaView extends AreaItem {
 	mount(container: HTMLElement): void;
-	/** Shows it for the selected clip */
+	/** Shows it for the selected clip, and again at its new place as that clip moves */
 	show?(trackIndex: number, clipIndex: number): void;
 	hide?(): void;
 	/** Runs when the view leaves its area, or the UI is disposed. A view that comes back is mounted again. */
