@@ -286,30 +286,7 @@ export class Edit {
 		const parsedEdit = EditSchema.parse(rawEdit) as EditConfig;
 
 		// 4. Load fonts
-		await Promise.all(
-			(parsedEdit.timeline.fonts ?? []).map(async font => {
-				const identifier = font.src;
-				const loadOptions: pixi.UnresolvedAsset = { src: identifier, parser: FontLoadParser.Name };
-
-				const fontFace = await this.assetLoader.load<FontFace>(identifier, loadOptions);
-
-				// Store normalized base family + weight (TTF might report "Lato Light" or "Lato")
-				// CSS FontFace.family wraps multi-word names in quotes — strip them
-				if (fontFace?.family) {
-					const family = fontFace.family.replace(/^["']|["']$/g, "");
-					const { baseFontFamily, fontWeight } = parseFontFamily(family);
-					// A weight in the name wins. Browsers may report 700 as "bold".
-					const fileWeight = fontFace.weight === "bold" ? 700 : Number(fontFace.weight) || 400;
-					this.fontMetadata.set(identifier, {
-						baseFamilyName: baseFontFamily,
-						weight: fontWeight === 400 ? fileWeight : fontWeight,
-						italic: fontFace.style === "italic"
-					});
-				}
-
-				return fontFace;
-			})
-		);
+		await Promise.all((parsedEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
 
 		// 5. Resolve the document
 		const resolvedEdit = this.getResolvedEdit();
@@ -1482,6 +1459,7 @@ export class Edit {
 	 */
 	public async addFont(src: string): Promise<void> {
 		await this.preflightAssetUrls([src]);
+		await this.loadFont(src);
 		await this.commandQueue.enqueue(() => {
 			this.document.addFont(src);
 			this.emitEditChanged("addFont");
@@ -1493,6 +1471,7 @@ export class Edit {
 	 */
 	public async setFonts(fonts: Array<{ src: string }>): Promise<void> {
 		await this.preflightAssetUrls(fonts.map(f => f.src));
+		await Promise.all(fonts.map(font => this.loadFont(font.src)));
 		await this.commandQueue.enqueue(() => {
 			this.document.setFonts(fonts);
 			this.emitEditChanged("setFonts");
@@ -1749,6 +1728,22 @@ export class Edit {
 	/** @internal */
 	public executeEditCommand(command: EditCommand): Promise<CommandResult> {
 		return this.executeCommand(command);
+	}
+
+	/** Load a font file and record the family, weight and slant it holds. */
+	private async loadFont(src: string): Promise<void> {
+		const fontFace = await this.assetLoader.load<FontFace>(src, { src, parser: FontLoadParser.Name });
+		if (!fontFace?.family) return;
+
+		// TTF might report "Lato Light" or "Lato". CSS FontFace.family wraps multi-word names in quotes.
+		const { baseFontFamily, fontWeight } = parseFontFamily(fontFace.family.replace(/^["']|["']$/g, ""));
+		// A weight in the name wins. Browsers may report 700 as "bold".
+		const fileWeight = fontFace.weight === "bold" ? 700 : Number(fontFace.weight) || 400;
+		this.fontMetadata.set(src, {
+			baseFamilyName: baseFontFamily,
+			weight: fontWeight === 400 ? fileWeight : fontWeight,
+			italic: fontFace.style === "italic"
+		});
 	}
 
 	/**
