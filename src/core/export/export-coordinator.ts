@@ -271,6 +271,7 @@ export class ExportCoordinator {
 				for (const clip of clips) {
 					clip.update(0, 0);
 				}
+				this.edit.updateLumaMasks();
 
 				for (const player of players) {
 					const start = player.getStart?.() || 0;

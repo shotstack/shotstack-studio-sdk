@@ -326,7 +326,7 @@ export class Edit {
 		// 9. Resolve async timing (auto-length for videos, etc.)
 		await this.timingManager.resolveAllTiming();
 
-		// 9.5 Pair each luma with its content once lengths are measured, since the luma copies its content's timing
+		// 9.5 Pair each luma with its content once lengths are measured, since pairing goes by time overlap
 		this.normalizeLumaAttachments();
 		this.resolve();
 
@@ -379,13 +379,18 @@ export class Edit {
 
 		this.disposeClips();
 
-		this.lumaMaskController.update();
+		this.updateLumaMasks();
 
 		if (this.isPlaying) {
 			const wallElapsedSeconds = (performance.now() - this.playWallAnchorMs) / 1000;
 			this.playbackTime = sec(Math.max(0, Math.min(this.playTimeAnchorSeconds + wallElapsedSeconds, this.totalDuration)));
 			if (this.playbackTime === this.totalDuration) this.pause();
 		}
+	}
+
+	/** @internal */
+	public updateLumaMasks(): void {
+		this.lumaMaskController.update();
 	}
 
 	/** @internal */
@@ -3039,6 +3044,7 @@ export class Edit {
 	 * @internal
 	 */
 	public normalizeLumaAttachments(): void {
+		const frame = 1 / this.getOutputFps() - TIME_EPSILON;
 		let needsResolve = false;
 
 		for (let trackIdx = 0; trackIdx < this.tracks.length; trackIdx += 1) {
@@ -3054,12 +3060,17 @@ export class Edit {
 							this.lumaContentRelations.set(player.clipId, contentPlayer.clipId);
 						}
 
-						const lumaIdx = track.indexOf(player);
-						this.document.updateClip(trackIdx, lumaIdx, {
-							start: contentPlayer.getStart(),
-							length: contentPlayer.getLength()
-						});
-						needsResolve = true;
+						// The timeline pairs by exact timing, so rounding is snapped away; a luma that covers part of its clip keeps its times
+						const coversClip =
+							Math.abs(player.getStart() - contentPlayer.getStart()) < frame && Math.abs(player.getEnd() - contentPlayer.getEnd()) < frame;
+						if (coversClip) {
+							const lumaIdx = track.indexOf(player);
+							this.document.updateClip(trackIdx, lumaIdx, {
+								start: contentPlayer.getStart(),
+								length: contentPlayer.getLength()
+							});
+							needsResolve = true;
+						}
 					}
 				}
 			}

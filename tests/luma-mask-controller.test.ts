@@ -153,8 +153,8 @@ interface MockTiming {
 	length?: number;
 }
 
-function createMockLumaPlayer(options: { isVideo?: boolean; videoTime?: number; hasSprite?: boolean } & MockTiming = {}) {
-	const { isVideo = false, videoTime = 0, hasSprite = true, clipId = null, start = 0, length = 3 } = options;
+function createMockLumaPlayer(options: { isVideo?: boolean; hasSprite?: boolean } & MockTiming = {}) {
+	const { isVideo = false, hasSprite = true, clipId = null, start = 0, length = 3 } = options;
 	const container = createMockContainer();
 	const sprite = hasSprite ? createMockSprite() : null;
 
@@ -163,10 +163,10 @@ function createMockLumaPlayer(options: { isVideo?: boolean; videoTime?: number; 
 		clipId,
 		getStart: jest.fn(() => start),
 		getEnd: jest.fn(() => start + length),
+		isActive: jest.fn(() => true),
 		getSprite: jest.fn(() => sprite),
 		getContainer: jest.fn(() => container),
 		isVideoSource: jest.fn(() => isVideo),
-		getVideoCurrentTime: jest.fn(() => videoTime),
 		load: jest.fn(() => Promise.resolve()),
 		getSize: jest.fn(() => ({ width: 100, height: 100 })),
 		getContentContainer: jest.fn(() => createMockContentContainer())
@@ -568,6 +568,23 @@ describe("LumaMaskController", () => {
 	});
 
 	describe("updateLumaMasks (via update)", () => {
+		function setupVideoLuma() {
+			const canvas = createMockCanvas();
+			const lumaPlayer = createMockLumaPlayer({ isVideo: true });
+			const tracks = [[lumaPlayer, createMockContentPlayer()]];
+			const events = createMockEventEmitter();
+			const controller = new LumaMaskController(
+				() => canvas as never,
+				() => tracks as never,
+				events as never
+			);
+			controller.initialize();
+			events.emit("player:loaded", { player: lumaPlayer, trackIndex: 0, clipIndex: 0 });
+			const { render } = canvas.application.renderer;
+			const atSetup = render.mock.calls.length;
+			return { controller, lumaPlayer, redraws: () => render.mock.calls.length - atSetup };
+		}
+
 		it("does not throw when canvas is null", () => {
 			const controller = new LumaMaskController(
 				() => null,
@@ -578,61 +595,22 @@ describe("LumaMaskController", () => {
 			expect(() => controller.update()).not.toThrow();
 		});
 
-		it("updates video source mask when frame changes", () => {
-			const canvas = createMockCanvas();
-			let videoTime = 0;
-			const lumaPlayer = createMockLumaPlayer({ isVideo: true });
-			(lumaPlayer.getVideoCurrentTime as jest.Mock).mockImplementation(() => videoTime);
+		it("keeps redrawing a paused video luma, whose seeked frame lands after its time has changed", () => {
+			const { controller, redraws } = setupVideoLuma();
 
-			const contentPlayer = createMockContentPlayer();
-			const tracks = [[lumaPlayer, contentPlayer]];
-			const events = createMockEventEmitter();
-
-			const controller = new LumaMaskController(
-				() => canvas as never,
-				() => tracks as never,
-				events as never
-			);
-
-			controller.initialize();
-			// Emit PlayerLoaded event to trigger mask creation
-			events.emit("player:loaded", { player: lumaPlayer, trackIndex: 0, clipIndex: 0 });
-			const initialCalls = (canvas.application.renderer.render as jest.Mock).mock.calls.length;
-
-			// Advance video time by more than 1/30 second
-			videoTime = 0.05;
+			controller.update();
 			controller.update();
 
-			expect((canvas.application.renderer.render as jest.Mock).mock.calls.length).toBeGreaterThan(initialCalls);
+			expect(redraws()).toBe(2);
 		});
 
-		it("does NOT update when frame has not changed enough", () => {
-			const canvas = createMockCanvas();
-			let videoTime = 0;
-			const lumaPlayer = createMockLumaPlayer({ isVideo: true });
-			(lumaPlayer.getVideoCurrentTime as jest.Mock).mockImplementation(() => videoTime);
+		it("does not redraw a video luma that isn't playing", () => {
+			const { controller, lumaPlayer, redraws } = setupVideoLuma();
+			lumaPlayer.isActive.mockReturnValue(false);
 
-			const contentPlayer = createMockContentPlayer();
-			const tracks = [[lumaPlayer, contentPlayer]];
-
-			const controller = new LumaMaskController(
-				() => canvas as never,
-				() => tracks as never,
-				createMockEventEmitter() as never
-			);
-
-			controller.initialize();
-
-			// First update to set lastVideoTime
-			videoTime = 0.05;
-			controller.update();
-			const callsAfterFirstUpdate = (canvas.application.renderer.render as jest.Mock).mock.calls.length;
-
-			// Small time change (less than 1/30 second)
-			videoTime = 0.06;
 			controller.update();
 
-			expect((canvas.application.renderer.render as jest.Mock).mock.calls.length).toBe(callsAfterFirstUpdate);
+			expect(redraws()).toBe(0);
 		});
 	});
 
@@ -912,6 +890,65 @@ describe("LumaMaskController", () => {
 
 			expect(() => controller.cleanupForPlayer(lb as never)).not.toThrow();
 			expect(controller.getActiveMaskCount()).toBe(1);
+		});
+	});
+
+	describe("masking only while the luma plays", () => {
+		function setup() {
+			let playhead = 0;
+			const photo = createMockContentPlayer({ clipId: "photo", start: 0, length: 5 });
+			const [wipeIn, wipeOut] = [0, 4].map(start => {
+				const luma = createMockLumaPlayer({ start, length: 1 });
+				luma.isActive.mockImplementation(() => playhead >= start && playhead < start + 1);
+				return luma;
+			});
+			const tracks = [[photo, wipeIn, wipeOut]];
+			const events = createMockEventEmitter();
+			const controller = new LumaMaskController(
+				() => createMockCanvas() as never,
+				() => tracks as never,
+				events as never
+			);
+			controller.initialize();
+			events.emit("player:loaded", { player: wipeIn, trackIndex: 0, clipIndex: 1 });
+			events.emit("player:loaded", { player: wipeOut, trackIndex: 0, clipIndex: 2 });
+
+			const [inMask, outMask] = photo.getContainer().children as { renderable?: boolean }[];
+			const maskAt = (time: number) => {
+				playhead = time;
+				controller.update();
+				return photo.getLumaWrapper().mask;
+			};
+			return { controller, photo, wipeIn, inMask, outMask, maskAt };
+		}
+
+		it("leaves the clip whole between its lumas and swaps to whichever is playing", () => {
+			const { inMask, outMask, maskAt } = setup();
+
+			expect(maskAt(0.5)).toBe(inMask);
+			expect(maskAt(2)).toBeNull();
+			expect(maskAt(4.5)).toBe(outMask);
+			expect(maskAt(0.5)).toBe(inMask);
+		});
+
+		it("masks the clip as soon as the playing luma is set up, before the next update", () => {
+			const { photo, inMask } = setup();
+
+			expect(photo.getLumaWrapper().mask).toBe(inMask);
+		});
+
+		it("keeps a luma that has yet to play from being drawn over the clip", () => {
+			const { outMask } = setup();
+
+			expect(outMask.renderable).toBe(false);
+		});
+
+		it("does not mask the clip with a waiting luma when the playing one is removed", () => {
+			const { controller, photo, wipeIn } = setup();
+
+			controller.cleanupForPlayer(wipeIn as never);
+
+			expect(photo.getLumaWrapper().mask).toBeNull();
 		});
 	});
 });
