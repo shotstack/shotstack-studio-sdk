@@ -346,6 +346,29 @@ describe("RichCaptionPlayer", () => {
 		});
 	});
 
+	it("uses the file that matches each weight of a family", async () => {
+		const canvas = jest.requireMock("@shotstack/shotstack-canvas") as { resolveCaptionFonts: jest.Mock };
+		const regular = "https://cdn.test/acme-regular.ttf";
+		canvas.resolveCaptionFonts.mockReturnValue({
+			matched: true,
+			resolvedFamily: "Acme",
+			fonts: [
+				{ src: regular, family: "Acme", weight: "400" },
+				{ src: regular, family: "Acme", weight: "700" }
+			]
+		});
+		try {
+			const edit = createMockEdit({
+				getFontUrlByFamilyAndWeight: jest.fn((_family: string, weight: number) => (weight === 700 ? "https://cdn.test/acme-bold.ttf" : regular))
+			});
+			await new RichCaptionPlayer(edit, createClip(createAsset({ font: { family: "Acme" } } as Partial<RichCaptionAsset>))).load();
+
+			expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([regular, "https://cdn.test/acme-bold.ttf"]);
+		} finally {
+			canvas.resolveCaptionFonts.mockReturnValue({ fonts: [], resolvedFamily: "Roboto", matched: false });
+		}
+	});
+
 	describe("Construction & Validation", () => {
 		it("strips fit property from clip config", () => {
 			const edit = createMockEdit();

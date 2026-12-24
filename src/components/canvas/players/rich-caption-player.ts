@@ -357,7 +357,7 @@ export class RichCaptionPlayer extends Player {
 		for (const [src, meta] of this.edit.getFontMetadata()) fontNameMap.set(src, meta.baseFamilyName);
 		const activeFamily = asset.active?.font?.family;
 		const activeWeight = asset.active?.font?.weight;
-		return resolveCaptionFonts({
+		const resolution = resolveCaptionFonts({
 			family,
 			weight,
 			timelineFonts: this.edit.getTimelineFonts(),
@@ -365,6 +365,15 @@ export class RichCaptionPlayer extends Player {
 			...(activeFamily ? { activeFamily } : {}),
 			...(activeWeight != null ? { activeWeight: activeWeight as string | number } : {})
 		});
+
+		// The resolver matches on family alone. A name that already points at one file keeps that file.
+		const requested = [family, activeFamily].map(name => name?.toLowerCase());
+		const fonts = resolution.fonts.map(font =>
+			requested.includes(font.family.toLowerCase())
+				? { ...font, src: this.edit.getFontUrlByFamilyAndWeight(font.family, Number(font.weight)) ?? font.src }
+				: font
+		);
+		return { ...resolution, fonts };
 	}
 
 	private async registerFonts(asset: RichCaptionAsset): Promise<void> {
