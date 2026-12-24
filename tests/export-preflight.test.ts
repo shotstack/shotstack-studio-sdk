@@ -44,6 +44,7 @@ function editWith(clips: ResolvedClip[], { format = "mp4", duration = 5, output 
 		getResolvedEdit: () => ({ timeline: { tracks: [{ clips }] }, output: { format: "mp4", ...output } }),
 		getOutputFormat: () => format,
 		getFontUrlByFamilyAndWeight: (family: string, weight: number) => customFonts[`${family}|${weight}`] ?? null,
+		getFontUrlByName: (name: string) => (name === "BrandSans-Bold" ? "https://example.com/bold/source.otf" : null),
 		totalDuration: duration
 	};
 }
@@ -123,6 +124,14 @@ describe("findEditIssues", () => {
 
 	it("reports a font that is neither built in nor in the edit's fonts as font", () => {
 		expect(codes([clip({ asset: { type: "rich-text", text: "Hi", font: { family: "Not A Real Font" } } })])).toEqual(["font"]);
+	});
+
+	it("passes a PostScript name only where the preview draws it", () => {
+		const font = { family: "BrandSans-Bold" };
+
+		expect(codes([clip({ asset: { type: "rich-text", text: "Hi", font } })])).toEqual([]);
+		expect(codes([clip({ asset: { type: "rich-caption", src: "https://example.com/a.srt", font } })])).toEqual([]);
+		expect(codes([clip({ asset: { type: "text", text: "Hi", font } })])).toEqual(["font"]);
 	});
 
 	it("reads string font weights the way the preview does", () => {

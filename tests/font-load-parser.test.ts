@@ -3,9 +3,9 @@
  * used to crash the loader reading the flat `names.fontFamily` its types describe.
  */
 import * as opentype from "opentype.js";
-import { readFaceDescriptors, readFamilyName } from "@loaders/font-load-parser";
+import { FontLoadParser, readFaceDescriptors, readFamilyName, readPostscriptName } from "@loaders/font-load-parser";
 
-jest.mock("pixi.js", () => ({}));
+jest.mock("pixi.js", () => ({ ExtensionType: { LoadParser: "load-parser" }, LoaderParserPriority: { High: 2 } }));
 
 // Synthetic parse result — only the `names` field readFamilyName touches.
 const font = (names: unknown) => ({ names }) as unknown as Parameters<typeof readFamilyName>[0];
@@ -33,6 +33,33 @@ describe("readFamilyName — opentype.js platform-split name tables", () => {
 
 	it("throws a debuggable error when no platform table carries a family name", () => {
 		expect(() => readFamilyName(font({ windows: {}, macintosh: {} }))).toThrow(/no readable family name.*windows, macintosh/);
+	});
+});
+
+describe("readPostscriptName", () => {
+	it("reads the flat, Windows and Macintosh name tables", () => {
+		const postScriptName = { en: "Acme-Bold" };
+		const tables = [{ postScriptName }, { windows: { postScriptName } }, { macintosh: { postScriptName } }];
+		expect(tables.map(names => readPostscriptName(font(names)))).toEqual(["Acme-Bold", "Acme-Bold", "Acme-Bold"]);
+	});
+
+	it("returns nothing for a font without one", () => {
+		expect(readPostscriptName(font({ windows: { fontFamily: { en: "Acme" } } }))).toBeUndefined();
+	});
+
+	it("comes back on the loaded face", async () => {
+		const notdef = new opentype.Glyph({ name: ".notdef", unicode: 0, advanceWidth: 500, path: new opentype.Path() });
+		const file = new opentype.Font({ familyName: "Acme", styleName: "Bold", unitsPerEm: 1000, ascender: 800, descender: -200, glyphs: [notdef] });
+		const globals = global as unknown as Record<string, unknown>;
+		const original = { fetch: globals["fetch"], FontFace: globals["FontFace"], document: globals["document"] };
+		globals["fetch"] = async () => ({ arrayBuffer: async () => file.toArrayBuffer() });
+		globals["FontFace"] = jest.fn((family: string) => ({ family, load: async () => {} }));
+		globals["document"] = { fonts: { add: () => {} } };
+		try {
+			expect(await new FontLoadParser().load("https://example.com/source.otf")).toMatchObject({ family: "Acme", postscriptName: "AcmeBold" });
+		} finally {
+			Object.assign(globals, original);
+		}
 	});
 });
 

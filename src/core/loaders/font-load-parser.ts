@@ -6,22 +6,31 @@ type Woff2Decompressor = {
 	onRuntimeInitialized: (value: unknown) => void;
 };
 
+/** A loaded face, with the one name in the file that usually differs between styles of a family. */
+export type LoadedFontFace = FontFace & { postscriptName?: string };
+
 /**
  * opentype.js 1.3.5 splits the naming table by platform (`names.windows.fontFamily`,
  * `names.macintosh.fontFamily`); the flat `names.fontFamily` its types describe isn't
  * always present, so a Windows-only font would otherwise crash the parse.
  */
-export function readFamilyName(font: opentype.Font): string {
+function readName(font: opentype.Font, key: "fontFamily" | "postScriptName"): string | undefined {
 	// Cast past @types/opentype.js, which only knows the flat shape.
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	const names = font.names as any;
-	const family = names.fontFamily ?? names.windows?.fontFamily ?? names.macintosh?.fontFamily ?? {};
-	const familyName = family.en ?? family[Object.keys(family)[0]];
+	const byLocale = names[key] ?? names.windows?.[key] ?? names.macintosh?.[key] ?? {};
+	return byLocale.en ?? byLocale[Object.keys(byLocale)[0]];
+}
+
+export function readFamilyName(font: opentype.Font): string {
+	const familyName = readName(font, "fontFamily");
 	if (!familyName) {
-		throw new Error(`Font has no readable family name; name tables present: ${Object.keys(names).join(", ") || "none"}`);
+		throw new Error(`Font has no readable family name; name tables present: ${Object.keys(font.names).join(", ") || "none"}`);
 	}
 	return familyName;
 }
+
+export const readPostscriptName = (font: opentype.Font): string | undefined => readName(font, "postScriptName");
 
 /**
  * Files of one family usually share a family name, so weight and slant come from the OS/2 table.
@@ -37,7 +46,7 @@ export function readFaceDescriptors(font: opentype.Font): FontFaceDescriptors {
 	return { style: italic ? "italic" : "normal", ...(hasWeight ? { weight: String(weight) } : {}) };
 }
 
-export class FontLoadParser implements pixi.LoaderParser<FontFace | null> {
+export class FontLoadParser implements pixi.LoaderParser<LoadedFontFace | null> {
 	public static readonly Name = "FontLoadParser";
 
 	public id: string;
@@ -64,7 +73,7 @@ export class FontLoadParser implements pixi.LoaderParser<FontFace | null> {
 		return this.validFontExtensions.includes(extension);
 	}
 
-	public async load(url: string, _?: pixi.ResolvedAsset<FontFace>, __?: pixi.Loader): Promise<FontFace | null> {
+	public async load(url: string, _?: pixi.ResolvedAsset<FontFace>, __?: pixi.Loader): Promise<LoadedFontFace | null> {
 		const extension = url.split("?")[0]?.split(".").pop()?.toLowerCase() ?? "";
 		const buffer = await fetch(url).then(res => res.arrayBuffer());
 
@@ -76,7 +85,7 @@ export class FontLoadParser implements pixi.LoaderParser<FontFace | null> {
 			await fontFace.load();
 
 			document.fonts.add(fontFace);
-			return fontFace;
+			return Object.assign(fontFace, { postscriptName: readPostscriptName(font) });
 		}
 
 		await this.loadWoff2Decompressor();
@@ -96,7 +105,7 @@ export class FontLoadParser implements pixi.LoaderParser<FontFace | null> {
 		await fontFace.load();
 
 		document.fonts.add(fontFace);
-		return fontFace;
+		return Object.assign(fontFace, { postscriptName: readPostscriptName(font) });
 	}
 
 	private async loadWoff2Decompressor(): Promise<void> {

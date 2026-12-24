@@ -179,6 +179,7 @@ function createMockEdit(fontUrlsByKey: Record<string, string>): Edit {
 		getTimelineFonts: jest.fn().mockReturnValue(fontUrls.map(src => ({ src }))),
 		getFontMetadata: jest.fn().mockReturnValue(new Map<string, { baseFamilyName: string; weight: number }>()),
 		getFontUrlByFamilyAndWeight: jest.fn().mockImplementation((family: string, weight: number) => fontUrlsByKey[`${family}|${weight}`] ?? null),
+		getFontUrlByName: jest.fn().mockReturnValue(null),
 		getDocument: jest.fn().mockReturnValue({ getOutput: () => ({ size: { width: 1280, height: 720 } }) }),
 		getEdit: jest.fn().mockReturnValue({
 			output: { size: { width: 1280, height: 720 } },
@@ -254,6 +255,32 @@ describe("RichTextPlayer font caching", () => {
 		await reconfigure(player, asset);
 
 		expect(mockRegisterFontFromFile).toHaveBeenCalledTimes(1);
+	});
+
+	describe("PostScript names", () => {
+		const italic = "https://cdn.test/italic/source.otf";
+		const loadWith = async (family: string, fonts: Record<string, string>) => {
+			const edit = createMockEdit(fonts);
+			(edit.getFontUrlByName as unknown as jest.Mock).mockImplementation((name: string) => (name === "Acme-Italic" ? italic : null));
+			await new RichTextPlayer(edit, createClip(createAsset(400, family))).load();
+			return { edit, payload: mockValidate.mock.calls[0][0] };
+		};
+
+		it("registers and draws the file under the requested name", async () => {
+			const { payload } = await loadWith("Acme-Italic", { "Acme|400": "https://cdn.test/regular/source.otf" });
+
+			expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([italic]);
+			expect(mockRegisterFontFromFile).toHaveBeenCalledWith(expect.any(Blob), { family: "Acme-Italic", weight: "400" });
+			expect(payload).toMatchObject({ font: { family: "Acme-Italic" }, customFonts: [{ src: italic, family: "Acme-Italic", weight: "400" }] });
+		});
+
+		it("leaves a name that matches a filename on that file", async () => {
+			const named = "https://cdn.test/Acme-Italic.otf";
+			const { payload } = await loadWith("Acme-Italic", { "Other|400": named });
+
+			expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([named]);
+			expect(payload).toMatchObject({ customFonts: [{ src: named }] });
+		});
 	});
 
 	it("deduplicates in-flight concurrent reconfigure registration calls", async () => {

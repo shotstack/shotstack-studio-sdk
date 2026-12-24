@@ -105,12 +105,12 @@ export class RichTextPlayer extends Player {
 			: undefined;
 
 		// Build customFonts array for the text engine
-		// Match by URL filename first, then by binary font name from metadata
+		// Match by URL filename first, then by binary font name from metadata, then by PostScript name
 		let customFonts: Array<{ src: string; family: string; weight: string }> | undefined;
 		if (matchingFont && requestedFamily) {
 			customFonts = [{ src: matchingFont.src, family: baseFontFamily || requestedFamily, weight: fontWeight.toString() }];
 		} else if (requestedFamily) {
-			// Filename matching failed — try matching by binary font name from metadata
+			// Filename matching failed — try the names inside the files
 			const fontMetadata = this.edit.getFontMetadata();
 			const lowerRequested = (baseFontFamily || requestedFamily).toLowerCase();
 			const nonGoogleFonts = timelineFonts.filter(font => !isGoogleFontUrl(font.src));
@@ -119,8 +119,9 @@ export class RichTextPlayer extends Player {
 				const meta = fontMetadata.get(font.src);
 				return meta?.baseFamilyName.toLowerCase() === lowerRequested;
 			});
-			if (metadataMatch) {
-				customFonts = [{ src: metadataMatch.src, family: baseFontFamily || requestedFamily, weight: fontWeight.toString() }];
+			const src = metadataMatch?.src ?? this.edit.getFontUrlByName(requestedFamily, richTextAsset.font?.style);
+			if (src) {
+				customFonts = [{ src, family: baseFontFamily || requestedFamily, weight: fontWeight.toString() }];
 			}
 			// No match → no customFonts → text engine falls back to default font
 		}
@@ -210,7 +211,7 @@ export class RichTextPlayer extends Player {
 		return this.fontSupportsBold;
 	}
 
-	private resolveFont(family: string, weight: number): { url: string; baseFontFamily: string; fontWeight: number } | null {
+	private resolveFont(family: string, weight: number, style?: string): { url: string; baseFontFamily: string; fontWeight: number } | null {
 		const { baseFontFamily } = parseFontFamily(family);
 
 		// Check stored font metadata first (for template fonts with UUID-based URLs)
@@ -229,6 +230,11 @@ export class RichTextPlayer extends Player {
 
 		if (matchingFont) {
 			return { url: matchingFont.src, baseFontFamily, fontWeight: weight };
+		}
+
+		const namedUrl = this.edit.getFontUrlByName(family, style);
+		if (namedUrl) {
+			return { url: namedUrl, baseFontFamily, fontWeight: weight };
 		}
 
 		// Fall back to built-in/Google fonts — single function, single priority chain
@@ -275,7 +281,7 @@ export class RichTextPlayer extends Player {
 		if (!family) return null;
 
 		const fontWeight = this.resolveFontWeight(richTextAsset, parseFontFamily(family).fontWeight);
-		const resolved = this.resolveFont(family, fontWeight);
+		const resolved = this.resolveFont(family, fontWeight, richTextAsset.font?.style);
 		if (!resolved) return null;
 
 		await this.registerFont(resolved.baseFontFamily, fontWeight, { type: "url", path: resolved.url });
