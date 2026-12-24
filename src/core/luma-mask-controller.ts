@@ -9,16 +9,12 @@ import { findContentForLuma } from "./luma-pairing";
 
 const LUMA_MASK_RESOLUTION = 0.5;
 
-// TODO: Set this based on actual video source frame rate instead of hardcoding 30fps
-const LUMA_VIDEO_UPDATE_INTERVAL = 1 / 30;
-
 interface ActiveLumaMask {
 	lumaPlayer: LumaPlayer;
 	maskSprite: pixi.Sprite;
 	maskTexture: pixi.RenderTexture;
 	tempContainer: pixi.Container;
 	contentClip: Player;
-	lastVideoTime: number;
 }
 
 interface PendingMaskCleanup {
@@ -108,12 +104,7 @@ export class LumaMaskController {
 
 		this.activeLumaMasks.splice(maskIndex, 1);
 
-		const wrapper = mask.contentClip?.getLumaWrapper();
-		if (wrapper && !wrapper.destroyed) {
-			// A clip holds one mask at a time; hand it to another luma still paired with it
-			const sibling = this.activeLumaMasks.find(m => m.contentClip === mask.contentClip);
-			wrapper.mask = sibling?.maskSprite ?? null;
-		}
+		this.applyPlayingMask(mask.contentClip);
 
 		mask.maskSprite.parent?.removeChild(mask.maskSprite);
 		mask.tempContainer.destroy({ children: true });
@@ -193,13 +184,22 @@ export class LumaMaskController {
 		renderer.render({ container: tempContainer, target: maskTexture, clear: true });
 
 		const maskSprite = new pixi.Sprite(maskTexture);
+		// Pixi draws the sprite over the clip until its first use as a mask
+		maskSprite.renderable = false;
 
 		contentClip.getContainer().addChild(maskSprite);
 
-		const lumaWrapper = contentClip.getLumaWrapper();
-		lumaWrapper.mask = maskSprite;
+		this.activeLumaMasks.push({ lumaPlayer, maskSprite, maskTexture, tempContainer, contentClip });
+		this.applyPlayingMask(contentClip);
+	}
 
-		this.activeLumaMasks.push({ lumaPlayer, maskSprite, maskTexture, tempContainer, contentClip, lastVideoTime: -1 });
+	/** A clip holds one mask at a time, and the render leaves it whole while none of its lumas is playing. */
+	private applyPlayingMask(contentClip: Player): void {
+		const wrapper = contentClip.getLumaWrapper();
+		if (!wrapper || wrapper.destroyed) return;
+
+		const playing = this.activeLumaMasks.find(mask => mask.contentClip === contentClip && mask.lumaPlayer.isActive());
+		wrapper.mask = playing?.maskSprite ?? null;
 	}
 
 	private updateLumaMasks(): void {
@@ -209,16 +209,12 @@ export class LumaMaskController {
 		const { renderer } = canvas.application;
 
 		for (const mask of this.activeLumaMasks) {
-			if (mask.lumaPlayer.isVideoSource()) {
-				const videoTime = mask.lumaPlayer.getVideoCurrentTime();
-				const frameChanged = Math.abs(videoTime - mask.lastVideoTime) >= LUMA_VIDEO_UPDATE_INTERVAL;
+			this.applyPlayingMask(mask.contentClip);
 
-				if (frameChanged) {
-					mask.lastVideoTime = videoTime;
-
-					// Re-render in place: replacing/destroying this texture each frame nulls the mask filter's cached GPU bind group mid-render.
-					renderer.render({ container: mask.tempContainer, target: mask.maskTexture, clear: true });
-				}
+			// Every tick, because a seeked frame lands after the video's time has already changed
+			if (mask.lumaPlayer.isVideoSource() && mask.lumaPlayer.isActive()) {
+				// Re-render in place: replacing/destroying this texture each frame nulls the mask filter's cached GPU bind group mid-render.
+				renderer.render({ container: mask.tempContainer, target: mask.maskTexture, clear: true });
 			}
 		}
 	}
