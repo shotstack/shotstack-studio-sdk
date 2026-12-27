@@ -2510,6 +2510,44 @@ describe("undoing a trim of an auto-length clip", () => {
 	});
 });
 
+describe("Edit.load with lumas", () => {
+	const photo = { asset: { type: "image", src: "https://example.com/photo.jpg" }, start: 5, length: 3.583 } as Clip;
+	const luma = (start: number, length: number) => ({ asset: { type: "luma", src: "https://example.com/wipe.mp4" }, start, length }) as Clip;
+
+	async function load(clips: Clip[]) {
+		const edit = new Edit({ timeline: { tracks: [{ clips }] }, output: { size: { width: 1920, height: 1080 }, format: "mp4", fps: 25 } });
+		await edit.load();
+		const id = (index: number) => edit.getDocument()!.getClipId(0, index)!;
+		const timings = edit.getEdit().timeline.tracks[0].clips.map(({ start, length }) => [start, length]);
+		const masked = clips.map((_, index) => edit.getContentClipIdForLuma(id(index)) === id(0));
+		edit.dispose();
+		return { timings, masked };
+	}
+
+	it("keeps lumas that cover part of a clip at their own times, paired with it", async () => {
+		const { timings, masked } = await load([photo, luma(5, 0.5), luma(8.083, 0.5)]);
+
+		expect(timings).toEqual([
+			[5, 3.583],
+			[5, 0.5],
+			[8.083, 0.5]
+		]);
+		expect(masked).toEqual([false, true, true]);
+	});
+
+	it("snaps a luma within a frame of its clip's start and end onto it", async () => {
+		const { timings } = await load([photo, luma(5.001, 3.58)]);
+
+		expect(timings[1]).toEqual([5, 3.583]);
+	});
+
+	it("keeps a luma that starts with its clip but ends a frame or more early", async () => {
+		const { timings } = await load([photo, luma(5, 3.5)]);
+
+		expect(timings[1]).toEqual([5, 3.5]);
+	});
+});
+
 describe("Edit.trimClipToPlayhead", () => {
 	let edit: Edit;
 

@@ -95,6 +95,7 @@ function createHarness() {
 		getClipError: jest.fn<{ error: string; assetType: string } | null, [number, number]>(() => null),
 		setExportMode: jest.fn(),
 		executeEditCommand: jest.fn(),
+		updateLumaMasks: jest.fn(),
 		getViewportContainer: () => viewport,
 		// Like the editor's own: seeking pauses, and both report it.
 		pause: jest.fn(() => events.emit(EditEvent.PlaybackPause)),
@@ -529,6 +530,21 @@ describe("off-screen export", () => {
 		expect(viewport).toEqual(before);
 		expect(edit.setExportMode).not.toHaveBeenCalled();
 		expect(edit.executeEditCommand).not.toHaveBeenCalled();
+		exporter.dispose();
+	});
+
+	it("brings luma masks to each frame's time before drawing it", async () => {
+		const { exporter, edit, renderer } = createHarness();
+		let masksAt = edit.playbackTime;
+		edit.updateLumaMasks.mockImplementation(() => {
+			masksAt = edit.playbackTime;
+		});
+		const drawnWith: number[] = [];
+		renderer.render.mockImplementation(() => drawnWith.push(masksAt));
+
+		await exporter.exportBlob();
+
+		expect(drawnWith).toEqual([0, 0.5]);
 		exporter.dispose();
 	});
 
