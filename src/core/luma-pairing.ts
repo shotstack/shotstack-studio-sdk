@@ -21,6 +21,6 @@ export function findContentForLuma(track: Player[], luma: Player, getRelatedCont
 	return best;
 }
 
-export function findLumaForContent(track: Player[], content: Player, getRelatedContentId: (lumaClipId: string) => string | null): Player | null {
-	return track.find(clip => clip.playerType === PlayerType.Luma && findContentForLuma(track, clip, getRelatedContentId) === content) ?? null;
+export function findLumasForContent(track: Player[], content: Player, getRelatedContentId: (lumaClipId: string) => string | null): Player[] {
+	return track.filter(clip => clip.playerType === PlayerType.Luma && findContentForLuma(track, clip, getRelatedContentId) === content);
 }

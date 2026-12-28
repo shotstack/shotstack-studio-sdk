@@ -436,7 +436,8 @@ export class Timeline {
 		const at = acted && this.edit.findClipIndices(acted);
 		if (!at) return null;
 		const isMatte = acted.clipConfiguration.asset?.type === "luma" && acted.clipId !== selected;
-		return (isMatte && this.stateManager.findContentForLuma(at.trackIndex, at.clipIndex)) || at;
+		const masked = isMatte ? this.edit.getTracks()[at.trackIndex].find(clip => this.edit.getLumasForClip(clip).includes(acted)) : null;
+		return (masked && this.edit.findClipIndices(masked)) || at;
 	}
 
 	private reveal(trackIndex: number, clipIndex: number): void {

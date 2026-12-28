@@ -1,12 +1,13 @@
 import type { Seconds } from "@core/timing/types";
 
 import { ResizeClipCommand } from "./resize-clip-command";
+import { trimLumaSteps } from "./trim-luma-steps";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
- * Compound command that moves the end of clips with their starts fixed, as one undo step.
+ * Compound command that moves the end of clips and their lumas with their starts fixed, as one undo step.
  */
 export class TrimClipEndCommand implements EditCommand {
 	readonly name = "trimClipEnd";
@@ -23,13 +24,16 @@ export class TrimClipEndCommand implements EditCommand {
 		const document = context.getDocument();
 		if (!document) throw new Error("TrimClipEndCommand.execute: document is required");
 
-		// A resize never reorders a track, so the positions hold while the steps run
+		// No step reorders a track, so the positions hold while they run
 		const found = this.clipIds.flatMap(clipId => document.getClipById(clipId) ?? []);
 		if (found.length !== this.clipIds.length) return CommandNoop("Clips not found");
 
 		this.dispose();
 		try {
 			for (const { trackIndex, clipIndex } of found) {
+				const player = context.getClipAt(trackIndex, clipIndex);
+				const lumaSteps = player ? trimLumaSteps(context, player, player.getStart(), this.newLength) : [];
+				for (const step of lumaSteps) await this.run(context, step);
 				await this.run(context, new ResizeClipCommand(trackIndex, clipIndex, this.newLength));
 			}
 		} catch (executeError) {

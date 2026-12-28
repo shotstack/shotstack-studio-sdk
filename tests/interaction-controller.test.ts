@@ -61,11 +61,10 @@ jest.mock("../src/core/commands/move-clip-with-push-command", () => ({
 	}))
 }));
 
-jest.mock("../src/core/commands/resize-clip-command", () => ({
-	ResizeClipCommand: jest.fn().mockImplementation((trackIndex, clipIndex, length) => ({
-		type: "ResizeClipCommand",
-		trackIndex,
-		clipIndex,
+jest.mock("../src/core/commands/trim-clip-end-command", () => ({
+	TrimClipEndCommand: jest.fn().mockImplementation((clipIds, length) => ({
+		type: "TrimClipEndCommand",
+		clipIds,
 		length
 	}))
 }));
@@ -156,6 +155,7 @@ function createMockEdit() {
 		}),
 		getPlayerClip: jest.fn(() => ({ id: "player-1", getMaxLength: () => null, getStartTrim: (): unknown => null })),
 		getInternalEvents: () => internalEvents,
+		getLumasForClip: jest.fn(() => []),
 		findClipIndices: jest.fn((player: unknown) => {
 			if (!player) return null;
 			return { trackIndex: 0, clipIndex: 0 };
@@ -668,7 +668,7 @@ describe("InteractionController", () => {
 	// ─── Resize Completion Tests ─────────────────────────────────────────────
 
 	describe("resize completion", () => {
-		it("executes ResizeClipCommand when resizing right edge", () => {
+		it("executes TrimClipEndCommand when resizing right edge", () => {
 			controller = new InteractionController(
 				mockEdit as never,
 				mockStateManager as never,
@@ -953,54 +953,6 @@ describe("InteractionController", () => {
 			// findClipIndices should NOT be called with null
 			expect(mockEdit.findClipIndices).not.toHaveBeenCalledWith(null);
 		});
-
-		it("resizes attached luma when content clip is resized", () => {
-			// Setup with luma attachment
-			const mockLumaPlayer = { id: "luma-player" };
-			(mockStateManager as { getAttachedLumaPlayer: jest.Mock }).getAttachedLumaPlayer = jest.fn(() => mockLumaPlayer);
-			mockEdit.findClipIndices = jest.fn().mockReturnValue({ trackIndex: 0, clipIndex: 1 });
-
-			controller = new InteractionController(
-				mockEdit as never,
-				mockStateManager as never,
-				mockTrackList as never,
-				mockDOM.tracksContainer,
-				mockDOM.feedbackLayer
-			);
-			controller.mount();
-
-			const clipElement = mockDOM.tracksContainer.querySelector(".ss-clip") as HTMLElement;
-			const handle = clipElement.querySelector(".ss-clip-resize-handle.right") as HTMLElement;
-
-			// Start resize
-			const downEvent = createPointerEvent("pointerdown", {
-				clientX: 195,
-				clientY: 20,
-				target: handle
-			});
-			mockDOM.tracksContainer.dispatchEvent(downEvent);
-
-			// Extend clip
-			const moveEvent = createPointerEvent("pointermove", {
-				clientX: 300,
-				clientY: 20
-			});
-			document.dispatchEvent(moveEvent);
-
-			// Complete resize
-			const upEvent = createPointerEvent("pointerup", {
-				clientX: 300,
-				clientY: 20
-			});
-			document.dispatchEvent(upEvent);
-
-			// Should have resized both content and luma
-			expect(mockStateManager.getAttachedLumaPlayer).toHaveBeenCalled();
-			expect(mockEdit.findClipIndices).toHaveBeenCalledWith(mockLumaPlayer);
-
-			// At least 2 commands: resize content + resize luma
-			expect(mockEdit.executeEditCommand.mock.calls.length).toBeGreaterThanOrEqual(2);
-		});
 	});
 
 	// ─── Configuration Tests ─────────────────────────────────────────────────
@@ -1142,7 +1094,7 @@ describe("InteractionController", () => {
 			expect(Number(clipElement().style.getPropertyValue("--clip-length"))).toBeCloseTo(3);
 
 			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 411, clientY: 20 }));
-			expect(lastCommand("ResizeClipCommand")?.["length"] as number).toBeCloseTo(3);
+			expect(lastCommand("TrimClipEndCommand")?.["length"] as number).toBeCloseTo(3);
 		});
 
 		it("measures the grab offset in the scrolled timeline", () => {
@@ -1154,7 +1106,7 @@ describe("InteractionController", () => {
 			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 211, clientY: 20 }));
 			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 211, clientY: 20 }));
 
-			expect(lastCommand("ResizeClipCommand")?.["length"]).toBeCloseTo(3);
+			expect(lastCommand("TrimClipEndCommand")?.["length"]).toBeCloseTo(3);
 		});
 
 		it("snaps the displaced edge, not the pointer, to a neighbouring clip", () => {
@@ -1171,7 +1123,7 @@ describe("InteractionController", () => {
 			document.dispatchEvent(createPointerEvent("pointermove", { clientX: 349, clientY: 20 }));
 			document.dispatchEvent(createPointerEvent("pointerup", { clientX: 349, clientY: 20 }));
 
-			expect(lastCommand("ResizeClipCommand")?.["length"]).toBeCloseTo(2.5);
+			expect(lastCommand("TrimClipEndCommand")?.["length"]).toBeCloseTo(2.5);
 		});
 
 		it("moves a left edge grabbed inside the clip by the pointer's displacement", () => {
@@ -1227,20 +1179,6 @@ describe("InteractionController", () => {
 					newStart: 0.5,
 					newLength: 2.5
 				});
-			});
-
-			it("gives an attached luma the same in-point change", () => {
-				const lumaPlayer = { getStartTrim: (delta: number) => ({ delta, trim: delta }) };
-				mockStateManager.getAttachedLumaPlayer.mockReturnValue(lumaPlayer as never);
-				mockEdit.findClipIndices.mockReturnValue({ trackIndex: 0, clipIndex: 1 });
-
-				dragLeftEdge(216);
-
-				expect(mockEdit.executeEditCommand).toHaveBeenCalledTimes(1);
-				expect(lastCommand("TrimClipStartCommand")?.["targets"]).toEqual([
-					{ trackIndex: 0, clipIndex: 0, trim: 1.5 },
-					{ trackIndex: 0, clipIndex: 1, trim: 1 }
-				]);
 			});
 
 			it("keeps an unclamped start exactly where it snapped", () => {
@@ -1627,7 +1565,7 @@ describe("InteractionController", () => {
 			const resized = () =>
 				mockEdit.executeEditCommand.mock.calls
 					.map(([cmd]) => cmd as { type: string; length?: number })
-					.filter(cmd => cmd.type === "ResizeClipCommand");
+					.filter(cmd => cmd.type === "TrimClipEndCommand");
 
 			beforeEach(() => {
 				// Alone on its track, so no neighbour's edge snaps a trim back; its right edge sits at client x 216
