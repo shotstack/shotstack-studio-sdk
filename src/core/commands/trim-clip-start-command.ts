@@ -5,6 +5,7 @@ import type { Seconds } from "@core/timing/types";
 
 import { MoveClipCommand } from "./move-clip-command";
 import { ResizeClipCommand } from "./resize-clip-command";
+import { trimLumaSteps } from "./trim-luma-steps";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -17,7 +18,7 @@ export interface StartTrimTarget {
 }
 
 /**
- * Compound command that moves the start of clips with their ends fixed, setting each in-point, as one undo step.
+ * Compound command that moves the start of clips and their lumas with their ends fixed, setting each in-point, as one undo step.
  * Each step's undo selects the clip it moved, so an undo ends by selecting `selectedId`, when given.
  */
 export class TrimClipStartCommand implements EditCommand {
@@ -47,6 +48,7 @@ export class TrimClipStartCommand implements EditCommand {
 		this.dispose();
 		try {
 			for (const [i, player] of players.entries()) {
+				for (const step of trimLumaSteps(context, player, this.newStart, this.newLength)) await this.run(context, step);
 				const from = this.indicesOf(context, player);
 				await this.run(context, new MoveClipCommand(from.trackIndex, from.clipIndex, from.trackIndex, this.newStart));
 				const at = this.indicesOf(context, player);

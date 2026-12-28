@@ -200,6 +200,18 @@ describe("revealing what an undo or redo changed", () => {
 			expectClipRevealed();
 		});
 
+		it.each(["loaded", "added"])("reveals the clip, not a matte over part of it that was %s, when a trim is undone", async how => {
+			const m = matte("m", 45, 1);
+			const { edit, find, park, selected } = await mount([[image("d", 0, 2), image("c", 40, 6), ...(how === "loaded" ? [m] : [])]]);
+			if (how === "added") await edit.addClip(0, m);
+			await edit.trimClipToPlayhead(0, find("c").clipIndex, "end", 43);
+			park("d");
+
+			await edit.undo();
+
+			expect(selected()).toMatchObject(find("c"));
+		});
+
 		it("keeps a selected matte selected through its move's undo and redo", async () => {
 			const ctx = await mount([[image("a", 2, 3), matte("a-matte", 2, 3)]]);
 			const { edit, selected } = ctx;

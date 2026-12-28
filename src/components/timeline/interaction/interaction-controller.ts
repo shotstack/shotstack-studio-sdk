@@ -4,8 +4,8 @@ import { DetachLumaCommand } from "@core/commands/detach-luma-command";
 import { MoveAndAttachLumaCommand } from "@core/commands/move-and-attach-luma-command";
 import { MoveClipCommand } from "@core/commands/move-clip-command";
 import { MoveClipWithPushCommand } from "@core/commands/move-clip-with-push-command";
-import { ResizeClipCommand } from "@core/commands/resize-clip-command";
-import { type StartTrimTarget, TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
+import { TrimClipEndCommand } from "@core/commands/trim-clip-end-command";
+import { TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
@@ -942,40 +942,20 @@ export class InteractionController implements TimelineInteractionRegistration {
 			time = snappedTime;
 		}
 
-		// Get attached luma Player reference BEFORE changes (stable across index changes)
-		const lumaPlayer = this.stateManager.getAttachedLumaPlayer(clipRef.trackIndex, clipRef.clipIndex);
-
 		if (edge === "left") {
 			// Resize from left edge (keep end fixed, change start and length)
 			const { start: newStart, trim } = this.resolveStartEdge(clipRef, originalStart, originalLength, time);
 
 			if (newStart !== originalStart) {
-				const targets: StartTrimTarget[] = [{ ...clipRef, trim }];
-
-				// Also trim attached luma clip
-				const lumaIndices = lumaPlayer ? this.edit.findClipIndices(lumaPlayer) : null;
-				if (lumaPlayer && lumaIndices) targets.push({ ...lumaIndices, trim: lumaPlayer.getStartTrim(newStart - originalStart)?.trim });
-
-				this.edit.executeEditCommand(new TrimClipStartCommand(targets, newStart, sec(originalStart + originalLength - newStart)));
+				this.edit.executeEditCommand(new TrimClipStartCommand([{ ...clipRef, trim }], newStart, sec(originalStart + originalLength - newStart)));
 			}
 		} else {
 			// Resize from right edge (keep start fixed, change length)
 			const maxLength = this.getResizeMaxLength(clipRef, originalLength);
 			const newLength = Math.max(0.1, Math.min(time - originalStart, maxLength ?? Infinity));
 
-			if (newLength !== originalLength) {
-				const command = new ResizeClipCommand(clipRef.trackIndex, clipRef.clipIndex, sec(newLength));
-				this.edit.executeEditCommand(command);
-
-				// Also resize attached luma to match
-				if (lumaPlayer) {
-					const lumaIndices = this.edit.findClipIndices(lumaPlayer);
-					if (lumaIndices) {
-						const lumaResizeCommand = new ResizeClipCommand(lumaIndices.trackIndex, lumaIndices.clipIndex, sec(newLength));
-						this.edit.executeEditCommand(lumaResizeCommand);
-					}
-				}
-			}
+			const clipId = this.stateManager.getClipAt(clipRef.trackIndex, clipRef.clipIndex)?.id;
+			if (newLength !== originalLength && clipId) this.edit.executeEditCommand(new TrimClipEndCommand([clipId], sec(newLength)));
 		}
 
 		// Cleanup

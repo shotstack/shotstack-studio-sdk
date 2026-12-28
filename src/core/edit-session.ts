@@ -36,7 +36,7 @@ import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emit
 import { parseFontFamily } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
-import { findContentForLuma, findLumaForContent } from "@core/luma-pairing";
+import { findContentForLuma, findLumasForContent } from "@core/luma-pairing";
 import { MergeFieldService, type SerializedMergeField } from "@core/merge";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
@@ -1185,7 +1185,7 @@ export class Edit {
 	}
 
 	/**
-	 * Delete the clip at `(trackIdx, clipIdx)`, along with any luma matte attached to it.
+	 * Delete the clip at `(trackIdx, clipIdx)`, along with every luma matte attached to it.
 	 *
 	 * Resolves with the command outcome for the requested clip: `success` when it was
 	 * removed, or `noop` (with a `message`) when there is no clip at that position or the
@@ -1199,38 +1199,19 @@ export class Edit {
 		const clipToDelete = track[clipIdx];
 		if (!clipToDelete) return CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`);
 
-		// Check if this is a content clip (not a luma)
-		const isContentClip = clipToDelete.playerType !== PlayerType.Luma;
-
-		if (isContentClip) {
-			// Find attached luma in the same track
-			const attachedLuma = findLumaForContent(track, clipToDelete, lumaClipId => this.getContentClipIdForLuma(lumaClipId));
-			const lumaIndex = attachedLuma ? track.indexOf(attachedLuma) : -1;
-
-			if (lumaIndex !== -1) {
-				// Refuse atomically up front: once the luma is gone the content deletion below
-				// would hit the last-clip rule, and a refusal must not half-apply by deleting the luma
-				if (this.document.getClipCount() <= 2) {
-					return CommandNoop("Cannot delete the last clip");
-				}
-
-				// Delete luma first (handles index shifting correctly)
-				// If luma comes before content clip, content clip index shifts after luma deletion
-				const adjustedContentIdx = lumaIndex < clipIdx ? clipIdx - 1 : clipIdx;
-
-				const lumaCommand = new DeleteClipCommand(trackIdx, lumaIndex);
-				await this.executeCommand(lumaCommand);
-
-				// Now delete content clip with adjusted index — this outcome is the one the
-				// caller asked about, so it is the one returned
-				const contentCommand = new DeleteClipCommand(trackIdx, adjustedContentIdx);
-				return this.executeCommand(contentCommand);
-			}
+		const lumas = this.getLumasForClip(clipToDelete);
+		// Refuse atomically up front: once the lumas are gone the content deletion below
+		// would hit the last-clip rule, and a refusal must not half-apply by deleting them
+		if (lumas.length > 0 && this.document.getClipCount() <= lumas.length + 1) {
+			return CommandNoop("Cannot delete the last clip");
 		}
 
-		// No luma attachment or deleting a luma directly - just delete the clip
-		const command = new DeleteClipCommand(trackIdx, clipIdx);
-		return this.executeCommand(command);
+		// Each deletion shifts the clips after it, so every one looks its clip up
+		for (const luma of lumas) {
+			const at = this.findClipIndices(luma);
+			if (at) await this.executeCommand(new DeleteClipCommand(at.trackIndex, at.clipIndex));
+		}
+		return this.executeCommand(new DeleteClipCommand(trackIdx, this.findClipIndices(clipToDelete)?.clipIndex ?? clipIdx));
 	}
 
 	/**
@@ -1267,7 +1248,7 @@ export class Edit {
 
 	/**
 	 * @internal Trim the start or end of the clip at `(trackIdx, clipIdx)` to the playhead, along with its
-	 * attached luma matte, as one undo step.
+	 * attached luma mattes, as one undo step.
 	 *
 	 * Resolves with the command outcome: `success` when the clip was trimmed, or `noop` (with a `message`
 	 * saying why) when the playhead isn't inside the clip or its timing is linked to an alias or merge field.
@@ -1305,24 +1286,16 @@ export class Edit {
 		const player = this.getPlayerByClipId(clipId);
 		if (!found || !player) return { refused: `No clip with id ${clipId}` };
 
-		const luma = findLumaForContent(this.tracks[found.trackIndex], player, lumaClipId => this.getContentClipIdForLuma(lumaClipId));
-		const linked = [player, luma].some(clip => clip?.clipId && this.hasLinkedTiming(clip.clipId));
+		const linked = [player, ...this.getLumasForClip(player)].some(clip => clip.clipId && this.hasLinkedTiming(clip.clipId));
 		if (linked) return { refused: "This clip's timing is linked, so it can't be trimmed" };
 
 		const start = player.getStart();
 		if (!isInsideClip(start, player.getLength(), playhead, 1 / this.getOutputFps())) return { refused: "Move the playhead inside the clip" };
 
-		if (edge === "end") {
-			const clipIds = [clipId, luma?.clipId ?? []].flat();
-			return { command: new TrimClipEndCommand(clipIds, sec(playhead - start)) };
-		}
+		if (edge === "end") return { command: new TrimClipEndCommand([clipId], sec(playhead - start)) };
 
-		// The matte goes first so the clip is the last one a move selects
-		const targets = [luma, player].flatMap(clip => {
-			const at = clip && this.findClipIndices(clip);
-			return clip && at ? [{ ...at, trim: clip.getStartTrim(playhead - clip.getStart())?.trim }] : [];
-		});
-		return { command: new TrimClipStartCommand(targets, playhead, sec(start + player.getLength() - playhead), clipId) };
+		const target = { trackIndex: found.trackIndex, clipIndex: found.clipIndex, trim: player.getStartTrim(playhead - start)?.trim };
+		return { command: new TrimClipStartCommand([target], playhead, sec(start + player.getLength() - playhead), clipId) };
 	}
 
 	private hasLinkedTiming(clipId: string): boolean {
@@ -1345,7 +1318,7 @@ export class Edit {
 
 	/**
 	 * @internal Move the clip at `(trackIdx, clipIdx)` one frame along its track or one track up or down, with its attached luma
-	 * matte, as one undo step. A matte moves with the clip it masks. What was selected stays selected.
+	 * mattes, as one undo step. A matte moves with the clip it masks. What was selected stays selected.
 	 *
 	 * Resolves with the command outcome: `success` when the clip moved, or `noop` (with a `message` saying why) when it can't.
 	 */
@@ -1374,7 +1347,7 @@ export class Edit {
 		const relatedId = (lumaClipId: string) => this.getContentClipIdForLuma(lumaClipId);
 		const masked = selected.playerType === PlayerType.Luma ? findContentForLuma(track, selected, relatedId) : null;
 		const player = masked ?? selected;
-		const luma = masked ? selected : findLumaForContent(track, player, relatedId);
+		const lumas = this.getLumasForClip(player);
 		// A nudge carries the auto starts behind the clip, so their mattes move by the same distance
 		const isLuma = player.playerType === PlayerType.Luma;
 		const sameKind = track.filter(other => (other.playerType === PlayerType.Luma) === isLuma);
@@ -1385,9 +1358,7 @@ export class Edit {
 				followers.push(next);
 			}
 		}
-		const mattes = [luma, ...followers.map(follower => findLumaForContent(track, follower, relatedId))].filter(
-			(matte): matte is Player => matte !== null
-		);
+		const mattes = [...lumas, ...followers.flatMap(follower => this.getLumasForClip(follower))];
 		// A move rewrites start, so a start that is smart, an alias or bound to a merge field can't be kept
 		const fixed = [player, ...mattes].some(clip => {
 			const start = clip.clipId ? this.document.getClipById(clip.clipId)?.clip.start : undefined;
@@ -1396,8 +1367,8 @@ export class Edit {
 		if (fixed) return { refused: "This clip's timing is linked, so it can't be moved" };
 
 		const start = player.getStart();
-		// The matte moves by the clip's distance, so the earlier of the two starts is the one that reaches zero first
-		const earliest = Math.min(start, luma?.getStart() ?? start);
+		// The mattes move by the clip's distance, so the earliest of the starts is the one that reaches zero first
+		const earliest = Math.min(start, ...lumas.map(luma => luma.getStart()));
 		let toTrack = found.trackIndex;
 		let newStart: number = start;
 		if (kind === "nudge") {
@@ -2998,6 +2969,14 @@ export class Edit {
 			if (contentId === contentClipId) return lumaId;
 		}
 		return null;
+	}
+
+	/**
+	 * @internal Every luma that masks the clip, in track order.
+	 */
+	public getLumasForClip(clip: Player): Player[] {
+		const at = this.findClipIndices(clip);
+		return at ? findLumasForContent(this.tracks[at.trackIndex], clip, lumaClipId => this.getContentClipIdForLuma(lumaClipId)) : [];
 	}
 
 	/**

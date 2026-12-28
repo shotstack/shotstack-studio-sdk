@@ -1096,8 +1096,8 @@ describe("undoing a move", () => {
 		await load(clips);
 		const before = snapshot();
 		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
-		const targets = [0, 1].map(clipIndex => ({ trackIndex: 0, clipIndex }));
-		await edit.executeEditCommand(new TrimClipStartCommand(targets, sec(3), sec(3)));
+		const clipIndex = clips.findIndex(clip => clip.asset?.type !== "luma");
+		await edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 0, clipIndex }], sec(3), sec(3)));
 
 		await edit.undo();
 
@@ -2215,16 +2215,7 @@ describe("TrimClipStartCommand", () => {
 		const { TrimClipStartCommand } = await import("@core/commands/trim-clip-start-command");
 		const historyBefore = getCommandState(edit).history.length;
 
-		await edit.executeEditCommand(
-			new TrimClipStartCommand(
-				[
-					{ trackIndex: 0, clipIndex: 0, trim: 1.5 },
-					{ trackIndex: 0, clipIndex: 1, trim: 1 }
-				],
-				sec(2),
-				sec(3)
-			)
-		);
+		await edit.executeEditCommand(new TrimClipStartCommand([{ trackIndex: 0, clipIndex: 0, trim: 1.5 }], sec(2), sec(3)));
 
 		expect(getCommandState(edit).history).toHaveLength(historyBefore + 1);
 		expect(clipOfType("video")).toMatchObject({ start: 2, length: 3, asset: { trim: 1.5 } });
