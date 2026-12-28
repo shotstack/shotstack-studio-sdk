@@ -3442,7 +3442,7 @@ describe("SplitClipCommand", () => {
 
 		await edit.undo();
 		expect(snapshot()).toBe(before);
-		expect(edit.getLumaClipIdForContent(secondId)).toBeNull();
+		expect(edit.getLumasForClip(edit.getPlayerClip(0, 0)!).map(luma => luma.clipId)).toEqual([idAt(0, 1)]);
 
 		await edit.redo();
 		expect(idAt(0, 1)).toBe(secondId);

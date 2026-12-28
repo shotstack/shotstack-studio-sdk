@@ -146,20 +146,20 @@ describe("planSplit", () => {
 	it("splits an attached luma at the same cut with its own trim", () => {
 		const luma = { asset: { type: "luma", src: "https://example.com/l.mp4", trim: 1 }, start: 5, length: 6 };
 		const lumaInput = input(luma, 8);
-		const result = plan(input(video, 8, undefined, { luma: { clip: lumaInput.clip, resolved: lumaInput.resolved, startTrim: t => 1 + t } }));
+		const result = plan(input(video, 8, undefined, { lumas: [{ clip: lumaInput.clip, resolved: lumaInput.resolved, startTrim: t => 1 + t }] }));
 
-		expect(result.lumaFirst).toEqual({ start: 5, length: 3 });
-		expect(result.lumaSecond).toEqual({ ...luma, start: 8, length: 3, asset: { ...luma.asset, trim: 4 } });
+		expect(result.lumas[0].first).toEqual({ start: 5, length: 3 });
+		expect(result.lumas[0].second).toEqual({ ...luma, start: 8, length: 3, asset: { ...luma.asset, trim: 4 } });
 	});
 
 	it.each(["auto", "end"])("gives each luma half its content half's numbers when the luma's length is %s", length => {
 		const luma = { asset: { type: "luma", src: "https://example.com/l.mp4" }, start: 5, length };
 		const lumaInput = input(luma, 8, { start: 5, length: 6 });
-		const result = plan(input({ ...video, length: "end" }, 8, { start: 5, length: 6 }, { luma: { ...lumaInput, startTrim: t => t } }));
+		const result = plan(input({ ...video, length: "end" }, 8, { start: 5, length: 6 }, { lumas: [{ ...lumaInput, startTrim: t => t }] }));
 
 		expect(result.second.length).toBe("end");
-		expect(result.lumaFirst).toEqual({ start: 5, length: 3 });
-		expect(result.lumaSecond).toMatchObject({ start: 8, length: 3 });
+		expect(result.lumas[0].first).toEqual({ start: 5, length: 3 });
+		expect(result.lumas[0].second).toMatchObject({ start: 8, length: 3 });
 	});
 
 	describe("keyframes", () => {
@@ -311,10 +311,10 @@ describe("planSplit", () => {
 				opacity: [{ start: 0, length: 4, from: 0, to: 1 }]
 			};
 			const lumaInput = input(luma, 6);
-			const result = plan(input(video, 6, undefined, { luma: { clip: lumaInput.clip, resolved: lumaInput.resolved, startTrim: () => null } }));
+			const result = plan(input(video, 6, undefined, { lumas: [{ clip: lumaInput.clip, resolved: lumaInput.resolved, startTrim: () => null }] }));
 
-			expect(result.lumaFirst?.opacity).toEqual([{ start: 0, length: 1, from: 0, to: 0.25 }]);
-			expect(result.lumaSecond?.opacity).toEqual([{ start: 0, length: 3, from: 0.25, to: 1 }]);
+			expect(result.lumas[0].first.opacity).toEqual([{ start: 0, length: 1, from: 0, to: 0.25 }]);
+			expect(result.lumas[0].second.opacity).toEqual([{ start: 0, length: 3, from: 0.25, to: 1 }]);
 		});
 
 		type Case = [string, (string | number)[], object];
@@ -387,7 +387,7 @@ describe("planSplit", () => {
 			const luma = { asset: { type: "luma", src: "https://example.com/l.mp4" }, start: 5, length: "alias://intro" };
 			const lumaInput = input(luma, 8, { start: 5, length: 6 });
 
-			expect(refusal(input(video, 8, undefined, { luma: { ...lumaInput, startTrim: () => null } }))).toBe(
+			expect(refusal(input(video, 8, undefined, { lumas: [{ ...lumaInput, startTrim: () => null }] }))).toBe(
 				"This clip's timing is linked, so it can't be split"
 			);
 		});
@@ -446,7 +446,7 @@ describe("planSplit", () => {
 			};
 			const lumaInput = input(luma, 8, { start: 5, length: 6 });
 
-			expect(refusal(input(video, 8, undefined, { luma: { ...lumaInput, startTrim: () => null } }))).toBe(
+			expect(refusal(input(video, 8, undefined, { lumas: [{ ...lumaInput, startTrim: () => null }] }))).toBe(
 				"This clip's keyframes are linked, so it can't be split"
 			);
 		});

@@ -154,7 +154,6 @@ export type CommandContext = {
 		setLumaContentRelationship(lumaClipId: string, contentClipId: string): void;
 		clearLumaContentRelationship(lumaClipId: string): void;
 		getLumaContentRelationship(lumaClipId: string): string | undefined;
-		getLumaClipIdForContent(contentClipId: string): string | null;
 		getLumasForClip(clip: Player): Player[];
 		getClipGenerationState(clipId: string): ClipGenerationState | undefined;
 	};

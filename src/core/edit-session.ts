@@ -1216,7 +1216,7 @@ export class Edit {
 
 	/**
 	 * Split the clip at `(trackIdx, clipIdx)` in two at `time`, in timeline seconds (the playhead by
-	 * default). An attached luma matte splits with it, and one undo reverses the whole split.
+	 * default). Each half keeps the luma mattes that play over it, and one undo reverses the whole split.
 	 *
 	 * Resolves with the command outcome: `success` when the clip was split, or `noop` (with a `message`
 	 * saying why) when it can't be split there.
@@ -2960,16 +2960,6 @@ export class Edit {
 	}
 
 	// ─── Luma Mask API ──────────────────────────────────────────────────────────
-
-	/**
-	 * @internal Get the luma clip ID attached to a content clip.
-	 */
-	public getLumaClipIdForContent(contentClipId: string): string | null {
-		for (const [lumaId, contentId] of this.lumaContentRelations) {
-			if (contentId === contentClipId) return lumaId;
-		}
-		return null;
-	}
 
 	/**
 	 * @internal Every luma that masks the clip, in track order.

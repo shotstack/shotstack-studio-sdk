@@ -167,6 +167,46 @@ describe("editing a clip that several lumas mask", () => {
 		});
 	});
 
+	describe("splitting", () => {
+		const masks = () =>
+			edit
+				.getDocument()!
+				.getClipsInTrack(0)
+				.map((clip, index) => ({ clip, masked: edit.getContentClipIdForLuma(edit.getDocument()!.getClipId(0, index)!) }))
+				.filter(({ clip }) => clip.asset?.type === "luma")
+				.map(({ clip, masked }) => [clip.start, clip.length, edit.getDocument()!.getClipById(masked!)?.clip.start]);
+
+		it("gives each half the lumas that play over it, uncut", async () => {
+			await mount(wiped());
+			const before = snapshot();
+
+			await edit.splitClip(0, find("photo").clipIndex, 7);
+
+			expect(masks()).toEqual([
+				[5, 0.5, 5],
+				[8.5, 0.5, 7]
+			]);
+			await edit.undo();
+			expect(snapshot()).toBe(before);
+			expect(masks()).toEqual([
+				[5, 0.5, 5],
+				[8.5, 0.5, 5]
+			]);
+		});
+
+		it("cuts only the luma the cut goes through", async () => {
+			await mount(wiped());
+
+			await edit.splitClip(0, find("photo").clipIndex, 8.7);
+
+			expect(masks().map(row => row.map(value => Math.round(Number(value) * 1e6) / 1e6))).toEqual([
+				[5, 0.5, 5],
+				[8.5, 0.2, 5],
+				[8.7, 0.3, 8.7]
+			]);
+		});
+	});
+
 	it.each<[string, Parameters<typeof drag>[1], Parameters<typeof drag>[2], number[]]>([
 		["loses its end", -1, { handle: ".ss-clip-resize-handle.right" }, [5, 3]],
 		["loses its start", 1, { handle: ".ss-clip-resize-handle.left" }, [6, 3]]
