@@ -450,6 +450,28 @@ describe("Player clip filters", () => {
 		});
 	});
 
+	it.each([0, 30, -120, 180])("wipes the whole clip along its own width when it is turned %s degrees", angle => {
+		const player = draw(PlayerType.Image, { transition: { in: "wipeRight" }, transform: { rotate: { angle } } }, 0.5);
+		const [width, height] = [400, 100];
+		player.getContentContainer().addChild(new pixi.Graphics().rect(0, 0, width, height).fill(0xffffff));
+		player.applyPlayheadState();
+
+		const wipe = filtersOf(player).find(filter => filter instanceof WipeFilter) as WipeFilter;
+		const [alongX, alongY] = (wipe as unknown as { resources: { wipeUniforms: { uniforms: { uAcross: Float32Array } } } }).resources.wipeUniforms
+			.uniforms.uAcross;
+		const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+		// How wide the turned clip is on screen, which is how wide the shader's frame is
+		const frameWidth = width * Math.abs(cos) + height * Math.abs(sin);
+		// Where the shader puts a point of the clip, given from the clip's middle: 0 is its left edge and 1 its right
+		const across = (x: number, y: number) => 0.5 + ((x * cos - y * sin) * alongX + (x * sin + y * cos) * alongY) / frameWidth;
+
+		[-height / 2, 0, height / 2].forEach(y => {
+			expect(across(-width / 2, y)).toBeCloseTo(0);
+			expect(across(width / 2, y)).toBeCloseTo(1);
+		});
+		expect(wipe.clipToViewport).toBe(false);
+	});
+
 	describe("shader maths", () => {
 		const bytes = (rgb: readonly number[]) => rgb.map(channel => Math.round(channel * 255));
 		const grey = (level: number) => [level / 255, level / 255, level / 255] as const;
