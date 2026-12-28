@@ -14,6 +14,9 @@ export const pixiFilterStubs = {
 
 		destroy(): void {}
 	},
+	BlendModeFilter: class {
+		destroy(): void {}
+	},
 	BlurFilter: class {
 		strength = 0;
 

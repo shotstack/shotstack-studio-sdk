@@ -1,4 +1,5 @@
 import { WipeFilter } from "@animations/wipe-filter";
+import { BLEND_FORMULAS, BlendFilter } from "@canvas/players/blend-filter";
 import { buildClipFilters } from "@canvas/players/clip-filters";
 import { ColorFilter } from "@canvas/players/color-filter";
 import { GradeFilter, gradePixel } from "@canvas/players/grade-filter";
@@ -470,6 +471,67 @@ describe("Player clip filters", () => {
 			expect(across(width / 2, y)).toBeCloseTo(1);
 		});
 		expect(wipe.clipToViewport).toBe(false);
+	});
+
+	describe("blend mode", () => {
+		const blendOf = (player: Player) => (player.getContainer().filters ?? []).filter(filter => filter instanceof BlendFilter);
+
+		it("mixes the finished clip, after its filters and its zoom", () => {
+			const player = draw(PlayerType.Image, { blendMode: "multiply", filter: "greyscale", transition: { in: "zoom" } }, 0.1);
+
+			expect(filtersOf(player).map(filter => filter.constructor)).toEqual([ColorFilter]);
+			expect(player.getContainer().filters?.map(filter => filter.constructor)).toEqual([pixi.BlurFilter, BlendFilter]);
+		});
+
+		it.each([undefined, "normal"] as const)("leaves a clip set to %s as it is", blendMode => {
+			expect(draw(PlayerType.Image, { blendMode }).getContainer().filters ?? []).toEqual([]);
+		});
+
+		it("follows a change of mode", () => {
+			const player = draw(PlayerType.Image, { blendMode: "screen" });
+			const [screen] = blendOf(player);
+			player.applyPlayheadState();
+			expect(blendOf(player)).toEqual([screen]);
+
+			player.clipConfiguration.blendMode = "overlay";
+			player.applyPlayheadState();
+			expect(blendOf(player)).toHaveLength(1);
+			expect(blendOf(player)[0]).not.toBe(screen);
+
+			player.clipConfiguration.blendMode = "normal";
+			player.applyPlayheadState();
+			expect(blendOf(player)).toEqual([]);
+		});
+
+		// Grey 64 over grey 160, by each mode's CSS formula. The shader source is plain arithmetic, so it runs here a channel at a time.
+		it.each([
+			["multiply", 40],
+			["screen", 184],
+			["overlay", 113],
+			["darken", 64],
+			["lighten", 160],
+			["color-dodge", 214],
+			["color-burn", 0],
+			["hard-light", 80],
+			["soft-light", 130],
+			["difference", 96],
+			["exclusion", 144],
+			["plus-lighter", 224]
+		] as const)("mixes by the CSS formula for %s", (mode, grey) => {
+			const glsl = {
+				vec3: (x: number) => x,
+				step: (edge: number, x: number) => Number(x >= edge),
+				mix: (x: number, y: number, a: number) => x * (1 - a) + y * a,
+				min: Math.min,
+				max: Math.max,
+				abs: Math.abs,
+				sqrt: Math.sqrt
+			};
+			// eslint-disable-next-line @typescript-eslint/no-implied-eval -- runs the shader's own source, which is a constant in this repo
+			const formula = new Function("b", "s", ...Object.keys(glsl), `return ${BLEND_FORMULAS[mode]}`);
+
+			expect(Math.abs(formula(160 / 255, 64 / 255, ...Object.values(glsl)) * 255 - grey)).toBeLessThan(1);
+		});
 	});
 
 	describe("shader maths", () => {
