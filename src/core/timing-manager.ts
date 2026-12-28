@@ -4,6 +4,7 @@
 
 import type { Player } from "@canvas/players/player";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { toLoadUrl } from "@core/shared/utils";
 import { autoLength, calculateTimelineEnd, mediaSrc, probeMediaDuration, resolveAutoStart, resolveEndLength } from "@core/timing/resolver";
 import { type Seconds, isAliasReference, sec } from "@core/timing/types";
 import type { Asset } from "@schemas";
@@ -66,11 +67,24 @@ export class TimingManager {
 	// ─── Full Resolution ─────────────────────────────────────────────────────
 
 	/** An "auto" length for `asset`, probing its media the first time its src is seen. */
-	async measureAutoLength(asset: Asset): Promise<Seconds> {
+	async measureAutoLength(asset: Asset, clipId?: string | null): Promise<Seconds> {
 		const src = mediaSrc(asset);
+		const player = clipId ? this.edit.getPlayerByClipId(clipId) : null;
 		if (src !== undefined && !this.mediaDurations.has(src)) {
+			const loadKey = asset.type === "video" && clipId ? `${clipId}:${toLoadUrl(src)}` : src;
+			if (player && this.edit.assetLoader.loadTracker.registry?.[loadKey]?.status === "failed") {
+				return autoLength(asset, this.mediaDurations);
+			}
 			const duration = await probeMediaDuration(src);
-			if (duration !== null && !Number.isNaN(duration)) this.mediaDurations.set(src, duration);
+			const indices = player && this.edit.findClipIndices(player);
+			if (typeof duration === "number" && !Number.isNaN(duration) && (!player || indices)) {
+				this.mediaDurations.set(src, duration);
+			}
+			if (duration === "timeout" && player && indices) {
+				const error = `Media duration probe timed out for '${src}'.`;
+				player.loadError = error;
+				this.edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, { ...indices, error, assetType: asset.type });
+			}
 		}
 		return autoLength(asset, this.mediaDurations);
 	}
@@ -100,14 +114,15 @@ export class TimingManager {
 
 					// Special handling for "auto" length - requires async asset loading
 					if (intent.length === "auto") {
-						resolvedLength = await this.measureAutoLength(player.clipConfiguration.asset);
+						resolvedLength = await this.measureAutoLength(player.clipConfiguration.asset, player.clipId);
+						if (tracks !== this.edit.getTracks()) return;
 					}
 
-					player.setResolvedTiming({ start: resolvedStart, length: resolvedLength });
-
-					// Sync resolved edit cache so timeline UI sees actual timing
-					resolvedClip.start = resolvedStart;
-					resolvedClip.length = resolvedLength;
+					if (track[clipIdx] === player) {
+						player.setResolvedTiming({ start: resolvedStart, length: resolvedLength });
+						resolvedClip.start = resolvedStart;
+						resolvedClip.length = resolvedLength;
+					}
 				}
 			}
 		}

@@ -58,14 +58,29 @@ export class AssetLoader {
 		this.updateAssetLoadMetadata(identifier, "pending", 0);
 		this.incrementRef(identifier);
 
-		try {
-			const useSafari = await this.shouldUseSafariVideoLoader(loadOptions);
+		let deadline: ReturnType<typeof setTimeout> | undefined;
+		let timedOut = false;
+		const timeout = new Promise<never>((_, reject) => {
+			if (typeof loadOptions === "object" && loadOptions.parser) return;
+			deadline = setTimeout(() => {
+				timedOut = true;
+				reject(new Error("Asset loading timed out"));
+			}, MEDIA_LOAD_DEADLINE_MS);
+		});
 
-			const resolvedAsset = useSafari
-				? await this.loadVideoForSafari<TResolvedAsset>(identifier, loadOptions)
-				: await pixi.Assets.load<TResolvedAsset>(this.withBlobParser(loadOptions), progress => {
-						this.updateAssetLoadMetadata(identifier, "loading", progress);
-					});
+		try {
+			const useSafari = await Promise.race([this.shouldUseSafariVideoLoader(loadOptions), timeout]);
+
+			let resolvedAsset: TResolvedAsset;
+			if (useSafari) {
+				clearTimeout(deadline);
+				resolvedAsset = await this.loadVideoForSafari<TResolvedAsset>(identifier, loadOptions);
+			} else {
+				const pixiLoad = pixi.Assets.load<TResolvedAsset>(this.withBlobParser(loadOptions), progress => {
+					if (!timedOut) this.updateAssetLoadMetadata(identifier, "loading", progress);
+				});
+				resolvedAsset = await Promise.race([pixiLoad, timeout]);
+			}
 
 			if (resolvedAsset == null) {
 				console.warn(`[AssetLoader.load] Empty asset returned for "${identifier}"`);
@@ -79,8 +94,11 @@ export class AssetLoader {
 		} catch (error) {
 			console.warn(`[AssetLoader.load] Failed to load "${identifier}":`, error);
 			this.updateAssetLoadMetadata(identifier, "failed", 1);
-			await this.cleanupFailedLoad(identifier);
+			if (timedOut) this.decrementRef(identifier);
+			else await this.cleanupFailedLoad(identifier);
 			return null;
+		} finally {
+			clearTimeout(deadline);
 		}
 	}
 
