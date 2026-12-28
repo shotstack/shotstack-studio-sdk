@@ -90,18 +90,10 @@ describe("findEditIssues", () => {
 		expect(codes([clip({ asset: { type: "video", src: "https://example.com/a.mp4", chromaKey: { color: "#00b140" } } })])).toEqual(["chroma-key"]);
 	});
 
-	it("reports a clip filter as filter", () => {
-		expect(codes([clip({ asset: { type: "image", src: "https://example.com/a.png" }, filter: "greyscale" })])).toEqual(["filter"]);
-	});
-
-	it("reports clip filters as filter, and passes an empty list", () => {
+	it("passes clip filters, which the canvas draws", () => {
 		const image = { type: "image", src: "https://example.com/a.png" } as const;
-		const filtered = clip({ id: "filtered", asset: image, filters: [{ type: "brightness", value: 0.2 }] });
 
-		expect(findEditIssues(editWith([filtered]), HD_BITRATE)).toEqual([
-			{ code: "filter", message: "Filters aren't available in the browser.", clipId: "filtered" }
-		]);
-		expect(codes([clip({ asset: image, filters: [] })])).toEqual([]);
+		expect(codes([clip({ asset: image, filter: "greyscale" }), clip({ asset: image, filters: [{ type: "brightness", value: 0.2 }] })])).toEqual([]);
 	});
 
 	it("reports HTML that isn't the plain text form as html", () => {

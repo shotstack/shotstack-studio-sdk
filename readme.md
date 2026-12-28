@@ -410,7 +410,6 @@ Before encoding, both methods check the edit for features the browser is known t
 | `output-format` | `output.format` isn't `mp4`, or the edit sets `output.range` or `output.scaleTo` |
 | `video-source` | The browser can't decode a video (MP4 and WebM only) |
 | `chroma-key` | A video uses chroma key |
-| `filter` | A clip uses a filter |
 | `html` | An `html` clip that isn't the plain text form, or any `html5` clip |
 | `effect` | An effect without a preset in the editor |
 | `transition` | A transition without a preset in the editor |
