@@ -860,6 +860,21 @@ describe("Edit loadEdit()", () => {
 			expect([300, 400, 600, 700, 900].map(pick)).toEqual(["light", "regular", "bold", "bold", "bold"]);
 		});
 
+		it("records what a font added later holds", async () => {
+			await edit.loadEdit(createMinimalEdit());
+			mockAssetLoader.load.mockResolvedValue({ family: '"Acme Sans"', weight: "700", style: "normal" });
+
+			await edit.addFont("https://example.com/added.ttf");
+			await edit.setFonts([{ src: "https://example.com/set.ttf" }]);
+			mockAssetLoader.load.mockResolvedValue({});
+
+			const details = { baseFamilyName: "Acme Sans", weight: 700, italic: false };
+			expect([...edit.getFontMetadata()]).toEqual([
+				["https://example.com/added.ttf", details],
+				["https://example.com/set.ttf", details]
+			]);
+		});
+
 		it("handles empty fonts array", async () => {
 			const editConfig: EditConfig = {
 				timeline: {
