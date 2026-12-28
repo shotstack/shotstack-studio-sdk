@@ -96,6 +96,7 @@ function createHarness() {
 		setExportMode: jest.fn(),
 		executeEditCommand: jest.fn(),
 		updateLumaMasks: jest.fn(),
+		drawBackdrops: jest.fn(),
 		getViewportContainer: () => viewport,
 		// Like the editor's own: seeking pauses, and both report it.
 		pause: jest.fn(() => events.emit(EditEvent.PlaybackPause)),

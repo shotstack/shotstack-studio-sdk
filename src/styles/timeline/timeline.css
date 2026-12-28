@@ -349,6 +349,9 @@
 .ss-track[data-asset-type="luma"] {
 	background: rgba(207, 216, 220, 0.3);
 }
+.ss-track[data-asset-type="adjustment"] {
+	background: rgba(248, 215, 245, 0.3);
+}
 .ss-track[data-asset-type="text-to-image"] {
 	background: rgba(232, 234, 246, 0.3);
 }
@@ -480,6 +483,11 @@
 	--clip-bg: #cfd8dc;
 	--clip-fg: #37474f;
 	--clip-border: #546e7a;
+}
+.ss-clip[data-asset-type="adjustment"] {
+	--clip-bg: #f8d7f5;
+	--clip-fg: #6a0f63;
+	--clip-border: #c026b3;
 }
 /* AI asset types - violet spectrum */
 .ss-clip[data-asset-type="text-to-image"] {

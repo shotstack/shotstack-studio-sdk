@@ -1,4 +1,5 @@
 import { TIME_EPSILON } from "@animations/keyframe-builder";
+import { AdjustmentPlayer } from "@canvas/players/adjustment-player";
 import { type Player, PlayerType } from "@canvas/players/player";
 import { PlayerFactory } from "@canvas/players/player-factory";
 import type { Canvas } from "@canvas/shotstack-canvas";
@@ -380,6 +381,7 @@ export class Edit {
 		this.disposeClips();
 
 		this.updateLumaMasks();
+		this.drawBackdrops();
 
 		if (this.isPlaying) {
 			const wallElapsedSeconds = (performance.now() - this.playWallAnchorMs) / 1000;
@@ -391,6 +393,14 @@ export class Edit {
 	/** @internal */
 	public updateLumaMasks(): void {
 		this.lumaMaskController.update();
+	}
+
+	/** @internal Redraws what each playing adjustment clip covers, lowest first so a clip shows the ones beneath it. */
+	public drawBackdrops(): void {
+		if (!this.canvas) return;
+		for (const player of this.tracks.flat().reverse()) {
+			if (player instanceof AdjustmentPlayer && player.isActive()) player.drawBackdrop(this.canvas.application.renderer);
+		}
 	}
 
 	/** @internal */
@@ -2804,6 +2814,7 @@ export class Edit {
 			// Apply playhead-driven transforms + wipe mask explicitly: the per-frame tick may not run
 			// during a static capture (e.g. a hidden document), which would leave them stale.
 			for (const player of activePlayers) player.applyPlayheadState();
+			this.drawBackdrops();
 			return await capture({ format: options.format, quality: options.quality });
 		} finally {
 			for (const player of activePlayers) player.endStaticRender();
