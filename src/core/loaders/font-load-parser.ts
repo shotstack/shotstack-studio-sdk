@@ -23,6 +23,20 @@ export function readFamilyName(font: opentype.Font): string {
 	return familyName;
 }
 
+/**
+ * Files of one family usually share a family name, so weight and slant come from the OS/2 table.
+ * A variable font gets no weight: a single value would pin it there.
+ */
+export function readFaceDescriptors(font: opentype.Font): FontFaceDescriptors {
+	const os2 = font.tables["os2"] as { usWeightClass?: number; fsSelection?: number } | undefined;
+	const weight = os2?.usWeightClass ?? 0;
+	// Some old files hold 0, or a 1 to 9 scale
+	const hasWeight = weight >= 100 && weight <= 1000 && !font.tables["fvar"];
+	// eslint-disable-next-line no-bitwise -- fsSelection is a bit field; bit 0 is italic
+	const italic = ((os2?.fsSelection ?? 0) & 1) === 1;
+	return { style: italic ? "italic" : "normal", ...(hasWeight ? { weight: String(weight) } : {}) };
+}
+
 export class FontLoadParser implements pixi.LoaderParser<FontFace | null> {
 	public static readonly Name = "FontLoadParser";
 
@@ -58,7 +72,7 @@ export class FontLoadParser implements pixi.LoaderParser<FontFace | null> {
 			const font = opentype.parse(new Uint8Array(buffer).buffer);
 			const familyName = readFamilyName(font);
 
-			const fontFace = new FontFace(familyName, `url(${url})`);
+			const fontFace = new FontFace(familyName, `url(${url})`, readFaceDescriptors(font));
 			await fontFace.load();
 
 			document.fonts.add(fontFace);
@@ -78,7 +92,7 @@ export class FontLoadParser implements pixi.LoaderParser<FontFace | null> {
 		const blob = new Blob([decompressed], { type: "font/ttf" });
 		const blobUrl = URL.createObjectURL(blob);
 
-		const fontFace = new FontFace(familyName, `url(${blobUrl})`);
+		const fontFace = new FontFace(familyName, `url(${blobUrl})`, readFaceDescriptors(font));
 		await fontFace.load();
 
 		document.fonts.add(fontFace);
