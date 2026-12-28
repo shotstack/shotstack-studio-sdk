@@ -3,9 +3,11 @@ import { CreateTrackAndMoveClipCommand } from "@core/commands/create-track-and-m
 import { DetachLumaCommand } from "@core/commands/detach-luma-command";
 import { MoveAndAttachLumaCommand } from "@core/commands/move-and-attach-luma-command";
 import { MoveClipCommand } from "@core/commands/move-clip-command";
+import { MoveClipWithMatteCommand } from "@core/commands/move-clip-with-matte-command";
 import { MoveClipWithPushCommand } from "@core/commands/move-clip-with-push-command";
 import { TrimClipEndCommand } from "@core/commands/trim-clip-end-command";
 import { TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
+import type { EditCommand } from "@core/commands/types";
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
@@ -885,29 +887,23 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const { clipRef, originalTrack, dragTarget, collisionResult, startTime } = state;
 		const newTime = collisionResult.newStartTime;
 
-		// Get attached luma Player BEFORE move
-		const lumaPlayer = this.stateManager.getAttachedLumaPlayer(clipRef.trackIndex, clipRef.clipIndex);
-
 		switch (action.type) {
 			case "insert-track": {
 				const command = new CreateTrackAndMoveClipCommand(action.insertionIndex, originalTrack, clipRef.clipIndex, sec(newTime));
-				this.edit.executeEditCommand(command);
-				this.moveLumaWithContent(lumaPlayer, action.insertionIndex, newTime);
+				this.executeMoveWithLumas(command, clipRef);
 				break;
 			}
 			case "move-with-push": {
 				if (dragTarget.type !== "track") return;
 				const command = new MoveClipWithPushCommand(originalTrack, clipRef.clipIndex, dragTarget.trackIndex, sec(newTime), sec(action.pushOffset));
-				this.edit.executeEditCommand(command);
-				this.moveLumaWithContent(lumaPlayer, dragTarget.trackIndex, newTime);
+				this.executeMoveWithLumas(command, clipRef);
 				break;
 			}
 			case "simple-move": {
 				if (dragTarget.type !== "track") return;
 				if (newTime !== startTime || dragTarget.trackIndex !== originalTrack) {
 					const command = new MoveClipCommand(originalTrack, clipRef.clipIndex, dragTarget.trackIndex, sec(newTime));
-					this.edit.executeEditCommand(command);
-					this.moveLumaWithContent(lumaPlayer, dragTarget.trackIndex, newTime);
+					this.executeMoveWithLumas(command, clipRef);
 				}
 				break;
 			}
@@ -964,12 +960,10 @@ export class InteractionController implements TimelineInteractionRegistration {
 		this.setIdle();
 	}
 
-	private moveLumaWithContent(lumaPlayer: ReturnType<TimelineStateManager["getAttachedLumaPlayer"]>, targetTrack: number, newTime: number): void {
-		if (!lumaPlayer) return;
-		const lumaIndices = this.edit.findClipIndices(lumaPlayer);
-		if (!lumaIndices) return;
-		const cmd = new MoveClipCommand(lumaIndices.trackIndex, lumaIndices.clipIndex, targetTrack, sec(newTime));
-		this.edit.executeEditCommand(cmd);
+	private executeMoveWithLumas(move: EditCommand, clipRef: ClipRef): void {
+		const player = this.edit.getPlayerClip(clipRef.trackIndex, clipRef.clipIndex);
+		const lumaIds = player ? this.edit.getLumasForClip(player).flatMap(luma => luma.clipId ?? []) : [];
+		this.edit.executeEditCommand(player?.clipId && lumaIds.length > 0 ? new MoveClipWithMatteCommand(move, player.clipId, lumaIds) : move);
 	}
 
 	/** Timeline time under the pointer */

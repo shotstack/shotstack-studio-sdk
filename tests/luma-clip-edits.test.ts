@@ -95,6 +95,74 @@ describe("editing a clip that several lumas mask", () => {
 		});
 	}
 
+	describe("dragging", () => {
+		it("moves every luma with its clip, as one undo step", async () => {
+			await mount(wiped());
+			const before = snapshot();
+
+			await drag("photo", 2);
+
+			expect(placed("photo", "in", "out")).toEqual([
+				[0, 7, 4],
+				[0, 7, 0.5],
+				[0, 10.5, 0.5]
+			]);
+			await edit.undo();
+			expect(snapshot()).toBe(before);
+			await edit.redo();
+			expect(placed("photo", "in", "out").map(([, start]) => start)).toEqual([7, 7, 10.5]);
+		});
+
+		it("takes them to another track", async () => {
+			await mount(wiped(), [image("other", 0, 2)]);
+
+			await drag("photo", 2, { toY: ROW + 30 });
+
+			// The track they left is empty, so it goes
+			expect(placed("photo", "in", "out", "other").map(([track, start]) => [track, start])).toEqual([
+				[0, 7],
+				[0, 7],
+				[0, 10.5],
+				[0, 0]
+			]);
+		});
+
+		it("takes them to a new track, and back in one undo", async () => {
+			await mount([image("other", 0, 2), ...wiped()]);
+			const before = snapshot();
+
+			await drag("photo", 2, { toY: 0 });
+
+			expect(placed("photo", "in", "out", "other").map(([track, start]) => [track, start])).toEqual([
+				[0, 7],
+				[0, 7],
+				[0, 10.5],
+				[1, 0]
+			]);
+			await edit.undo();
+			expect(snapshot()).toBe(before);
+		});
+
+		it("pushes them with their clip when another clip is dropped before it", async () => {
+			await mount([image("lead", 0, 5), ...wiped()], [image("dropped", 0, 2)]);
+
+			await drag("dropped", 5.3, { toY: 30 });
+
+			const [[, dropped], [, photo], [, wipeIn], [, wipeOut]] = placed("dropped", "photo", "in", "out");
+			expect([dropped, photo]).toEqual([5, 7]);
+			expect([wipeIn, wipeOut]).toEqual([7, 10.5]);
+		});
+
+		it("doesn't drop a clip over the next one because its own luma is in between", async () => {
+			await mount([...wiped(), image("next", 9, 3)]);
+
+			await drag("photo", 1);
+
+			const [[, photo, length], [, next]] = placed("photo", "next");
+			expect(photo + length <= next || next + 3 <= photo).toBe(true);
+		});
+	});
+
 	describe("trimming", () => {
 		const trims: [string, () => Promise<unknown>, number[][]][] = [
 			[
@@ -208,6 +276,7 @@ describe("editing a clip that several lumas mask", () => {
 	});
 
 	it.each<[string, Parameters<typeof drag>[1], Parameters<typeof drag>[2], number[]]>([
+		["is dragged", 1.234567891, {}, [6.234568, 4]],
 		["loses its end", -1, { handle: ".ss-clip-resize-handle.right" }, [5, 3]],
 		["loses its start", 1, { handle: ".ss-clip-resize-handle.left" }, [6, 3]]
 	])("keeps a luma over the whole clip exactly over it when the clip %s", async (_, seconds, options, timing) => {

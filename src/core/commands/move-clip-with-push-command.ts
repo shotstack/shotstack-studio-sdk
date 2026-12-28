@@ -1,4 +1,5 @@
 import { type Seconds, sec } from "@core/timing/types";
+import type { Clip } from "@schemas";
 
 import { MoveClipCommand } from "./move-clip-command";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
@@ -36,27 +37,20 @@ export class MoveClipWithPushCommand implements EditCommand {
 
 		// Get clips in target track from document
 		const targetClips = doc.getClipsInTrack(this.toTrackIndex);
-		const movingClipId = movingPlayer.clipId;
+		const startOf = ({ start }: Clip): Seconds => sec(typeof start === "number" ? start : 0);
+		const isInTheWay = (clip: Clip): boolean => clip.asset?.type !== "luma" && startOf(clip) >= this.newStart && startOf(clip) < newEnd;
 
-		// Find and record clips that would overlap with the new position
+		// Each clip in the way takes the lumas that mask it along, wherever those start
+		const pushed = (context.getTrack(this.toTrackIndex) ?? [])
+			.filter((player, i) => player !== movingPlayer && isInTheWay(targetClips[i]))
+			.flatMap(player => [player, ...context.getEditSession().getLumasForClip(player)]);
 		this.pushedClipIds = [];
-		for (const clipInfo of targetClips) {
-			const clip = clipInfo as { id?: string; start: number | "auto"; length: number | "auto" | "end" };
-
-			// Skip the clip we're moving
-			if (clip.id && clip.id !== movingClipId) {
-				const clipStart = typeof clip.start === "number" ? sec(clip.start) : sec(0);
-
-				// Push clips that start within our new range
-				if (clipStart >= this.newStart && clipStart < newEnd) {
-					this.pushedClipIds.push({ clipId: clip.id, originalStart: clipStart });
-
-					// Update in document
-					const clipIndex = targetClips.indexOf(clipInfo);
-					doc.updateClip(this.toTrackIndex, clipIndex, {
-						start: sec(clipStart + this.pushOffset)
-					});
-				}
+		for (const { clipId } of pushed) {
+			const found = clipId ? doc.getClipById(clipId) : null;
+			if (clipId && found) {
+				const originalStart = startOf(found.clip);
+				this.pushedClipIds.push({ clipId, originalStart });
+				doc.updateClip(found.trackIndex, found.clipIndex, { start: sec(originalStart + this.pushOffset) });
 			}
 		}
 

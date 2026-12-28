@@ -136,7 +136,6 @@ function createMockStateManager(tracks: MockTrack[] = []) {
 		getPlayback: jest.fn(() => ({ time: 0, isPlaying: false })),
 		clearSelection: jest.fn(),
 		selectClip: jest.fn(),
-		getAttachedLumaPlayer: jest.fn(() => null),
 		setInteractionQuery: jest.fn(),
 		// Allow tests to update tracks
 		setTestTracks: (newTracks: MockTrack[]) => {
@@ -849,109 +848,6 @@ describe("InteractionController", () => {
 			// Feedback layer should be empty (elements removed)
 			const remainingElements = mockDOM.feedbackLayer.querySelectorAll(".ss-snap-line, .ss-drop-zone, .ss-drag-time-tooltip");
 			expect(remainingElements.length).toBe(0);
-		});
-	});
-
-	// ─── Luma Co-movement Tests ──────────────────────────────────────────────
-
-	describe("luma co-movement", () => {
-		it("moves attached luma when content clip is dragged", () => {
-			// Setup with single clip and luma attachment
-			mockStateManager.setTestTracks([createMockTrack(0, [{ start: 0, length: 2 }])] as MockTrack[]);
-
-			const mockLumaPlayer = { id: "luma-player" };
-			(mockStateManager as { getAttachedLumaPlayer: jest.Mock }).getAttachedLumaPlayer = jest.fn(() => mockLumaPlayer);
-			mockEdit.findClipIndices = jest.fn().mockReturnValue({ trackIndex: 0, clipIndex: 1 });
-
-			controller = new InteractionController(
-				mockEdit as never,
-				mockStateManager as never,
-				mockTrackList as never,
-				mockDOM.tracksContainer,
-				mockDOM.feedbackLayer
-			);
-			controller.mount();
-
-			const clipElement = mockDOM.tracksContainer.querySelector(".ss-clip") as HTMLElement;
-
-			// Start drag - dispatch on clipElement so target is correct
-			const downEvent = createPointerEvent("pointerdown", {
-				clientX: 50,
-				clientY: 20
-			});
-			clipElement.dispatchEvent(downEvent);
-
-			// First move: transition from pending to dragging (past threshold)
-			const thresholdMoveEvent = createPointerEvent("pointermove", {
-				clientX: 55,
-				clientY: 20
-			});
-			document.dispatchEvent(thresholdMoveEvent);
-
-			// Second move: move to new position (no collision)
-			const moveEvent = createPointerEvent("pointermove", {
-				clientX: 300,
-				clientY: 20
-			});
-			document.dispatchEvent(moveEvent);
-
-			// Complete drag
-			const upEvent = createPointerEvent("pointerup", {
-				clientX: 300,
-				clientY: 20
-			});
-			document.dispatchEvent(upEvent);
-
-			// Should have looked up attached luma
-			expect(mockStateManager.getAttachedLumaPlayer).toHaveBeenCalled();
-
-			// Should have found luma indices
-			expect(mockEdit.findClipIndices).toHaveBeenCalledWith(mockLumaPlayer);
-
-			// Should have executed commands for both content and luma
-			expect(mockEdit.executeEditCommand).toHaveBeenCalled();
-		});
-
-		it("does not move luma when no attachment exists", () => {
-			// No luma attachment
-			mockStateManager.getAttachedLumaPlayer = jest.fn(() => null);
-
-			controller = new InteractionController(
-				mockEdit as never,
-				mockStateManager as never,
-				mockTrackList as never,
-				mockDOM.tracksContainer,
-				mockDOM.feedbackLayer
-			);
-			controller.mount();
-
-			const clipElement = mockDOM.tracksContainer.querySelector(".ss-clip") as HTMLElement;
-
-			// Start drag
-			const downEvent = createPointerEvent("pointerdown", {
-				clientX: 50,
-				clientY: 20,
-				target: clipElement
-			});
-			mockDOM.tracksContainer.dispatchEvent(downEvent);
-
-			const moveEvent = createPointerEvent("pointermove", {
-				clientX: 200,
-				clientY: 20
-			});
-			document.dispatchEvent(moveEvent);
-
-			const upEvent = createPointerEvent("pointerup", {
-				clientX: 200,
-				clientY: 20
-			});
-			document.dispatchEvent(upEvent);
-
-			// Should have checked for attachment
-			expect(mockStateManager.getAttachedLumaPlayer).toHaveBeenCalled();
-
-			// findClipIndices should NOT be called with null
-			expect(mockEdit.findClipIndices).not.toHaveBeenCalledWith(null);
 		});
 	});
 

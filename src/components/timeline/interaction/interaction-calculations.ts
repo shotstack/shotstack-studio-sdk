@@ -303,17 +303,14 @@ const NO_COLLISION: CollisionResult = { newStartTime: sec(0), pushOffset: sec(0)
 export function resolveClipCollision(input: ResolveCollisionInput): CollisionResult {
 	const { track, desiredStart, clipLength, excludeClip } = input;
 
-	const clips = getTrackClipsExcluding(track, excludeClip);
+	// Lumas overlay the clips they mask, so only the others get in the way
+	const clips = getTrackClipsExcluding(track, excludeClip).filter(clip => clip.config.asset?.type !== "luma");
 	if (clips.length === 0) {
 		return { ...NO_COLLISION, newStartTime: desiredStart };
 	}
 
 	const overlap = findOverlappingClip(clips, desiredStart, clipLength);
 	if (overlap) {
-		// Skip collision for luma assets - they should be overlayable
-		if (overlap.clip.config.asset?.type === "luma") {
-			return { newStartTime: desiredStart, pushOffset: sec(0) };
-		}
 		return resolveOverlapSnap(overlap.clip, overlap.index, desiredStart, clipLength, clips);
 	}
 

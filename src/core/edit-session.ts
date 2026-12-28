@@ -1398,10 +1398,9 @@ export class Edit {
 
 		return {
 			command: new MoveClipWithMatteCommand(
+				new MoveClipCommand(found.trackIndex, track.indexOf(player), toTrack, sec(newStart)),
 				player.clipId ?? clipId,
 				mattes.flatMap(matte => matte.clipId ?? []),
-				toTrack,
-				sec(newStart),
 				clipId
 			)
 		};
