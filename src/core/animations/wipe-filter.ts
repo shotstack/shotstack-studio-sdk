@@ -5,7 +5,9 @@ import { defaultFilterVert, Filter, GlProgram, GpuProgram, UniformGroup } from "
  *
  * Per pixel: `alpha = clamp(0.5 + K · (0.5 − m − brightness), 0, 1)`, where `m` is the gradient
  * value (`1 − x` for a right-to-left wipe, `x` for left-to-right), `brightness` sweeps `+1`
- * (hidden) → `−1` (revealed), and `K` sets the edge softness.
+ * (hidden) → `−1` (revealed), and `K` sets the edge softness. `x` runs from 0 to 1 across the clip's
+ * own width, however it is turned. The clip fills only part of its texture, which pixi rounds up to a
+ * power of two, so `x` is measured from the middle of the clip's frame.
  */
 
 const CONTRAST_K = "1.1764706"; // edge softness factor
@@ -15,12 +17,17 @@ in vec2 vTextureCoord;
 out vec4 finalColor;
 
 uniform sampler2D uTexture;
+uniform highp vec4 uInputSize;
+uniform highp vec4 uOutputFrame;
 uniform float uBrightness;
 uniform float uRevealFromRight;
+uniform vec2 uAcross;
 
 void main(void)
 {
-    float m = (uRevealFromRight > 0.5) ? (1.0 - vTextureCoord.x) : vTextureCoord.x;
+    vec2 fromMiddle = vTextureCoord * uInputSize.xy - 0.5 * uOutputFrame.zw;
+    float x = 0.5 + dot(fromMiddle, uAcross) / uOutputFrame.z;
+    float m = (uRevealFromRight > 0.5) ? (1.0 - x) : x;
     float a = clamp(0.5 + ${CONTRAST_K} * (0.5 - m - uBrightness), 0.0, 1.0);
     finalColor = texture(uTexture, vTextureCoord) * a;
 }
@@ -39,6 +46,7 @@ struct GlobalFilterUniforms {
 struct WipeUniforms {
   uBrightness:f32,
   uRevealFromRight:f32,
+  uAcross:vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
@@ -71,7 +79,9 @@ fn mainVertex(@location(0) aPosition : vec2<f32>) -> VSOutput {
 
 @fragment
 fn mainFragment(@location(0) uv: vec2<f32>, @builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    var m = select(uv.x, 1.0 - uv.x, wipeUniforms.uRevealFromRight > 0.5);
+    let fromMiddle = uv * gfu.uInputSize.xy - 0.5 * gfu.uOutputFrame.zw;
+    let x = 0.5 + dot(fromMiddle, wipeUniforms.uAcross) / gfu.uOutputFrame.z;
+    let m = select(x, 1.0 - x, wipeUniforms.uRevealFromRight > 0.5);
     var a = clamp(0.5 + ${CONTRAST_K} * (0.5 - m - wipeUniforms.uBrightness), 0.0, 1.0);
     return textureSample(uTexture, uSampler, uv) * a;
 }
@@ -81,6 +91,7 @@ export class WipeFilter extends Filter {
 	private readonly uniformGroup: UniformGroup<{
 		uBrightness: { value: number; type: "f32" };
 		uRevealFromRight: { value: number; type: "f32" };
+		uAcross: { value: Float32Array; type: "vec2<f32>" };
 	}>;
 
 	constructor() {
@@ -91,10 +102,13 @@ export class WipeFilter extends Filter {
 		});
 		const wipeUniforms = new UniformGroup({
 			uBrightness: { value: 1, type: "f32" },
-			uRevealFromRight: { value: 0, type: "f32" }
+			uRevealFromRight: { value: 0, type: "f32" },
+			uAcross: { value: new Float32Array([1, 0]), type: "vec2<f32>" }
 		});
 		super({ glProgram, gpuProgram, resources: { wipeUniforms }, padding: 0 });
 		this.uniformGroup = wipeUniforms;
+		// The sweep covers the whole clip, wherever it sits on screen.
+		this.clipToViewport = false;
 	}
 
 	/** Sweep position: `+1` fully hidden → `−1` fully revealed. */
@@ -105,5 +119,13 @@ export class WipeFilter extends Filter {
 	/** `true` reveals from the right edge inward (wipeLeft), `false` from the left (wipeRight). */
 	public set revealFromRight(value: boolean) {
 		this.uniformGroup.uniforms.uRevealFromRight = value ? 1 : 0;
+	}
+
+	/** Sweeps along the width of a clip turned by `rotation` radians, whose height is `aspect` times its width. */
+	public follow(rotation: number, aspect: number): void {
+		const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
+		// A turned clip's frame is wider than the clip by this much.
+		const widening = Math.abs(cos) + aspect * Math.abs(sin);
+		this.uniformGroup.uniforms.uAcross.set([cos * widening, sin * widening]);
 	}
 }

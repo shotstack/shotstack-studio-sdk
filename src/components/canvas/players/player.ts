@@ -387,6 +387,9 @@ export abstract class Player extends Entity {
 		const time = this.getPlaybackTime();
 		this.wipeFilter.brightness = this.wipeBrightnessBuilder.getValue(time);
 		this.wipeFilter.revealFromRight = time >= this.wipeOutStart ? this.wipeOutFromRight : this.wipeInFromRight;
+		const { width, height } = this.contentContainer.getLocalBounds();
+		const { rotation, scale } = this.getContainer();
+		this.wipeFilter.follow(rotation, width && scale.x ? (height * scale.y) / (width * scale.x) : 0);
 	}
 
 	private removeWipeFilter(): void {
