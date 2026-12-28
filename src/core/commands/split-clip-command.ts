@@ -1,5 +1,6 @@
+import type { Player } from "@canvas/players/player";
 import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
-import { type SplitInput, planSplit } from "@core/editing/split-plan";
+import { type SplitInput, isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent } from "@core/events/edit-events";
 import { isPendingAiAsset } from "@core/shared/ai-asset-utils";
 import { stripInternalProperties } from "@core/shared/clip-utils";
@@ -12,6 +13,14 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 
 export const TIMING_PATHS = ["start", "length", "asset.trim"];
 
+/** The clip's lumas that a cut goes through, and those that play after it. One that ends within a frame of the cut isn't cut. */
+function lumasAtCut(context: CommandContext, clip: Player, cut: Seconds): { cutThrough: Player[]; after: Player[] } {
+	const lumas = context.getEditSession().getLumasForClip(clip);
+	const cutThrough = lumas.filter(luma => isInsideClip(luma.getStart(), luma.getLength(), cut, 1 / context.getOutputFps()));
+	const after = lumas.filter(luma => !cutThrough.includes(luma) && luma.getStart() + luma.getLength() / 2 > cut);
+	return { cutThrough, after };
+}
+
 /**
  * Everything `planSplit` needs to split the clip with `clipId` at `cut`, or null when there is no such clip.
  */
@@ -21,25 +30,25 @@ export function readSplitInput(context: CommandContext, clipId: string, cut: Sec
 	const player = context.getPlayerByClipId(clipId);
 	if (!document || !found || !player) return null;
 
-	const session = context.getEditSession();
-	const lumaId = session.getLumaClipIdForContent(clipId);
-	const lumaClip = lumaId ? document.getClipById(lumaId)?.clip : undefined;
-	const lumaPlayer = lumaId ? context.getPlayerByClipId(lumaId) : null;
-	const isBound = (id: string): boolean => TIMING_PATHS.some(path => context.getClipBinding(id, path));
+	const lumas = lumasAtCut(context, player, cut).cutThrough.flatMap(luma => {
+		const lumaClip = luma.clipId ? document.getClipById(luma.clipId)?.clip : undefined;
+		return lumaClip
+			? { clip: structuredClone(lumaClip), resolved: luma.clipConfiguration, startTrim: (t: Seconds) => luma.getStartTrim(t)?.trim ?? null }
+			: [];
+	});
+	const clips = [found.clip, ...lumas.map(luma => luma.clip)];
+	const isBound = ({ id }: { id?: string }): boolean => id !== undefined && TIMING_PATHS.some(path => context.getClipBinding(id, path));
 
 	return {
 		clip: structuredClone(found.clip),
 		resolved: player.clipConfiguration,
 		cut,
 		frame: sec(1 / context.getOutputFps()),
-		isReferenced: [found.clip.alias, lumaClip?.alias].some(alias => alias !== undefined && isAliasReferenced(document, alias)),
-		isGenerating: session.getClipGenerationState(clipId) !== undefined || isPendingAiAsset(player.clipConfiguration.asset),
-		isTimingBound: isBound(clipId) || (lumaId !== null && isBound(lumaId)),
+		isReferenced: clips.some(({ alias }) => alias !== undefined && isAliasReferenced(document, alias)),
+		isGenerating: context.getEditSession().getClipGenerationState(clipId) !== undefined || isPendingAiAsset(player.clipConfiguration.asset),
+		isTimingBound: clips.some(isBound),
 		startTrim: t => player.getStartTrim(t)?.trim ?? null,
-		luma:
-			lumaClip && lumaPlayer
-				? { clip: structuredClone(lumaClip), resolved: lumaPlayer.clipConfiguration, startTrim: t => lumaPlayer.getStartTrim(t)?.trim ?? null }
-				: undefined
+		lumas
 	};
 }
 
@@ -79,13 +88,14 @@ function emitUpdated(context: CommandContext, document: EditDocument, clipId: st
 }
 
 /**
- * Splits a clip in two at a timeline time, along with its attached luma. The first half keeps the clip's id.
+ * Splits a clip in two at a timeline time, along with any luma the cut goes through. The first half keeps the clip's id.
  */
 export class SplitClipCommand implements EditCommand {
 	readonly name = "splitClip";
 	private readonly secondId = generateUuid();
-	private readonly lumaSecondId = generateUuid();
 	private parts: SplitPart[] | null = null;
+	/** The uncut lumas that mask the second half */
+	private movedLumaIds: string[] = [];
 
 	constructor(
 		private readonly clipId: string,
@@ -104,10 +114,11 @@ export class SplitClipCommand implements EditCommand {
 			if ("refused" in plan) return CommandNoop(plan.refused);
 
 			this.parts = [splitPart(document, this.clipId, plan.first, plan.second, this.secondId)];
-			const lumaId = context.getEditSession().getLumaClipIdForContent(this.clipId);
-			if (lumaId && plan.lumaFirst && plan.lumaSecond) {
-				this.parts.push(splitPart(document, lumaId, plan.lumaFirst, plan.lumaSecond, this.lumaSecondId));
+			for (const [i, { clip }] of (input.lumas ?? []).entries()) {
+				this.parts.push(splitPart(document, (clip as { id: string }).id, plan.lumas[i].first, plan.lumas[i].second, generateUuid()));
 			}
+			const player = context.getPlayerByClipId(this.clipId);
+			this.movedLumaIds = player ? lumasAtCut(context, player, this.cut).after.flatMap(luma => luma.clipId ?? []) : [];
 		}
 
 		for (const part of this.parts) {
@@ -117,7 +128,9 @@ export class SplitClipCommand implements EditCommand {
 			context.documentAddClip(trackIndex, part.second, clipIndex + 1);
 			document.setClipBindingsForClip(part.secondId, keptBindings(part, part.second));
 		}
-		if (this.parts.length > 1) context.getEditSession().setLumaContentRelationship(this.lumaSecondId, this.secondId);
+		const session = context.getEditSession();
+		for (const { secondId } of this.parts.slice(1)) session.setLumaContentRelationship(secondId, this.secondId);
+		for (const lumaId of this.movedLumaIds) session.setLumaContentRelationship(lumaId, this.secondId);
 
 		context.resolve();
 		context.updateDuration();
@@ -153,7 +166,9 @@ export class SplitClipCommand implements EditCommand {
 			document.replaceClipProperties(at.trackIndex, at.clipIndex, part.original);
 			document.setClipBindingsForClip(part.id, part.bindings);
 		}
-		if (this.parts.length > 1) context.getEditSession().clearLumaContentRelationship(this.lumaSecondId);
+		const session = context.getEditSession();
+		for (const { secondId } of this.parts.slice(1)) session.clearLumaContentRelationship(secondId);
+		for (const lumaId of this.movedLumaIds) session.setLumaContentRelationship(lumaId, this.clipId);
 
 		context.resolve();
 		context.updateDuration();

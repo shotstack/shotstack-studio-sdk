@@ -11,17 +11,17 @@ export interface SplitInput {
 	frame: Seconds;
 	isReferenced: boolean;
 	isGenerating: boolean;
-	/** A merge field feeds the clip's or its luma's `start`, `length` or `asset.trim`. */
+	/** A merge field feeds the `start`, `length` or `asset.trim` of the clip or of a luma the cut goes through. */
 	isTimingBound: boolean;
 	startTrim: StartTrim;
-	luma?: { clip: Clip; resolved: ResolvedClip; startTrim: StartTrim };
+	/** The lumas on the clip that the cut goes through. */
+	lumas?: { clip: Clip; resolved: ResolvedClip; startTrim: StartTrim }[];
 }
 
 export interface SplitPlan {
 	first: Partial<Clip>;
 	second: Clip;
-	lumaFirst?: Partial<Clip>;
-	lumaSecond?: Clip;
+	lumas: { first: Partial<Clip>; second: Clip }[];
 }
 
 export interface SplitRefusal {
@@ -63,7 +63,7 @@ function mapTweens(value: unknown, fn: (tweens: Tween[], key: string) => unknown
 	return entries.some(([name, child]) => child !== (value as Fields)[name]) ? Object.fromEntries(entries) : value;
 }
 
-function someTweens(clip: Clip | undefined, test: (tweens: Tween[], key: string) => boolean): boolean {
+function someTweens(clip: Clip, test: (tweens: Tween[], key: string) => boolean): boolean {
 	let found = false;
 	mapTweens(clip, (tweens, key) => {
 		found ||= test(tweens, key);
@@ -86,7 +86,7 @@ function hasLinkedTiming(clip: Clip): boolean {
 const isLinkedField = ([field, value]: [string, unknown]): boolean =>
 	typeof value === "string" && (!["interpolation", "easing"].includes(field) || value.includes("{{"));
 
-const hasLinkedKeyframes = (clip?: Clip): boolean => someTweens(clip, tweens => tweens.some(tween => Object.entries(tween).some(isLinkedField)));
+const hasLinkedKeyframes = (clip: Clip): boolean => someTweens(clip, tweens => tweens.some(tween => Object.entries(tween).some(isLinkedField)));
 
 type Timed = Tween & { start: number; length: number };
 
@@ -94,7 +94,7 @@ type Timed = Tween & { start: number; length: number };
 const hasTiming = (tween: Tween): tween is Timed => Number.isFinite(tween.start) && Number.isFinite(tween.length);
 
 // The keyframe builder throws on these, so the player never draws them
-const hasOverlappingKeyframes = (clip?: Clip): boolean =>
+const hasOverlappingKeyframes = (clip: Clip): boolean =>
 	someTweens(clip, tweens => {
 		const timed = tweens.filter(hasTiming).sort((a, b) => a.start - b.start);
 		return timed.some((tween, i) => i > 0 && timed[i - 1].start + timed[i - 1].length - tween.start > TIME_EPSILON);
@@ -167,16 +167,17 @@ export function isInsideClip(start: number, length: number, time: number, frame:
 	return time - start >= frame - EPSILON && start + length - time >= frame - EPSILON;
 }
 
-function refusal({ clip, resolved, cut, frame, luma, isGenerating, isReferenced, isTimingBound }: SplitInput): string | null {
+function refusal({ clip, resolved, cut, frame, lumas = [], isGenerating, isReferenced, isTimingBound }: SplitInput): string | null {
 	const type = typeOf(resolved);
 	if (UNSPLITTABLE_TYPES.has(type)) return "This clip type can't be split";
 	// Its second half would replay the animation from its start
 	if (type === "rich-text" && (resolved.asset as { animation?: unknown }).animation) return "Text with an animation can't be split";
 	if (isGenerating) return "Wait for the clip to finish generating";
 	if (isReferenced) return "Another clip is linked to this one";
-	if (isTimingBound || hasLinkedTiming(clip) || (luma && hasLinkedTiming(luma.clip))) return "This clip's timing is linked, so it can't be split";
-	if (hasLinkedKeyframes(clip) || hasLinkedKeyframes(luma?.clip)) return "This clip's keyframes are linked, so it can't be split";
-	if (hasOverlappingKeyframes(clip) || hasOverlappingKeyframes(luma?.clip)) return "This clip's keyframes overlap, so it can't be split";
+	const clips = [clip, ...lumas.map(luma => luma.clip)];
+	if (isTimingBound || clips.some(hasLinkedTiming)) return "This clip's timing is linked, so it can't be split";
+	if (clips.some(hasLinkedKeyframes)) return "This clip's keyframes are linked, so it can't be split";
+	if (clips.some(hasOverlappingKeyframes)) return "This clip's keyframes overlap, so it can't be split";
 	if (splitsBezierSpeed(clip, cut - resolved.start)) return "Split before or after the speed change";
 
 	if (!isInsideClip(resolved.start, resolved.length, cut, frame)) return "Move the playhead inside the clip";
@@ -228,7 +229,7 @@ function halves(clip: Clip, resolved: ResolvedClip, cut: Seconds, startTrim: Sta
 }
 
 /**
- * Plans cutting a clip in two at `cut`, timeline seconds, along with its attached luma.
+ * Plans cutting a clip in two at `cut`, timeline seconds, along with the lumas the cut goes through.
  * The first half keeps the clip's identity; the second is a new clip starting at the cut.
  */
 export function planSplit(input: SplitInput): SplitPlan | SplitRefusal {
@@ -236,15 +237,14 @@ export function planSplit(input: SplitInput): SplitPlan | SplitRefusal {
 	if (refused) return { refused };
 
 	const { first, second } = halves(input.clip, input.resolved, input.cut, input.startTrim);
-	if (!input.luma) return { first, second };
-
-	const { cut, resolved } = input;
-	const luma = halves(input.luma.clip, input.luma.resolved, cut, input.luma.startTrim);
-	// A luma pairs with its content by exact timing, so each half copies its content half's numbers
-	return {
-		first,
-		second,
-		lumaFirst: { ...luma.first, start: resolved.start, length: sec(cut - resolved.start) },
-		lumaSecond: { ...luma.second, start: cut, length: sec(resolved.start + resolved.length - cut) }
-	};
+	const { cut } = input;
+	const lumas = (input.lumas ?? []).map(({ clip, resolved, startTrim }) => {
+		const luma = halves(clip, resolved, cut, startTrim);
+		// The timeline pairs a luma over a whole clip by exact timing, so its halves take numbers, as an "auto" or "end" length could drift
+		return {
+			first: { ...luma.first, start: resolved.start, length: sec(cut - resolved.start) },
+			second: { ...luma.second, start: cut, length: sec(resolved.start + resolved.length - cut) }
+		};
+	});
+	return { first, second, lumas };
 }

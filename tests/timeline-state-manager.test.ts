@@ -73,10 +73,6 @@ function createMockEdit(tracks: unknown[][] = [], lumaRelations: Map<string, str
 		selectClip: jest.fn(),
 		clearSelection: jest.fn(),
 		getPlayerClip: jest.fn(),
-		getLumaClipIdForContent: jest.fn((contentId: string) => {
-			const entry = Array.from(lumaRelations.entries()).find(([, cId]) => cId === contentId);
-			return entry ? entry[0] : null;
-		}),
 		getContentClipIdForLuma: jest.fn((lumaId: string) => lumaRelations.get(lumaId) ?? null)
 	};
 }
