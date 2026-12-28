@@ -262,6 +262,7 @@ function createMockEdit(overrides: Partial<Record<string, unknown>> = {}): Edit 
 		getTimelineFonts: jest.fn().mockReturnValue([]),
 		getFontMetadata: jest.fn().mockReturnValue(new Map()),
 		getFontUrlByFamilyAndWeight: jest.fn().mockReturnValue(null),
+		getFontUrlByName: jest.fn().mockReturnValue(null),
 		getDocument: jest.fn().mockReturnValue({ getOutput: () => ({ size: { width: 1920, height: 1080 } }) }),
 		getEdit: jest.fn().mockReturnValue({
 			output: { size: { width: 1920, height: 1080 } },
@@ -344,6 +345,55 @@ describe("RichCaptionPlayer", () => {
 				canvas.resolveCaptionFonts.mockReturnValue({ fonts: [], resolvedFamily: "Roboto", matched: false });
 			}
 		});
+	});
+
+	it("gives the resolver each file's PostScript name and renders the face it matched", async () => {
+		const canvas = jest.requireMock("@shotstack/shotstack-canvas") as { resolveCaptionFonts: jest.Mock };
+		const regular = "https://cdn.test/regular/source.otf";
+		const bold = "https://cdn.test/bold/source.otf";
+		canvas.resolveCaptionFonts.mockImplementation(({ family, postscriptNameMap }: { family: string; postscriptNameMap?: Map<string, string> }) => {
+			const src = [...(postscriptNameMap ?? [])].find(([, name]) => name === family)?.[0];
+			return { matched: !!src, resolvedFamily: family, fonts: src ? [{ src, family, weight: "400" }] : [] };
+		});
+		try {
+			const edit = createMockEdit({
+				getTimelineFonts: jest.fn().mockReturnValue([{ src: regular }, { src: bold }]),
+				getFontMetadata: jest.fn().mockReturnValue(
+					new Map([
+						[regular, { baseFamilyName: "Acme", weight: 400, postscriptName: "Acme-Regular" }],
+						[bold, { baseFamilyName: "Acme", weight: 400, postscriptName: "Acme-Bold" }]
+					])
+				)
+			});
+			await new RichCaptionPlayer(edit, createClip(createAsset({ font: { family: "Acme-Bold" } } as Partial<RichCaptionAsset>))).load();
+
+			expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([bold]);
+			expect(mockRegisterFromBytes).toHaveBeenCalledWith(expect.any(ArrayBuffer), { family: "Acme-Bold", weight: "400" });
+		} finally {
+			canvas.resolveCaptionFonts.mockReset();
+			canvas.resolveCaptionFonts.mockReturnValue({ fonts: [], resolvedFamily: "Roboto", matched: false });
+		}
+	});
+
+	it("gives a PostScript name shared by two files to the requested style", async () => {
+		const canvas = jest.requireMock("@shotstack/shotstack-canvas") as { resolveCaptionFonts: jest.Mock };
+		const font = { family: "Acme-Regular", weight: "400" };
+		canvas.resolveCaptionFonts.mockReturnValue({
+			matched: true,
+			resolvedFamily: font.family,
+			fonts: [{ ...font, src: "https://cdn.test/upright.otf" }]
+		});
+		try {
+			const edit = createMockEdit({
+				getFontUrlByName: jest.fn((_name: string, style?: string) => `https://cdn.test/${style === "italic" ? "italic" : "upright"}.otf`)
+			});
+			const asset = createAsset({ font: { family: "Acme-Regular", style: "italic" } } as Partial<RichCaptionAsset>);
+			await new RichCaptionPlayer(edit, createClip(asset)).load();
+
+			expect(mockFetch.mock.calls.map(([url]) => url)).toEqual(["https://cdn.test/italic.otf"]);
+		} finally {
+			canvas.resolveCaptionFonts.mockReturnValue({ fonts: [], resolvedFamily: "Roboto", matched: false });
+		}
 	});
 
 	it("uses the file that matches each weight of a family", async () => {

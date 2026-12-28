@@ -354,7 +354,11 @@ export class RichCaptionPlayer extends Player {
 		const family = asset.font?.family ?? "Roboto";
 		const weight = asset.font?.weight ? parseInt(String(asset.font.weight), 10) || 400 : 400;
 		const fontNameMap = new Map<string, string>();
-		for (const [src, meta] of this.edit.getFontMetadata()) fontNameMap.set(src, meta.baseFamilyName);
+		const postscriptNameMap = new Map<string, string>();
+		for (const [src, meta] of this.edit.getFontMetadata()) {
+			fontNameMap.set(src, meta.baseFamilyName);
+			if (meta.postscriptName) postscriptNameMap.set(src, meta.postscriptName);
+		}
 		const activeFamily = asset.active?.font?.family;
 		const activeWeight = asset.active?.font?.weight;
 		const resolution = resolveCaptionFonts({
@@ -362,6 +366,7 @@ export class RichCaptionPlayer extends Player {
 			weight,
 			timelineFonts: this.edit.getTimelineFonts(),
 			fontNameMap,
+			postscriptNameMap,
 			...(activeFamily ? { activeFamily } : {}),
 			...(activeWeight != null ? { activeWeight: activeWeight as string | number } : {})
 		});
@@ -370,7 +375,13 @@ export class RichCaptionPlayer extends Player {
 		const requested = [family, activeFamily].map(name => name?.toLowerCase());
 		const fonts = resolution.fonts.map(font =>
 			requested.includes(font.family.toLowerCase())
-				? { ...font, src: this.edit.getFontUrlByFamilyAndWeight(font.family, Number(font.weight)) ?? font.src }
+				? {
+						...font,
+						src:
+							this.edit.getFontUrlByFamilyAndWeight(font.family, Number(font.weight)) ??
+							this.edit.getFontUrlByName(font.family, asset.font?.style) ??
+							font.src
+					}
 				: font
 		);
 		return { ...resolution, fonts };

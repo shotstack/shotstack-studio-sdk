@@ -860,15 +860,57 @@ describe("Edit loadEdit()", () => {
 			expect([300, 400, 600, 700, 900].map(pick)).toEqual(["light", "regular", "bold", "bold", "bold"]);
 		});
 
+		it("tells files that share a family name and filename apart by PostScript name", async () => {
+			const face = (name: string, style = "normal") => ({ family: "Acme", weight: "400", style, postscriptName: `Acme-${name}` });
+			const faces: Record<string, object> = {
+				"https://example.com/regular/source.otf": face("Regular"),
+				"https://example.com/italic/source.otf": face("Italic", "italic"),
+				"https://example.com/bold/source.otf": face("Bold")
+			};
+			const [regular, italic, bold] = Object.keys(faces);
+			mockAssetLoader.load.mockImplementation(async (src: string) => faces[src] ?? {});
+
+			await edit.loadEdit({
+				timeline: { tracks: [{ clips: [MINIMAL_CLIP] }], fonts: [{ src: regular }, { src: italic }] },
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			expect(edit.getFontUrlByName("Acme-Bold")).toBeNull();
+			await edit.addFont(bold);
+			mockAssetLoader.load.mockResolvedValue({});
+
+			expect(["Acme-Regular", "acme-italic", "Acme-Bold", "Acme-Black"].map(name => edit.getFontUrlByName(name))).toEqual([
+				regular,
+				italic,
+				bold,
+				null
+			]);
+		});
+
+		it("gives a PostScript name shared by two files to the requested style", async () => {
+			const faces: Record<string, object> = {
+				"https://example.com/italic/source.otf": { family: "Acme", style: "italic", postscriptName: "Acme-Regular" },
+				"https://example.com/upright/source.otf": { family: "Acme", style: "normal", postscriptName: "Acme-Regular" }
+			};
+			const [italic, upright] = Object.keys(faces);
+			mockAssetLoader.load.mockImplementation(async (src: string) => faces[src] ?? {});
+			await edit.loadEdit({
+				timeline: { tracks: [{ clips: [MINIMAL_CLIP] }], fonts: [{ src: italic }, { src: upright }] },
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			mockAssetLoader.load.mockResolvedValue({});
+
+			expect([undefined, "normal", "italic"].map(style => edit.getFontUrlByName("Acme-Regular", style))).toEqual([upright, upright, italic]);
+		});
+
 		it("records what a font added later holds", async () => {
 			await edit.loadEdit(createMinimalEdit());
-			mockAssetLoader.load.mockResolvedValue({ family: '"Acme Sans"', weight: "700", style: "normal" });
+			mockAssetLoader.load.mockResolvedValue({ family: '"Acme Sans"', weight: "700", style: "normal", postscriptName: "AcmeSans-Bold" });
 
 			await edit.addFont("https://example.com/added.ttf");
 			await edit.setFonts([{ src: "https://example.com/set.ttf" }]);
 			mockAssetLoader.load.mockResolvedValue({});
 
-			const details = { baseFamilyName: "Acme Sans", weight: 700, italic: false };
+			const details = { baseFamilyName: "Acme Sans", weight: 700, italic: false, postscriptName: "AcmeSans-Bold" };
 			expect([...edit.getFontMetadata()]).toEqual([
 				["https://example.com/added.ttf", details],
 				["https://example.com/set.ttf", details]

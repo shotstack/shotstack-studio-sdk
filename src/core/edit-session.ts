@@ -49,7 +49,7 @@ import { type Milliseconds, type ResolutionContext, type Seconds, sec, isAliasRe
 import { TimingManager } from "@core/timing-manager";
 import type { Size } from "@layouts/geometry";
 import { AssetLoader } from "@loaders/asset-loader";
-import { FontLoadParser } from "@loaders/font-load-parser";
+import { FontLoadParser, type LoadedFontFace } from "@loaders/font-load-parser";
 import {
 	ClipSchema,
 	EditSchema,
@@ -64,6 +64,7 @@ import {
 	type Soundtrack,
 	type Track
 } from "@schemas";
+import { matchTimelineFont } from "@shotstack/shotstack-canvas";
 import { calculateOverlap } from "@timeline/interaction/interaction-calculations";
 import * as pixi from "pixi.js";
 import { z } from "zod";
@@ -160,7 +161,7 @@ export class Edit {
 	private lastGenerationConfigKey: string | null = null;
 	private playerByClipId = new Map<string, Player>();
 	private lumaContentRelations = new Map<string, string>();
-	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number; italic: boolean }>();
+	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number; italic: boolean; postscriptName?: string }>();
 	private isBatchingEvents: boolean = false;
 	private isExporting: boolean = false;
 	private lastResolved: ResolvedEdit | null = null;
@@ -1705,9 +1706,9 @@ export class Edit {
 		return this.executeCommand(command);
 	}
 
-	/** Load a font file and record the family, weight and slant it holds. */
+	/** Load a font file and record the names, weight and slant it holds. */
 	private async loadFont(src: string): Promise<void> {
-		const fontFace = await this.assetLoader.load<FontFace>(src, { src, parser: FontLoadParser.Name });
+		const fontFace = await this.assetLoader.load<LoadedFontFace>(src, { src, parser: FontLoadParser.Name });
 		if (!fontFace?.family) return;
 
 		// TTF might report "Lato Light" or "Lato". CSS FontFace.family wraps multi-word names in quotes.
@@ -1717,7 +1718,8 @@ export class Edit {
 		this.fontMetadata.set(src, {
 			baseFamilyName: baseFontFamily,
 			weight: fontWeight === 400 ? fileWeight : fontWeight,
-			italic: fontFace.style === "italic"
+			italic: fontFace.style === "italic",
+			...(fontFace.postscriptName && { postscriptName: fontFace.postscriptName })
 		});
 	}
 
@@ -2822,7 +2824,7 @@ export class Edit {
 	 * Used by the font picker to display correct custom font names.
 	 * @internal
 	 */
-	public getFontMetadata(): ReadonlyMap<string, { baseFamilyName: string; weight: number }> {
+	public getFontMetadata(): ReadonlyMap<string, { baseFamilyName: string; weight: number; postscriptName?: string }> {
 		return this.fontMetadata;
 	}
 
@@ -2842,6 +2844,17 @@ export class Edit {
 			);
 
 		return closest?.[0] ?? null;
+	}
+
+	/**
+	 * Look up a timeline font by filename or PostScript name, with the matcher exported renders use.
+	 * @internal
+	 */
+	public getFontUrlByName(name: string, style: string = "normal"): string | null {
+		const metadata = [...this.fontMetadata];
+		const styles = new Map(metadata.map(([src, { italic }]) => [src, italic ? "italic" : "normal"] as const));
+		const postscriptNames = new Map(metadata.map(([src, { postscriptName }]) => [src, postscriptName ?? ""]));
+		return matchTimelineFont(this.getTimelineFonts(), name, undefined, style, styles, postscriptNames)?.src ?? null;
 	}
 
 	/** @internal */

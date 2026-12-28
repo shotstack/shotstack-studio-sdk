@@ -15,7 +15,7 @@ export const MAX_EXPORT_SECONDS = 300;
 /** The encoded video is held in memory too: five minutes' worth at 1080p, so larger outputs get less time. */
 export const MAX_EXPORT_BITS = MAX_EXPORT_SECONDS * exportBitrate({ width: 1920, height: 1080 });
 
-type PreflightEdit = Pick<Edit, "getResolvedEdit" | "getOutputFormat" | "getFontUrlByFamilyAndWeight" | "totalDuration">;
+type PreflightEdit = Pick<Edit, "getResolvedEdit" | "getOutputFormat" | "getFontUrlByFamilyAndWeight" | "getFontUrlByName" | "totalDuration">;
 
 const UNIT_SIZE = { width: 1, height: 1 };
 
@@ -57,7 +57,10 @@ function findClipIssues(edit: PreflightEdit, clip: ResolvedClip): ExportIssue[] 
 	if ("font" in asset && asset.font?.family) {
 		const { family } = asset.font;
 		const weight = fontWeightOf("weight" in asset.font ? asset.font.weight : undefined);
-		if (!resolveFontPath(family, weight) && !edit.getFontUrlByFamilyAndWeight(family, weight)) {
+		// Only the rich text players draw a font by its filename or PostScript name.
+		const isRich = asset.type === "rich-text" || asset.type === "rich-caption";
+		const isLoaded = edit.getFontUrlByFamilyAndWeight(family, weight) || (isRich && edit.getFontUrlByName(family));
+		if (!resolveFontPath(family, weight) && !isLoaded) {
 			add("font", `The ${family} font isn't built in or listed in the edit's fonts.`);
 		}
 	}
