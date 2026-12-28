@@ -66,4 +66,34 @@ describe("TransitionPanel", () => {
 			expect(panel.getClipValue()?.in).toBe("zoom");
 		});
 	});
+
+	describe("transition length", () => {
+		const label = () => container.querySelector(".ss-transition-speed-value")?.textContent;
+
+		it("shows a clip's own length and keeps it when the effect changes", () => {
+			panel.setFromClip({ in: "fade", inLength: 0.7, out: "zoom", outLength: 1.2 });
+			expect(label()).toBe("0.70s");
+
+			simulateClick(container.querySelector('[data-effect="wipe"]'));
+
+			expect(panel.getClipValue()).toEqual({ in: "wipeRight", inLength: 0.7, out: "zoom", outLength: 1.2 });
+		});
+
+		it("drops the length with its effect", () => {
+			panel.setFromClip({ in: "fade", inLength: 0.7, out: "fade" });
+			simulateClick(container.querySelector('[data-effect=""]'));
+
+			expect(panel.getClipValue()).toEqual({ out: "fade" });
+		});
+
+		it.each([
+			["increase", "fade"],
+			["decrease", "fadeFast"]
+		])("steps from a length to the next named speed on %s", (button, name) => {
+			panel.setFromClip({ in: "fade", inLength: 0.7 });
+			simulateClick(container.querySelector(`[data-speed-${button}]`));
+
+			expect(panel.getClipValue()).toEqual({ in: name });
+		});
+	});
 });

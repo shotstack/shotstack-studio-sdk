@@ -169,7 +169,9 @@ export class TransitionPresetBuilder {
 
 	private getPresetLength(direction: "in" | "out"): number {
 		const { name, speed } = direction === "in" ? this.inPreset : this.outPreset;
+		const length = this.clipConfiguration.transition?.[`${direction}Length`];
 
+		if (length) return Math.min(length, this.clipConfiguration.length);
 		if (name === "zoom") return 0.4;
 
 		// Matches the render: slides and carousels take half as long as other transitions at every speed.
