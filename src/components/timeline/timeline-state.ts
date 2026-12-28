@@ -211,12 +211,6 @@ export class TimelineStateManager {
 		return this.findAttachedLuma(contentTrackIdx, contentClipIdx) !== null;
 	}
 
-	public getAttachedLumaPlayer(trackIndex: number, clipIndex: number): Player | null {
-		const lumaRef = this.findAttachedLuma(trackIndex, clipIndex);
-		if (!lumaRef) return null;
-		return this.edit.getPlayerClip(lumaRef.trackIndex, lumaRef.clipIndex);
-	}
-
 	// ========== Luma UI State ==========
 
 	public toggleLumaVisibility(contentTrack: number, contentClip: number): boolean {

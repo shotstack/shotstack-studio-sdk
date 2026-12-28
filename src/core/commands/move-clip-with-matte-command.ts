@@ -10,8 +10,8 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 const microseconds = (seconds: number): Seconds => sec(Math.max(0, Math.round(seconds * 1e6) / 1e6));
 
 /**
- * Compound command that moves a clip to a track and start, then each luma matte in `matteIds` onto the same track by the same distance,
- * as one undo step. `selectedId`, the clip the user had selected, ends up selected.
+ * Compound command that runs `move`, which moves the clip with `clipId`, then takes each luma matte in `matteIds` onto the same track by
+ * the same distance, as one undo step. `selectedId`, the clip the user had selected, ends up selected.
  */
 export class MoveClipWithMatteCommand implements EditCommand {
 	readonly name = "moveClipWithMatte";
@@ -19,10 +19,9 @@ export class MoveClipWithMatteCommand implements EditCommand {
 	private steps: EditCommand[] = [];
 
 	constructor(
+		private readonly move: EditCommand,
 		private readonly clipId: string,
 		private readonly matteIds: string[],
-		private readonly toTrackIndex: number,
-		private readonly newStart: Seconds,
 		private readonly selectedId: string = clipId
 	) {}
 
@@ -31,21 +30,26 @@ export class MoveClipWithMatteCommand implements EditCommand {
 		const document = context.getDocument();
 		if (!document) throw new Error("MoveClipWithMatteCommand.execute: document is required");
 
-		const clip = document.getClipById(this.clipId);
-		const mattes = this.matteIds.map(id => document.getClipById(id));
+		const clip = context.getPlayerByClipId(this.clipId);
+		const mattes = this.matteIds.map(id => context.getPlayerByClipId(id));
 		if (!clip || mattes.some(matte => !matte)) return CommandNoop("Clips not found");
-		const shift = this.newStart - Number(clip.clip.start);
-		const matteStarts = mattes.map(matte => Number(matte?.clip.start));
+		const from = clip.getStart();
+		const offsets = mattes.map(matte => (matte?.getStart() ?? from) - from);
 
 		this.dispose();
 		try {
-			// Positions shift as each move reorders its track, so every step finds its clip by id
-			const moved = await this.run(context, this.clipId, this.toTrackIndex, this.newStart);
+			const moved = await this.run(context, this.move);
 			if (moved.status !== "success") return moved;
 
+			// Positions shift as each move reorders its track, so every step finds its clip by id
 			for (const [i, matteId] of this.matteIds.entries()) {
-				const trackIndex = document.getClipById(this.clipId)?.trackIndex ?? this.toTrackIndex;
-				const matteMoved = await this.run(context, matteId, trackIndex, microseconds(matteStarts[i] + shift));
+				const at = document.getClipById(this.clipId);
+				const matteAt = document.getClipById(matteId);
+				if (!at || !matteAt) throw new Error("clip not found after its move");
+				const to = Number(at.clip.start);
+				// The timeline pairs a matte with its clip by exact timing, so equal starts stay equal
+				const start = offsets[i] === 0 ? sec(to) : microseconds(to + offsets[i]);
+				const matteMoved = await this.run(context, new MoveClipCommand(matteAt.trackIndex, matteAt.clipIndex, at.trackIndex, start));
 				if (matteMoved.status !== "success") {
 					await this.undo(context);
 					return matteMoved;
@@ -75,11 +79,7 @@ export class MoveClipWithMatteCommand implements EditCommand {
 		return CommandSuccess();
 	}
 
-	private async run(context: CommandContext, clipId: string, trackIndex: number, start: Seconds): Promise<CommandResult> {
-		const found = context.getDocument()?.getClipById(clipId);
-		if (!found) return CommandNoop("Clips not found");
-
-		const step = new MoveClipCommand(found.trackIndex, found.clipIndex, trackIndex, start);
+	private async run(context: CommandContext, step: EditCommand): Promise<CommandResult> {
 		const result = await step.execute(context);
 		if (result.status === "success") this.steps.push(step);
 		return result;
