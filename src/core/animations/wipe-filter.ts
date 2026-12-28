@@ -5,7 +5,8 @@ import { defaultFilterVert, Filter, GlProgram, GpuProgram, UniformGroup } from "
  *
  * Per pixel: `alpha = clamp(0.5 + K · (0.5 − m − brightness), 0, 1)`, where `m` is the gradient
  * value (`1 − x` for a right-to-left wipe, `x` for left-to-right), `brightness` sweeps `+1`
- * (hidden) → `−1` (revealed), and `K` sets the edge softness.
+ * (hidden) → `−1` (revealed), and `K` sets the edge softness. `x` runs from 0 to 1 across the clip,
+ * which fills only part of its texture: pixi rounds a texture up to a power of two.
  */
 
 const CONTRAST_K = "1.1764706"; // edge softness factor
@@ -15,12 +16,15 @@ in vec2 vTextureCoord;
 out vec4 finalColor;
 
 uniform sampler2D uTexture;
+uniform highp vec4 uInputSize;
+uniform highp vec4 uOutputFrame;
 uniform float uBrightness;
 uniform float uRevealFromRight;
 
 void main(void)
 {
-    float m = (uRevealFromRight > 0.5) ? (1.0 - vTextureCoord.x) : vTextureCoord.x;
+    float x = vTextureCoord.x * uInputSize.x / uOutputFrame.z;
+    float m = (uRevealFromRight > 0.5) ? (1.0 - x) : x;
     float a = clamp(0.5 + ${CONTRAST_K} * (0.5 - m - uBrightness), 0.0, 1.0);
     finalColor = texture(uTexture, vTextureCoord) * a;
 }
@@ -71,7 +75,8 @@ fn mainVertex(@location(0) aPosition : vec2<f32>) -> VSOutput {
 
 @fragment
 fn mainFragment(@location(0) uv: vec2<f32>, @builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    var m = select(uv.x, 1.0 - uv.x, wipeUniforms.uRevealFromRight > 0.5);
+    let x = uv.x * gfu.uInputSize.x / gfu.uOutputFrame.z;
+    let m = select(x, 1.0 - x, wipeUniforms.uRevealFromRight > 0.5);
     var a = clamp(0.5 + ${CONTRAST_K} * (0.5 - m - wipeUniforms.uBrightness), 0.0, 1.0);
     return textureSample(uTexture, uSampler, uv) * a;
 }

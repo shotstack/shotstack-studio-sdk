@@ -418,7 +418,7 @@ describe("Player clip filters", () => {
 			expect(preset.strength).toBeCloseTo(4.69 * 2);
 		});
 
-		it("declares the uniform it shares with pixi's vertex stage at that stage's precision, as WebGL needs to link", () => {
+		it("declares the uniforms it shares with pixi's vertex stage at that stage's precision, as WebGL needs to link", () => {
 			const { GlProgram, defaultFilterVert } = jest.requireActual<typeof pixi>("pixi.js");
 			// Each uniform's precision by name; one declared without a precision takes its stage's default.
 			const declared = (source: string, fallback?: string) =>
@@ -426,20 +426,25 @@ describe("Player clip filters", () => {
 					[...source.matchAll(/uniform\s+(?:(lowp|mediump|highp)\s+)?\w+\s+(\w+);/g)].map(([, precision, name]) => [name, precision ?? fallback])
 				);
 			const vertex = declared(defaultFilterVert, GlProgram.defaultOptions.preferredVertexPrecision);
-			const shaders = buildClipFilters([
+			const clipFilters = buildClipFilters([
 				{ type: "hue", value: 10 },
 				{ type: "grade", exposure: 1 },
 				{ type: "sharpen", value: 4 },
 				{ type: "pixelate", value: 0.5 },
 				{ type: "rgbSplit", x: 0.1 }
 			]);
+			const shaders = [
+				...clipFilters.map(({ filter }) => ({ filter, uses: ["uInputSize"] })),
+				// A wipe is timed across the clip's own frame, whatever the size of the texture it is drawn in
+				{ filter: new WipeFilter(), uses: ["uInputSize", "uOutputFrame"] }
+			];
 
-			shaders.forEach(({ filter }) => {
+			shaders.forEach(({ filter, uses }) => {
 				const program = { ...GlProgram.defaultOptions, ...(filter as unknown as { glProgram: pixi.GlProgramOptions }).glProgram };
 				const fragment = declared(program.fragment, program.preferredFragmentPrecision);
 				const shared = Object.keys(fragment).filter(name => name in vertex);
 
-				expect(shared).toEqual(["uInputSize"]);
+				expect(shared).toEqual(uses);
 				shared.forEach(name => expect(fragment[name]).toBe(vertex[name]));
 			});
 		});
