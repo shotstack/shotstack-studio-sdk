@@ -3,7 +3,7 @@ import { Timeline, type TimelineOptions } from "@timeline/index";
 
 import { Edit } from "./edit-session";
 import { Controls } from "./inputs/controls";
-import type { Studio } from "./plugins";
+import type { Studio, StudioPlugin } from "./plugins";
 
 export interface LayoutStudio extends Studio {
 	/** Once the edit has loaded, with the canvas and timeline mounted by then. It stays pending if the editor closes first. */
@@ -20,6 +20,8 @@ export interface LayoutStudio extends Studio {
 
 export interface Layout {
 	name: string;
+	/** Installed before `mount`, until the editor closes. One is left out when the host brings its name too, or has installed it with `edit.use()`. */
+	plugins?: readonly StudioPlugin<unknown>[];
 	/** Opening doesn't wait for a promise it returns. */
 	mount(root: HTMLElement, studio: LayoutStudio): void | Promise<void>;
 }
@@ -27,6 +29,8 @@ export interface Layout {
 export interface StudioOptions {
 	edit: Edit;
 	layout: Layout;
+	/** Installed until the editor closes. One that fails to set up is logged, and the editor opens without it. */
+	plugins?: readonly StudioPlugin<unknown>[];
 	/** Closes the editor, or gives up opening it */
 	signal?: AbortSignal;
 }
@@ -50,7 +54,7 @@ interface Mounted {
 
 const editors = new WeakMap<Edit, { closing: AbortSignal; closed: Promise<void> }>();
 
-export async function openStudio(element: HTMLElement, { edit, layout, signal }: StudioOptions): Promise<OpenEditor> {
+export async function openStudio(element: HTMLElement, { edit, layout, plugins = [], signal }: StudioOptions): Promise<OpenEditor> {
 	signal?.throwIfAborted();
 	for (let last = editors.get(edit); last; last = editors.get(edit)) {
 		if (!last.closing.aborted) throw new Error("This edit is already open. Close that editor first.");
@@ -69,6 +73,7 @@ export async function openStudio(element: HTMLElement, { edit, layout, signal }:
 	element.append(root);
 	const controls = new Controls(edit);
 	const parts = new Map<"canvas" | "timeline", Mounted>();
+	const brought: { name: string; signal: AbortSignal }[] = [];
 	let installed = false;
 	let isOpen = false;
 	let open!: () => void;
@@ -103,6 +108,8 @@ export async function openStudio(element: HTMLElement, { edit, layout, signal }:
 		attempt(() => parts.get("timeline")?.remove());
 		root.remove();
 		await edit.changesMade();
+		// An aborted one has gone, and its name may be another plugin's
+		for (const { name, signal: gone } of brought.reverse()) if (!gone.aborted) edit.removePlugin(name);
 		attempt(() => parts.get("canvas")?.remove());
 		// The canvas commits a drag under way as it goes
 		await edit.changesMade();
@@ -157,7 +164,26 @@ export async function openStudio(element: HTMLElement, { edit, layout, signal }:
 		mounted.loading.catch(failed);
 		return mounted.remove;
 	};
+	const install = async (plugin: StudioPlugin<unknown>): Promise<void> => {
+		const { name } = plugin;
+		try {
+			await edit.use({
+				name,
+				setup: studio => {
+					brought.push({ name, signal: studio.signal });
+					return plugin.setup(studio);
+				}
+			});
+		} catch (error) {
+			// Closing aborts what a slow one waits for
+			if (!closing.signal.aborted) console.error(`[${name}]`, error);
+		}
+	};
 	const start = async (): Promise<void> => {
+		plugins.forEach(install);
+		layout.plugins?.filter(({ name }) => !plugins.some(plugin => plugin.name === name) && !edit.plugins.has(name)).forEach(install);
+		// A plugin's setup can close the editor
+		if (closing.signal.aborted) return;
 		edit.use({
 			name: layout.name,
 			setup: studio => {

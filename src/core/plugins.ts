@@ -12,6 +12,7 @@ import { type FontInfo, GOOGLE_FONTS } from "./fonts/google-fonts";
 import type { AssetGeneratorHandler, ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationStatus, GenerationStatusProvider } from "./generation/generation-status";
 import type { GenerationAssetType, GenerationModelCatalogueResponse, GenerationModelDefinition } from "./generation/model-catalogue";
+import { Listeners } from "./listeners";
 import { type OfferedPanel, offeredPanel, type StudioPanel } from "./panels";
 import { Registry } from "./registry";
 import { type Clip, ClipSchema, type ResolvedClip } from "./schemas";
@@ -272,6 +273,12 @@ export interface Studio {
 		/** Hears each panel added or removed, until the returned call */
 		on(listener: () => void): () => void;
 	};
+	readonly plugins: {
+		/** What the plugin's `setup` returned, or resolved to once it has. Undefined when it isn't installed. */
+		get<Api>(name: string): Api | undefined;
+		/** Runs once a plugin's result is ready, and as a plugin goes, until the returned call */
+		on(listener: () => void): () => void;
+	};
 	readonly clips: {
 		/** Each track's clips with start and length worked out, the top track first */
 		tracks(): ResolvedClip[][];
@@ -360,6 +367,8 @@ export class PluginHost {
 	focusOwner: AbortSignal | null = null;
 	private readonly panels = new Registry<OfferedPanel>();
 	private readonly installed = new Map<string, AbortController>();
+	private readonly apis = new Map<string, unknown>();
+	private readonly changes = new Listeners();
 	private readonly calls: PluginEdit;
 	private disposed = false;
 
@@ -373,6 +382,13 @@ export class PluginHost {
 		if (this.installed.has(name)) throw new Error(`Plugin "${name}" is already installed`);
 		const controller = new AbortController();
 		this.installed.set(name, controller);
+		const ready = <Made>(api: Made): Made => {
+			if (this.installed.get(name) === controller) {
+				this.apis.set(name, api);
+				this.changes.emit();
+			}
+			return api;
+		};
 		const undo = (error: unknown): never => {
 			// An async setup can fail after the same name has been removed and installed again
 			if (this.installed.get(name) === controller) this.installed.delete(name);
@@ -381,16 +397,23 @@ export class PluginHost {
 		};
 		try {
 			const api = plugin.setup(this.contextFor(name, controller.signal));
-			return api instanceof Promise ? (api.catch(undo) as Api) : api;
+			return api instanceof Promise ? (api.then(ready, undo) as Api) : ready(api);
 		} catch (error) {
 			return undo(error);
 		}
 	}
 
+	has(name: string): boolean {
+		return this.installed.has(name);
+	}
+
 	remove(name: string): void {
 		const controller = this.installed.get(name);
+		if (!controller) return;
 		this.installed.delete(name);
-		controller?.abort();
+		this.apis.delete(name);
+		controller.abort();
+		this.changes.emit();
 	}
 
 	dispose(): void {
@@ -527,6 +550,10 @@ export class PluginHost {
 						open: (container, options) => untilGivenBack(() => panel.open(container, options))
 					})),
 				on: listener => untilGivenBack(() => panels.on(logged<void>(listener)))
+			},
+			plugins: {
+				get: <Api>(plugin: string) => this.apis.get(plugin) as Api | undefined,
+				on: listener => untilGivenBack(() => this.changes.on(logged<void>(listener)))
 			},
 			clips: {
 				tracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),

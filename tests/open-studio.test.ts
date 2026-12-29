@@ -182,12 +182,13 @@ describe("openStudio", () => {
 	])("rejects with what a layout %s, and undoes what it did", async (_, fail) => {
 		const broken: Layout = {
 			name: "broken",
+			plugins: [{ name: "tools", setup: ({ actions }) => actions.add("theirs", { run() {} }) }],
 			mount(_root, { actions }) {
 				actions.add("mine", { run() {} });
 				return fail();
 			}
 		};
 		await expect(openStudio(host, { edit, layout: broken })).rejects.toThrow("no stage");
-		expect([host.childElementCount, edit.actions.has("mine")]).toEqual([0, false]);
+		expect([host.childElementCount, edit.actions.has("mine"), edit.actions.has("theirs")]).toEqual([0, false, false]);
 	});
 });
