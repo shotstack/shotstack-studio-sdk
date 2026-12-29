@@ -7,6 +7,7 @@
  * that ensures each VideoPlayer gets an independent HTMLVideoElement.
  */
 
+import { MEDIA_LOAD_DEADLINE_MS } from "@core/shared/utils";
 import { AssetLoader } from "@loaders/asset-loader";
 import * as pixi from "pixi.js";
 
@@ -51,6 +52,92 @@ describe("AssetLoader", () => {
 	});
 
 	describe("load", () => {
+		it("fails a stalled image at the deadline and keeps it usable for a later caller", async () => {
+			jest.useFakeTimers();
+			const loader = new AssetLoader();
+			const url = "data:image/png;base64,stalled";
+			let finish!: (texture: object) => void;
+			const image = new Promise<object>(resolve => {
+				finish = resolve;
+			});
+			const load = async (_: unknown, onProgress: (progress: number) => void) => {
+				const texture = await image;
+				onProgress(1);
+				pixiMock.Assets.cache.has.mockReturnValue(true);
+				return texture;
+			};
+			pixiMock.Assets.load.mockImplementationOnce(load).mockImplementationOnce(load);
+			pixiMock.Assets.unload.mockImplementation(() => image);
+			const settled = jest.fn();
+			const loading = loader.load(url, { src: url }).then(settled);
+			await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS - 1);
+			expect(settled).not.toHaveBeenCalled();
+			const laterLoader = new AssetLoader();
+			const laterLoad = laterLoader.load(url, { src: url });
+
+			await jest.advanceTimersByTimeAsync(1);
+
+			expect(settled).toHaveBeenCalledWith(null);
+			expect(loader.loadTracker.registry[url]).toEqual({ progress: 1, status: "failed" });
+			const texture = {};
+			finish(texture);
+			await loading;
+			await expect(laterLoad).resolves.toBe(texture);
+			await jest.advanceTimersByTimeAsync(0);
+			expect(loader.loadTracker.registry[url]).toEqual({ progress: 1, status: "failed" });
+			expect(pixiMock.Assets.unload).not.toHaveBeenCalled();
+			expect(jest.getTimerCount()).toBe(0);
+		});
+
+		it("keeps a shared image until both the timed-out and successful clips release it", async () => {
+			jest.useFakeTimers();
+			const loader = new AssetLoader();
+			const url = "https://example.com/slow.png";
+			pixiMock.Assets.load.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({});
+
+			const first = loader.load(url, { src: url });
+			await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS);
+			await expect(first).resolves.toBeNull();
+			await expect(loader.load(url, { src: url })).resolves.toEqual({});
+
+			expect(loader.decrementRef(url)).toBe(false);
+			expect(loader.decrementRef(url)).toBe(true);
+		});
+
+		it("returns a healthy image and clears its deadline", async () => {
+			jest.useFakeTimers();
+			const loader = new AssetLoader();
+			const url = "data:image/png;base64,healthy";
+			const texture = {};
+			pixiMock.Assets.load.mockResolvedValueOnce(texture);
+
+			await expect(loader.load(url, { src: url })).resolves.toBe(texture);
+			expect(loader.loadTracker.registry[url]).toEqual({ progress: 1, status: "success" });
+			expect(jest.getTimerCount()).toBe(0);
+		});
+
+		it("fails a stalled image while Safari is checking the content type", async () => {
+			jest.useFakeTimers();
+			const loader = new AssetLoader();
+			const url = "https://example.com/image";
+			const userAgent = jest.spyOn(navigator, "userAgent", "get").mockReturnValue("Safari");
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = jest.fn(() => new Promise<Response>(() => {}));
+			try {
+				const settled = jest.fn();
+				const loading = loader.load(url, { src: url }).then(settled);
+
+				await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS);
+
+				expect(settled).toHaveBeenCalledWith(null);
+				await loading;
+				expect(pixiMock.Assets.load).not.toHaveBeenCalled();
+			} finally {
+				userAgent.mockRestore();
+				globalThis.fetch = originalFetch;
+			}
+		});
+
 		it.each([null, undefined])("treats %p Pixi results as failed and cleans up state", async resolvedAsset => {
 			const loader = new AssetLoader();
 			const url = "https://example.com/missing.png";

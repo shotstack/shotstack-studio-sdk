@@ -386,7 +386,7 @@ describe("a refused load", () => {
 		await again();
 		const loaded = edit.getEdit();
 		arrive();
-		await expect(loading).rejects.toThrow(BROKEN);
+		await loading;
 		await settled();
 
 		expect([mixed(), edit.getEdit()]).toEqual([playing, loaded]);

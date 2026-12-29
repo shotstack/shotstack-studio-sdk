@@ -19,6 +19,7 @@ export class AssetLoader {
 		".ogv": "video/ogg"
 	};
 	public readonly loadTracker = new AssetLoadTracker();
+	public deferredCorsChecks: (() => void)[] | null = null;
 
 	/** Reference counts for loaded assets - prevents premature unloading during transforms */
 	private refCounts = new Map<string, number>();
@@ -46,7 +47,7 @@ export class AssetLoader {
 	}
 
 	constructor() {
-		pixi.Assets.setPreferences({ crossOrigin: "anonymous" });
+		pixi.Assets.setPreferences({ crossOrigin: "anonymous", preferWorkers: false });
 	}
 
 	/**
@@ -70,14 +71,29 @@ export class AssetLoader {
 		this.updateAssetLoadMetadata(identifier, "pending", 0);
 		this.incrementRef(identifier);
 
-		try {
-			const useSafari = await this.shouldUseSafariVideoLoader(loadOptions);
+		let deadline: ReturnType<typeof setTimeout> | undefined;
+		let timedOut = false;
+		const timeout = new Promise<never>((_, reject) => {
+			if (typeof loadOptions === "object" && loadOptions.parser) return;
+			deadline = setTimeout(() => {
+				timedOut = true;
+				reject(new Error("Asset loading timed out"));
+			}, MEDIA_LOAD_DEADLINE_MS);
+		});
 
-			const resolvedAsset = useSafari
-				? await this.loadVideoForSafari<TResolvedAsset>(identifier, loadOptions)
-				: await pixi.Assets.load<TResolvedAsset>(this.withBlobParser(loadOptions), progress => {
-						this.updateAssetLoadMetadata(identifier, "loading", progress);
-					});
+		try {
+			const useSafari = await Promise.race([this.shouldUseSafariVideoLoader(loadOptions), timeout]);
+
+			let resolvedAsset: TResolvedAsset;
+			if (useSafari) {
+				clearTimeout(deadline);
+				resolvedAsset = await this.loadVideoForSafari<TResolvedAsset>(identifier, loadOptions);
+			} else {
+				const pixiLoad = pixi.Assets.load<TResolvedAsset>(this.withBlobParser(loadOptions), progress => {
+					if (!timedOut) this.updateAssetLoadMetadata(identifier, "loading", progress);
+				});
+				resolvedAsset = await Promise.race([pixiLoad, timeout]);
+			}
 
 			if (resolvedAsset == null) {
 				console.warn(`[AssetLoader.load] Empty asset returned for "${identifier}"`);
@@ -91,8 +107,10 @@ export class AssetLoader {
 		} catch (error) {
 			console.warn(`[AssetLoader.load] Failed to load "${identifier}":`, error);
 			this.updateAssetLoadMetadata(identifier, "failed", 1);
-			await this.cleanupFailedLoad(identifier);
+			if (!timedOut) await this.cleanupFailedLoad(identifier);
 			return null;
+		} finally {
+			clearTimeout(deadline);
 		}
 	}
 
@@ -311,11 +329,14 @@ export class AssetLoader {
 		this.loadTracker.emit("onAssetLoadInfoUpdated", { registry: { ...this.loadTracker.registry } });
 		if (status !== "failed") return;
 
-		warnIfCorsBlocked(url, () => {
+		const onBlocked = () => {
 			// A retry may have replaced this failure while the diagnostic request was in flight.
 			if (this.loadTracker.registry[identifier] !== info) return;
 			this.loadTracker.registry[identifier] = { ...info, error: `CORS may be blocking '${url}'.` };
 			this.loadTracker.emit("onAssetLoadInfoUpdated", { registry: { ...this.loadTracker.registry } });
-		}).catch(() => {});
+		};
+		const check = () => warnIfCorsBlocked(url, onBlocked).catch(() => {});
+		if (this.deferredCorsChecks) this.deferredCorsChecks.push(check);
+		else check();
 	}
 }

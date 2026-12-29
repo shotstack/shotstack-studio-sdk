@@ -4,6 +4,7 @@
 
 import type { Player } from "@canvas/players/player";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
+import { toLoadUrl } from "@core/shared/utils";
 import { autoLength, calculateTimelineEnd, mediaSrc, probeMediaDuration, resolveAutoStart, resolveEndLength } from "@core/timing/resolver";
 import { type Seconds, isAliasReference } from "@core/timing/types";
 import type { Asset } from "@schemas";
@@ -46,11 +47,22 @@ export class TimingManager {
 	// ─── Full Resolution ─────────────────────────────────────────────────────
 
 	/** An "auto" length for `asset`, probing its media the first time its src is seen. */
-	async measureAutoLength(asset: Asset): Promise<Seconds> {
+	async measureAutoLength(asset: Asset, clipId?: string | null): Promise<Seconds> {
 		const src = mediaSrc(asset);
+		const player = clipId ? this.edit.getPlayerByClipId(clipId) : null;
 		if (src !== undefined && !this.mediaDurations.has(src)) {
-			const duration = await probeMediaDuration(src);
-			if (duration !== null && !Number.isNaN(duration)) this.mediaDurations.set(src, duration);
+			const loadKey = asset.type === "video" && clipId ? `${clipId}:${toLoadUrl(src)}` : src;
+			const loadFailed = player && this.edit.assetLoader.loadTracker.registry?.[loadKey]?.status === "failed";
+			const duration = await probeMediaDuration(src, loadFailed ? 5000 : undefined);
+			const indices = player && this.edit.findClipIndices(player);
+			if (typeof duration === "number" && !Number.isNaN(duration) && (!player || indices)) {
+				this.mediaDurations.set(src, duration);
+			}
+			if (duration === "timeout" && !loadFailed && player && indices) {
+				const error = `Media duration probe timed out for '${src}'.`;
+				player.loadError = error;
+				this.edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, { ...indices, error, assetType: asset.type });
+			}
 		}
 		return autoLength(asset, this.mediaDurations);
 	}
@@ -60,6 +72,12 @@ export class TimingManager {
 	 */
 	async resolveAllTiming(): Promise<void> {
 		const tracks = this.edit.getTracks();
+		const autoClips = tracks.flat().filter(player => player.getTimingIntent().length === "auto");
+		for (let i = 0; i < autoClips.length; i += 4) {
+			await Promise.all(autoClips.slice(i, i + 4).map(player => this.measureAutoLength(player.clipConfiguration.asset, player.clipId)));
+			if (tracks !== this.edit.getTracks()) return;
+		}
+
 		const resolved = this.edit.getResolvedEdit();
 
 		// Apply resolved timing from the resolver to Players
@@ -76,16 +94,9 @@ export class TimingManager {
 
 					// Use resolved values from the resolver
 					const resolvedStart = resolvedClip.start;
-					let resolvedLength = resolvedClip.length;
-
-					// Special handling for "auto" length - requires async asset loading
-					if (intent.length === "auto") {
-						resolvedLength = await this.measureAutoLength(player.clipConfiguration.asset);
-					}
+					const resolvedLength = intent.length === "auto" ? autoLength(player.clipConfiguration.asset, this.mediaDurations) : resolvedClip.length;
 
 					player.setResolvedTiming({ start: resolvedStart, length: resolvedLength });
-
-					// Sync resolved edit cache so timeline UI sees actual timing
 					resolvedClip.start = resolvedStart;
 					resolvedClip.length = resolvedLength;
 				}

@@ -425,6 +425,7 @@ export class Edit {
 	private async initializeFromDocument(source: string, signal: AbortSignal): Promise<void> {
 		const { document } = this;
 		this.latestLoad = document;
+		const isCurrent = () => this.latestLoad === document && !signal.aborted;
 		const rawEdit = document.toJSON();
 
 		// 1. Invalidate resolved cache
@@ -435,8 +436,7 @@ export class Edit {
 
 		// 3. Load fonts
 		await Promise.all((parsedEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
-
-		if (signal.aborted) return;
+		if (!isCurrent()) return;
 
 		// 4. Resolve the document
 		const resolvedEdit = this.getResolvedEdit();
@@ -446,11 +446,22 @@ export class Edit {
 
 		// 6. Create players
 		this.timingManager.loading = true;
-		await this.playerReconciler.reconcileInitial(resolvedEdit);
-		this.timingManager.loading = false;
+		const checks = this.assetLoader.deferredCorsChecks?.slice() ?? [];
+		this.assetLoader.deferredCorsChecks = checks;
+		try {
+			await this.playerReconciler.reconcileInitial(resolvedEdit);
+			if (!isCurrent()) return;
 
-		// 7. Resolve async timing (auto-length for videos, etc.)
-		await this.timingManager.resolveAllTiming();
+			// 7. Resolve async timing (auto-length for videos, etc.)
+			await this.timingManager.resolveAllTiming();
+		} finally {
+			if (isCurrent()) this.timingManager.loading = false;
+			if (this.assetLoader.deferredCorsChecks === checks) {
+				this.assetLoader.deferredCorsChecks = null;
+				for (const check of checks) check();
+			}
+		}
+		if (!isCurrent()) return;
 
 		// 8. Pair each luma with its content once lengths are measured, since pairing goes by time overlap
 		await this.normalizeLumaAttachments();
@@ -463,7 +474,8 @@ export class Edit {
 		this.internalEvents.emit(InternalEvent.DuckLevelsChanged, {});
 
 		// 10. Load soundtrack if present. A load that has taken over brings its own, unless it only changes clips.
-		if (this.latestLoad === document && !signal.aborted) await this.loadSoundtrack();
+		if (isCurrent()) await this.loadSoundtrack();
+		if (!isCurrent()) return;
 
 		this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 		this.emitEditChanged(source);
@@ -615,7 +627,7 @@ export class Edit {
 			this.lastResolved = null;
 
 			// A load still applying its changes leaves the players part-way to its edit, so this one builds its own
-			keepsClips = this.tracks.length > 0 && !this.isBatchingEvents && !this.hasStructuralChanges(edit);
+			keepsClips = this.tracks.length > 0 && !this.isBatchingEvents && !this.timingManager.loading && !this.hasStructuralChanges(edit);
 			if (keepsClips) {
 				// Clone so preserveClipIdsForGranularUpdate doesn't mutate the caller's object
 				const cloned = structuredClone(edit);
@@ -656,6 +668,7 @@ export class Edit {
 			this.commandHistory = keepsClips && this.commandHistory !== prevHistory ? prevHistory.slice(0, prevIndex + 1) : prevHistory;
 			this.commandIndex = prevIndex;
 			this.latestLoad = prevLoad;
+			this.timingManager.loading = false;
 			this.lumaContentRelations = prevMattes;
 			this.updateCanvasForSize();
 			this.resolve();
@@ -2878,7 +2891,13 @@ export class Edit {
 	 * @internal Used by PlayerReconciler and commands
 	 */
 	public createPlayerFromAssetType(clipConfiguration: ResolvedClip): Player {
-		return PlayerFactory.create(this, clipConfiguration);
+		const player = PlayerFactory.create(this, clipConfiguration);
+		const load = player.load.bind(player);
+		player.load = () =>
+			load().catch(error => {
+				if (this.clips.includes(player)) throw error;
+			});
+		return player;
 	}
 
 	/** @internal */
