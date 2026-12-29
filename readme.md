@@ -586,6 +586,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.open`                                                           | `{ clipId }`                                                                                               | double tap                                                                                      |
 | `clip.focus`, `clip.blur`                                             | `{ clipId }` to focus                                                                                      |                                                                                                 |
 | `canvas.click`                                                        | `{ clipId }`, null for the background                                                                      |                                                                                                 |
+| `canvasTool.use`                                                      | `{ id }`, null for the select tool                                                                         |                                                                                                 |
 | `clip.place`                                                          | `{ clipId, start, trackIndex? }`, start in seconds                                                         |                                                                                                 |
 | `clip.split`                                                          | `{ clipId, time? }`, the playhead by default                                                               |                                                                                                 |
 | `clip.trim`                                                           | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default                              |                                                                                                 |
@@ -616,7 +617,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, and the clip in focus. None of it enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the clip in focus and the canvas tool in use. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
@@ -691,6 +692,34 @@ const thirds: StudioPlugin = {
 
 - `draw` runs each frame, so keep it cheap. `unstable_getResolvedClip(clipId)` read there gives a value as it is dragged, and as a cancelled drag puts it back.
 - A canvas created later mounts the overlay again.
+
+### Canvas tools
+
+`unstable_registerCanvasTool` adds a tool that takes presses on the canvas. The `canvasTool.use` action puts it in use as `name:id`, and `{ id: null }` gives our select tool back.
+
+```typescript
+const stamp = (src: string): StudioPlugin => ({
+  name: "acme-stamp",
+  setup({ edit, unstable_registerCanvasTool: registerCanvasTool, unstable_actions: actions }) {
+    registerCanvasTool({
+      id: "stamp",
+      up(point) {
+        const { width, height } = edit.getOutputSize();
+        // Offsets run from the centre, as fractions of the output, with y up
+        const offset = { x: point.x / width - 0.5, y: 0.5 - point.y / height };
+        edit.addTrack(0, { clips: [{ asset: { type: "image", src }, start: edit.playbackTime, length: 3, offset }] });
+      }
+    });
+    actions.bindKey("KeyS", { action: "canvasTool.use", payload: { id: "acme-stamp:stamp" } });
+  }
+});
+```
+
+- Points are in the edit's pixels. The event is the browser's.
+- A tool gets the main button's presses. While it is in use, clips don't select and the selection handles hide. The middle button still pans, and two fingers still pinch.
+- A touch reaches the tool once it moves or lifts, so a second finger can start a pinch. A pinch that starts mid-press ends the press with `cancel`, and so does another tool coming into use.
+- Removing the plugin gives the select tool back.
+- An error in a tool is logged with the plugin's name.
 
 ### Reading the canvas
 

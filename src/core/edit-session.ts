@@ -86,7 +86,7 @@ import type { GenerationSettingsHandler } from "./generation/generation-settings
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
-import { type ClipFrame, type PluginCanvasOverlay, PluginHost, type StudioPlugin } from "./plugins";
+import { type ClipFrame, type PluginCanvasOverlay, type PluginCanvasTool, PluginHost, type StudioPlugin } from "./plugins";
 import { Registry } from "./registry";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
 import {
@@ -224,6 +224,8 @@ export class Edit {
 	public readonly keyframes: EditKeyframes;
 	/** @internal */
 	public readonly canvasOverlays = new Registry<PluginCanvasOverlay>();
+	/** @internal */
+	public readonly canvasTools = new Registry<Required<PluginCanvasTool>>();
 	/** @internal Each loaded timeline's zoom and clip blocks. `timeline.zoom` runs the one loaded last. */
 	public readonly zoomTargets = new Registry<TimelineTarget>();
 	private heldEvents: Array<() => void> | null = null;

@@ -18,6 +18,7 @@ export type {
 	ClipFrame,
 	PluginActions,
 	PluginCanvasOverlay,
+	PluginCanvasTool,
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,

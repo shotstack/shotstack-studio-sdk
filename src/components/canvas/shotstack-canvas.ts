@@ -1,5 +1,6 @@
 import { BufferingNotice, visibleBounds } from "@canvas/buffering-notice";
 import { CanvasGestures, zoomAbout, type View } from "@canvas/canvas-gestures";
+import { CanvasTools } from "@canvas/canvas-tools";
 import type { Player } from "@canvas/players/player";
 import { SelectionHandles } from "@canvas/selection-handles";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
@@ -87,6 +88,7 @@ export class Canvas {
 	private readonly bufferingNotice = new BufferingNotice();
 	private readonly overlayLayers = new Map<PluginCanvasOverlay, pixi.Container>();
 	private stopOverlays: (() => void) | null = null;
+	private tools: CanvasTools | null = null;
 	private readonly selectionHandles: boolean;
 	private handles: SelectionHandles | null = null;
 
@@ -186,6 +188,9 @@ export class Canvas {
 		overlayHosts.set(this.edit, this);
 		before?.syncOverlays();
 		this.syncOverlays();
+		// So can an overlay as it mounts
+		if (application !== this.application) return;
+		this.tools = new CanvasTools(this.edit, this.application, this.viewportContainer);
 	}
 
 	private readonly handlesOverlay: PluginCanvasOverlay = {
@@ -862,6 +867,8 @@ export class Canvas {
 		// Remove canvas root listeners
 		this.canvasRoot?.removeEventListener("wheel", this.onWheelBound, { capture: true });
 		this.canvasRoot?.removeEventListener("pointerdown", this.onPanPointerDown);
+		this.tools?.dispose();
+		this.tools = null;
 		this.layoutTier?.dispose();
 		this.layoutTier = undefined;
 		this.rootObserver?.disconnect();

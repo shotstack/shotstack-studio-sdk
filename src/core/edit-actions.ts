@@ -211,6 +211,10 @@ export function addEditActions(edit: Edit): void {
 		}
 	});
 	add<{ clipIds: readonly string[] }>("selection.set", { run: ({ clipIds }) => edit.selectClips(clipIds) });
+	add<{ id: string | null }>("canvasTool.use", {
+		can: ({ id }) => (id === null || edit.canvasTools.items().some(tool => tool.id === id) ? undefined : `No canvas tool "${id}"`),
+		run: ({ id }) => edit.editorState.set({ canvasTool: id })
+	});
 	add<TimelineZoom>("timeline.zoom", {
 		can: zoom => {
 			const timeline = edit.zoomTargets.items().at(-1);

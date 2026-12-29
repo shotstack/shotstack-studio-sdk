@@ -314,6 +314,11 @@ export class SelectionHandles {
 	}
 
 	draw(): void {
+		// Another tool in use has the canvas's presses
+		if (this.edit.editorState.get().canvasTool !== null) {
+			for (const layer of [this.focusContainer, this.others, this.container, this.dimensionContainer]) layer.visible = false;
+			return;
+		}
 		this.look = readLook(this.app?.canvas);
 		this.drawOthers();
 		const frame = this.getFrame();

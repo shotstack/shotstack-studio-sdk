@@ -10,6 +10,8 @@ export interface EditorState {
 	readonly canvasZoom: number;
 	/** Pixels per second. */
 	readonly timelineZoom: number;
+	/** The plugin canvas tool in use, as `name:id`. Null is the select tool. */
+	readonly canvasTool: string | null;
 	/** The clip `clip.focus` highlights without selecting it, until `clip.blur`, a load or the clip's deletion */
 	readonly focusedClip: string | null;
 }
@@ -21,6 +23,7 @@ export class EditorStateStore {
 		playhead: 0,
 		canvasZoom: 1,
 		timelineZoom: 50,
+		canvasTool: null,
 		focusedClip: null
 	});
 	private readonly listeners = new Set<(state: EditorState) => void>();

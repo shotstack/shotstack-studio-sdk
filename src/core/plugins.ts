@@ -122,6 +122,16 @@ export interface PluginCanvasOverlay {
 	dispose?(): void;
 }
 
+export interface PluginCanvasTool {
+	id: string;
+	/** Points are in the edit's pixels. A touch arrives once it moves, or lifts as a tap, so two fingers can still pinch. */
+	down?(point: { x: number; y: number }, event: PointerEvent): void;
+	move?(point: { x: number; y: number }, event: PointerEvent): void;
+	up?(point: { x: number; y: number }, event: PointerEvent): void;
+	/** The press ends without an up: a second finger started a pinch, or another tool came into use */
+	cancel?(): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change until the returned call. */
@@ -158,6 +168,8 @@ export interface PluginContext {
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	readonly unstable_beginTransaction: () => Transaction;
 	unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void;
+	/** `canvasTool.use` puts it in use as `name:id`. A tool in use takes the canvas's presses from the select tool. */
+	unstable_registerCanvasTool(tool: PluginCanvasTool): void;
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip draws nothing at the playhead. */
 	unstable_getClipRect(clipId: string): DOMRect | null;
@@ -369,6 +381,21 @@ export class PluginHost {
 					dispose: () => attempt(() => overlay.dispose?.())
 				};
 				whileInstalled(() => edit.canvasOverlays.add(safe));
+			},
+			unstable_registerCanvasTool: tool => {
+				const id = `${name}:${tool.id}`;
+				whileInstalled(() =>
+					edit.canvasTools.add({
+						id,
+						down: (point, event) => attempt(() => tool.down?.(point, event)),
+						move: (point, event) => attempt(() => tool.move?.(point, event)),
+						up: (point, event) => attempt(() => tool.up?.(point, event)),
+						cancel: () => attempt(() => tool.cancel?.())
+					})
+				);
+				whileInstalled(() => () => {
+					if (edit.editorState.get().canvasTool === id) edit.editorState.set({ canvasTool: null });
+				});
 			},
 			unstable_whenSettled: () => edit.whenSettled(),
 			unstable_getClipRect: clipId => {
