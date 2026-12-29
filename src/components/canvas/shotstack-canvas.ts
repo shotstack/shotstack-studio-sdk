@@ -75,6 +75,8 @@ export class Canvas {
 	// The root a load began in, which it marks before there is a frame to place
 	private root: HTMLElement | null = null;
 	private followsRoot = false;
+	/** @internal */
+	public loading?: Promise<void>;
 	// The same root, once the canvas has loaded
 	private canvasRoot: HTMLElement | null = null;
 	private gestures: CanvasGestures | null = null;
@@ -107,7 +109,8 @@ export class Canvas {
 	public load(root?: HTMLElement): Promise<void> {
 		root?.setAttribute("data-shotstack-studio", "");
 		this.followsRoot = root !== undefined;
-		return this.loadIn(root ?? document.querySelector<HTMLElement>(Canvas.CanvasSelector));
+		this.loading = this.loadIn(root ?? document.querySelector<HTMLElement>(Canvas.CanvasSelector));
+		return this.loading;
 	}
 
 	private async loadIn(root: HTMLElement | null): Promise<void> {

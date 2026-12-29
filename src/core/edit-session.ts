@@ -3092,13 +3092,14 @@ export class Edit {
 	}
 
 	/**
-	 * Resolve once all in-flight asset loads and redraws at a new size have
+	 * Resolve once a canvas that is starting can draw, and all in-flight asset loads and redraws at a new size have
 	 * finished, including any that begin while it waits. Await before driving playback or
 	 * capturing a frame so the canvas shows fully-loaded content rather than a
 	 * partially-loaded first frame.
 	 * @internal
 	 */
 	public async whenSettled(): Promise<void> {
+		await Promise.allSettled([this.canvas?.loading]);
 		await Promise.all(this.plugins.waits.items().map(wait => wait()));
 		await this.playerReconciler.whenSettled();
 	}
@@ -3144,10 +3145,10 @@ export class Edit {
 	/** @internal The edit at `time`, drawn with the playhead left where it is */
 	public captureThumbnail(time: number, options: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number } = {}): Promise<string> {
 		return this.inTurn(async () => {
-			const { canvas } = this;
-			if (!canvas) throw new Error("captureThumbnail: no Canvas is attached — Edit must be mounted to a viewport.");
 			// Loads wait with the canvas still drawing
 			await this.whenSettled();
+			const { canvas } = this;
+			if (!canvas) throw new Error("canvas.thumbnail: no Canvas is attached — Edit must be mounted to a viewport.");
 			const { ticker } = canvas.application;
 			const drawing = ticker.started;
 			// The screen keeps its last frame while the players stand at another time

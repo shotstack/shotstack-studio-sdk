@@ -118,6 +118,20 @@ describe("an open editor", () => {
 		expect(jest.mocked(CanvasSource).mock.lastCall![0]).toMatchObject({ width: 640, height: 360 });
 	});
 
+	it("pictures and exports the edit as soon as its canvas is mounted or moved", async () => {
+		const bare: Layout = {
+			name: "bare",
+			mount(_root, given) {
+				studio = given;
+			}
+		};
+		const editor = await openStudio(host, { edit, layout: bare });
+		studio.canvas.mount(host);
+		await expect(studio.canvas.thumbnail(0)).resolves.toBe("data:,");
+		studio.canvas.mount(document.body.appendChild(document.createElement("div")));
+		await expect(editor.exportBlob()).resolves.toMatchObject({ type: "video/mp4" });
+	});
+
 	it("takes a picture asked for during an export after it, and the other way round", async () => {
 		const editor = await openStudio(host, { edit, layout });
 		const finishExport = holdFrames();
