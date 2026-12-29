@@ -42,9 +42,10 @@ import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-set
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
 import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
+import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { findEligibleSourceClips, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
-import { calculateTimelineEnd, resolveAutoStart } from "@core/timing/resolver";
+import { calculateTimelineEnd, mediaSrc, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type ResolutionContext, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
 import type { Size } from "@layouts/geometry";
@@ -3040,6 +3041,16 @@ export class Edit {
 	 */
 	public normalizeLumaAttachments(): void {
 		const frame = 1 / this.getOutputFps() - TIME_EPSILON;
+		const unmeasured = (clip: Player): boolean => {
+			const { asset } = clip.clipConfiguration;
+			const src = mediaSrc(asset);
+			return (
+				clip.getTimingIntent().length === "auto" &&
+				src !== undefined &&
+				(asset.type !== "luma" || inferAssetTypeFromUrl(src) === "video") &&
+				!this.timingManager.mediaDurations.has(src)
+			);
+		};
 		let needsResolve = false;
 
 		for (let trackIdx = 0; trackIdx < this.tracks.length; trackIdx += 1) {
@@ -3058,7 +3069,7 @@ export class Edit {
 						// The timeline pairs by exact timing, so rounding is snapped away; a luma that covers part of its clip keeps its times
 						const coversClip =
 							Math.abs(player.getStart() - contentPlayer.getStart()) < frame && Math.abs(player.getEnd() - contentPlayer.getEnd()) < frame;
-						if (coversClip) {
+						if (coversClip && !unmeasured(player) && !unmeasured(contentPlayer)) {
 							const lumaIdx = track.indexOf(player);
 							this.document.updateClip(trackIdx, lumaIdx, {
 								start: contentPlayer.getStart(),
