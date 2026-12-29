@@ -47,7 +47,7 @@ describe("transactions", () => {
 
 		await expect(edit.updateClip(0, 0, { opacity: 0.5 })).resolves.toEqual({
 			status: "noop",
-			message: 'Refused by plugin "lock": the clip is locked'
+			message: "the clip is locked"
 		});
 		expect([edit.getEdit(), updated.mock.calls, edit.canUndo]).toEqual([before, [], false]);
 	});
@@ -273,7 +273,7 @@ describe("transactions", () => {
 			await edit.setFonts([google]);
 			edit.use(watching("locked", { veto: change => (change.clips.some(({ after }) => !after) ? "clips are locked" : undefined) }));
 
-			await expect(edit.deleteClip(0, 0)).resolves.toEqual({ status: "noop", message: 'Refused by plugin "locked": clips are locked' });
+			await expect(edit.deleteClip(0, 0)).resolves.toEqual({ status: "noop", message: "clips are locked" });
 			expect([edit.getEdit().timeline.tracks[0].clips.length, fontsOf()]).toEqual([2, [google]]);
 		});
 
@@ -388,7 +388,7 @@ describe("transactions", () => {
 
 				expect(merged.updateMergeFieldValueLive("OPACITY", "0.8")).toEqual({
 					status: "noop",
-					message: 'Refused by plugin "fixed": merge values are fixed'
+					message: "merge values are fixed"
 				});
 				expect([merged.getEdit(), merged.getResolvedClipById(clipId)?.opacity]).toEqual([before, 0.5]);
 			});
@@ -582,7 +582,7 @@ describe("transactions", () => {
 			const transaction = edit.beginTransaction();
 			transaction.update(ids[0], { opacity: 0.2 });
 
-			await expect(transaction.commit()).resolves.toEqual({ status: "noop", message: 'Refused by plugin "final": not now' });
+			await expect(transaction.commit()).resolves.toEqual({ status: "noop", message: "not now" });
 			expect([opacityOf(0), edit.canUndo]).toEqual([1, false]);
 			expect(changed).toHaveBeenCalledWith(expect.objectContaining({ source: "rollback:setUpdatedClip" }));
 		});

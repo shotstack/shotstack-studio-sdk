@@ -723,7 +723,7 @@ describe("Edit Clip Operations", () => {
 
 			await refusedEdit.generateClip(clip.id);
 
-			expect(refusedEdit.getClipGenerationState(clip.id)).toEqual({ status: "failed", error: 'Refused by plugin "lock": The edit is locked' });
+			expect(refusedEdit.getClipGenerationState(clip.id)).toEqual({ status: "failed", error: "The edit is locked" });
 			expect(completed).toEqual([]);
 			refusedEdit.dispose();
 		});
@@ -2016,7 +2016,7 @@ describe("Edit Clip Operations", () => {
 			copy();
 			edit.use({ name: "acme", setup: studio => studio.actions.onTransaction({ veto: () => "Locked by Acme" }) });
 
-			expect(await pasteFromClipboard(edit, () => false)).toEqual({ status: "noop", message: 'Refused by plugin "acme": Locked by Acme' });
+			expect(await pasteFromClipboard(edit, () => false)).toEqual({ status: "noop", message: "Locked by Acme" });
 		});
 	});
 

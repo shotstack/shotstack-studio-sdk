@@ -629,7 +629,7 @@ const fadeIn: StudioPlugin = {
 };
 ```
 
-- `veto` runs on each step of a drag, with `phase: "preview"`, and again when the change commits. Return a reason to refuse. A refused call resolves `{ status: "noop", message }`. A refused drag step leaves the clip where it was.
+- `veto` runs on each step of a drag, with `phase: "preview"`, and again when the change commits. Return a reason to refuse. A refused call resolves `{ status: "noop", message }`, with your reason as the message, so word it for people. A refused drag step leaves the clip where it was.
 - `append` runs when the change commits. Its updates join the change, so one undo takes back both. Appends repeat until no plugin adds more, for up to 8 rounds.
 - Every clip a plugin updates must pass the API's clip schema. If one fails, the whole change rolls back and the call rejects.
 - A hook can't change the edit itself. Return updates from `append` instead.

@@ -91,11 +91,11 @@ function call<T>(plugin: string, hook: string, run: () => T): T {
 	}
 }
 
-/** @internal The first refusal, naming its plugin. Each hook gets its own copy of the change. */
+/** @internal The first refusal, in its plugin's words. Each hook gets its own copy of the change. */
 export function vetoOf(installed: readonly InstalledHooks[], change: TransactionChange): string | null {
 	for (const { plugin, hooks } of installed) {
 		const reason = hooks.veto && call(plugin, "veto", () => hooks.veto?.(structuredClone(change)));
-		if (reason) return `Refused by plugin "${plugin}": ${reason}`;
+		if (reason) return reason;
 	}
 	return null;
 }
