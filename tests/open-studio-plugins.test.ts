@@ -126,6 +126,24 @@ describe("an editor's plugins", () => {
 		expect(steps).toEqual(["own comes", "brand comes", "grid comes", "page mounts", "grid sees 0.5", "grid goes", "brand goes"]);
 	});
 
+	it("draws the timeline no more as it closes, though the layout's own drawings go", async () => {
+		const drawn = jest.fn();
+		const counter: StudioPlugin = { name: "counter", setup: ({ timeline }) => timeline.addClipDecoration({ render: drawn }) };
+		const drawing: Layout = {
+			name: "drawing",
+			mount(root, { timeline }) {
+				timeline.addClipRenderer("svg", { render() {} });
+				timeline.mount(root);
+			}
+		};
+		const editor = await openStudio(host, { edit, layout: drawing, plugins: [counter] });
+		expect(drawn).toHaveBeenCalled();
+		drawn.mockClear();
+
+		await editor.close();
+		expect(drawn).not.toHaveBeenCalled();
+	});
+
 	it("lets a plugin be removed and installed again while the editor is open, and leaves the new one when it closes", async () => {
 		const editor = await openStudio(host, { edit, layout, plugins: [mediaOf("old.mp4")] });
 		const heard: unknown[] = [];

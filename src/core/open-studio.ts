@@ -112,11 +112,12 @@ export async function openStudio(element: HTMLElement, { edit, layout, plugins =
 			return;
 		}
 		closing.abort();
+		// Ahead of the layout's plugin, as each clip redraws when one of its drawings goes
+		attempt(() => parts.get("timeline")?.remove());
 		// A name that was taken is another plugin's
 		if (installed) edit.removePlugin(layout.name);
 		pause();
 		controls.dispose();
-		attempt(() => parts.get("timeline")?.remove());
 		root.remove();
 		// A layout can mount it outside the root, and an export still draws with it
 		if (ownCanvas?.getFrame()) ownCanvas.application.canvas.remove();
