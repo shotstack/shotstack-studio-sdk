@@ -65,6 +65,17 @@ export class AssetGenerator {
 		this.models = options?.catalogue === undefined ? undefined : readGenerationModels(options.catalogue);
 	}
 
+	/** Generations under way fail with `reason` */
+	public unregister(reason: string): void {
+		this.handler = undefined;
+		this.models = undefined;
+		for (const clipId of [...this.controllers.keys()]) {
+			this.abort(clipId);
+			this.states.set(clipId, { status: "failed", error: reason });
+			this.deps.emitFailed(clipId, reason);
+		}
+	}
+
 	public registerStatus(provider: GenerationStatusProvider): () => void {
 		const callback: GenerationStatusProvider = request => provider(request);
 		this.statusProvider = callback;
@@ -176,13 +187,19 @@ export class AssetGenerator {
 
 	/** Drop generation for clips that are no longer in the edit. */
 	public abortMissing(liveClipIds: ReadonlySet<string>): void {
-		for (const clipId of [...this.controllers.keys()]) if (!liveClipIds.has(clipId)) this.abort(clipId);
-		for (const clipId of [...this.states.keys()]) if (!liveClipIds.has(clipId)) this.states.delete(clipId);
+		this.drop([...this.states.keys()].filter(clipId => !liveClipIds.has(clipId)));
 	}
 
 	public abortAll(): void {
-		for (const clipId of [...this.controllers.keys()]) this.abort(clipId);
-		this.states.clear();
+		this.drop([...this.states.keys()]);
 		this.describe(null);
+	}
+
+	/** Listeners hear in a microtask, which puts them after the event of the removal itself, such as `clip:deleted` */
+	private drop(clipIds: readonly string[]): void {
+		clipIds.forEach(clipId => {
+			this.abort(clipId);
+			queueMicrotask(() => this.deps.emitStatusChanged(clipId));
+		});
 	}
 }

@@ -85,7 +85,6 @@ import { addEditActions, changeAt } from "./edit-actions";
 import { EditDocument, holdsBinding } from "./edit-document";
 import { type EditorState, EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
-import type { GenerationSettingsHandler } from "./generation/generation-settings";
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
@@ -95,6 +94,7 @@ import {
 	type PluginCanvasTool,
 	type PluginClipDecoration,
 	type PluginClipRenderer,
+	type PluginGenerator,
 	PluginHost,
 	type PluginTrackDecoration,
 	type PluginTrackHeader,
@@ -217,9 +217,11 @@ export class Edit {
 	private lumaMaskController: LumaMaskController;
 	private playerReconciler: PlayerReconciler;
 	private assetGenerator: AssetGenerator;
+	/** The plugin whose generator is registered */
+	private generatorPlugin?: string;
 	private duckLevels: DuckLevelService;
 	/** @internal */
-	public generationSettings?: GenerationSettingsHandler;
+	public generationSettings?: PluginGenerator["onSettings"];
 	/** @internal */
 	public readonly actions = new Actions();
 	/** @internal */
@@ -288,11 +290,16 @@ export class Edit {
 
 	/**
 	 * Clip removal reaches the generator the way it reaches the reconciler: from resolved state,
-	 * once the mutation is committed. Bookkeeping only — emitting from here re-enters the command queue.
+	 * once the mutation is committed. While events are held a removal can still be refused, so it
+	 * waits with them. Nothing is emitted in this call: the generator tells its listeners in a microtask.
 	 */
-	private readonly onResolvedForGeneration = ({ edit }: { edit: ResolvedEdit }): void => {
+	private readonly onResolvedForGeneration = (): void => {
+		if (this.heldEvents) {
+			this.heldEvents.push(this.onResolvedForGeneration);
+			return;
+		}
 		const live = new Set<string>();
-		for (const track of edit.timeline.tracks) for (const clip of track.clips) live.add(clip.id);
+		for (const track of this.getResolvedEdit().timeline.tracks) for (const clip of track.clips) live.add(clip.id);
 		this.assetGenerator.abortMissing(live);
 	};
 
@@ -504,15 +511,15 @@ export class Edit {
 
 	/** Call it last: disposing the UI can still save text the user has just typed. */
 	public dispose(): void {
-		this.generationSettings = undefined;
 		this.life.abort();
 		this.life = new AbortController();
+		// Before a plugin's generator goes, which would fail the generations under way
+		this.assetGenerator.abortAll();
 		this.plugins.dispose();
 		this.clearClips();
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForGeneration);
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForDucking);
 		for (const name of Edit.GenerationConfigTriggers) this.internalEvents.off(name, this.emitGenerationConfig);
-		this.assetGenerator.abortAll();
 		this.duckLevels.dispose();
 		this.lumaMaskController.dispose();
 		this.playerReconciler.dispose();
@@ -697,8 +704,29 @@ export class Edit {
 	 * message says.
 	 */
 	public registerAssetGenerator(handler: AssetGeneratorHandler, options?: AssetGeneratorOptions): void {
+		if (this.generatorPlugin) throw new Error(`registerAssetGenerator() cannot replace the generator of plugin "${this.generatorPlugin}"`);
 		this.assetGenerator.register(handler, options);
 		this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
+	}
+
+	/** @internal */
+	public registerPluginGenerator(plugin: string, { generate, catalogue, status, onSettings }: PluginGenerator): () => void {
+		if (this.assetGenerator.hasHandler()) {
+			const holder = this.generatorPlugin ? `plugin "${this.generatorPlugin}" has one` : "the edit has one from registerAssetGenerator()";
+			throw new Error(`Plugin "${plugin}" cannot register a generator: ${holder}`);
+		}
+		this.generatorPlugin = plugin;
+		this.assetGenerator.register(generate, { catalogue });
+		this.generationSettings = onSettings;
+		const unregisterStatus = status && this.registerGenerationStatus(status);
+		this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
+		return () => {
+			unregisterStatus?.();
+			this.generationSettings = undefined;
+			this.generatorPlugin = undefined;
+			this.assetGenerator.unregister("Generation was cancelled");
+			this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
+		};
 	}
 
 	/** @internal */
@@ -712,18 +740,6 @@ export class Edit {
 	/** @internal */
 	public getGenerationStatus(clipId: string): GenerationStatus | undefined {
 		return this.assetGenerator.getStatus(clipId);
-	}
-
-	/** @internal */
-	public registerGenerationSettings(handler: GenerationSettingsHandler): () => void {
-		const callback: GenerationSettingsHandler = request => handler(request);
-		this.generationSettings = callback;
-		this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
-		return () => {
-			if (this.generationSettings !== callback) return;
-			this.generationSettings = undefined;
-			this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
-		};
 	}
 
 	/** @internal */
@@ -750,22 +766,26 @@ export class Edit {
 	}
 
 	private async applyGeneratedSrc(clipId: string, url: string): Promise<void> {
-		const found = this.document.getClipById(clipId);
-		if (!found) return;
-		const initialConfig = structuredClone(found.clip) as ResolvedClip;
-		const migration = migrateLegacyGeneratedAsset(initialConfig.asset, url);
-		const finalConfig = {
-			...initialConfig,
-			asset: migration?.asset ?? { ...initialConfig.asset, src: url }
-		} as ResolvedClip;
-		ResolvedClipSchema.parse(finalConfig);
-		const command = new SetUpdatedClipCommand(initialConfig, finalConfig, {
-			trackIndex: found.trackIndex,
-			clipIndex: found.clipIndex,
-			bindingPathMoves: migration?.bindingPathMoves
+		if (!this.document.getClipById(clipId)) return;
+		const result = await this.changeClip(clipId, ({ clip, trackIndex, clipIndex }) => {
+			const initialConfig = structuredClone(clip) as ResolvedClip;
+			const migration = migrateLegacyGeneratedAsset(initialConfig.asset, url);
+			const asset = migration?.asset ?? { ...initialConfig.asset, src: url };
+			// Rendering generates a prompt again, with Shotstack's models only, so a plugin's result drops what generated it
+			const plain = this.generatorPlugin !== undefined;
+			const { prompt, model, options, ...file } = asset as Record<string, unknown>;
+			const finalConfig = { ...initialConfig, asset: plain ? file : asset } as ResolvedClip;
+			ResolvedClipSchema.parse(finalConfig);
+			return new SetUpdatedClipCommand(initialConfig, finalConfig, {
+				trackIndex,
+				clipIndex,
+				bindingPathMoves: plain ? undefined : migration?.bindingPathMoves
+			});
 		});
-		const result = await this.executeCommand(command);
-		if (result.status !== "success") throw new Error(result.message ?? "Could not apply the generated asset");
+		if (result.status === "success") return;
+		// A load that keeps the clip keeps its generation going, and one that doesn't has ended it
+		if (result.message === OVERTAKEN && this.assetGenerator.getState(clipId)) await this.applyGeneratedSrc(clipId, url);
+		else throw new Error(result.message ?? "Could not apply the generated asset");
 	}
 
 	/** Counts html5 clips only: failed ones, and an on-play edit's before it plays, are left out of `pending` and `total`. */
@@ -2291,6 +2311,8 @@ export class Edit {
 			() => {
 				// A matte gives its clip up as it turns into another kind
 				this.lumaContentRelations = mattes;
+				// A hook can start generating a clip whose add is then refused
+				this.onResolvedForGeneration();
 				// Disposing a clip prunes fonts outside the command's own undo
 				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
 				this.mergeFieldService.refreshBindings(this.document);

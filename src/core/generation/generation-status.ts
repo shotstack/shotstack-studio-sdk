@@ -1,5 +1,3 @@
-import type { Edit } from "@core/edit-session";
-
 export type GenerationConfig = {
 	clipId: string;
 	asset: Record<string, unknown>;
@@ -23,7 +21,3 @@ export type GenerationStatusRequest = GenerationConfig & {
 };
 
 export type GenerationStatusProvider = (request: GenerationStatusRequest) => GenerationStatus | undefined | Promise<GenerationStatus | undefined>;
-
-export function registerGenerationStatus(edit: Edit, provider: GenerationStatusProvider): () => void {
-	return edit.registerGenerationStatus(provider);
-}

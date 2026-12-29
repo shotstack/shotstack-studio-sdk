@@ -440,6 +440,21 @@ describe("a change for an edit that has gone by its turn", () => {
 
 		expect(edit.getEdit()).toEqual(next);
 	});
+
+	it("keeps what was generated for a clip that the next edit has too", async () => {
+		const prompted = (opacity: number): EditConfig => config([clip(0, { asset: { type: "image", prompt: "a hat" }, opacity })]);
+		await load(prompted(1).timeline.tracks[0]!.clips);
+		edit.registerAssetGenerator(async () => ({ url: "https://example.com/hat.jpg" }));
+		const release = hold();
+		const generated = edit.generateClip(id(0));
+		await settled();
+		const loading = edit.loadEdit(prompted(0.5));
+		await release();
+		await Promise.all([generated, loading]);
+
+		expect(clips()).toEqual([clip(0, { asset: { type: "image", prompt: "a hat", src: "https://example.com/hat.jpg" }, opacity: 0.5 })]);
+		expect(edit.getClipGenerationState(id(0))).toBeUndefined();
+	});
 });
 
 describe("a load that lands while another applies its changes", () => {

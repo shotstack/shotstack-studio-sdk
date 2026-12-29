@@ -264,8 +264,17 @@ edit.registerAssetGenerator(async ({ clipId, asset, signal }) => {
 await edit.generateClip(clipId);
 ```
 
+A plugin can register the generator instead, with a price and settings of its own: see
+[Generating assets](#generating-assets) under Plugins.
+
 Track progress with the events
 `"clip:generationStarted"`, `"clip:generationCompleted"` and `"clip:generationFailed"`.
+
+Pass a model catalogue as the registration's `catalogue` option and plugins can list its
+models and options. Entries must include their option schema; those without one are ignored. The
+[Edit API](https://shotstack.io/docs/api/#shotstack-edit) returns this shape from
+`GET /models?expand=options`. The SDK stores a snapshot; fetching and refreshing it remain
+the host's responsibility.
 
 The SDK writes the returned URL to the clip, so the change is undoable and autosaves
 like any other edit. It tracks whether a clip is generating or has failed, and shows
@@ -497,7 +506,7 @@ edit.removePlugin("acme-stills");
 
 `use()` returns what `setup` returns. You can install a plugin before or after the canvas and the timeline load.
 
-The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin. Listen with `on`, not `edit.events`, for the same reason.
+The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin, so a plugin registers one with [`unstable_registerGenerator`](#generating-assets). Listen with `on`, not `edit.events`, for the same reason.
 
 That list keeps a plugin's changes to ones its removal can undo. It isn't a sandbox: a plugin runs in your page with everything your own code can reach, so install only plugins you trust.
 
@@ -933,6 +942,62 @@ Two more calls read one clip. Each gives a copy, or null for a clip that isn't i
 - `on(listener)` runs once a rich text clip's font is first checked, and after each change that redraws a rich text clip.
 
 The `font.prune` action takes the Google fonts no clip uses out of the edit, and leaves your own files in. Neither it nor `addFont` is an undo step.
+
+### Generating assets
+
+`unstable_registerGenerator` gives the edit its generator, as `registerAssetGenerator` does, with two more parts for whichever plugin draws the generate button. `status` writes a note for it, such as the selected clip's price, and `onSettings` opens your own settings for the model's options.
+
+```typescript
+const acmeGenerator: StudioPlugin = {
+  name: "acme-generator",
+  async setup({ unstable_registerGenerator: registerGenerator }) {
+    registerGenerator({
+      catalogue: await acme.models(),
+      generate: async ({ asset, signal }) => ({ url: await acme.generate(asset, { signal }) }),
+      status: async ({ model, options, length, signal }) => ({ text: `${await acme.price(model, options, length, { signal })} credits` }),
+      onSettings: ({ clipId, model }) => acme.openSettings(clipId, model)
+    });
+  }
+};
+```
+
+- `status` hears the selected clip's prompt, model, options and length. Its `signal` aborts when they change.
+- A status with `tone: "error"` says the clip can't generate. `onActivate` is what a click on the note does, such as buying credits.
+- An edit holds one generator. A second plugin's `unstable_registerGenerator` throws, and so does `registerAssetGenerator` while a plugin's generator is in place.
+- Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
+- What a plugin's generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. `registerAssetGenerator` keeps the prompt beside `src`.
+
+`unstable_generation` reads what the edit's generator offers and where each clip's generation stands, whichever way the generator was registered. A generate button of your own needs little more:
+
+```typescript
+const generateButton: StudioPlugin = {
+  name: "acme-generate-button",
+  setup({ edit, signal, unstable_state: state, unstable_generation: generation }) {
+    const button = document.body.appendChild(document.createElement("button"));
+    const selected = () => state.get().selection.at(-1);
+    const draw = () => {
+      const clipId = selected();
+      const generating = clipId !== undefined && generation.clipState(clipId)?.status === "generating";
+      button.textContent = generating ? "Generating…" : "Generate";
+      button.disabled = !clipId || generating || !generation.hasGenerator();
+    };
+    button.addEventListener("click", () => {
+      const clipId = selected();
+      if (clipId) edit.generateClip(clipId).catch(console.warn);
+    });
+    draw();
+    state.on(draw);
+    generation.on(draw);
+    signal.addEventListener("abort", () => button.remove());
+  }
+};
+```
+
+- `models(type)` gives the catalogue's models for `"image"`, `"video"` or `"audio"`, or an empty list when it has none of that type. It is undefined while the generator has no catalogue, so there is nothing to choose from. Each model lists the `options` Studio can show and names the rest under `unsupported`. A model that requires one of those is left out until the generator has settings.
+- `clipState(clipId)` gives `{ status: "generating" }`, or `{ status: "failed", error }` once a generation fails. It is undefined for any other clip.
+- `status(clipId)` gives the note the generator wrote for the selected clip, and undefined for the rest.
+- `openSettings(clipId)` opens the generator's settings on the clip and its model. It returns false when nothing opens. Ask `hasSettings()` before you show a button for it.
+- `on(listener)` runs `listener` when any of these may have changed, with the clip's id, or with none when the generator or its settings changed. One generation can run it a few times, as the note is asked for again once the result lands.
 
 ## API Reference
 

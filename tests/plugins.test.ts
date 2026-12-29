@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
+import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import type { PluginCanvasOverlay, PluginContext, StudioPlugin } from "@core/plugins";
 import type { EditConfig } from "@schemas";
 import { Container } from "pixi.js";
@@ -126,6 +127,45 @@ describe("plugins", () => {
 
 			expect([during, overlays()]).toEqual([["title"], []]);
 			expect(() => edit.use({ name: "acme", setup: () => {} })).not.toThrow();
+		});
+
+		it.each<[string, () => () => void]>([
+			["a frame listener", () => context.unstable_onFrame(() => {})],
+			["an event listener", () => context.on("clip:added", () => {})],
+			["a state listener", () => context.unstable_state.on(() => {})],
+			["a keyframe listener", () => context.unstable_keyframes.on(() => {})],
+			["a generation listener", () => context.unstable_generation.on(() => {})]
+		])("given back leaves nothing for its plugin's removal to undo: %s", (_, take) => {
+			const added = jest.spyOn(context.signal, "addEventListener");
+			const removed = jest.spyOn(context.signal, "removeEventListener");
+			[1, 2, 3].forEach(() => take()());
+
+			expect(added).toHaveBeenCalledTimes(3);
+			expect(removed.mock.calls).toEqual(added.mock.calls);
+		});
+
+		it.each<[string, (listener: () => void) => () => void, () => void]>([
+			[
+				"an event",
+				listener => context.on(EditEvent.ClipLoadFailed, listener),
+				() => edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, {} as never)
+			],
+			["the state", listener => context.unstable_state.on(listener), () => edit.editorState.set({ canvasZoom: Math.random() })],
+			[
+				"generation",
+				listener => context.unstable_generation.on(listener),
+				() => edit.getInternalEvents().emit(InternalEvent.GenerationStatusChanged, { clipId: "clip" })
+			]
+		])("stops hearing %s once its listener is given back, though its plugin stays", (_, listen, happens) => {
+			const heard = jest.fn();
+			const stop = listen(heard);
+			happens();
+			const before = heard.mock.calls.length;
+			stop();
+			stop();
+			happens();
+
+			expect([before, heard.mock.calls.length, context.signal.aborted]).toEqual([1, 1, false]);
 		});
 	});
 
