@@ -92,6 +92,10 @@ export class TimingManager {
 	 */
 	async resolveAllTiming(): Promise<void> {
 		const tracks = this.edit.getTracks();
+		const autoClips = tracks.flat().filter(player => player.getTimingIntent().length === "auto");
+		await Promise.all(autoClips.map(player => this.measureAutoLength(player.clipConfiguration.asset, player.clipId)));
+		if (tracks !== this.edit.getTracks()) return;
+
 		const resolved = this.edit.getResolvedEdit();
 
 		// Apply resolved timing from the resolver to Players
@@ -108,19 +112,11 @@ export class TimingManager {
 
 					// Use resolved values from the resolver
 					const resolvedStart = resolvedClip.start;
-					let resolvedLength = resolvedClip.length;
+					const resolvedLength = intent.length === "auto" ? autoLength(player.clipConfiguration.asset, this.mediaDurations) : resolvedClip.length;
 
-					// Special handling for "auto" length - requires async asset loading
-					if (intent.length === "auto") {
-						resolvedLength = await this.measureAutoLength(player.clipConfiguration.asset, player.clipId);
-						if (tracks !== this.edit.getTracks()) return;
-					}
-
-					if (track[clipIdx] === player) {
-						player.setResolvedTiming({ start: resolvedStart, length: resolvedLength });
-						resolvedClip.start = resolvedStart;
-						resolvedClip.length = resolvedLength;
-					}
+					player.setResolvedTiming({ start: resolvedStart, length: resolvedLength });
+					resolvedClip.start = resolvedStart;
+					resolvedClip.length = resolvedLength;
 				}
 			}
 		}
