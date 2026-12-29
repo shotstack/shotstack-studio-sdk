@@ -140,6 +140,20 @@ describe("Controls keys", () => {
 		expect([reached, clicked, calls]).toEqual([false, true, [["play"]]]);
 	});
 
+	it("plays from a clicked button after a switch to another window and back", () => {
+		const button = document.body.appendChild(document.createElement("button"));
+		const matches = jest.spyOn(button, "matches").mockReturnValue(false);
+		button.focus();
+		// A key makes a clicked button show its focus, and coming back focuses it again
+		matches.mockReturnValue(true);
+		window.dispatchEvent(new Event("blur"));
+		button.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+		press("Space", {}, button);
+		button.remove();
+
+		expect(calls).toEqual([["play"]]);
+	});
+
 	it("leaves keys typed into a field alone", () => {
 		const field = document.body.appendChild(document.createElement("input"));
 

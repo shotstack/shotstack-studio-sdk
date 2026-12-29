@@ -5,6 +5,8 @@ export class Controls {
 	private stopPastes: (() => void) | null = null;
 	// The button a person moved to with the keyboard, which Space presses
 	private reached: EventTarget | null = null;
+	// What had the focus as the window lost it, and gets it again as the window comes back
+	private left: EventTarget | null = null;
 
 	constructor(edit: Edit) {
 		this.edit = edit;
@@ -22,6 +24,7 @@ export class Controls {
 			unwrap();
 			loaded.abort();
 		};
+		window.addEventListener("blur", this.handleWindowBlur);
 		document.addEventListener("focusin", this.handleFocusIn);
 		document.addEventListener("keydown", this.handleKeyDown);
 	}
@@ -29,12 +32,20 @@ export class Controls {
 	public dispose(): void {
 		this.stopPastes?.();
 		this.stopPastes = null;
+		window.removeEventListener("blur", this.handleWindowBlur);
 		document.removeEventListener("focusin", this.handleFocusIn);
 		document.removeEventListener("keydown", this.handleKeyDown);
 	}
 
+	private handleWindowBlur = (): void => {
+		this.left = document.activeElement;
+	};
+
 	// Read as the focus lands, as a clicked button shows its focus too once a key goes down
 	private handleFocusIn = ({ target }: FocusEvent): void => {
+		const returned = target === this.left;
+		this.left = null;
+		if (returned) return;
 		this.reached = (target as Element).matches(":is(button, a, select, summary, [role=button]):focus-visible") ? target : null;
 	};
 
