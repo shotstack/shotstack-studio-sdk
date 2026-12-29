@@ -15,35 +15,35 @@ export type { AssetGenerationRequest, AssetGeneratorHandler, ClipGenerationState
 export type { GenerationStatus } from "@core/generation/generation-status";
 export type { GenerationModelDefinition } from "@core/generation/model-catalogue";
 export type { EditConfig } from "@core/schemas";
-export type { Layout, LayoutStudio, OpenEditor, StudioOptions } from "@core/open-studio";
+export type { Layout, LayoutStudio, OpenEditor, OpenStudioOptions } from "@core/open-studio";
 export type { PendingCaptures } from "@core/pending-captures";
 export type { EditOptions, Transaction } from "@core/edit-session";
 export type {
 	ClipFrame,
-	PluginActions,
 	PluginCanvasOverlay,
 	PluginCanvasTool,
 	PluginClipDecoration,
 	PluginClipRenderer,
-	PluginEdit,
-	PluginEditorState,
-	PluginFonts,
-	PluginGeneration,
 	PluginGenerator,
-	PluginKeyframes,
-	PluginMergeFields,
 	PluginTrackDecoration,
 	PluginTrackHeader,
 	PluginTrackRows,
 	Rect,
 	Studio,
+	StudioActions,
+	StudioEdit,
+	StudioEditorState,
+	StudioFonts,
+	StudioGeneration,
+	StudioKeyframes,
+	StudioMergeFields,
 	StudioPlugin,
 	TrackHeight
 } from "@core/plugins";
 export type { FontInfo } from "@core/fonts/google-fonts";
 export type { EditorState } from "@core/editor-state";
 export type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
-export type { OfferedPanel, StudioPanel } from "@core/panels";
+export type { OfferedPanel, PluginPanel } from "@core/panels";
 export type { ClipChange, ClipUpdate, TransactionChange, TransactionHooks } from "@core/transactions";
 export type { CommandResult } from "@core/commands/types";
 

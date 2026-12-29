@@ -12,7 +12,7 @@ import type { AssetGeneratorHandler, ClipGenerationState } from "./generation/as
 import type { GenerationStatus, GenerationStatusProvider } from "./generation/generation-status";
 import type { GenerationAssetType, GenerationModelCatalogueResponse, GenerationModelDefinition } from "./generation/model-catalogue";
 import { Listeners } from "./listeners";
-import { type OfferedPanel, offeredPanel, type StudioPanel } from "./panels";
+import { type OfferedPanel, offeredPanel, type PluginPanel } from "./panels";
 import { Registry } from "./registry";
 import { type Clip, ClipSchema, type ResolvedClip } from "./schemas";
 import { stripInternalProperties } from "./shared/clip-utils";
@@ -70,18 +70,18 @@ const EDIT_CALLS = [
 ] as const satisfies readonly (keyof Edit)[];
 const EDIT_VALUES = ["playbackTime", "totalDuration", "isPlaying", "canUndo", "canRedo"] as const satisfies readonly (keyof Edit)[];
 
-export type PluginEdit = Readonly<Pick<Edit, (typeof EDIT_CALLS)[number] | (typeof EDIT_VALUES)[number]>>;
+export type StudioEdit = Readonly<Pick<Edit, (typeof EDIT_CALLS)[number] | (typeof EDIT_VALUES)[number]>>;
 
-function publicCalls(edit: Edit): PluginEdit {
+function publicCalls(edit: Edit): StudioEdit {
 	const calls: Record<string, unknown> = {};
 	EDIT_CALLS.forEach(name => {
 		calls[name] = (edit[name] as (...args: unknown[]) => unknown).bind(edit);
 	});
 	EDIT_VALUES.forEach(name => Object.defineProperty(calls, name, { get: () => edit[name], enumerable: true }));
-	return Object.freeze(calls) as PluginEdit;
+	return Object.freeze(calls) as StudioEdit;
 }
 
-export interface PluginActions {
+export interface StudioActions {
 	add<Payload = void>(name: string, action: Action<Payload>): void;
 	wrap<Payload = void>(name: string, wrapper: ActionWrapper<Payload>): void;
 	/** With no bindings, the key does nothing. */
@@ -188,14 +188,14 @@ export interface PluginTrackRows {
 
 export type TrackHeight = number | ((track: { index: number; clips: readonly ResolvedClip[] }) => number | undefined);
 
-export interface PluginEditorState {
+export interface StudioEditorState {
 	get(): EditorState;
 	/** Hears each change until the returned call. */
 	on(listener: (state: EditorState) => void): () => void;
 }
 
 /** Times are seconds from the clip's start */
-export interface PluginKeyframes {
+export interface StudioKeyframes {
 	/** Past a trimmed end too, each with the easing of its curve to the next. Null while the property holds an animation Studio can show but not edit. */
 	get(clipId: string, path: string): Array<{ time: number; value: number; easing?: Tween["easing"] }> | null;
 	/** Null when the property isn't a number */
@@ -204,7 +204,7 @@ export interface PluginKeyframes {
 	on(listener: () => void): () => void;
 }
 
-export interface PluginFonts {
+export interface StudioFonts {
 	/** Google's fonts, the most used first. A clip names one by its `filename`, once `addFont` has put its `url` in the edit. */
 	list(): readonly FontInfo[];
 	/** By URL, the fonts of every edit loaded so far, so look up the ones in `getEdit()`. A font added since the load isn't there. */
@@ -215,7 +215,7 @@ export interface PluginFonts {
 	on(listener: () => void): () => void;
 }
 
-export interface PluginMergeFields {
+export interface StudioMergeFields {
 	/** The field a property holds, or the first one its text does. Null where `getEdit()` writes no placeholder. */
 	forProperty(clipId: string, path: string): string | null;
 	/** Puts each field's value in place of its placeholder. One no field answers stays as written. */
@@ -235,7 +235,7 @@ export interface PluginGenerator {
 }
 
 /** Registers the edit's generator, reads what it offers and where each clip's generation stands */
-export interface PluginGeneration {
+export interface StudioGeneration {
 	hasGenerator(): boolean;
 	/** `type` is `"image"`, `"video"` or `"audio"`. Undefined while the generator has no catalogue. Leaves out a model that needs an option Studio can't show, until something registers settings for it. */
 	models(type: string): readonly GenerationModelDefinition[] | undefined;
@@ -253,21 +253,21 @@ export interface PluginGeneration {
 }
 
 export interface Studio {
-	readonly edit: PluginEdit;
+	readonly edit: StudioEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
 	readonly signal: AbortSignal;
 	/** Until the returned call, or the plugin's removal */
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): () => void;
-	readonly state: PluginEditorState;
-	readonly fonts: PluginFonts;
+	readonly state: StudioEditorState;
+	readonly fonts: StudioFonts;
 	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
 	whenSettled(): Promise<void>;
 	/** `whenSettled()`, pictures and exports each call `wait` and hold until it ends or the plugin goes. It can change the edit, but mustn't wait for any of the three. */
 	waitFor(wait: () => Promise<unknown>): void;
-	readonly actions: PluginActions;
+	readonly actions: StudioActions;
 	/** What plugins offer any layout to show */
 	readonly panels: {
-		add(panel: StudioPanel): void;
+		add(panel: PluginPanel): void;
 		/** In the order added */
 		list(): readonly OfferedPanel[];
 		/** Hears each panel added or removed, until the returned call */
@@ -288,8 +288,8 @@ export interface Studio {
 		template(clipId: string): Clip | null;
 		/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
 		drag(press: PointerEvent, clip: Clip): void;
-		readonly keyframes: PluginKeyframes;
-		readonly mergeFields: PluginMergeFields;
+		readonly keyframes: StudioKeyframes;
+		readonly mergeFields: StudioMergeFields;
 	};
 	readonly canvas: {
 		addOverlay(overlay: PluginCanvasOverlay): void;
@@ -301,9 +301,9 @@ export interface Studio {
 		 */
 		on(event: "clip:click" | "clip:doubleclick" | "background:click", listener: (payload: { clipId: string | null }) => void): () => void;
 		/** `frame` is the output on screen, and `stage` the container. Null until the canvas loads. */
-		frame(): { frame: Rect; stage: Rect } | null;
+		bounds(): { frame: Rect; stage: Rect } | null;
 		/** `listener` runs when the frame or the stage moves, as on a zoom, a pan or a resize */
-		onFrame(listener: () => void): () => void;
+		onBounds(listener: () => void): () => void;
 		/** The clip a press at a client point on the canvas would land on */
 		clipAt(x: number, y: number): string | null;
 		/** In client pixels. Null while the clip draws nothing at the playhead. */
@@ -329,7 +329,7 @@ export interface Studio {
 		/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
 		clipAt(x: number, y: number): string | null;
 	};
-	readonly generation: PluginGeneration;
+	readonly generation: StudioGeneration;
 }
 
 const GENERATION_EVENTS = [
@@ -370,7 +370,7 @@ export class PluginHost {
 	private readonly installed = new Map<string, AbortController>();
 	private readonly apis = new Map<string, unknown>();
 	private readonly changes = new Listeners();
-	private readonly calls: PluginEdit;
+	private readonly calls: StudioEdit;
 	private disposed = false;
 
 	constructor(private readonly edit: Edit) {
@@ -606,8 +606,8 @@ export class PluginHost {
 									if (event === (clipId === null ? "background:click" : "clip:click")) heard({ clipId });
 								});
 					}),
-				frame: () => edit.getCanvas()?.getFrame() ?? null,
-				onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
+				bounds: () => edit.getCanvas()?.getFrame() ?? null,
+				onBounds: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
 				clipAt: (x, y) => edit.getClipIdAt(x, y),
 				clipRect: clipId => {
 					const at = edit.getClipPositionById(clipId);

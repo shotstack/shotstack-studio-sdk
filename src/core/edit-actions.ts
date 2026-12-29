@@ -9,7 +9,7 @@ import { sec } from "@core/timing/types";
 import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
-import type { PluginActions } from "./plugins";
+import type { StudioActions } from "./plugins";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
 
@@ -28,7 +28,7 @@ export function changeAt(edit: Edit, clipId: string, path: string, value: unknow
 }
 
 /** @internal Why the clip's property can't be set, as a locked field shows it */
-export function lockReason(actions: Pick<PluginActions, "can">, clipId: string, path: string): string | null {
+export function lockReason(actions: Pick<StudioActions, "can">, clipId: string, path: string): string | null {
 	return actions.can("clip.set", { clipId, path }) ?? null;
 }
 

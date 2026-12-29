@@ -28,7 +28,7 @@ export interface Layout {
 	mount(root: HTMLElement, studio: LayoutStudio): void | Promise<void>;
 }
 
-export interface StudioOptions {
+export interface OpenStudioOptions {
 	edit: Edit;
 	layout: Layout;
 	/** Installed until the editor closes. One that fails to set up is logged, and the editor opens without it. */
@@ -58,7 +58,7 @@ interface Mounted {
 
 const editors = new WeakMap<Edit, { closing: AbortSignal; closed: Promise<void> }>();
 
-export async function openStudio(element: HTMLElement, { edit, layout, plugins = [], signal }: StudioOptions): Promise<OpenEditor> {
+export async function openStudio(element: HTMLElement, { edit, layout, plugins = [], signal }: OpenStudioOptions): Promise<OpenEditor> {
 	signal?.throwIfAborted();
 	for (let last = editors.get(edit); last; last = editors.get(edit)) {
 		if (!last.closing.aborted) throw new Error("This edit is already open. Close that editor first.");

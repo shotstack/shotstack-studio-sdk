@@ -130,7 +130,7 @@ describe("plugins", () => {
 		});
 
 		it.each<[string, () => () => void]>([
-			["a frame listener", () => context.canvas.onFrame(() => {})],
+			["a bounds listener", () => context.canvas.onBounds(() => {})],
 			["an event listener", () => context.on("clip:added", () => {})],
 			["a state listener", () => context.state.on(() => {})],
 			["a keyframe listener", () => context.clips.keyframes.on(() => {})],

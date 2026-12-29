@@ -1,5 +1,5 @@
 import { Edit } from "@core/edit-session";
-import type { PluginActions, PluginKeyframes } from "@core/plugins";
+import type { StudioActions, StudioKeyframes } from "@core/plugins";
 import type { Tween } from "@schemas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -23,12 +23,12 @@ describe("keyframe actions", () => {
 
 	const clip = () => edit.getEdit().timeline.tracks[0].clips[0];
 
-	const reader = () => edit.use<PluginKeyframes>({ name: "acme-reader", setup: ({ clips }) => clips.keyframes });
+	const reader = () => edit.use<StudioKeyframes>({ name: "acme-reader", setup: ({ clips }) => clips.keyframes });
 
 	/** A plugin showing the times of one property's keyframes */
 	function experience(name: string, path: string) {
 		let shown: number[] | null = null;
-		let actions!: PluginActions;
+		let actions!: StudioActions;
 		edit.use({
 			name,
 			setup: ({ clips: { keyframes: data }, actions: given }) => {

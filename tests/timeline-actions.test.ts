@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
-import type { PluginActions } from "@core/plugins";
+import type { StudioActions } from "@core/plugins";
 import type { Clip } from "@schemas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -22,7 +22,7 @@ const image = (name: string, start: number | "auto", length: number) => ({ asset
 const matte = (name: string, start: number, length: number) => ({ asset: { type: "luma", src: url(name) }, start, length }) as Clip;
 
 let edit: Edit;
-let actions: PluginActions;
+let actions: StudioActions;
 
 /** Track 0 holds a clip under a matte, track 1 two short clips, the second following the first, and track 2 a clip whose matte starts before it */
 async function mount(): Promise<void> {

@@ -2,17 +2,17 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
-import type { StudioPanel } from "@core/panels";
+import type { PluginPanel } from "@core/panels";
 import type { Studio } from "@core/plugins";
 
-const panel = (mount: StudioPanel["mount"]): StudioPanel => ({ id: "looks", title: "Looks", icon: "<svg></svg>", for: "clip", mount });
+const panel = (mount: PluginPanel["mount"]): PluginPanel => ({ id: "looks", title: "Looks", icon: "<svg></svg>", for: "clip", mount });
 
 describe("buttons and panels from a plugin", () => {
 	let edit: Edit;
 	let layout: Studio;
 	let container: HTMLElement;
 
-	const offer = (mount: StudioPanel["mount"]) => edit.use({ name: "acme", setup: studio => studio.panels.add(panel(mount)) });
+	const offer = (mount: PluginPanel["mount"]) => edit.use({ name: "acme", setup: studio => studio.panels.add(panel(mount)) });
 
 	beforeEach(() => {
 		edit = new Edit({

@@ -1,4 +1,4 @@
-export interface StudioPanel {
+export interface PluginPanel {
 	/** Unique within its plugin */
 	id: string;
 	title: string;
@@ -9,14 +9,14 @@ export interface StudioPanel {
 	mount(container: HTMLElement, panel: { signal: AbortSignal; showVideo(): void }): void | Promise<void>;
 }
 
-export interface OfferedPanel extends Omit<StudioPanel, "mount"> {
+export interface OfferedPanel extends Omit<PluginPanel, "mount"> {
 	plugin: string;
 	/** Draws it until the returned call, or until its plugin or the caller's goes */
 	open(container: HTMLElement, options?: { showVideo?(): void }): () => void;
 }
 
 /** @internal */
-export function offeredPanel(plugin: string, panel: StudioPanel, signal: AbortSignal): OfferedPanel {
+export function offeredPanel(plugin: string, panel: PluginPanel, signal: AbortSignal): OfferedPanel {
 	return {
 		plugin,
 		id: panel.id,

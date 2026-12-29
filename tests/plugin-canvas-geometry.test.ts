@@ -111,7 +111,7 @@ function guides(root: pixi.Container = canvas.application.stage): Box | null {
 		return [...(styles.some(style => style?.color === GUIDE_COLOUR) ? [node] : []), ...node.children.flatMap(drawn)];
 	};
 	const [found] = drawn(root);
-	const frame = context.canvas.frame()?.frame;
+	const frame = context.canvas.bounds()?.frame;
 	if (!found || !frame) return null;
 	const { left, top, right, bottom } = found.getBounds();
 	return [left - frame.left, top - frame.top, right - frame.left, bottom - frame.top].map(round) as Box;

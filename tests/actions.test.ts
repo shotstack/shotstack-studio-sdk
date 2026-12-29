@@ -5,13 +5,13 @@ import { DELETE_DISABLED_REASON } from "@core/edit-actions";
 import { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { Controls } from "@core/inputs/controls";
-import type { PluginActions, StudioPlugin } from "@core/plugins";
+import type { StudioActions, StudioPlugin } from "@core/plugins";
 
 import handlesOn from "./helpers/handles-on";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
-const plugin = (name: string, setup: (actions: PluginActions) => void): StudioPlugin => ({ name, setup: studio => setup(studio.actions) });
+const plugin = (name: string, setup: (actions: StudioActions) => void): StudioPlugin => ({ name, setup: studio => setup(studio.actions) });
 
 // A move runs through the command queue
 const settle = () =>
@@ -166,7 +166,7 @@ describe("actions", () => {
 	});
 
 	it("resolves a run to why nothing changed: a refusal in the words of `can`, or what the run said", async () => {
-		let actions!: PluginActions;
+		let actions!: StudioActions;
 		edit.use(
 			plugin("count", own => {
 				actions = own;
@@ -475,7 +475,7 @@ describe("actions", () => {
 		};
 
 		it("lets a plugin set and remove a merge value, each as one undo step", async () => {
-			let actions: PluginActions | undefined;
+			let actions: StudioActions | undefined;
 			edit.use(
 				plugin("acme", given => {
 					actions = given;
