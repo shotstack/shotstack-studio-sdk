@@ -6,10 +6,9 @@ export { Controls } from "@core/inputs/controls";
 export { VideoExporter, ExportError } from "@core/export";
 export type { ExportBlobOptions, ExportIssue, ExportIssueCode, ExportPhase } from "@core/export";
 export { Timeline } from "@timeline/index";
-export { UIController } from "@core/ui/ui-controller";
 export { WebGLUnsupportedError } from "@core/webgl-support";
 
-export type { UIControllerOptions, ToolbarButtonConfig } from "@core/ui/ui-controller";
+export type { CanvasOptions } from "@canvas/shotstack-canvas";
 export type { TimelineOptions } from "@timeline/index";
 export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptions } from "@core/generation/asset-generator";
 export type { EditConfig } from "@core/schemas";

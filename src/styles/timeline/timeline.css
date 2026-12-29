@@ -13,198 +13,9 @@
 	-webkit-user-select: none;
 }
 
-/* Double-tap zoom and the tap delay get in the way of editing by touch */
-.ss-clip-context-menu {
-	touch-action: manipulation;
-}
-
 /* A pinch zooms the timeline, never the page; this also rules out double-tap zoom */
 .ss-html-timeline {
 	touch-action: pan-x pan-y;
-}
-
-/* Toolbar */
-.ss-timeline-toolbar {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	height: 64px;
-	padding: 12px;
-	background: #ffffff;
-	border-bottom: 1px solid #e5e7eb;
-	flex-shrink: 0;
-	position: relative;
-	container: ss-toolbar / inline-size;
-}
-
-/* Above the ruler and playhead so the action bar's status chip shows, below the resize divider that overlaps the toolbar's top edge */
-.ss-timeline-toolbar:has(.ss-action-bar[data-placement="toolbar"]) {
-	z-index: 9;
-}
-
-.ss-toolbar-section {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-
-/* Left section - positioned absolute to not affect center */
-.ss-toolbar-section:first-child {
-	position: absolute;
-	left: 12px;
-	/* Keeps the status line clear of the centred playback controls at narrow widths. */
-	max-width: calc(50% - 160px);
-}
-
-/* Right section - positioned absolute to not affect center */
-.ss-toolbar-section:last-child {
-	position: absolute;
-	right: 12px;
-}
-
-/* Playback controls group - centered */
-.ss-playback-controls {
-	gap: 8px;
-}
-
-/* Large circular play button */
-.ss-toolbar-btn.ss-play-btn {
-	width: 40px;
-	height: 40px;
-	background: #374151;
-	border-radius: 50%;
-	color: #ffffff;
-}
-
-/* A touch screen keeps a tapped button in its hover state until the next tap, so hover waits for a pointer that can hover */
-@media (hover: hover) {
-	.ss-toolbar-btn.ss-play-btn:hover {
-		background: #4b5563;
-		color: #ffffff;
-	}
-}
-
-.ss-toolbar-btn.ss-play-btn svg {
-	width: 20px;
-	height: 20px;
-}
-
-.ss-toolbar-btn {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 28px;
-	height: 28px;
-	padding: 0;
-	background: transparent;
-	border: none;
-	border-radius: 6px;
-	color: #6b7280;
-	cursor: pointer;
-	transition:
-		background 0.1s ease,
-		color 0.1s ease;
-}
-
-@media (hover: hover) {
-	.ss-toolbar-btn:hover {
-		background: #e5e7eb;
-		color: #1f2937;
-	}
-}
-
-.ss-toolbar-btn:active,
-.ss-toolbar-btn.active {
-	background: #d1d5db;
-}
-
-.ss-toolbar-btn svg {
-	width: 16px;
-	height: 16px;
-}
-
-.ss-toolbar-status {
-	font-size: 11px;
-	color: #6b7280;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	min-width: 0;
-}
-
-.ss-time-display {
-	font-variant-numeric: tabular-nums;
-	font-size: 11px;
-	color: #6b7280;
-	min-width: 120px;
-	text-align: center;
-}
-
-.ss-zoom-slider {
-	width: 80px;
-	height: 4px;
-	-webkit-appearance: none;
-	appearance: none;
-	background: #e5e7eb;
-	border-radius: 2px;
-	cursor: pointer;
-}
-
-.ss-zoom-slider::-webkit-slider-thumb {
-	-webkit-appearance: none;
-	width: 12px;
-	height: 12px;
-	background: #3b82f6;
-	border-radius: 50%;
-	cursor: grab;
-}
-
-/* Centred playback controls meet the zoom controls below ~600px, so they move to the left edge. */
-@container ss-toolbar (max-width: 576px) {
-	.ss-playback-controls {
-		position: absolute;
-		left: 12px;
-	}
-
-	.ss-time-display {
-		min-width: 0;
-	}
-}
-
-/* Below ~400px the slider no longer fits beside them; the zoom buttons stay. */
-@container ss-toolbar (max-width: 380px) {
-	.ss-zoom-slider {
-		display: none;
-	}
-}
-
-/* Finger-sized buttons; − and + (and a pinch) zoom, as a slider is too fiddly to drag */
-@media (pointer: coarse) {
-	[data-ss-tier="compact"] .ss-timeline-toolbar .ss-toolbar-btn,
-	[data-ss-tier="touch-wide"] .ss-timeline-toolbar .ss-toolbar-btn {
-		width: 44px;
-		height: 44px;
-	}
-
-	[data-ss-tier="compact"] .ss-zoom-slider,
-	[data-ss-tier="touch-wide"] .ss-zoom-slider {
-		display: none;
-	}
-
-	/* On a phone, 44px buttons leave the time no room: it stops 12px short of − and + and truncates. A button's own padding spaces its icon. */
-	@container ss-toolbar (max-width: 380px) {
-		[data-ss-tier="compact"] .ss-playback-controls {
-			right: 120px;
-			gap: 0;
-		}
-
-		[data-ss-tier="compact"] .ss-time-display {
-			flex: 1;
-			overflow: hidden;
-			white-space: nowrap;
-			text-overflow: ellipsis;
-		}
-	}
 }
 
 /* Ruler + Tracks Wrapper (for playhead to span both) */
@@ -961,24 +772,6 @@
 	[data-ss-tier="compact"] .ss-playhead-ghost {
 		display: none;
 	}
-
-	/* A fold frees the toolbar's height for the ruler and tracks, and the action bar carries its transport. Only height changes: the scroller keeps its width. */
-	[data-ss-folded] .ss-timeline-toolbar {
-		display: none;
-	}
-
-	/* Where the selected clip sits on a folded timeline, Tracks open or not, placed by the same scale as the ticks beside it */
-	.ss-ruler-span {
-		position: absolute;
-		top: 2px;
-		left: calc(var(--ss-span-start, 0) * var(--ss-timeline-pixels-per-second) * 1px);
-		width: calc(var(--ss-span-length, 0) * var(--ss-timeline-pixels-per-second) * 1px);
-		min-width: 5px;
-		height: 5px;
-		border-radius: 3px;
-		background: var(--clip-border, #3b82f6);
-		pointer-events: none;
-	}
 }
 
 /* Feedback layer */
@@ -1051,25 +844,6 @@
 	z-index: 8;
 	transform: translateX(-50%);
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-/* Selection box */
-.ss-selection-box {
-	position: absolute;
-	border: 1px solid #3b82f6;
-	background: rgba(59, 130, 246, 0.15);
-	pointer-events: none;
-	z-index: 6;
-}
-
-/* Empty state */
-.ss-timeline-empty {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	flex: 1;
-	color: #9ca3af;
-	font-size: 13px;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1227,14 +1001,6 @@ a.ss-clip-error-badge {
 	z-index: 10;
 }
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   2. ATTACHMENT ANIMATION - Drop Effect
-   Triggered when luma is dropped onto target
-   ─────────────────────────────────────────────────────────────────────────── */
-.ss-clip.ss-clip-luma-attaching {
-	animation: luma-attach-snap 0.4s var(--luma-ease-snap) forwards;
-}
-
 @keyframes luma-attach-snap {
 	0% {
 		transform: scale(1.02);
@@ -1331,11 +1097,6 @@ a.ss-clip-error-badge {
 	background: linear-gradient(135deg, rgba(0, 180, 150, 1) 0%, rgba(0, 160, 130, 1) 100%);
 }
 
-/* Badge entrance animation */
-.ss-clip-mask-badge.ss-badge-entering {
-	animation: badge-enter 0.35s var(--luma-ease-snap) forwards;
-}
-
 @keyframes badge-enter {
 	0% {
 		opacity: 0;
@@ -1369,21 +1130,6 @@ a.ss-clip-error-badge {
 	}
 }
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   4. LUMA CLIP GHOST - During Drag
-   The dragged luma clip styling
-   ─────────────────────────────────────────────────────────────────────────── */
-.ss-clip.ss-clip-luma-dragging {
-	opacity: 0.85;
-	box-shadow:
-		0 0 0 1px var(--luma-accent),
-		0 8px 32px rgba(0, 0, 0, 0.4),
-		0 0 24px var(--luma-accent-dim);
-
-	/* Subtle magnetic wobble during drag */
-	animation: luma-drag-float 0.8s ease-in-out infinite;
-}
-
 @keyframes luma-drag-float {
 	0%,
 	100% {
@@ -1392,14 +1138,6 @@ a.ss-clip-error-badge {
 	50% {
 		transform: translateY(-2px);
 	}
-}
-
-/* Snap-to-target transition */
-.ss-clip.ss-clip-luma-snapping {
-	transition:
-		transform 0.2s var(--luma-ease-magnetic),
-		left 0.2s var(--luma-ease-magnetic),
-		top 0.2s var(--luma-ease-magnetic);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -1442,15 +1180,6 @@ a.ss-clip-error-badge {
 	}
 }
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   6. DETACH STATE - Remove Mask Hover
-   When hovering badge with intent to remove
-   ─────────────────────────────────────────────────────────────────────────── */
-.ss-clip-mask-badge.ss-badge-removing {
-	background: linear-gradient(135deg, rgba(255, 90, 90, 0.9) 0%, rgba(200, 60, 60, 0.95) 100%);
-	animation: badge-shake 0.4s ease;
-}
-
 @keyframes badge-shake {
 	0%,
 	100% {
@@ -1486,56 +1215,6 @@ a.ss-clip-error-badge {
 	to {
 		transform: rotate(360deg);
 	}
-}
-
-.ss-play-wrap {
-	position: relative;
-	display: inline-flex;
-}
-
-.ss-play-progress {
-	position: absolute;
-	inset: -6px;
-	pointer-events: none;
-	opacity: 0;
-	transition: opacity 0.3s;
-}
-
-.ss-play-progress--shown {
-	opacity: 1;
-}
-
-.ss-play-progress svg {
-	width: 100%;
-	height: 100%;
-	transform: rotate(-90deg);
-}
-
-.ss-play-progress circle {
-	fill: none;
-	stroke-width: 3;
-}
-
-.ss-play-progress-track {
-	stroke: #e5e7eb;
-}
-
-.ss-play-progress-fill {
-	stroke: #3b82f6;
-	stroke-linecap: round;
-	stroke-dasharray: 100;
-	stroke-dashoffset: calc(100 - var(--ss-play-progress, 0));
-	transition: stroke-dashoffset 0.25s linear;
-}
-
-/* The status line stays for screen readers; the ring carries it visually. */
-.ss-toolbar-status {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	overflow: hidden;
-	clip: rect(0 0 0 0);
-	white-space: nowrap;
 }
 
 /* A clip that is still preparing swaps its icon for a ring that fills with its own bake. */

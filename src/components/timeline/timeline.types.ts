@@ -16,7 +16,7 @@ export interface ClipState {
 	config: ResolvedClip;
 	/** Visual state */
 	visualState: ClipVisualState;
-	/** Whether this clip has visual focus (e.g. hover-to-highlight from source popup) */
+	/** Whether this clip has visual focus */
 	isFocused: boolean;
 	/** Original timing intent before resolution */
 	timingIntent: {

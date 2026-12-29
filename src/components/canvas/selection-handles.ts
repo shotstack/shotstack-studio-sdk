@@ -33,7 +33,6 @@ import {
 } from "@core/interaction/snap-system";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { updateSvgViewBox, isSimpleRectSvg } from "@core/shared/svg-utils";
-import type { CanvasOverlayRegistration } from "@core/ui/ui-controller";
 import { Pointer } from "@inputs/pointer";
 import type { Size, Vector } from "@layouts/geometry";
 import { absoluteToRelative } from "@layouts/position-builder";
@@ -64,7 +63,7 @@ const DIMENSION_GAP = 8; // px below the clip outline
 const FOCUS_COLOR = 0xffab00;
 const FOCUS_OUTLINE_WIDTH = 2;
 
-export class SelectionHandles implements CanvasOverlayRegistration {
+export class SelectionHandles {
 	private container: pixi.Container;
 	private outline: pixi.Graphics;
 	private handles: Map<CornerName, pixi.Graphics>;
@@ -225,7 +224,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		if (selected) this.onClipSelected(selected);
 	}
 
-	update(_deltaTime: number, _elapsed: number): void {
+	update(): void {
 		// Sync position/scale with selected player each frame
 		if (this.selectedPlayer) {
 			this.syncToPlayer();
@@ -640,7 +639,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 			if (resized && finalClip.asset?.type === "svg") {
 				const svgAsset = finalClip.asset as SvgAsset;
 				if (svgAsset.src && finalClip.width && finalClip.height) {
-					// Only manipulate simple rect-based SVGs (maintains toolbar compatibility)
+					// Only manipulate simple rect-based SVGs
 					// Complex SVGs (paths, circles, etc.) are scaled by the renderer automatically
 					if (isSimpleRectSvg(svgAsset.src)) {
 						const updatedSrc = updateSvgViewBox(svgAsset.src, finalClip.width, finalClip.height);

@@ -180,7 +180,7 @@ describe("Timeline touch rows", () => {
 	});
 
 	it("moves already-rendered rows on a tier change with no edit event, and with the action bar off", async () => {
-		const { timeline, edit } = await mount("desktop", { actionBar: "never" });
+		const { timeline, edit } = await mount("desktop");
 		const emit = jest.spyOn(edit.events, "emit");
 
 		setTier("compact");

@@ -1,39 +1,13 @@
-/**
- * Shotstack Studio SDK Styles
- *
- * All component styles are imported here and bundled together.
- * The order matters - shared styles first, then components.
- */
+/* Everything `injectShotstackStyles` puts in the page */
 
 /* UI Component Styles */
-@import "./ui/toolbar-drag.css";
-@import "./ui/toolbar-delete.css";
-@import "./ui/scrollable-list.css";
-@import "./ui/rich-text-toolbar.css";
-@import "./ui/svg-toolbar.css";
-@import "./ui/media-toolbar.css";
-@import "./ui/duck-panel.css";
-@import "./ui/generate-toolbar.css";
-@import "./ui/text-to-image-toolbar.css";
-@import "./ui/text-to-speech-toolbar.css";
-@import "./ui/clip-toolbar.css";
-@import "./ui/canvas-toolbar.css";
-@import "./ui/canvas-zoom.css";
-@import "./ui/asset-toolbar.css";
-@import "./ui/properties-panel.css";
-@import "./ui/font-color-picker.css";
-@import "./ui/background-color-picker.css";
-@import "./ui/font-picker.css";
 @import "./ui/webgl-error.css";
 @import "./ui/buffering-notice.css";
 
 /* Canvas Styles */
 @import "./canvas/canvas-pan.css";
+@import "./canvas/text-input.css";
 
 /* Timeline Styles */
 @import "./timeline/timeline-resize-handle.css";
 @import "./timeline/timeline.css";
-@import "./timeline/action-bar.css";
-
-/* Touch Styles: after every component, so these win ties */
-@import "./ui/touch-fields.css";

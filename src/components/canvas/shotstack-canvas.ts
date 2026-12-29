@@ -1,19 +1,20 @@
 import { BufferingNotice, visibleBounds } from "@canvas/buffering-notice";
 import { CanvasGestures, zoomAbout, type PinchTarget, type View } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
+import { SelectionHandles } from "@canvas/selection-handles";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
 import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
-import { isEditable, LayoutTierObserver } from "@core/layout-tier";
+import { contentSize, isEditable, LayoutTierObserver } from "@core/layout-tier";
 import { sanitizeColor } from "@core/shared/color-utils";
 import { ms } from "@core/timing/types";
-import type { UIController } from "@core/ui/ui-controller";
 import { checkWebGLSupport, WebGLUnsupportedError } from "@core/webgl-support";
 import { type Size } from "@layouts/geometry";
 import { AudioLoadParser } from "@loaders/audio-load-parser";
 import { FontLoadParser } from "@loaders/font-load-parser";
 import { SubtitleLoadParser } from "@loaders/subtitle-load-parser";
+import { injectShotstackStyles } from "@styles/inject";
 import type { Timeline } from "@timeline/index";
 import * as pixi from "pixi.js";
 
@@ -30,19 +31,11 @@ const TRACK_Z_INDEX_PADDING = 100;
 const FIT_PADDING = 40;
 // Touch screens have little room to spare
 const TOUCH_FIT_PADDING = 16;
-// The canvas strip's 54px plus the 8px it sits in from the stage's edge
-const STRIP_RESERVE = 62;
 
-// The canvas fills the root's content box, so a border-box measure would feed the root's padding and border back into the next fit
-const contentSize = (root: Element): Size => {
-	const { width, height } = root.getBoundingClientRect();
-	const style = getComputedStyle(root);
-	const inset = (...sides: string[]): number => sides.reduce((sum, side) => sum + (parseFloat(style.getPropertyValue(side)) || 0), 0);
-	return {
-		width: width - inset("padding-left", "padding-right", "border-left-width", "border-right-width"),
-		height: height - inset("padding-top", "padding-bottom", "border-top-width", "border-bottom-width")
-	};
-};
+export interface CanvasOptions {
+	/** Outlines the selected clip, with handles that move, resize and rotate it. Default: true */
+	selectionHandles?: boolean;
+}
 
 export class Canvas {
 	/** @internal */
@@ -51,7 +44,7 @@ export class Canvas {
 	private static extensionsRegistered = false;
 
 	private viewportSize: Size = { width: 0, height: 0 };
-	// The root's content width at the last resize; restage refits a chosen view only when this changes
+	// The root's content width at the last resize; a refit moves a chosen view only when this changes
 	private rootWidth = 0;
 	/** @internal */
 	public readonly application: pixi.Application;
@@ -67,7 +60,6 @@ export class Canvas {
 	private container?: pixi.Container;
 	private background?: pixi.Graphics;
 	private timeline?: Timeline;
-	private uiController: UIController | null = null;
 	private alignmentGuides: AlignmentGuides | null = null;
 
 	private minZoom = 0.1;
@@ -86,12 +78,12 @@ export class Canvas {
 	private layoutTier?: LayoutTierObserver;
 	private rootObserver?: ResizeObserver;
 	private refitFrame = 0;
-	private paneDocked = false;
-	private reserveSide: "bottom" | "right" | null = null;
 	private fitView?: View;
 	private readonly bufferingNotice = new BufferingNotice();
+	private readonly selectionHandles: boolean;
+	private handles: SelectionHandles | null = null;
 
-	constructor(edit: Edit) {
+	constructor(edit: Edit, { selectionHandles = true }: CanvasOptions = {}) {
 		this.application = new pixi.Application();
 		this.edit = edit;
 		this.overlayContainer = new pixi.Container();
@@ -99,15 +91,8 @@ export class Canvas {
 		this.onTickBound = this.onTick.bind(this);
 		this.onBackgroundClickBound = this.onBackgroundClick.bind(this);
 		this.onWheelBound = this.onWheel.bind(this);
+		this.selectionHandles = selectionHandles;
 		edit.setCanvas(this);
-	}
-
-	/**
-	 * Set the UIController for this canvas.
-	 * @internal Called by UIController constructor for auto-registration.
-	 */
-	setUIController(controller: UIController): void {
-		this.uiController = controller;
 	}
 
 	public async load(): Promise<void> {
@@ -115,6 +100,7 @@ export class Canvas {
 		if (!root) {
 			throw new Error(`Shotstack canvas root element '${Canvas.CanvasSelector}' not found.`);
 		}
+		injectShotstackStyles();
 
 		// Check WebGL support before attempting PixiJS initialization
 		const webglSupport = checkWebGLSupport();
@@ -176,10 +162,9 @@ export class Canvas {
 		root.style.position = "relative";
 		root.appendChild(this.application.canvas);
 		this.bufferingNotice.mount(root);
-
-		// Auto-mount UIController to canvas root (toolbars sit inside canvas)
-		// mount() handles deferred positioning via double rAF
-		this.uiController?.mount(root);
+		this.handles?.dispose();
+		this.handles = this.selectionHandles ? new SelectionHandles(this.edit) : null;
+		this.handles?.mount(this.overlayContainer, this.application);
 	}
 
 	private setupTouchHandling(root: HTMLDivElement): void {
@@ -225,22 +210,13 @@ export class Canvas {
 		return this.layoutTier && this.layoutTier.tier !== "desktop" ? TOUCH_FIT_PADDING : FIT_PADDING;
 	}
 
-	/** @internal */
-	public getLayoutTier(): LayoutTierObserver | undefined {
-		return this.layoutTier;
-	}
-
 	private get zoomLimits(): { min: number; max: number } {
 		return { min: this.minZoom, max: this.maxZoom };
 	}
 
 	private onWheel(e: WheelEvent): void {
-		// Allow native scrolling inside toolbar popups (font picker, TTS voice list, etc.), the properties sheet and its tool row.
-		const target = e.target as HTMLElement;
-		if (target.closest(".ss-toolbar-popup, .ss-media-toolbar-popup, .ss-canvas-toolbar-popup, .ss-properties, .ss-properties-launcher")) {
-			return;
-		}
-
+		// A host's own element in the root scrolls
+		if (e.target !== this.application.canvas) return;
 		e.preventDefault();
 		e.stopPropagation();
 
@@ -329,56 +305,12 @@ export class Canvas {
 		this.viewportContainer.scale.x = this.currentZoom;
 		this.viewportContainer.scale.y = this.currentZoom;
 
-		this.centerEdit(); // Also syncs overlay and toolbar positions
+		this.centerEdit(); // Also syncs overlay positions
 		this.fitView = this.getView();
 	}
 
 	public resize(): void {
 		if (this.resizeViewport()) this.zoomToFit();
-	}
-
-	/**
-	 * Reserves room for a pane docked over the root's right edge, or gives it back. The stage narrows to what is left, so fitting, hit testing and gestures stay clear of the pane.
-	 * @internal
-	 */
-	public setStageInset(docked: boolean): void {
-		if (docked === this.paneDocked) return;
-		this.restage(() => {
-			this.paneDocked = docked;
-		});
-	}
-
-	/**
-	 * Keeps the stage clear of the canvas strip along its bottom or right edge, as the pane's inset does for the pane.
-	 * @internal
-	 */
-	public setStageReserve(side: "bottom" | "right" | null): void {
-		if (side === this.reserveSide) return;
-		this.restage(() => {
-			this.reserveSide = side;
-		});
-	}
-
-	private restage(change?: () => void): void {
-		const atFit = this.isAtFit();
-		const { rootWidth } = this;
-		change?.();
-		if (!this.canvasRoot) return;
-		const size = contentSize(this.canvasRoot);
-		if (!this.resizeViewport(size)) return;
-		// A width change refits whatever the user chose; otherwise the canvas shrinks from its right and bottom edges, so a chosen view stays on screen
-		if (atFit || size.width !== rootWidth) this.zoomToFit();
-		else this.syncContentTransforms();
-		this.edit.getInternalEvents().emit(InternalEvent.CanvasRefitted);
-	}
-
-	private get stripReserve(): { right: number; bottom: number } {
-		return { right: this.reserveSide === "right" ? STRIP_RESERVE : 0, bottom: this.reserveSide === "bottom" ? STRIP_RESERVE : 0 };
-	}
-
-	// The pane takes 30% of the root, held to 280–360px, with 8px either side
-	private stageInset(rootWidth: number): number {
-		return this.paneDocked ? Math.min(360, Math.max(280, rootWidth * 0.3)) + 16 : 0;
 	}
 
 	private watchRoot(root: HTMLElement): void {
@@ -401,10 +333,14 @@ export class Canvas {
 	private refit(): void {
 		if (!this.canvasRoot) return;
 		const size = contentSize(this.canvasRoot);
-		const reserve = this.stripReserve;
-		const width = size.width - this.stageInset(size.width) - reserve.right;
-		if (width === this.viewportSize.width && size.height - reserve.bottom === this.viewportSize.height) return;
-		this.restage();
+		if (size.width === this.viewportSize.width && size.height === this.viewportSize.height) return;
+		const atFit = this.isAtFit();
+		const { rootWidth } = this;
+		if (!this.resizeViewport(size)) return;
+		// A width change refits whatever the user chose; otherwise a chosen view stays on screen
+		if (atFit || size.width !== rootWidth) this.zoomToFit();
+		else this.syncContentTransforms();
+		this.edit.getInternalEvents().emit(InternalEvent.CanvasRefitted);
 	}
 
 	private isAtFit(): boolean {
@@ -420,25 +356,14 @@ export class Canvas {
 		if (!root) return false;
 
 		const rect = size ?? root.getBoundingClientRect();
-		const inset = this.stageInset(rect.width);
-		const reserve = this.stripReserve;
-		const viewport = { width: rect.width - inset - reserve.right, height: rect.height - reserve.bottom };
-		if (viewport.width <= 0 || viewport.height <= 0) return false;
+		if (rect.width <= 0 || rect.height <= 0) return false;
 
-		this.viewportSize = viewport;
-		// The same measure restage compares, whichever one sized the viewport
+		this.viewportSize = { width: rect.width, height: rect.height };
+		// The same measure a refit compares, whichever one sized the viewport
 		this.rootWidth = contentSize(root).width;
-		// Published for the stylesheet
-		const publish = (name: string, px: number): void => {
-			if (px) root.style.setProperty(name, `${px}px`);
-			else root.style.removeProperty(name);
-		};
-		publish("--ss-stage-inset", inset);
-		publish("--ss-stage-reserve-right", reserve.right);
-		publish("--ss-stage-reserve-bottom", reserve.bottom);
 
 		// Resize Pixi renderer
-		this.application.renderer.resize(viewport.width, viewport.height);
+		this.application.renderer.resize(rect.width, rect.height);
 
 		// Redraw background
 		if (this.background) {
@@ -550,7 +475,7 @@ export class Canvas {
 	}
 
 	/**
-	 * Sync overlay container and toolbar positions after content transforms change.
+	 * Sync overlay container after content transforms change.
 	 * Single point of update for all position-dependent UI elements.
 	 */
 	private syncContentTransforms(): void {
@@ -560,14 +485,9 @@ export class Canvas {
 		this.overlayContainer.scale.y = this.currentZoom;
 		this.overlayContainer.position.x = this.viewportContainer.position.x;
 		this.overlayContainer.position.y = this.viewportContainer.position.y;
-		this.uiController?.updateToolbarPositions();
 	}
 
-	/**
-	 * Get the pixel bounds of the canvas content (edit area) within the viewport.
-	 * Used for positioning toolbars adjacent to the canvas content.
-	 * @internal
-	 */
+	/** @internal The edit's edges in the root's coordinates */
 	public getContentBounds(): { left: number; right: number; top: number; bottom: number } {
 		const scaledWidth = this.edit.size.width * this.currentZoom;
 		const scaledHeight = this.edit.size.height * this.currentZoom;
@@ -820,8 +740,8 @@ export class Canvas {
 		const shown = visibleBounds(this.getContentBounds(), this.viewportSize.width, this.viewportSize.height);
 		this.bufferingNotice.update(this.edit.isPlaybackBuffering(), idle, shown);
 
-		// Update canvas overlays (selection handles, guides, etc.)
-		this.uiController?.updateOverlays(ticker.deltaTime, ticker.deltaMS);
+		this.handles?.update();
+		this.handles?.draw();
 
 		if (this.timeline) {
 			this.timeline.draw();
@@ -895,9 +815,6 @@ export class Canvas {
 		cancelAnimationFrame(this.refitFrame);
 		document.removeEventListener("pointermove", this.onPanPointerMove);
 		document.removeEventListener("pointerup", this.onPanPointerUp);
-		["--ss-stage-inset", "--ss-stage-reserve-right", "--ss-stage-reserve-bottom"].forEach(name => this.canvasRoot?.style.removeProperty(name));
-		this.paneDocked = false;
-		this.reserveSide = null;
 		this.canvasRoot = null;
 
 		// Clean up alignment guides
@@ -910,10 +827,11 @@ export class Canvas {
 		this.viewportContainer?.destroy();
 
 		this.background?.destroy();
+		this.handles?.dispose();
+		this.handles = null;
 		this.overlayContainer.destroy();
 		this.container?.destroy();
 
-		this.uiController = null;
 		// `releaseGlobalResources` stays unset: pixi's pools are shared by every canvas in the document.
 		this.application.destroy({ removeView: true }, { children: true, texture: true });
 	}

@@ -55,13 +55,16 @@ it("goes after 1.5 s of smooth playback, and at once when paused or fully loaded
 	expect(element.hidden).toBe(true);
 });
 
-it("says only Buffering, and leaves it to the toolbar's status to tell assistive tech", () => {
-	const { element, play } = mountNotice();
+it("says only Buffering, in a status region that is there before the word is", () => {
+	const { element, root, play } = mountNotice();
+	const status = root.querySelector('[role="status"]')!;
+	expect(status.contains(element)).toBe(true);
+	expect(status.closest("[hidden]")).toBeNull();
 
 	play(500, true);
 
 	expect(element.textContent).toBe("Buffering");
-	expect(element.getAttribute("aria-hidden")).toBe("true");
+	expect(element.closest("[aria-hidden]")).toBeNull();
 });
 
 it("sits inside the video's bottom-left corner", () => {

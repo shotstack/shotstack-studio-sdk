@@ -93,7 +93,7 @@ describe("revealing what an undo or redo changed", () => {
 		const container = document.createElement("div");
 		container.getBoundingClientRect = () => ({ width: 1100, height: 300 }) as DOMRect;
 		document.body.append(container);
-		const timeline = new Timeline(edit, container, { actionBar: "never" });
+		const timeline = new Timeline(edit, container);
 		await timeline.load();
 		mounted.push({ edit, timeline, container });
 

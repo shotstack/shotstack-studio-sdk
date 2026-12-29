@@ -28,6 +28,7 @@ const MAX_TICK_GAP_MS = 100;
  */
 export class BufferingNotice {
 	public readonly element: HTMLDivElement;
+	private readonly status: HTMLDivElement;
 	private readonly now: () => number;
 	private bufferingSince: number | null = null;
 	private smoothSince: number | null = null;
@@ -38,14 +39,16 @@ export class BufferingNotice {
 		this.element = document.createElement("div");
 		this.element.className = "ss-buffering-notice";
 		this.element.hidden = true;
-		// The toolbar's status line already tells assistive tech that playback is preparing.
-		this.element.setAttribute("aria-hidden", "true");
 		this.element.innerHTML = '<span class="ss-buffering-notice-spinner"></span>';
 		this.element.append("Buffering");
+		// Screen readers announce what appears in a status region that was already there
+		this.status = document.createElement("div");
+		this.status.setAttribute("role", "status");
+		this.status.append(this.element);
 	}
 
 	public mount(root: HTMLElement): void {
-		root.appendChild(this.element);
+		root.appendChild(this.status);
 	}
 
 	/** `idle` is paused or fully loaded, and `bounds` is null when none of the video is in view. Either hides it at once. */
@@ -75,6 +78,6 @@ export class BufferingNotice {
 	}
 
 	public dispose(): void {
-		this.element.remove();
+		this.status.remove();
 	}
 }

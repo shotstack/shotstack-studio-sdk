@@ -26,18 +26,9 @@ const CONTRACT = {
 			require: "./dist/internal.umd.js"
 		}
 	},
-	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "UIController", "VideoExporter", "ExportError", "VERSION"],
+	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "VideoExporter", "ExportError", "WebGLUnsupportedError", "VERSION"],
 	internalRuntimeExports: ["Edit", "ShotstackEdit", "registerGenerationSettings", "registerGenerationStatus"],
 	dtsHiddenMembersByClass: {
-		UIController: [
-			"updateOverlays(",
-			"updateToolbarPositions(",
-			"registerToolbar(",
-			"registerUtility(",
-			"registerCanvasOverlay(",
-			"getButtons()",
-			"off<"
-		],
 		Canvas: [
 			"overlayContainer:",
 			"getContentBounds(",
@@ -46,10 +37,7 @@ const CONTRACT = {
 			"updateViewportForSize(",
 			"pauseTicker(",
 			"resumeTicker(",
-			"zoomBy(",
-			"getLayoutTier(",
-			"setStageInset(",
-			"setStageReserve("
+			"zoomBy("
 		],
 		Timeline: [
 			"draw(): void;",
@@ -93,17 +81,7 @@ const CONTRACT = {
 		"advancedOptions",
 		"clip:generationOptionsRequested",
 		"export declare class SelectionHandles",
-		"export declare class TextToolbar",
-		"export declare class RichTextToolbar",
-		"export declare class MediaToolbar",
-		"export declare class ClipToolbar",
-		"export declare class CanvasToolbar",
-		"export declare class AssetToolbar",
-		"export declare class ActionBar",
-		"export declare class ValueField",
-		"export declare class TransformFields",
-		"export declare class PropertiesPanel",
-		"export declare class CanvasSettings"
+		"UIController"
 	],
 	dtsForbiddenRootExports: [
 		"export declare const EditEvent:",
@@ -175,10 +153,9 @@ const CONTRACT = {
 		},
 		{ className: "Canvas", tokens: ["load(): Promise<void>;"] },
 		{ className: "Controls", tokens: ["dispose(): void;"] },
-		{ className: "UIController", tokens: ["registerButton(config: ToolbarButtonConfig): this;"] },
 		{ className: "Timeline", tokens: ["load(): Promise<void>;"] }
 	],
-	dtsRootAnchors: ["export declare interface TimelineOptions", 'actionBar?: "auto" | "always" | "never";'],
+	dtsRootAnchors: ["export declare interface TimelineOptions", "selectionHandles?: boolean"],
 	bundleSizeLimits: {
 		"dist/shotstack-studio.umd.js": 3.5 * 1024 * 1024,
 		"dist/shotstack-studio.es.js": 4.25 * 1024 * 1024,

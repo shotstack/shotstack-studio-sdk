@@ -1,7 +1,6 @@
 /**
  * @jest-environment jsdom
  */
-import "./helpers/text-encoding";
 import { Edit } from "@core/edit-session";
 import type { Clip } from "@schemas";
 import { Timeline } from "@timeline/timeline";
@@ -48,7 +47,7 @@ describe("editing a clip that several lumas mask", () => {
 		container = document.createElement("div");
 		container.getBoundingClientRect = () => ({ width: 1100, height: 300 }) as DOMRect;
 		document.body.append(container);
-		timeline = new Timeline(edit, container, { actionBar: "never" });
+		timeline = new Timeline(edit, container);
 		await timeline.load();
 		Object.defineProperty(container.querySelector(".ss-timeline-tracks"), "clientHeight", { value: 300 });
 	}

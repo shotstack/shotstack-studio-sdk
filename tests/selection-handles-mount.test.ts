@@ -25,7 +25,7 @@ describe("SelectionHandles mounted while a clip is selected", () => {
 		const mounted = new SelectionHandles(edit);
 		mounted.mount(overlay, { stage: new pixi.Container(), canvas: new EventTarget() } as unknown as pixi.Application);
 
-		mounted.update(0, 0);
+		mounted.update();
 		mounted.draw();
 
 		expect(overlay.children.some(child => child.visible)).toBe(true);

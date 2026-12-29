@@ -60,31 +60,13 @@ describe("createTimelineResizeHandle – onResizeEnd", () => {
 	});
 });
 
-describe("createTimelineResizeHandle – minimum height", () => {
-	let container: HTMLElement;
+it("stops at 150px", () => {
+	const container = document.createElement("div");
+	container.getBoundingClientRect = () => ({ height: 300 }) as DOMRect;
+	const handle = createTimelineResizeHandle({ container, onResize: jest.fn() });
+	handle.element.dispatchEvent(pointerEvent("pointerdown", { clientY: 400 }));
+	document.dispatchEvent(pointerEvent("pointermove", { clientY: 2000 }));
+	document.dispatchEvent(pointerEvent("pointerup"));
 
-	beforeEach(() => {
-		container = document.createElement("div");
-		container.getBoundingClientRect = () => ({ height: 300 }) as DOMRect;
-	});
-
-	const dragUp = (getReservedHeight?: () => number) => {
-		const handle = createTimelineResizeHandle({ container, onResize: jest.fn(), getReservedHeight });
-		handle.element.dispatchEvent(pointerEvent("pointerdown", { clientY: 400 }));
-		document.dispatchEvent(pointerEvent("pointermove", { clientY: 2000 }));
-		document.dispatchEvent(pointerEvent("pointerup"));
-		return container.style.height;
-	};
-
-	it("stops at 150px by default", () => {
-		expect(dragUp()).toBe("150px");
-	});
-
-	it("adds the height reserved below the tracks, read as the drag moves", () => {
-		let reserved = 64;
-		expect(dragUp(() => reserved)).toBe("214px");
-
-		reserved = 0;
-		expect(dragUp(() => reserved)).toBe("150px");
-	});
+	expect(container.style.height).toBe("150px");
 });

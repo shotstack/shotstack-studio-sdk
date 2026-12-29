@@ -1,21 +1,12 @@
-/* Double-tap zoom and the tap delay get in the way of the toolbars by touch */
+/* Double-tap zoom and the tap delay get in the way of selecting by touch */
 [data-shotstack-studio] {
 	touch-action: manipulation;
 }
 
-/* An inline canvas leaves a descender gap that a root sized by its canvas grows by on every refit.
-   The margin keeps the canvas's box as wide as the root while a docked pane or the strip narrows the stage, for the same reason.
-   A bottom margin would collapse through a root sized by its canvas, so the room below it is a block of its own. */
+/* An inline canvas leaves a descender gap that a root sized by its canvas grows by on every refit */
 @media (pointer: coarse) {
 	[data-shotstack-studio] > canvas {
 		display: block;
-		margin-right: calc(var(--ss-stage-inset, 0px) + var(--ss-stage-reserve-right, 0px));
-	}
-
-	[data-shotstack-studio]::after {
-		content: "";
-		display: block;
-		height: var(--ss-stage-reserve-bottom, 0px);
 	}
 }
 

@@ -55,7 +55,15 @@ function canvasAt({ zoom, x, y }: State) {
 	const viewportContainer = { position: point(x, y), scale: point(zoom, zoom) };
 	const overlayContainer = { position: point(0, 0), scale: point(1, 1) };
 	const canvas = Object.create(Canvas.prototype) as Canvas;
-	Object.assign(canvas, { viewportContainer, overlayContainer, currentZoom: zoom, viewportSize: VIEWPORT, minZoom: LIMITS.min, maxZoom: LIMITS.max });
+	Object.assign(canvas, {
+		application: { canvas: document.createElement("canvas") },
+		viewportContainer,
+		overlayContainer,
+		currentZoom: zoom,
+		viewportSize: VIEWPORT,
+		minZoom: LIMITS.min,
+		maxZoom: LIMITS.max
+	});
 	return {
 		canvas,
 		viewportContainer,
@@ -64,12 +72,9 @@ function canvasAt({ zoom, x, y }: State) {
 	};
 }
 
-function wheel(
-	canvas: Canvas,
-	init: { deltaY: number; deltaX?: number; ctrlKey?: boolean; shiftKey?: boolean; target?: Element }
-): { preventDefault: jest.Mock } {
+function wheel(canvas: Canvas, init: { deltaY: number; deltaX?: number; ctrlKey?: boolean; shiftKey?: boolean }): { preventDefault: jest.Mock } {
 	const event = {
-		target: document.createElement("div"),
+		target: canvas.application.canvas,
 		deltaX: 0,
 		ctrlKey: false,
 		shiftKey: false,
@@ -120,20 +125,6 @@ describe("Ctrl+wheel zoom", () => {
 
 		expect(read()).toEqual({ zoom: 1.5, x: 90, y: 20 });
 		expect(event.preventDefault).toHaveBeenCalled();
-	});
-
-	it.each([
-		["the properties sheet", "ss-properties"],
-		["the tool row, which sits outside the sheet on phones", "ss-properties-launcher"]
-	])("leaves the wheel to %s, which scrolls", (_name, className) => {
-		const { canvas, read } = canvasAt({ zoom: 1.5, x: 100, y: 50 });
-		const field = document.createElement("div").appendChild(document.createElement("div"));
-		field.parentElement!.className = className;
-
-		const event = wheel(canvas, { deltaY: 30, target: field });
-
-		expect(event.preventDefault).not.toHaveBeenCalled();
-		expect(read()).toEqual({ zoom: 1.5, x: 100, y: 50 });
 	});
 });
 

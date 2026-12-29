@@ -55,7 +55,7 @@ export class TimelineStateManager {
 		this.edit.events.on(EditEvent.ClipSelected, this.invalidateCache);
 		this.edit.events.on(EditEvent.SelectionCleared, this.invalidateCache);
 
-		// Focus changes (visual highlight from source popup hover)
+		// Focus changes (visual highlight)
 		this.edit.getInternalEvents().on(InternalEvent.ClipFocused, this.onClipFocused);
 		this.edit.getInternalEvents().on(InternalEvent.ClipBlurred, this.onClipBlurred);
 	}

@@ -43,7 +43,6 @@ npx create-video-editor my-editor --template react --yes
 - Template-driven editing with undo/redo command model
 - Canvas preview rendering
 - Visual timeline with drag, resize, selection, and snapping
-- Extensible UI via `UIController` button API
 - Browser export pipeline via `VideoExporter`
 
 ## Installation
@@ -61,7 +60,7 @@ yarn add @shotstack/shotstack-studio
 ## Quick Start
 
 ```typescript
-import { Edit, Canvas, Controls, Timeline, UIController } from "@shotstack/shotstack-studio";
+import { Edit, Canvas, Controls, Timeline } from "@shotstack/shotstack-studio";
 
 // 1) Load a template
 const response = await fetch("https://shotstack-assets.s3.amazonaws.com/templates/hello-world/hello.json");
@@ -70,21 +69,13 @@ const template = await response.json();
 // 2) Create core components
 const edit = new Edit(template);
 const canvas = new Canvas(edit);
-const ui = UIController.create(edit, canvas);
 
 // 3) Load canvas and edit
 await canvas.load();
 await edit.load();
 
-// 4) Register toolbar buttons
-ui.registerButton({
-  id: "text",
-  icon: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3H13"/><path d="M8 3V13"/><path d="M5 13H11"/></svg>`,
-  tooltip: "Add Text"
-});
-
-// 5) Handle button clicks
-ui.on("button:text", ({ position }) => {
+// 4) Wire up a button of your own
+document.querySelector("#add-title")?.addEventListener("click", () => {
   edit.addTrack(0, {
     clips: [
       {
@@ -94,7 +85,7 @@ ui.on("button:text", ({ position }) => {
           font: { family: "Work Sans", size: 72, weight: 600, color: "#ffffff", opacity: 1 },
           align: { horizontal: "center", vertical: "middle" }
         },
-        start: position,
+        start: edit.playbackTime,
         length: 5,
         width: 500,
         height: 200
@@ -103,24 +94,27 @@ ui.on("button:text", ({ position }) => {
   });
 });
 
-// 6) Initialize the Timeline
+// 5) Initialize the Timeline
 const timelineContainer = document.querySelector("[data-shotstack-timeline]") as HTMLElement;
 const timeline = new Timeline(edit, timelineContainer, { resizable: true });
 await timeline.load();
 
-// 7) Add keyboard controls
+// 6) Add keyboard controls
 const controls = new Controls(edit);
 await controls.load();
 
-// 8) Add event handlers
+// 7) Add event handlers
 edit.events.on("clip:selected", data => {
   console.log("Clip selected:", data);
 });
 ```
 
+The SDK draws the video and the timeline. Everything around them, such as buttons and panels, is yours.
+
 Your HTML must include both containers:
 
 ```html
+<button id="add-title">Add title</button>
 <div data-shotstack-studio></div>
 <div data-shotstack-timeline></div>
 ```
@@ -190,7 +184,7 @@ const edit = new Edit(templateJson, { html5Prerender: "on-play" });
 
 Captured frames are the same either way. Until the edit plays, the canvas shows each `html5` clip as a still of its frame at the playhead, in its layer and with its effects. Playback stays choppy until the frames are ready, so keep the default, `"on-load"`, for an edit that someone watches.
 
-`edit.getPendingCaptures()` returns `{ pending, total, progress }`: how many `html5` clips are still preparing smooth playback, out of those that will play pre-rendered frames, and how far along they are, from 0 to 1 by frames baked. Failed clips, and an `"on-play"` edit's clips before it plays, count in neither number. The timeline shows this as a ring around its play button and a ring in each preparing clip. A player of your own can read it on the capture events, and a few times a second in between, since progress moves without them:
+`edit.getPendingCaptures()` returns `{ pending, total, progress }`: how many `html5` clips are still preparing smooth playback, out of those that will play pre-rendered frames, and how far along they are, from 0 to 1 by frames baked. Failed clips, and an `"on-play"` edit's clips before it plays, count in neither number. The timeline shows a ring in each preparing clip. A player of your own can read it on the capture events, and a few times a second in between, since progress moves without them:
 
 ```typescript
 const showPreparing = () => {
@@ -248,29 +242,24 @@ A failed capture's `fallback` is `"static-placeholder"` when the clip shows a pl
 ### Generating assets from prompts
 
 An image, video or audio asset can carry a `prompt`. Rendering generates from the prompt;
-`src`, when present, is the editor preview. Register a generator and the editor offers a
-generate action in the toolbar's generate pane:
+`src`, when present, is the editor preview. Register a generator, then call
+`generateClip` from your own button:
 
 ```typescript
 edit.registerAssetGenerator(async ({ clipId, asset, signal }) => {
-	const url = await myBackend.generate(asset, { signal });
-	return { url };
+  const url = await myBackend.generate(asset, { signal });
+  return { url };
 });
+
+await edit.generateClip(clipId);
 ```
 
-A host can trigger the same generation directly, without the toolbar: `await
-edit.generateClip(clipId)` runs it for a prompt-bearing clip. Track progress with the events
+Track progress with the events
 `"clip:generationStarted"`, `"clip:generationCompleted"` and `"clip:generationFailed"`.
 
-Pass a model catalogue as the registration's `catalogue` option to show model and option
-controls. Entries must include their option schema; those without one are ignored. The
-[Edit API](https://shotstack.io/docs/api/#shotstack-edit) returns this shape from
-`GET /models?expand=options`. The SDK stores a snapshot; fetching and refreshing it remain
-the host's responsibility.
-
 The SDK writes the returned URL to the clip, so the change is undoable and autosaves
-like any other edit. It tracks whether a clip is generating or has failed, and renders
-those states; a rejection's message is shown as-is next to a retry action. Everything
+like any other edit. It tracks whether a clip is generating or has failed, and shows
+those states on the clip. Everything
 else — which models exist, what they cost, what an error means — stays with the host.
 
 Generation state is transient: it is never saved to the edit, never part of undo, and
@@ -306,35 +295,7 @@ canvas.dispose();
 
 On a touch screen the canvas refits itself when the screen rotates or folds, and keeps the user's zoom when only the height changes. With a mouse, call `resize()` yourself.
 
-On a touch screen the canvas tools and the zoom buttons form one strip along the bottom edge of the canvas, or down its right edge on a landscape phone. Buttons from `registerButton` go into a More menu on that strip.
-
-On a phone, a row of the selected clip's tools sits at the top of the canvas, and a tool opens its properties in a sheet along the bottom of the screen, or down the canvas's right edge while the phone is landscape. The bottom sheet is `position: fixed` inside the `data-shotstack-studio` element, so an ancestor with a transform, filter or other containing-block property docks it to that ancestor instead of the screen.
-
-On a tablet, a pane stays docked inside the canvas's right edge. It shows the selected clip's tools and properties, and with nothing selected the edit's size, background and frame rate, which then leave the canvas strip. An edit shown at fit refits into the space beside the pane, and a zoom the user chose is kept.
-
-### UIController
-
-`UIController` manages built-in UI wiring and extensible button events.
-
-```typescript
-import { UIController } from "@shotstack/shotstack-studio";
-
-const ui = UIController.create(edit, canvas, { mergeFields: true });
-
-ui.registerButton({
-  id: "add-title",
-  icon: `<svg viewBox="0 0 16 16">...</svg>`,
-  tooltip: "Add Title"
-});
-
-const unsubscribe = ui.on("button:add-title", ({ position }) => {
-  console.log("Button clicked at", position, "seconds");
-});
-
-ui.unregisterButton("add-title");
-unsubscribe();
-ui.dispose();
-```
+The selected clip has an outline, with handles that move, resize and rotate it. Leave them out with `new Canvas(edit, { selectionHandles: false })`, for a preview or for handles of your own.
 
 ### Timeline
 
@@ -355,10 +316,6 @@ timeline.dispose();
 ```
 
 Pass `{ resizable: false }` to hide the drag handle. When enabled (default), a `timeline:resized` event fires with `{ height }` after the user finishes dragging or double-clicks to reset.
-
-On phones and tablets the timeline shows an action bar of touch-sized buttons: Undo and Redo, Paste while no clip is selected, plus Split, Trim start, Trim end and Delete while one is, and a More menu with Duplicate, Paste, Nudge (a frame at a time) and Move up or down a track. A tap on a button that can't act, such as a Split with the playhead outside the clip, says why instead. The bar sits in the toolbar row, icons only, when the toolbar is over 600 px wide and has room beside the centred playback controls. Otherwise, and always on narrow or short touch screens, it takes a 64 px row under the tracks, with a label under each icon. Set `actionBar` to `"never"` if your page has its own buttons, or `"always"` to show the bar on desktop too. The default is `"auto"`. The bottom row takes 64 px from the tracks, so give the container a little more `height` there.
-
-On a narrow or short touch screen, a timeline in a container under 212 px tall drops its toolbar, and the action bar carries Play, the time and a Tracks button. Tracks sets the container's height to 250 px (70% of the window if less, never under 212 px); the added height goes to the tracks while the toolbar stays hidden, and Hide tracks puts back the height it replaced, unless something else has resized the container since; `timeline:resized` fires after each, and after a restore that a change of orientation or layout triggers, whether or not `resizable` is set.
 
 ### Controls
 
@@ -431,38 +388,12 @@ Merge fields are template placeholders, typically in the form `{{ FIELD_NAME }}`
 }
 ```
 
-When merge-field-aware UI is required, enable it via `UIController` options:
-
-```typescript
-const ui = UIController.create(edit, canvas, { mergeFields: true });
-```
-
 You can also subscribe to merge field events when integrations update merge data:
 
 ```typescript
 edit.events.on("mergefield:changed", ({ fields }) => {
   console.log("Merge fields updated:", fields.length);
 });
-```
-
-## Custom UI Buttons
-
-Use `UIController` to register and handle custom button actions.
-
-```typescript
-ui.registerButton({
-  id: "text",
-  icon: `<svg viewBox="0 0 16 16">...</svg>`,
-  tooltip: "Add Text",
-  dividerBefore: true
-});
-
-ui.on("button:text", ({ position, selectedClip }) => {
-  console.log("Current time (seconds):", position);
-  console.log("Current selection:", selectedClip);
-});
-
-ui.unregisterButton("text");
 ```
 
 ## API Reference

@@ -50,7 +50,7 @@ export class TextToImagePlayer extends Player {
 		const { width, height } = this.getSize();
 		this.aiOverlay?.resize(width, height);
 
-		// Sync prompt text only when it actually changes (e.g. via toolbar editing)
+		// Sync prompt text only when it actually changes
 		const { asset } = this.clipConfiguration;
 		const currentPrompt = isAiAsset(asset) ? asset.prompt || "" : "";
 		if (currentPrompt !== this.lastPrompt) {

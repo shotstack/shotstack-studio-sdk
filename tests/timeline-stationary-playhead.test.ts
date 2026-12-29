@@ -182,7 +182,7 @@ afterEach(() => {
 	jest.useRealTimers();
 });
 
-async function mount(tier: Tier, duration = 40, options: TimelineOptions = { actionBar: "never" }) {
+async function mount(tier: Tier, duration = 40, options: TimelineOptions = {}) {
 	coarse = tier !== "desktop";
 	width = tier === "compact" ? width : WIDTHS[tier];
 	const edit = createEdit(duration);
@@ -288,14 +288,14 @@ describe("compact timeline: the playhead holds still and time scrolls under it",
 		expect(tracks.scrollLeft).toBe(250);
 	});
 
-	it("keeps the playhead's time through a zoom, from the API or the toolbar", async () => {
+	it("keeps the playhead's time through a zoom", async () => {
 		const { edit, timeline, tracks } = await mount("compact");
 		edit.seek(5);
 
 		timeline.setZoom(100);
 		expect(tracks.scrollLeft).toBe(500);
 
-		timeline.element.querySelector<HTMLElement>('[data-action="zoom-in"]')!.click();
+		timeline.zoomIn();
 		expect(tracks.scrollLeft).toBe(600);
 		expect(edit.seek).toHaveBeenCalledTimes(1);
 	});
@@ -307,9 +307,7 @@ describe("compact timeline: the playhead holds still and time scrolls under it",
 		edit.play();
 		expect(tracks.scrollLeft).toBe(500);
 
-		const slider = timeline.element.querySelector<HTMLInputElement>(".ss-zoom-slider")!;
-		slider.value = "50";
-		slider.dispatchEvent(new Event("input"));
+		timeline.setZoom(50);
 		frame();
 		// The content shrank to 400px and clamped the scroll from 500, then the play loop wrote 250
 		scrolled(tracks);
@@ -620,31 +618,6 @@ describe.each<Tier>(["touch-wide", "desktop"])("%s timeline: the playhead rides 
 
 		// Midpoint x 150 at scrollLeft 100 is (150 + 100 - 16) / 50 = 4.68 s
 		expect(tracks.scrollLeft).toBe(Math.round(16 + 4.68 * 100 - 150));
-	});
-});
-
-describe("folding a compact timeline", () => {
-	const control = (timeline: Timeline, name: string) => timeline.element.querySelector<HTMLButtonElement>(`.ss-action-bar [data-action="${name}"]`)!;
-
-	it("moves neither the scroll, the origin nor the time as it folds, opens its tracks and hides them", async () => {
-		const { edit, timeline, tracks, origin } = await mount("compact", 40, { actionBar: "auto" });
-		edit.seek(12);
-		const at = { scroll: tracks.scrollLeft, origin: origin() };
-		expect(at.scroll).toBe(600);
-		edit.seek.mockClear();
-
-		containerHeight = 105;
-		resize();
-		expect(timeline.element.hasAttribute("data-ss-folded")).toBe(true);
-		control(timeline, "tracks").click();
-		expect(timeline.element.hasAttribute("data-ss-folded")).toBe(true);
-		control(timeline, "tracks").click();
-		frame();
-		frame();
-
-		expect(timeline.element.hasAttribute("data-ss-folded")).toBe(true);
-		expect({ scroll: tracks.scrollLeft, origin: origin() }).toEqual(at);
-		expect(edit.seek).not.toHaveBeenCalled();
 	});
 });
 

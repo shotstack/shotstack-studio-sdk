@@ -1,0 +1,6 @@
+/* The hidden field that takes typing on the canvas. iOS zooms the page when a text field under 16px takes focus. */
+@media (pointer: coarse) {
+	.ss-text-input-proxy {
+		font-size: 16px;
+	}
+}

@@ -1,18 +1,15 @@
 import { CreateTrackMoveAndDetachLumaCommand } from "@core/commands/create-track-move-and-detach-luma-command";
 import type { Edit } from "@core/edit-session";
 import { type ClipLocation, EditEvent, InternalEvent } from "@core/events/edit-events";
-import { type LayoutTier, LayoutTierObserver } from "@core/layout-tier";
+import { LayoutTierObserver } from "@core/layout-tier";
 import { computeAiAssetNumber, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
 import { injectShotstackStyles } from "@styles/inject";
 import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 
-import { ActionBar, type ActionBarPlacement, type TracksToggle, fitsToolbar } from "./components/action-bar/action-bar";
-import { ClipContextMenu } from "./components/clip/clip-context-menu";
 import { PlayheadComponent } from "./components/playhead/playhead-component";
 import { RulerComponent } from "./components/ruler/ruler-component";
-import { ToolbarComponent } from "./components/toolbar/toolbar-component";
 import { TrackListComponent } from "./components/track/track-list";
 import { timeToViewX } from "./interaction/interaction-calculations";
 import { InteractionController } from "./interaction/interaction-controller";
@@ -27,16 +24,6 @@ const DEFAULT_SNAP_THRESHOLD = 10;
 const HOLD_SETTLE_MS = 150;
 /** Phones start a pan once a finger has moved about this far, so a smaller move is still a tap and shows no direction */
 const SCRUB_SLOP_PX = 10;
-/** A compact timeline shorter than this has no room for its toolbar, ruler, bar and a 52px row */
-const FOLD_HEIGHT = 212;
-const TRACKS_HEIGHT = 250;
-
-function actionBarPlacement(tier: LayoutTier | undefined, option: TimelineOptions["actionBar"], toolbarWidth: number): ActionBarPlacement {
-	if (tier === "compact") return "bottom";
-	if (tier === "touch-wide" || option === "always") return fitsToolbar(toolbarWidth, tier !== "desktop") ? "toolbar" : "bottom";
-	return "hidden";
-}
-
 /** The clip ids the events of one history step named, in order */
 interface HistoryStep {
 	/** The clip selected at the step's first event, before its commands move the selection */
@@ -54,8 +41,6 @@ function nearestScroll(scroll: number, size: number, start: number, end: number)
 export interface TimelineOptions {
 	/** Enable the drag-to-resize handle. Default: true */
 	resizable?: boolean;
-	/** The touch editing bar: "auto" shows it on touch layouts, "always" on desktop too, "never" not at all. Default: "auto" */
-	actionBar?: "auto" | "always" | "never";
 }
 
 export class Timeline {
@@ -72,7 +57,6 @@ export class Timeline {
 	private mediaThumbnailRenderer: MediaThumbnailRenderer;
 
 	// Components (stored separately from children for typed access)
-	private toolbar: ToolbarComponent | null = null;
 	private rulerTracksWrapper: HTMLElement | null = null;
 	private ruler: RulerComponent | null = null;
 	private trackList: TrackListComponent | null = null;
@@ -81,19 +65,10 @@ export class Timeline {
 	private feedbackLayer: HTMLElement | null = null;
 	private interactionController: InteractionController | null = null;
 	private pinch: TimelinePinch | null = null;
-	private clipContextMenu: ClipContextMenu | null = null;
 	private resizeHandle: TimelineResizeHandle | null = null;
 	private layoutTier: LayoutTierObserver | null = null;
-	private actionBar: ActionBar | null = null;
 	private unsubscribeTier: (() => void) | null = null;
-	private toolbarObserver: ResizeObserver | null = null;
 	private scrollerObserver: ResizeObserver | null = null;
-	private landscape: MediaQueryList | null = null;
-	private folded = false;
-	/** While Tracks is open: the container's inline height from before ("" when the host styles it) and the one Tracks wrote */
-	private tracks: { restore: string; wrote: string } | null = null;
-	private spanType: string | null = null;
-	private spanColor = "";
 	private step: HistoryStep | null = null;
 	/**
 	 * From a touch or key on the tracks, or a wheel on them or the ruler, until their scroll settles. `scrub` is null until the input
@@ -132,7 +107,7 @@ export class Timeline {
 		this.element = document.createElement("div");
 		this.element.className = "ss-html-timeline";
 		this.container = container;
-		this.options = { resizable: true, actionBar: "auto", ...options };
+		this.options = { resizable: true, ...options };
 
 		// Configure root element to fill container
 		this.element.style.width = "100%";
@@ -228,12 +203,6 @@ export class Timeline {
 		// Update CSS variable for clip/playhead positioning
 		this.element.style.setProperty("--ss-timeline-pixels-per-second", String(viewport.pixelsPerSecond));
 
-		// Update toolbar
-		this.toolbar?.updatePlayState(playback.isPlaying);
-		this.toolbar?.updateTimeDisplay(playback.time, playback.duration);
-		this.toolbar?.setPendingCaptures(this.edit.getPendingCaptures());
-		this.toolbar?.draw();
-
 		// Update ruler and draw
 		this.ruler?.updateRuler(viewport.pixelsPerSecond, this.stateManager.getExtendedDuration());
 		this.ruler?.draw();
@@ -246,7 +215,6 @@ export class Timeline {
 		this.playhead?.setTime(playback.time);
 		this.playhead?.draw();
 
-		this.drawSpan();
 		this.followPlayhead();
 	}
 
@@ -334,7 +302,7 @@ export class Timeline {
 		this.edit.events.on(EditEvent.ClipCaptureFailed, this.handleClipCapture);
 		this.edit.getInternalEvents().on(InternalEvent.CaptureProgressChanged, this.handleClipCapture);
 
-		// Listen for focus changes (source popup hover-to-highlight)
+		// Listen for focus changes, which highlight a clip
 		const internal = this.edit.getInternalEvents();
 		internal.on(InternalEvent.ClipFocused, this.handleClipFocusChanged);
 		internal.on(InternalEvent.ClipBlurred, this.handleClipFocusChanged);
@@ -648,26 +616,12 @@ export class Timeline {
 				onResize: () => this.resize(),
 				onResizeEnd: height => {
 					this.edit.getInternalEvents().emit(EditEvent.TimelineResized, { height });
-				},
-				getReservedHeight: () => this.bottomRowHeight()
+				}
 			});
 			this.element.appendChild(this.resizeHandle.element);
 		}
 
 		const viewport = this.stateManager.getViewport();
-
-		// Build toolbar
-		this.toolbar = new ToolbarComponent(
-			{
-				onPlay: () => this.edit.play(),
-				onPause: () => this.edit.pause(),
-				onSkipBack: () => this.edit.seek(sec(Math.max(0, this.edit.playbackTime - 1))),
-				onSkipForward: () => this.edit.seek(sec(this.edit.playbackTime + 1)),
-				onZoomChange: pps => this.setZoom(pps)
-			},
-			viewport.pixelsPerSecond
-		);
-		this.element.appendChild(this.toolbar.element);
 
 		// Create wrapper for ruler + tracks + playhead (so playhead can span both)
 		this.rulerTracksWrapper = document.createElement("div");
@@ -729,10 +683,7 @@ export class Timeline {
 				this.stateManager.isLumaVisibleForEditing(contentTrackIndex, contentClipIndex),
 			findContentForLuma: (lumaTrack, lumaClip) => this.stateManager.findContentForLuma(lumaTrack, lumaClip),
 			aiAssetNumbers: this.computeAiAssetNumbers(),
-			onHeightChange: () => this.requestRender(),
-			onMenuClick: (trackIndex, clipIndex, anchorX, anchorY) => {
-				this.clipContextMenu?.showAt(anchorX, anchorY, trackIndex, clipIndex);
-			}
+			onHeightChange: () => this.requestRender()
 		});
 
 		this.trackList.setScrollHandler((scrollX, scrollY) => {
@@ -797,9 +748,6 @@ export class Timeline {
 		});
 		this.pinch.mount();
 
-		this.clipContextMenu = new ClipContextMenu(this.edit, this.trackList.element);
-		this.clipContextMenu.mount();
-
 		this.stateManager.setInteractionQuery({
 			isDragging: (t, c) => this.interactionController?.isDragging(t, c) ?? false,
 			isResizing: (t, c) => this.interactionController?.isResizing(t, c) ?? false
@@ -817,144 +765,19 @@ export class Timeline {
 				this.trackList?.setTouchRows(tier !== "desktop");
 				this.placeOrigin();
 				this.requestRender();
-				if (this.options.actionBar !== "never") this.placeActionBar();
 			}) ?? null;
-		if (this.options.actionBar !== "never") this.placeActionBar();
-	}
-
-	/** Idempotent. The bar and its observer are built on first use, so a layout that never shows the bar never pays for them. */
-	private placeActionBar(): void {
-		const toolbarWidth = this.toolbar?.element.getBoundingClientRect().width ?? 0;
-		const placement = actionBarPlacement(this.layoutTier?.tier, this.options.actionBar, toolbarWidth);
-		if (placement === "hidden") {
-			delete this.element.dataset["ssActionBar"];
-			this.actionBar?.setPlacement(placement);
-			this.placeFold();
-			return;
-		}
-		if (!this.actionBar) {
-			this.actionBar = new ActionBar(this.edit, this.toggleTracks, this.interactionController ?? undefined);
-			// The tier observer fires only at its own thresholds, and whether the bar fits the toolbar changes between them
-			this.toolbarObserver = new ResizeObserver(() => this.placeActionBar());
-			if (this.toolbar) this.toolbarObserver.observe(this.toolbar.element);
-			// The container's height changes within a tier, and the fold follows it
-			this.toolbarObserver.observe(this.container);
-			this.landscape = window.matchMedia("(orientation: landscape)");
-			this.landscape.addEventListener("change", this.onOrientation);
-		}
-		const { element } = this.actionBar;
-		this.actionBar.setPlacement(placement);
-		// The bar has Split and Delete, the clip menu's only items, so the stylesheet hides the menu button while it shows
-		this.element.dataset["ssActionBar"] = placement;
-		const host = placement === "bottom" ? this.element : this.toolbar?.leftSection;
-		// Re-attaching a bar that is already in place would drop its focus and cancel a tap in progress
-		if (host && element.parentElement !== host) host.insertBefore(element, placement === "bottom" ? null : host.firstChild);
-		this.placeFold();
-	}
-
-	/** Compact and too short for its toolbar, ruler, bar and a row: the toolbar folds away and the bar takes over the transport */
-	private placeFold(): void {
-		const compact = this.layoutTier?.tier === "compact";
-		if (this.tracks && this.container.style.height !== this.tracks.wrote) this.tracks = null;
-		const closed = !compact && this.closeTracks();
-		const { height } = this.container.getBoundingClientRect();
-		// A zero height is a host that hasn't laid the timeline out, as `resize()` takes it. Tracks keeps the fold, so the height it adds goes to the tracks.
-		const folded = compact && height > 0 && (height < FOLD_HEIGHT || this.tracks !== null);
-		if (folded !== this.folded) {
-			this.folded = folded;
-			if (folded) this.element.dataset["ssFolded"] = "";
-			else delete this.element.dataset["ssFolded"];
-			this.actionBar?.setFolded(folded);
-			this.draw();
-		}
-		let toggle: TracksToggle = "hidden";
-		if (folded) toggle = this.tracks ? "hide" : "show";
-		this.actionBar?.setTracksToggle(toggle);
-		if (closed) this.announceHeight();
-	}
-
-	/** A fold leaves the tracks little or no room, so its ruler marks where the selected clip sits, and keeps marking it while Tracks lends them height */
-	private drawSpan(): void {
-		const info = this.folded ? this.edit.getSelectedClipInfo() : null;
-		if (!info || info.clipIndex < 0) {
-			this.ruler?.setSpan(null);
-			return;
-		}
-		const { player } = info;
-		const type = player.clipConfiguration.asset?.type ?? "";
-		const clip = this.trackList?.element.querySelector(".ss-clip.selected");
-		// The colour is the clip's own `--clip-border`, which a stylesheet rule sets per asset type
-		if (clip && type !== this.spanType) {
-			this.spanType = type;
-			this.spanColor = getComputedStyle(clip).getPropertyValue("--clip-border").trim();
-		}
-		this.ruler?.setSpan({ start: player.getStart(), length: player.getLength(), color: this.spanColor });
-	}
-
-	/** The fold follows the container's height, so Tracks changes that height as the divider does */
-	private readonly toggleTracks = (): void => {
-		let changed = true;
-		if (this.tracks) {
-			changed = this.closeTracks();
-		} else {
-			const restore = this.container.style.height;
-			// Never under the fold's own height, or the toggle would open nothing
-			const height = Math.max(FOLD_HEIGHT, Math.min(TRACKS_HEIGHT, window.innerHeight * 0.7));
-			this.container.style.height = `${height}px`;
-			this.tracks = { restore, wrote: this.container.style.height };
-		}
-		this.placeFold();
-		if (changed) this.announceHeight();
-	};
-
-	private closeTracks(): boolean {
-		const { tracks } = this;
-		this.tracks = null;
-		// A height written since is the host's or the divider's, and stays
-		if (!tracks || this.container.style.height !== tracks.wrote) return false;
-		this.container.style.height = tracks.restore;
-		return true;
-	}
-
-	/** A host that lays out around the timeline's height hears of a change as it does of the divider's, after the fold has settled */
-	private announceHeight(): void {
-		this.resize();
-		this.edit.getInternalEvents().emit(EditEvent.TimelineResized, { height: this.container.getBoundingClientRect().height });
-	}
-
-	/** The height written for one orientation would hold the timeline at that size in the other */
-	private readonly onOrientation = (): void => {
-		const closed = this.closeTracks();
-		this.placeFold();
-		if (closed) this.announceHeight();
-	};
-
-	private bottomRowHeight(): number {
-		const bar = this.actionBar?.element;
-		return bar?.parentElement === this.element ? bar.getBoundingClientRect().height : 0;
 	}
 
 	private disposeComponents(): void {
 		this.unsubscribeTier?.();
 		this.unsubscribeTier = null;
-		this.toolbarObserver?.disconnect();
-		this.toolbarObserver = null;
 		this.scrollerObserver?.disconnect();
 		this.scrollerObserver = null;
-		this.landscape?.removeEventListener("change", this.onOrientation);
-		this.landscape = null;
-		this.closeTracks();
-		this.folded = false;
-		this.spanType = null;
-		delete this.element.dataset["ssFolded"];
 		if (this.scrubFrame !== null) cancelAnimationFrame(this.scrubFrame);
 		this.scrubFrame = null;
 		this.listenForHolds(false);
 		// A reload's playhead and scroller are new, and `placeOrigin()` sets them up only on entering compact
 		this.stateManager.setViewport({ origin: TIMELINE_PADDING, stationary: false });
-		this.actionBar?.dispose();
-		this.actionBar = null;
-		delete this.element.dataset["ssActionBar"];
 
 		this.resizeHandle?.destroy();
 		this.resizeHandle = null;
@@ -964,12 +787,6 @@ export class Timeline {
 
 		this.pinch?.dispose();
 		this.pinch = null;
-
-		this.clipContextMenu?.dispose();
-		this.clipContextMenu = null;
-
-		this.toolbar?.dispose();
-		this.toolbar = null;
 
 		this.ruler?.dispose();
 		this.ruler = null;
@@ -994,7 +811,6 @@ export class Timeline {
 	/** @internal */
 	public setZoom(pixelsPerSecond: number): void {
 		this.stateManager.setPixelsPerSecond(pixelsPerSecond);
-		this.toolbar?.setZoom(pixelsPerSecond);
 		this.playhead?.setPixelsPerSecond(pixelsPerSecond);
 		this.requestRender();
 	}
