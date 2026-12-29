@@ -5,7 +5,6 @@
 import type { Pair, PinchTarget } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
 import type { Edit } from "@core/edit-session";
-import { InternalEvent } from "@core/events/edit-events";
 import type * as pixi from "pixi.js";
 
 import selectOnEdit from "./helpers/selection-handles-edit";
@@ -27,15 +26,7 @@ describe("SelectionHandles two-finger pinch on the selected clip", () => {
 	const touch = (x: number, y: number, target?: unknown): void => harness.touch(x, y, target);
 	const history = (): number => harness.history();
 
-	const secondFinger = (): PinchTarget | undefined => {
-		let pinch: PinchTarget | undefined;
-		edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, {
-			claim: target => {
-				pinch = target;
-			}
-		});
-		return pinch;
-	};
+	const secondFinger = (): PinchTarget | undefined => harness.handles.startPinch();
 
 	const fingers = (spread: number, degrees = 0): Pair => {
 		const radians = (degrees * Math.PI) / 180;
@@ -284,7 +275,7 @@ describe("SelectionHandles two-finger pinch on the selected clip", () => {
 
 	it("leaves the pinch to the canvas for a clip whose offset is keyframed", async () => {
 		await load();
-		player.clipConfiguration.offset = { x: [{ from: 0, to: 0.2, start: 0, length: 1, interpolation: "linear" }], y: 0 };
+		edit.getResolvedClipById(player.clipId!)!.offset = { x: [{ from: 0, to: 0.2, start: 0, length: 1, interpolation: "linear" }], y: 0 };
 
 		touch(200, 150);
 

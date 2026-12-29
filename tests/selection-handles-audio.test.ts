@@ -1,10 +1,9 @@
 import { AudioPlayer } from "@canvas/players/audio-player";
 import { Edit } from "@core/edit-session";
-import { SelectionHandles } from "@canvas/selection-handles";
+import { InternalEvent } from "@core/events/edit-events";
 import * as pixi from "pixi.js";
 
-// Jest cannot load the ESM triangulator. The overlay test never renders a mesh.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
+import handlesOn from "./helpers/handles-on";
 
 afterEach(() => jest.restoreAllMocks());
 
@@ -24,10 +23,9 @@ it.each([
 	jest.spyOn(AudioPlayer.prototype, "load").mockResolvedValue(undefined);
 	jest.spyOn(edit.assetLoader, "load").mockResolvedValue(pixi.Texture.WHITE);
 	await edit.load();
-	const handles = new SelectionHandles(edit);
 	const overlay = new pixi.Container();
 	const stage = new pixi.Container();
-	handles.mount(overlay, { stage, canvas: new EventTarget() } as unknown as pixi.Application);
+	const handles = handlesOn(edit, { layer: overlay, stage });
 
 	edit.selectClip(0, 0);
 	edit.focusClip(1, 0);
@@ -43,9 +41,12 @@ it.each([
 
 	const click = new pixi.FederatedPointerEvent(new pixi.EventBoundary(stage));
 	click.button = 0;
-	const hitTest = jest.spyOn(click, "getLocalPosition");
+	click.target = stage;
+	const heard = jest.fn();
+	edit.getInternalEvents().on(InternalEvent.CanvasClipClicked, heard);
+	edit.getInternalEvents().on(InternalEvent.CanvasBackgroundClicked, heard);
 	stage.emit("pointerdown", click);
-	expect(hitTest).not.toHaveBeenCalled();
+	expect(heard).not.toHaveBeenCalled();
 
 	handles.dispose();
 	edit.dispose();

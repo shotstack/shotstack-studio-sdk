@@ -1,32 +1,17 @@
 import type { Player } from "@canvas/players/player";
+import type { Canvas } from "@canvas/shotstack-canvas";
 import { Edit } from "@core/edit-session";
-import { SelectionHandles } from "@canvas/selection-handles";
 import * as pixi from "pixi.js";
 
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
+import handlesOn from "./handles-on";
 
-// Every image loads as a blank texture, so the edit needs no network.
-jest.mock("@loaders/asset-loader", () => ({
-	AssetLoader: jest.fn().mockImplementation(() => ({
-		load: jest.fn().mockImplementation(async () => {
-			const { Texture, ImageSource } = jest.requireActual("pixi.js");
-			return new Texture({ source: new ImageSource({ resource: { width: 100, height: 100 }, width: 100, height: 100 }) });
-		}),
-		unload: jest.fn(),
-		getProgress: jest.fn().mockReturnValue(100),
-		incrementRef: jest.fn(),
-		decrementRef: jest.fn().mockReturnValue(true),
-		rejectAsset: jest.fn(),
-		loadTracker: { on: jest.fn(), off: jest.fn() }
-	}))
-}));
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./blank-asset-loader"));
 
 type Pointer = { pointerType?: string; pointerId?: number; target?: unknown };
 
 const image = (src: string): { type: "image"; src: string } => ({ type: "image", src });
 
-/** A real edit whose first clip, 400 × 300 at the origin of its own pixels, is selected under mounted SelectionHandles. */
+/** A real edit whose first clip, 400 × 300 unless told otherwise, is selected under mounted SelectionHandles. */
 export default async function selectOnEdit(clip: Record<string, unknown> = {}, later: Record<string, unknown>[] = []) {
 	const edit = new Edit({
 		timeline: {
@@ -42,34 +27,37 @@ export default async function selectOnEdit(clip: Record<string, unknown> = {}, l
 		output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 	});
 	await edit.load();
-	jest.spyOn(edit, "getViewportContainer").mockReturnValue(new pixi.Container());
 	// Measuring the dimension label needs a DOM canvas; its size doesn't matter here.
 	jest.spyOn(pixi.CanvasTextMetrics, "measureText").mockReturnValue({ width: 60, height: 14 } as pixi.CanvasTextMetrics);
 
-	const handles = new SelectionHandles(edit);
 	const stage = new pixi.Container();
 	const canvas = new EventTarget();
-	handles.mount(new pixi.Container(), { stage, canvas } as unknown as pixi.Application);
+	const clearGuides = jest.fn();
+	const getFrame = jest.fn((): ReturnType<Canvas["getFrame"]> => null);
+	const handles = handlesOn(edit, { stage, canvas, clearAlignmentGuides: clearGuides, getFrame });
 	edit.selectClip(0, 0);
+	const player = edit.getPlayerClip(0, 0) as Player;
+	player.applyPlayheadState();
+	const start = player.getContainer().getGlobalTransform().clone();
 
-	/** A pointer at a point in the clip's own pixels; the stand-in clip sits at the origin, so it's the global point too. */
+	/** A pointer at a point in the clip's own pixels, by where the clip starts out: it stays put as the clip moves. */
 	const pointerEvent = (
 		x: number,
 		y: number,
 		{ pointerType = "touch", pointerId = 1, target = stage as unknown }: Pointer = {}
 	): pixi.FederatedPointerEvent => {
+		const at = start.apply({ x, y });
 		const event = {
 			pointerType,
 			pointerId,
 			button: 0,
-			globalX: x,
-			globalY: y,
+			globalX: at.x,
+			globalY: at.y,
 			target,
 			propagationStopped: false,
 			stopPropagation: () => {
 				event.propagationStopped = true;
-			},
-			getLocalPosition: () => ({ x, y })
+			}
 		};
 		return event as unknown as pixi.FederatedPointerEvent;
 	};
@@ -84,9 +72,11 @@ export default async function selectOnEdit(clip: Record<string, unknown> = {}, l
 	return {
 		edit,
 		handles,
+		clearGuides,
+		getFrame,
 		stage,
 		canvas,
-		player: edit.getPlayerClip(0, 0) as Player,
+		player,
 		touchEvent: (x: number, y: number, target?: unknown) => pointerEvent(x, y, { target }),
 		press,
 		/** A first finger landing. */

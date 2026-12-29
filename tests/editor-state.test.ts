@@ -5,6 +5,9 @@ import type { EditorState } from "@core/editor-state";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
+import * as pixi from "pixi.js";
+
+import handlesOn from "./helpers/handles-on";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
@@ -89,6 +92,25 @@ describe("editor state", () => {
 					({ run } = actions);
 				}
 			});
+		});
+
+		it("shows each on the timeline and canvas, and tells of the clip selected last", async () => {
+			const { state } = watch();
+			const selected = jest.fn();
+			edit.events.on(EditEvent.ClipSelected, selected);
+			const handles = handlesOn(edit);
+
+			await run("selection.set", { clipIds: [otherId, clipId] });
+			handles.draw();
+
+			const outlines = (handles as unknown as { others: pixi.Container }).others.children.filter(outline => outline.visible);
+			expect([state.get().selection, edit.isClipSelected(0, 0), edit.isClipSelected(1, 0)]).toEqual([[otherId, clipId], true, true]);
+			expect([edit.getSelectedClipInfo()?.trackIndex, selected.mock.calls.map(([{ trackIndex }]) => trackIndex), outlines.length]).toEqual([
+				0,
+				[0],
+				1
+			]);
+			handles.dispose();
 		});
 
 		it("selects one clip again when one is picked", async () => {

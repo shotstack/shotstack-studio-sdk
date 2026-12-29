@@ -17,6 +17,7 @@ export type { EditOptions, Transaction } from "@core/edit-session";
 export type {
 	ClipFrame,
 	PluginActions,
+	PluginCanvasOverlay,
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,

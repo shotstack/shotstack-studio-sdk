@@ -594,7 +594,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `timeline.zoom`                                                       | `"in"`, `"out"`, `"fit"`, or pixels per second from 10 to 200                                              |                                                                                                 |
 | `canvas.zoom`                                                         | `"in"`, `"out"` or `"fit"`                                                                                 |                                                                                                 |
 
-`clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip.
+`clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
 `clip.menu` is yours to add, and the timeline runs it with `{ clipId, x, y }` in client pixels for the clip's menu button, which shows only while the action exists. An action has one owner, so a second `clip.menu` throws.
 
@@ -658,6 +658,39 @@ const diamonds: StudioPlugin = {
 - A property `clip.set` also refuses keyframes, with the same reason. So does a number the template can't animate, such as `length`.
 - `get()` returns null for an animation Studio can show but not edit, such as tweens with gaps between them or a merge field inside them.
 - One keyframe is a static value, so the first keyframe on a property waits outside the edit until a second one joins it. Changing the selection or loading an edit forgets it.
+
+### Canvas overlays
+
+`unstable_registerCanvasOverlay` gives a plugin its own layer on the canvas, above the frame. The layer is a PixiJS container in the edit's pixels, so a drawing keeps its place in the frame as the canvas zooms and pans. Frame captures leave it out.
+
+```typescript
+import { Graphics } from "pixi.js";
+
+const thirds: StudioPlugin = {
+  name: "acme-thirds",
+  setup({ edit, unstable_registerCanvasOverlay: registerCanvasOverlay, unstable_state: state }) {
+    const lines = new Graphics();
+    registerCanvasOverlay({
+      mount(layer) {
+        layer.addChild(lines);
+      },
+      draw() {
+        const { width, height } = edit.getOutputSize();
+        lines.clear();
+        for (const third of [1, 2]) {
+          lines.moveTo((width * third) / 3, 0).lineTo((width * third) / 3, height);
+          lines.moveTo(0, (height * third) / 3).lineTo(width, (height * third) / 3);
+        }
+        // One screen pixel wide at any zoom
+        lines.stroke({ width: 1 / state.get().canvasZoom, color: 0xffffff });
+      }
+    });
+  }
+};
+```
+
+- `draw` runs each frame, so keep it cheap. `unstable_getResolvedClip(clipId)` read there gives a value as it is dragged, and as a cancelled drag puts it back.
+- A canvas created later mounts the overlay again.
 
 ### Reading the canvas
 

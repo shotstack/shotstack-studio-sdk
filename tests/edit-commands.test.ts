@@ -8,13 +8,14 @@
 /* eslint-disable global-require, @typescript-eslint/no-require-imports -- Jest hoists mock factories
  * before imports/declarations. To share mock classes between mocks (e.g., MockImageSource for instanceof
  * checks), we must use require() at runtime inside the factory. This is the standard Jest pattern. */
+import type { Player } from "@canvas/players/player";
 import { Edit, type ClipMove } from "@core/edit-session";
 import { type EditCommand, type CommandContext, type CommandResult, CommandNoop, CommandSuccess } from "@core/commands/types";
 import type { EventEmitter } from "@core/events/event-emitter";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import * as resolver from "@core/timing/resolver";
 import { sec } from "@core/timing/types";
-import type { Clip, ResolvedClip } from "@schemas";
+import type { Clip } from "@schemas";
 
 // Mock pixi-filters (must be before pixi.js since it extends pixi classes)
 jest.mock("pixi-filters", () => ({
@@ -95,6 +96,8 @@ jest.mock("pixi.js", () => {
 			position: { set: jest.fn() },
 			destroy: jest.fn()
 		})),
+		// Leaves points where they are, far off every clip in the tests that press
+		Matrix: jest.fn(() => ({ setTransform: jest.fn().mockReturnThis(), applyInverse: (point: unknown) => point })),
 		Rectangle: jest.fn().mockImplementation((x: number, y: number, width: number, height: number) => ({ x, y, width, height })),
 		Texture: { from: jest.fn() },
 		Assets: { load: jest.fn(), unload: jest.fn(), cache: { has: jest.fn().mockReturnValue(false) } },
@@ -1108,11 +1111,9 @@ describe("undoing a move", () => {
 		await load(pairs[0][1]);
 		const before = snapshot();
 		const id = edit.getDocument()!.getClipId(0, 0)!;
-		const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
-		const initial = config();
-		edit.updateClipInDocument(id, { scale: 0.5 });
-		edit.resolveClip(id);
-		edit.commitClipUpdate(id, initial, config());
+		const drag = edit.beginTransaction();
+		drag.update(id, { scale: 0.5 });
+		await drag.commit();
 		await move(0, 3);
 
 		await edit.undo();
@@ -1541,6 +1542,16 @@ describe("AttachLumaCommand", () => {
 		expect(restoredClip?.length).toBe(3); // Original timing restored
 	});
 
+	it("puts a linked length back on undo", async () => {
+		const { AttachLumaCommand } = await import("@core/commands/attach-luma-command");
+		await edit.updateClip(0, 1, { length: "end" } as Parameters<Edit["updateClip"]>[2]);
+
+		await edit.executeEditCommand(new AttachLumaCommand(0, 1, 0, 0));
+		await edit.undo();
+
+		expect(edit.getEdit().timeline.tracks[0].clips[1].length).toBe("end");
+	});
+
 	it("establishes luma→content relationship", async () => {
 		const { AttachLumaCommand } = await import("@core/commands/attach-luma-command");
 
@@ -1878,27 +1889,87 @@ describe("Edit canvas dblclick intent", () => {
 		edit.dispose();
 	});
 
-	it("emits dblclick on two clicks of an already-selected clip within threshold", () => {
+	it("does not emit dblclick when first selecting a clip", () => {
 		const playerA = edit.getPlayerClip(0, 0);
 		if (!playerA) throw new Error("playerA missing");
 
 		const dblclickFired = jest.fn();
 		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
 
-		// Initial selection — does not start the timer.
 		nowSpy.mockReturnValue(1000);
 		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
 
-		// First click after selection — starts the timer.
-		nowSpy.mockReturnValue(1100);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
+		expect(dblclickFired).not.toHaveBeenCalled();
+	});
 
-		// Second click within 500ms — dblclick.
+	it("emits dblclick on two clicks of a clip within threshold, the first of which selects it", () => {
+		const playerA = edit.getPlayerClip(0, 0);
+		if (!playerA) throw new Error("playerA missing");
+
+		const dblclickFired = jest.fn();
+		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
+
+		nowSpy.mockReturnValue(1000);
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
+		expect(dblclickFired).not.toHaveBeenCalled();
+
 		nowSpy.mockReturnValue(1400);
 		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
 
 		expect(dblclickFired).toHaveBeenCalledTimes(1);
 		expect(dblclickFired).toHaveBeenCalledWith({ player: playerA });
+	});
+
+	it("does not emit dblclick when the two clicks straddle the threshold", () => {
+		const playerA = edit.getPlayerClip(0, 0);
+		if (!playerA) throw new Error("playerA missing");
+
+		const dblclickFired = jest.fn();
+		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
+
+		nowSpy.mockReturnValue(1000);
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects and arms timer
+		nowSpy.mockReturnValue(1600);
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // 600ms later — too slow
+
+		expect(dblclickFired).not.toHaveBeenCalled();
+	});
+
+	it.each<[string, (playerB: Player) => void]>([
+		["a click", playerB => events.emit(InternalEvent.CanvasClipClicked, { player: playerB })],
+		["the timeline", () => edit.selectClip(0, 1)]
+	])("does not emit dblclick when selection switches between clicks by %s", (_, switchTo) => {
+		const playerA = edit.getPlayerClip(0, 0);
+		const playerB = edit.getPlayerClip(0, 1);
+		if (!playerA || !playerB) throw new Error("players missing");
+
+		const dblclickFired = jest.fn();
+		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
+
+		nowSpy.mockReturnValue(1000);
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
+		nowSpy.mockReturnValue(1100);
+		switchTo(playerB);
+		nowSpy.mockReturnValue(1200);
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
+
+		expect(dblclickFired).not.toHaveBeenCalled();
+	});
+
+	it("clears the dblclick timer when the background is clicked", () => {
+		const playerA = edit.getPlayerClip(0, 0);
+		if (!playerA) throw new Error("playerA missing");
+
+		const dblclickFired = jest.fn();
+		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
+
+		nowSpy.mockReturnValue(1000);
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects and arms
+		events.emit(InternalEvent.CanvasBackgroundClicked); // clears selection AND timer
+		nowSpy.mockReturnValue(1150);
+		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // first click on (now unselected) — selects, no dblclick
+
+		expect(dblclickFired).not.toHaveBeenCalled();
 	});
 });
 
@@ -1938,17 +2009,14 @@ describe("SelectionHandles fall-through dismiss", () => {
 		});
 		await edit.load();
 
-		const player = edit.getPlayerClip(0, 0);
-		if (!player) throw new Error("player missing");
-
-		handles = new SelectionHandles(edit);
+		handles = new SelectionHandles(edit, {} as never);
+		edit.selectClip(0, 0);
 		// Reach into private fields for surgical testing; the public API requires a full
 		// Pixi Application mount which is overkill for verifying one branch of onPointerDown.
-		const handlesAny = handles as unknown as { outline: object; app: { stage: object }; selectedPlayer: typeof player };
+		const handlesAny = handles as unknown as { outline: object; app: { stage: object } };
 		outline = handlesAny.outline;
 		fakeStage = { __label: "stage" };
 		handlesAny.app = { stage: fakeStage };
-		handlesAny.selectedPlayer = player;
 		unrelatedContainer = { __label: "unrelated" };
 
 		emitSpy = jest.spyOn(edit.getInternalEvents(), "emit");
@@ -1964,8 +2032,7 @@ describe("SelectionHandles fall-through dismiss", () => {
 			button: Pointer.ButtonLeftClick,
 			target,
 			globalX: -1000,
-			globalY: -1000,
-			getLocalPosition: () => ({ x: -1000, y: -1000 })
+			globalY: -1000
 		};
 		// onPointerDown is private; invoke via bracket access for the test.
 		(handles as unknown as { onPointerDown: (e: unknown) => void }).onPointerDown(event);
@@ -1991,26 +2058,23 @@ describe("SelectionHandles fall-through dismiss", () => {
 	});
 
 	it("does not start move or resize gestures that would flatten keyframed offsets", () => {
-		const player = edit.getPlayerClip(0, 0)!;
-		player.clipConfiguration.offset = {
+		edit.getResolvedClipById(edit.getClipId(0, 0)!)!.offset = {
 			x: [{ from: 0, to: 1, start: 0, length: 1, interpolation: "linear" }],
 			y: 0
 		};
-		const event = { getLocalPosition: jest.fn() };
+		const event = { globalX: 0, globalY: 0 };
 		const guardedHandles = handles as unknown as {
 			startDrag: (value: unknown) => void;
-			startCornerResize: (value: unknown, corner: "topLeft") => void;
-			startEdgeResize: (value: unknown, edge: "left") => void;
+			startResize: (value: unknown, corner: "topLeft" | null, edge: "left" | null) => void;
 			isDragging: boolean;
 			scaleDirection: string | null;
 			edgeDragDirection: string | null;
 		};
 
 		guardedHandles.startDrag(event);
-		guardedHandles.startCornerResize(event, "topLeft");
-		guardedHandles.startEdgeResize(event, "left");
+		guardedHandles.startResize(event, "topLeft", null);
+		guardedHandles.startResize(event, null, "left");
 
-		expect(event.getLocalPosition).not.toHaveBeenCalled();
 		expect(guardedHandles.isDragging).toBe(false);
 		expect(guardedHandles.scaleDirection).toBeNull();
 		expect(guardedHandles.edgeDragDirection).toBeNull();
@@ -2029,68 +2093,6 @@ describe("SelectionHandles fall-through dismiss", () => {
 		guardedHandles.startRotation({ globalX: 0, globalY: 0 }, "topLeft");
 
 		expect(guardedHandles.isRotating).toBe(false);
-	});
-});
-
-describe("commitClipUpdate validation", () => {
-	let edit: Edit;
-	let warnSpy: jest.SpyInstance;
-
-	beforeEach(async () => {
-		edit = new Edit({
-			timeline: {
-				tracks: [
-					{
-						clips: [{ asset: { type: "image", src: "https://example.com/image.jpg" }, start: 0, length: 1 }]
-					}
-				]
-			},
-			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
-		});
-		await edit.load();
-		warnSpy = jest.spyOn(console, "warn").mockImplementation(() => undefined);
-	});
-
-	afterEach(() => {
-		warnSpy.mockRestore();
-		edit.dispose();
-		jest.clearAllMocks();
-	});
-
-	it("skips history commit when media asset src is empty (no ZodError)", () => {
-		const resolved = edit.getResolvedClip(0, 0);
-		expect(resolved).toBeTruthy();
-		const clipId = resolved!.id;
-		const initial = structuredClone(resolved!) as typeof resolved & { id: string };
-		const finalConfig = structuredClone(resolved!) as typeof resolved & {
-			id: string;
-			fit?: string;
-			asset: { type: string; src: string };
-		};
-		finalConfig.asset.src = "";
-		finalConfig.fit = "contain";
-
-		expect(() => edit.commitClipUpdate(clipId, initial!, finalConfig!)).not.toThrow();
-
-		const { history, index } = getCommandState(edit);
-		expect(history).toHaveLength(0);
-		expect(index).toBe(-1);
-		expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("skipping invalid clip"), expect.anything());
-	});
-
-	it("commits valid fit updates to history", () => {
-		const resolved = edit.getResolvedClip(0, 0);
-		expect(resolved).toBeTruthy();
-		const clipId = resolved!.id;
-		const initial = structuredClone(resolved!);
-		const finalConfig = structuredClone(resolved!) as typeof resolved & { fit?: string };
-		finalConfig!.fit = "contain";
-
-		expect(() => edit.commitClipUpdate(clipId, initial!, finalConfig!)).not.toThrow();
-
-		const { history, index } = getCommandState(edit);
-		expect(history).toHaveLength(1);
-		expect(index).toBe(0);
 	});
 });
 
@@ -2534,11 +2536,9 @@ describe("Edit.trimClipToPlayhead", () => {
 			const index = await loadPair(order);
 			const before = snapshot();
 			const id = edit.getDocument()!.getClipId(0, index)!;
-			const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
-			const initial = config();
-			edit.updateClipInDocument(id, { scale: 0.5 });
-			edit.resolveClip(id);
-			edit.commitClipUpdate(id, initial, config());
+			const drag = edit.beginTransaction();
+			drag.update(id, { scale: 0.5 });
+			await drag.commit();
 			await edit.trimClipToPlayhead(0, index, "start");
 
 			await edit.undo();
@@ -3058,11 +3058,9 @@ describe("Edit.moveClipWithMatte", () => {
 		const original = snapshot();
 		const { clipIndex } = clipNamed("a");
 		const id = edit.getDocument()!.getClipId(0, clipIndex)!;
-		const config = () => ({ ...structuredClone(edit.getDocument()!.getClipById(id)!.clip), id }) as ResolvedClip;
-		const initial = config();
-		edit.updateClipInDocument(id, { scale: 0.5 });
-		edit.resolveClip(id);
-		edit.commitClipUpdate(id, initial, config());
+		const drag = edit.beginTransaction();
+		drag.update(id, { scale: 0.5 });
+		await drag.commit();
 		await nudge("a");
 
 		await edit.undo();

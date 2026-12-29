@@ -1,5 +1,5 @@
 import { BufferingNotice, visibleBounds } from "@canvas/buffering-notice";
-import { CanvasGestures, zoomAbout, type PinchTarget, type View } from "@canvas/canvas-gestures";
+import { CanvasGestures, zoomAbout, type View } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
 import { SelectionHandles } from "@canvas/selection-handles";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
@@ -7,7 +7,7 @@ import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
 import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { contentSize, isEditable, LayoutTierObserver } from "@core/layout-tier";
-import type { Rect } from "@core/plugins";
+import type { PluginCanvasOverlay, Rect } from "@core/plugins";
 import { sanitizeColor } from "@core/shared/color-utils";
 import { ms } from "@core/timing/types";
 import { checkWebGLSupport, WebGLUnsupportedError } from "@core/webgl-support";
@@ -31,6 +31,9 @@ const TRACK_Z_INDEX_PADDING = 100;
 const FIT_PADDING = 40;
 // Touch screens have little room to spare
 const TOUCH_FIT_PADDING = 16;
+
+/** The canvas showing each edit's overlays: the one loaded last, once the one before has let them go */
+const overlayHosts = new WeakMap<Edit, Canvas>();
 
 export interface CanvasOptions {
 	/** Outlines the selected clip, with handles that move, resize and rotate it. Default: true */
@@ -82,6 +85,8 @@ export class Canvas {
 	private refitFrame = 0;
 	private fitView?: View;
 	private readonly bufferingNotice = new BufferingNotice();
+	private readonly overlayLayers = new Map<PluginCanvasOverlay, pixi.Container>();
+	private stopOverlays: (() => void) | null = null;
 	private readonly selectionHandles: boolean;
 	private handles: SelectionHandles | null = null;
 
@@ -176,8 +181,46 @@ export class Canvas {
 		root.style.position = "relative";
 		root.appendChild(this.application.canvas);
 		this.bufferingNotice.mount(root);
-		this.handles = this.selectionHandles ? new SelectionHandles(this.edit) : null;
-		this.handles?.mount(this.overlayContainer, this.application);
+		this.stopOverlays = this.edit.canvasOverlays.on(this.syncOverlays);
+		const before = overlayHosts.get(this.edit);
+		overlayHosts.set(this.edit, this);
+		before?.syncOverlays();
+		this.syncOverlays();
+	}
+
+	private readonly handlesOverlay: PluginCanvasOverlay = {
+		mount: layer => {
+			// Above plugins' overlays, whose layers sit at 0
+			layer.zIndex = 17; // eslint-disable-line no-param-reassign -- placing its own layer is this overlay's job
+			this.handles = new SelectionHandles(this.edit, this);
+			this.handles.mount(layer);
+		},
+		draw: () => this.handles?.draw(),
+		dispose: () => {
+			this.handles?.dispose();
+			this.handles = null;
+		}
+	};
+
+	private readonly syncOverlays = (): void => {
+		const hosts = overlayHosts.get(this.edit) === this;
+		const overlays = hosts ? [...(this.selectionHandles ? [this.handlesOverlay] : []), ...this.edit.canvasOverlays.items()] : [];
+		this.overlayLayers.forEach((layer, overlay) => {
+			if (!overlays.includes(overlay)) this.unmountOverlay(overlay, layer);
+		});
+		overlays.forEach(overlay => {
+			if (this.overlayLayers.has(overlay) || !this.stopOverlays) return;
+			const layer = new pixi.Container();
+			this.overlayContainer.addChild(layer);
+			this.overlayLayers.set(overlay, layer);
+			overlay.mount?.(layer);
+		});
+	};
+
+	private unmountOverlay(overlay: PluginCanvasOverlay, layer: pixi.Container): void {
+		this.overlayLayers.delete(overlay);
+		overlay.dispose?.();
+		layer.destroy({ children: true });
 	}
 
 	private setupTouchHandling(root: HTMLDivElement): void {
@@ -190,13 +233,8 @@ export class Canvas {
 			setView: view => this.setView(view),
 			limits: this.zoomLimits,
 			onStart: () => {
-				let pinch: PinchTarget | undefined;
-				this.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted, {
-					claim: target => {
-						pinch = target;
-					}
-				});
-				return pinch;
+				this.edit.getInternalEvents().emit(InternalEvent.CanvasGestureStarted);
+				return this.handles?.startPinch();
 			}
 		});
 	}
@@ -335,7 +373,6 @@ export class Canvas {
 	}
 
 	private watchRoot(root: HTMLElement): void {
-		this.rootObserver?.disconnect();
 		this.rootObserver = new ResizeObserver(this.queueRefit);
 		this.rootObserver.observe(root);
 		document.addEventListener("focusout", this.queueRefit);
@@ -361,7 +398,6 @@ export class Canvas {
 		// A width change refits whatever the user chose; otherwise a chosen view stays on screen
 		if (atFit || size.width !== rootWidth) this.zoomToFit();
 		else this.syncContentTransforms();
-		this.edit.getInternalEvents().emit(InternalEvent.CanvasRefitted);
 	}
 
 	private isAtFit(): boolean {
@@ -757,8 +793,7 @@ export class Canvas {
 		const shown = visibleBounds(this.getContentBounds(), this.viewportSize.width, this.viewportSize.height);
 		this.bufferingNotice.update(this.edit.isPlaybackBuffering(), idle, shown);
 
-		this.handles?.update();
-		this.handles?.draw();
+		this.overlayLayers.forEach((_layer, overlay) => overlay.draw?.());
 	}
 
 	private configureStage(): void {
@@ -801,7 +836,11 @@ export class Canvas {
 	public dispose(): void {
 		this.unload();
 		if (this.edit.getCanvas() === this) {
-			this.edit.setCanvas(null);
+			// One still showing the overlays loses the edit to a load, and has it again when that load goes no further
+			const host = overlayHosts.get(this.edit);
+			const left = host?.getFrame() ? host : null;
+			this.edit.setCanvas(left);
+			if (left) this.edit.editorState.set({ canvasZoom: left.currentZoom });
 		}
 		if (!this.overlayContainer.destroyed) this.overlayContainer.destroy();
 	}
@@ -844,8 +883,10 @@ export class Canvas {
 		this.viewportContainer = undefined;
 
 		this.background?.destroy();
-		this.handles?.dispose();
-		this.handles = null;
+		this.stopOverlays?.();
+		this.stopOverlays = null;
+		this.overlayLayers.forEach((layer, overlay) => this.unmountOverlay(overlay, layer));
+		// After the overlays, as the handles keep what a pinch has done when they go
 		this.gestures?.dispose();
 		this.gestures = null;
 		this.container?.destroy();

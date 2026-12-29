@@ -86,7 +86,7 @@ import type { GenerationSettingsHandler } from "./generation/generation-settings
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
-import { type ClipFrame, PluginHost, type StudioPlugin } from "./plugins";
+import { type ClipFrame, type PluginCanvasOverlay, PluginHost, type StudioPlugin } from "./plugins";
 import { Registry } from "./registry";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
 import {
@@ -222,6 +222,8 @@ export class Edit {
 	public readonly plugins = new PluginHost(this);
 	/** @internal */
 	public readonly keyframes: EditKeyframes;
+	/** @internal */
+	public readonly canvasOverlays = new Registry<PluginCanvasOverlay>();
 	/** @internal Each loaded timeline's zoom and clip blocks. `timeline.zoom` runs the one loaded last. */
 	public readonly zoomTargets = new Registry<TimelineTarget>();
 	private heldEvents: Array<() => void> | null = null;
@@ -245,7 +247,6 @@ export class Edit {
 	private lumaContentRelations = new Map<string, string>();
 	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number; italic: boolean; postscriptName?: string }>();
 	private isBatchingEvents: boolean = false;
-	private isExporting: boolean = false;
 	/** @internal Aborted by dispose(), for the loads and pastes under way. The next load has one of its own. */
 	public life = new AbortController();
 	/** What the last load to bring players of its own began with */
@@ -1651,67 +1652,6 @@ export class Edit {
 		return this.commandIndex < this.commandHistory.length - 1;
 	}
 
-	/** @internal */
-	public setUpdatedClip(clip: Player, initialClipConfig: ResolvedClip | null = null, finalClipConfig: ResolvedClip | null = null): void {
-		// Find track and clip indices
-		const trackIdx = clip.layer - 1;
-		const track = this.tracks[trackIdx];
-		const clipIdx = track ? track.indexOf(clip) : -1;
-
-		const command = new SetUpdatedClipCommand(initialClipConfig, finalClipConfig, {
-			trackIndex: trackIdx,
-			clipIndex: clipIdx
-		});
-		this.executeCommand(command);
-	}
-
-	// ─── Live Update API (No Undo) ────────────────────────────────────────────────
-
-	/**
-	 * Update clip in document only, without resolving.
-	 * @internal
-	 */
-	public updateClipInDocument(clipId: string, updates: Partial<ResolvedClip>): void {
-		const location = this.document.getClipById(clipId);
-		if (!location) return;
-
-		this.document.updateClip(location.trackIndex, location.clipIndex, updates);
-	}
-
-	/**
-	 * Commit a live update session to the undo history.
-	 * @param clipId - The clip ID to commit changes for
-	 * @param initialConfig - The clip state before the drag/change began
-	 * @param finalConfig - Explicit final state (must match what was already applied to document)
-	 * @internal
-	 */
-	public commitClipUpdate(clipId: string, initialConfig: ResolvedClip, finalConfig: ResolvedClip): void {
-		const location = this.document.getClipById(clipId);
-		if (!location) {
-			console.warn(`commitClipUpdate: clip ${clipId} not found in document`);
-			return;
-		}
-
-		// Validate the final state before committing to history.
-		// Live updates (updateClipInDocument) skip validation for performance,
-		// so this is the gate that catches corrupt data from drag/slider interactions.
-		// Skip invalid commits (e.g. media asset with empty src) instead of throwing —
-		// resize/fit gestures must not surface unhandled ZodErrors to the host app.
-		const parsed = ResolvedClipSchema.safeParse(finalConfig);
-		if (!parsed.success) {
-			console.warn(`commitClipUpdate: skipping invalid clip ${clipId}`, parsed.error);
-			return;
-		}
-
-		const command = new SetUpdatedClipCommand(initialConfig, structuredClone(finalConfig), {
-			trackIndex: location.trackIndex,
-			clipIndex: location.clipIndex
-		});
-
-		// Add to history without executing
-		this.addCommandToHistory(command);
-	}
-
 	/** @internal Moves a clip on the canvas by a distance in pixels */
 	public moveOnCanvas(clipId: string, x: number, y: number): Promise<CommandResult> {
 		// A load has its clips before it has their players
@@ -1745,14 +1685,6 @@ export class Edit {
 			pruned?.dispose?.();
 			this.commandIndex -= 1;
 		}
-	}
-
-	/**
-	 * Add a command to history without executing it.
-	 */
-	private addCommandToHistory(command: EditCommand): void {
-		this.pushCommandToHistory(command);
-		this.emitEditChanged(`commit:${command.name}`);
 	}
 
 	/**
@@ -2964,38 +2896,6 @@ export class Edit {
 		return this.selectionManager.getSelectedClip();
 	}
 
-	/** @internal Get all active players except the specified one. */
-	public getActivePlayersExcept(excludePlayer: Player): Player[] {
-		const active: Player[] = [];
-		for (const track of this.tracks) {
-			for (const player of track) {
-				if (player !== excludePlayer && player.isActive()) {
-					active.push(player);
-				}
-			}
-		}
-		return active;
-	}
-
-	/** @internal Show an alignment guide line. */
-	public showAlignmentGuide(type: "canvas" | "clip", axis: "x" | "y", position: number, bounds?: { start: number; end: number }): void {
-		this.canvas?.showAlignmentGuide(type, axis, position, bounds);
-	}
-
-	/** @internal Clear all alignment guides. */
-	public clearAlignmentGuides(): void {
-		this.canvas?.clearAlignmentGuides();
-	}
-
-	/** @internal */
-	public setExportMode(exporting: boolean): void {
-		this.isExporting = exporting;
-	}
-	/** @internal */
-	public isInExportMode(): boolean {
-		return this.isExporting;
-	}
-
 	/** @internal */
 	public setCanvas(canvas: Canvas | null): void {
 		this.canvas = canvas;
@@ -3006,11 +2906,6 @@ export class Edit {
 	/** @internal */
 	public getCanvas(): Canvas | null {
 		return this.canvas;
-	}
-
-	/** @internal */
-	public getCanvasZoom(): number {
-		return this.canvas?.getZoom() ?? 1;
 	}
 
 	/**

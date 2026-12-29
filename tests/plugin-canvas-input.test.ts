@@ -63,6 +63,32 @@ async function add(): Promise<string> {
 	return edit.getClipId(0, 0) as string;
 }
 
+/** Loads a canvas in a root of its own */
+async function load(made: Canvas): Promise<void> {
+	document.body.innerHTML = "<div data-shotstack-studio></div>";
+	document.querySelector("[data-shotstack-studio]")!.getBoundingClientRect = () => DOMRect.fromRect(root);
+	await made.load();
+	made.application.stop();
+	frames(made, 2);
+}
+
+/** A second canvas on the edit, in a root of its own. Fingers and presses go to it from here on. */
+async function addCanvas(): Promise<Canvas> {
+	const first = canvas;
+	canvas = new Canvas(edit);
+	await load(canvas);
+	return first;
+}
+
+/** What `act` does on another canvas, with both drawn after as on a page */
+const on = (other: Canvas, act: () => void): void => {
+	const kept = canvas;
+	canvas = other;
+	act();
+	canvas = kept;
+	frames(canvas, 1);
+};
+
 /** A pointer event over a point in the edit's pixels, on what Pixi finds there */
 function pointer(type: string, x: number, y: number, pointerType: string): void {
 	const { rootBoundary } = canvas.application.renderer.events;
@@ -119,6 +145,30 @@ describe("canvas presses", () => {
 		expect(heard).toEqual([{ clipId: null }]);
 	});
 
+	it.each([
+		["mouse", "selected"],
+		["mouse", "unselected"],
+		["touch", "selected"],
+		["touch", "unselected"]
+	])(
+		"hears one click for each %s press on a clip that starts %s, once the selection has changed, and then the double-click",
+		(pointerType, start) => {
+			if (start === "selected") select();
+			const heard = hear();
+
+			pressClip(pointerType);
+			pressClip(pointerType);
+			pressBackground(pointerType);
+
+			expect(heard).toEqual([
+				["clip:click", clipId, [clipId]],
+				["clip:click", clipId, [clipId]],
+				["clip:doubleclick", clipId, [clipId]],
+				["background:click", null, []]
+			]);
+		}
+	);
+
 	it("hears clip.open as a double-click, and nothing where a double tap runs another action", async () => {
 		const heard = hear();
 		await run("clip.open", { clipId });
@@ -137,6 +187,56 @@ describe("canvas presses", () => {
 			]
 		]);
 	});
+
+	it("stops with the returned call or its plugin, and goes on past a listener that throws", () => {
+		const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+		const boom = new Error("boom");
+		const heard: string[] = [];
+		context.unstable_onCanvas("clip:click", () => {
+			throw boom;
+		});
+		const stop = context.unstable_onCanvas("clip:click", () => heard.push("stopped"));
+		install("acme-removed").unstable_onCanvas("clip:click", () => heard.push("removed"));
+		context.unstable_onCanvas("clip:click", () => heard.push("kept"));
+
+		pressClip();
+		stop();
+		edit.removePlugin("acme-removed");
+		pressClip();
+		edit.removePlugin("acme-input");
+		context.unstable_onCanvas("clip:click", () => heard.push("late"));
+		pressClip();
+
+		expect([heard, logged.mock.calls]).toEqual([
+			["stopped", "removed", "kept", "kept"],
+			[
+				["[acme-input]", boom],
+				["[acme-input]", boom]
+			]
+		]);
+	});
+});
+
+it("hears each press once on either of two canvases, and on the one left as the first goes", async () => {
+	const first = await addCanvas();
+	const heard = hear();
+	pressClip();
+	on(first, pressBackground);
+	const both = heard.splice(0);
+	first.dispose();
+	pressClip();
+	pressBackground();
+
+	expect([both, heard]).toEqual([
+		[
+			["clip:click", clipId, [clipId]],
+			["background:click", null, []]
+		],
+		[
+			["clip:click", clipId, [clipId]],
+			["background:click", null, []]
+		]
+	]);
 });
 
 describe("canvas.click", () => {
@@ -163,6 +263,65 @@ describe("canvas.click", () => {
 			false,
 			[]
 		]);
+	});
+
+	it("carries the presses our handles take, and none of the canvas's own", () => {
+		const sent: unknown[] = [];
+		context.unstable_actions.wrap<{ clipId: string | null }>("canvas.click", click => ({
+			...click,
+			run: payload => {
+				sent.push(payload);
+				return click.run(payload);
+			}
+		}));
+
+		pressClip();
+		pressBackground();
+		const own = sent.splice(0);
+		select();
+		pressClip();
+
+		expect([own, sent]).toEqual([[], [{ clipId }]]);
+	});
+});
+
+it("our handles log what a plugin throws around a press", async () => {
+	const error = jest.spyOn(console, "error").mockImplementation(() => {});
+	select();
+	context.unstable_actions.wrap("canvas.click", click => ({
+		...click,
+		run: () => {
+			throw new Error("Broken wrapper");
+		}
+	}));
+	pressClip();
+	await settle();
+
+	expect(error.mock.calls).toEqual([['Action "canvas.click" failed:', new Error("Broken wrapper")]]);
+});
+
+describe("an overlay above our handles that sends its presses on", () => {
+	it.each([
+		["stops them there", true, ["clip:click"]],
+		["lets them on to the handles", false, ["clip:click", "clip:click", "clip:doubleclick"]]
+	])("%s", (_, stops, expected) => {
+		context.unstable_registerCanvasOverlay({
+			mount(layer) {
+				const cover = new pixi.Container({ eventMode: "static", hitArea: new pixi.Rectangle(0, 0, 1280, 720) });
+				cover.on("pointerdown", event => {
+					if (stops) event.stopPropagation();
+					run("canvas.click", { clipId });
+				});
+				layer.addChild(cover);
+				Object.assign(layer, { zIndex: 100 });
+			}
+		});
+		select();
+		const heard = hear();
+
+		pressClip();
+
+		expect(heard.map(([event]) => event)).toEqual(expected);
 	});
 });
 
@@ -360,5 +519,37 @@ describe("clip focus", () => {
 		await asked;
 
 		expect([after, focused(), fired.map(([event]) => event)]).toEqual([null, null, ["focused", "blurred"]]);
+	});
+});
+
+describe("a drag of the selected clip", () => {
+	/** Where a drag 120 px right leaves the clip, with `during` halfway */
+	const drag = (during: () => void) => {
+		select();
+		pointer("pointerdown", 640, 360, "mouse");
+		pointer("pointermove", 700, 360, "mouse");
+		during();
+		pointer("pointermove", 760, 360, "mouse");
+		pointer("pointerup", 760, 360, "mouse");
+		return edit.getClip(0, 0)?.offset;
+	};
+
+	it.each<[string, () => void]>([
+		[
+			"the host resizes the canvas",
+			() => {
+				root = { width: 900, height: 820 };
+				canvas.resize();
+			}
+		]
+	])("is put back when %s", (_, refit) => {
+		expect(drag(refit)).toBeUndefined();
+	});
+
+	it.each<[string, () => void]>([
+		["the canvas zooms", () => canvas.setZoom(canvas.getZoom() * 0.9)],
+		["resize() finds the size it had", () => canvas.resize()]
+	])("goes on while %s", (_, change) => {
+		expect(drag(change)?.x).toBeCloseTo(120 / 1280);
 	});
 });

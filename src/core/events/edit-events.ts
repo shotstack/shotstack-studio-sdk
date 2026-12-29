@@ -1,4 +1,3 @@
-import type { CanvasGesture } from "@canvas/canvas-gestures";
 import type { Player } from "@canvas/players/player";
 import type { MergeField } from "@core/merge/types";
 import type { Clip, Destination, Edit as EditConfig, Output, ResolvedEdit } from "@schemas";
@@ -121,7 +120,6 @@ export const InternalEvent = {
 	// Either click, once the selection has changed
 	CanvasClicked: "canvas:clicked",
 	CanvasGestureStarted: "canvas:gestureStarted",
-	CanvasRefitted: "canvas:refitted",
 	// The output or the stage moved on screen
 	CanvasFrameChanged: "canvas:frameChanged",
 
@@ -220,10 +218,9 @@ export type InternalEventMap = {
 	[InternalEvent.CanvasClipClicked]: { player: Player };
 	[InternalEvent.CanvasClipDoubleClicked]: { player: Player };
 	[InternalEvent.CanvasBackgroundClicked]: void;
-	[InternalEvent.CanvasGestureStarted]: CanvasGesture;
-	[InternalEvent.CanvasRefitted]: void;
 	/** Null is the background */
 	[InternalEvent.CanvasClicked]: { clipId: string | null };
+	[InternalEvent.CanvasGestureStarted]: void;
 	[InternalEvent.CanvasFrameChanged]: void;
 
 	// Font

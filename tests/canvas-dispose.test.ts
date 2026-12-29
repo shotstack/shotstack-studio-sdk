@@ -10,10 +10,12 @@ import { Canvas } from "@canvas/shotstack-canvas";
 import { Edit } from "@core/edit-session";
 import { EditorStateStore } from "@core/editor-state";
 import { InternalEvent } from "@core/events/edit-events";
+import { Registry } from "@core/registry";
 import * as pixi from "pixi.js";
 
 import { resetStyleInjection } from "../src/styles/inject";
 import installFakeWebGL from "./helpers/fake-webgl";
+import dispatchPointer from "./helpers/pointer-event";
 
 // The shape player nests its shape in a Graphics, which pixi reports as deprecated.
 pixi.deprecation.quiet = true;
@@ -29,7 +31,7 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 	const events = { on: () => () => {}, off: () => {}, emit };
 	let canvas: Canvas | null = null;
 	return {
-		getSelectedClipInfo: () => null,
+		canvasOverlays: new Registry(),
 		editorState: new EditorStateStore(),
 		setCanvas: (made: Canvas) => {
 			canvas = made;
@@ -66,6 +68,18 @@ describe("Canvas dispose", () => {
 		canvas.dispose();
 	});
 
+	it("draws the selection unless the host leaves the handles out", async () => {
+		const layers = async (options?: { selectionHandles: boolean }): Promise<number> => {
+			const canvas = new Canvas({ ...makeEdit(0), getPlayerClipByIds: () => null } as unknown as Edit, options);
+			await canvas.load();
+			const count = canvas.overlayContainer?.children.length ?? 0;
+			canvas.dispose();
+			return count;
+		};
+
+		expect((await layers()) - (await layers({ selectionHandles: false }))).toBe(1);
+	});
+
 	const mount = async (clips = 0): Promise<Canvas> => {
 		const canvas = new Canvas(makeEdit(clips), { selectionHandles: false });
 		await canvas.load();
@@ -76,18 +90,6 @@ describe("Canvas dispose", () => {
 		canvas.application.render();
 		return canvas;
 	};
-
-	it("draws the selection unless the host leaves the handles out", async () => {
-		const layers = async (options?: { selectionHandles: boolean }): Promise<number> => {
-			const canvas = new Canvas(makeEdit(0), options);
-			await canvas.load();
-			const count = canvas.overlayContainer.children.length;
-			canvas.dispose();
-			return count;
-		};
-
-		expect(await layers()).toBeGreaterThan(await layers({ selectionHandles: false }));
-	});
 
 	it("brings its styles, so a page with no timeline has them too", async () => {
 		resetStyleInjection();
@@ -437,7 +439,7 @@ describe("Canvas dispose", () => {
 				clientX: { value: x },
 				clientY: { value: y }
 			});
-			target.dispatchEvent(event);
+			dispatchPointer(target, event);
 		};
 		const pinchOut = (target: EventTarget): void => {
 			touch("pointerdown", target, 1, 100, 100);
@@ -552,6 +554,91 @@ describe("Canvas dispose", () => {
 			jest.mocked(pixi.Application.prototype.init).mockRestore();
 		});
 
+		const stages: [string, (canvas: Canvas) => Promise<void>][] = [
+			["before its load", async canvas => canvas.dispose()],
+			[
+				"as its load begins",
+				async canvas => {
+					const loading = load(canvas);
+					canvas.dispose();
+					await loading;
+				}
+			],
+			[
+				"as its renderer starts",
+				async canvas => {
+					const loading = load(canvas);
+					await Promise.resolve();
+					await Promise.resolve();
+					canvas.dispose();
+					await loading;
+				}
+			],
+			[
+				"as it tells its zoom",
+				async canvas => {
+					const stop = edit.editorState.on(({ canvasZoom }) => canvasZoom !== 1 && canvas.dispose());
+					await load(canvas);
+					stop();
+				}
+			],
+			[
+				"as it tells its first frame",
+				async canvas => {
+					const go = (): void => canvas.dispose();
+					edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, go);
+					await load(canvas);
+					edit.getInternalEvents().off(InternalEvent.CanvasFrameChanged, go);
+				}
+			],
+			[
+				"as the first of two overlays mounts",
+				async canvas => {
+					const mounted: string[] = [];
+					const drop = ["first", "second"].map(name =>
+						edit.canvasOverlays.add({ mount: () => [mounted.push(name), canvas.dispose()], dispose: () => mounted.push(`${name} goes`) })
+					);
+					await load(canvas);
+					drop.forEach(remove => remove());
+					expect(mounted).toEqual(["first", "first goes"]);
+				}
+			],
+			[
+				"once loaded",
+				async canvas => {
+					await load(canvas);
+					canvas.dispose();
+				}
+			],
+			[
+				"twice, as the user pans",
+				async canvas => {
+					await load(canvas);
+					root.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 1 }));
+					expect(root.className).toBe("ss-canvas-panning");
+					canvas.dispose();
+					canvas.dispose();
+				}
+			]
+		];
+
+		it.each(stages)("leaves nothing when disposed %s, and the next canvas loads", async (_, stage) => {
+			root.className = "";
+			const before = held();
+			const canvas = new Canvas(edit);
+			await stage(canvas);
+			const after = held();
+
+			const next = new Canvas(edit);
+			await load(next);
+			const shown = [root.querySelectorAll("canvas").length, next.getFrame()?.stage.left];
+			next.dispose();
+
+			expect(after).toEqual(before);
+			expect([canvas.getFrame(), canvas.getRootElement(), shown]).toEqual([null, null, [1, 0]]);
+			expect(held()).toEqual(before);
+		});
+
 		it.each<[string, (canvas: Canvas) => unknown]>([
 			["disposed", canvas => canvas.dispose()],
 			["loaded again", load]
@@ -602,6 +689,50 @@ describe("Canvas dispose", () => {
 			]);
 			expect(canvas.getFrame()).not.toBeNull();
 			canvas.dispose();
+		});
+
+		it("lets go of the root it had as it loads in another, and mounts its overlays there", async () => {
+			const layers: pixi.Container[] = [];
+			edit.canvasOverlays.add({ mount: layer => layers.push(layer) });
+			const before = held();
+			const canvas = new Canvas(edit);
+			await load(canvas);
+			const old = root;
+			const view = canvas.application.canvas;
+			root = addRoot();
+			watch(root);
+
+			await load(canvas);
+
+			const left = held(old);
+			expect([left.markup, left.listeners[0], left.renderers, lostContexts.includes(view)]).toEqual([before.markup, 0, 1, true]);
+			expect([root.querySelectorAll("canvas").length, root.dataset["ssTier"]]).toEqual([1, "desktop"]);
+			expect(layers.map(({ destroyed }) => destroyed)).toEqual([true, false]);
+			canvas.dispose();
+			expect(held()).toEqual(before);
+		});
+
+		it("gives the edit back to the canvas that has its overlays when a newer one goes part way through its load", async () => {
+			const older = new Canvas(edit);
+			await load(older);
+			const state = edit.editorState.get();
+			root = addRoot();
+			root.getBoundingClientRect = () => ({ width: 400, height: 300 }) as DOMRect;
+			watch(root);
+			const newer = new Canvas(edit);
+			const zooms: number[] = [];
+			const go = (): void => {
+				zooms.push(edit.editorState.get().canvasZoom);
+				newer.dispose();
+			};
+			edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, go);
+			await load(newer);
+			edit.getInternalEvents().off(InternalEvent.CanvasFrameChanged, go);
+
+			expect(zooms[0]).toBeLessThan(state.canvasZoom);
+			expect([edit.getCanvas() === older, edit.editorState.get()]).toEqual([true, state]);
+			older.dispose();
+			expect(edit.getCanvas()).toBeNull();
 		});
 
 		it("lets go of a guide as it loads again", async () => {

@@ -63,7 +63,8 @@ describe("SelectionHandles when the browser cancels a pointer", () => {
 			let refit = 0;
 			internal.on(InternalEvent.CanvasClipDoubleClicked, () => {
 				refit = 120;
-				internal.emit(InternalEvent.CanvasRefitted);
+				harness.getFrame.mockReturnValue({ stage: { left: 0, top: 0, right: 443, bottom: 375 } } as never);
+				internal.emit(InternalEvent.CanvasFrameChanged);
 			});
 
 			harness.press(200, 150, pointer);

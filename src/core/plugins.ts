@@ -1,4 +1,5 @@
 import type { Tween } from "@schemas";
+import type { Container } from "pixi.js";
 
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import type { CommandResult } from "./commands/types";
@@ -112,6 +113,15 @@ export interface ClipFrame {
 	visible: boolean;
 }
 
+export interface PluginCanvasOverlay {
+	/** Runs once a canvas has loaded. The layer sits above the frame, in the edit's pixels, and frame captures leave it out. */
+	mount?(layer: Container): void;
+	/** Runs each frame */
+	draw?(): void;
+	/** Runs when the plugin goes, or the canvas is disposed */
+	dispose?(): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change until the returned call. */
@@ -147,6 +157,7 @@ export interface PluginContext {
 	readonly unstable_keyframes: PluginKeyframes;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	readonly unstable_beginTransaction: () => Transaction;
+	unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void;
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip draws nothing at the playhead. */
 	unstable_getClipRect(clipId: string): DOMRect | null;
@@ -259,6 +270,24 @@ export class PluginHost {
 					console.error(`[${name}]`, error);
 				}
 			};
+		const attempt = <Result>(call: () => Result): Result | undefined => {
+			try {
+				return call();
+			} catch (error) {
+				console.error(`[${name}]`, error);
+				return undefined;
+			}
+		};
+		// A hook that runs every frame reports its first throw, then stops
+		const untilThrows = <Args extends unknown[], Result>(call: (...args: Args) => Result) => {
+			let broken = false;
+			return (...args: Args): Result | undefined => {
+				if (broken) return undefined;
+				const made = attempt(() => ({ result: call(...args) }));
+				broken = !made;
+				return made?.result;
+			};
+		};
 		const endFocus = (): void => {
 			if (this.focusOwner === signal) edit.blurClip();
 		};
@@ -332,6 +361,14 @@ export class PluginHost {
 				get: (clipId, path) => edit.keyframes.get(clipId, path),
 				valueAt: (clipId, path, time) => edit.keyframes.valueAt(clipId, path, time),
 				on: listener => untilGivenBack(() => edit.keyframes.on(logged<void>(listener)))
+			},
+			unstable_registerCanvasOverlay: overlay => {
+				const safe: PluginCanvasOverlay = {
+					mount: layer => attempt(() => overlay.mount?.(layer)),
+					draw: untilThrows(() => overlay.draw?.()),
+					dispose: () => attempt(() => overlay.dispose?.())
+				};
+				whileInstalled(() => edit.canvasOverlays.add(safe));
 			},
 			unstable_whenSettled: () => edit.whenSettled(),
 			unstable_getClipRect: clipId => {

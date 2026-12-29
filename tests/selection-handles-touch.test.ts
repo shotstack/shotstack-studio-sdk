@@ -3,13 +3,13 @@
  */
 
 import type { Edit } from "@core/edit-session";
-import { InternalEvent } from "@core/events/edit-events";
+import { EditorStateStore } from "@core/editor-state";
+import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { SelectionHandles } from "@canvas/selection-handles";
 import * as pixi from "pixi.js";
 
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
+import handlesOn from "./helpers/handles-on";
 
 // jsdom has no structuredClone, which the drag code uses.
 if (typeof structuredClone === "undefined") {
@@ -24,36 +24,42 @@ describe("SelectionHandles hit zones", () => {
 	let clicked: jest.Mock;
 
 	// A clip at the origin with a player scale of 1, so a screen px is a local px times the zoom.
-	const select = (width: number, height: number, zoom = 1, { active = true, exporting = false } = {}): void => {
-		const internal = new EventEmitter();
+	const select = (width: number, height: number, zoom = 1, { active = true } = {}): void => {
 		dismissed = jest.fn();
 		clicked = jest.fn();
-		internal.on(InternalEvent.CanvasBackgroundClicked, dismissed);
-		internal.on(InternalEvent.CanvasClipClicked, clicked);
+		const events = new EventEmitter();
+		const centre = { x: width / 2, y: height / 2, pivotX: width / 2, pivotY: height / 2 };
+		const editorState = new EditorStateStore();
+		editorState.set({ selection: ["clip-1"], canvasZoom: zoom });
 		const edit = {
-			events: new EventEmitter(),
-			getInternalEvents: () => internal,
-			getCanvasZoom: () => zoom,
-			getViewportContainer: () => ({}),
-			getSelectedClipInfo: () => null,
-			isInExportMode: () => exporting
+			events,
+			getInternalEvents: () => new EventEmitter(),
+			getCanvas: () => null,
+			getClipPositionById: () => ({ trackIndex: 0, clipIndex: 0 }),
+			getClip: () => ({ width, height }),
+			actions: {
+				can: () => undefined,
+				run: async (action: string, { clipId }: { clipId: string | null }) => action === "canvas.click" && (clipId === null ? dismissed : clicked)()
+			},
+			editorState,
+			getClipFrame: () => ({
+				...centre,
+				width,
+				height,
+				rotation: 0,
+				skewX: 0,
+				skewY: 0,
+				scaleX: 1,
+				scaleY: 1,
+				resizable: true,
+				visible: active
+			})
 		} as unknown as Edit;
 
-		handles = new SelectionHandles(edit);
 		stage = new pixi.Container();
-		handles.mount(new pixi.Container(), { stage, canvas: new EventTarget() } as unknown as pixi.Application);
+		handles = handlesOn(edit, { stage });
 		state = handles as unknown as Record<string, unknown>;
-		state["selectedPlayer"] = {
-			clipConfiguration: { id: "clip-1", offset: { x: 0, y: 0 }, width, height, transform: { rotate: { angle: 0 } } },
-			getContainer: () => ({ position: { x: 0, y: 0 } }),
-			getContentContainer: () => ({ destroyed: false, getBounds: () => ({ x: 0, y: 0, width, height }) }),
-			getSize: () => ({ width, height }),
-			getScale: () => 1,
-			getRotation: () => 0,
-			isActive: () => active,
-			supportsEdgeResize: () => true
-		};
-		state["selectedClipId"] = "clip-1";
+		events.emit(EditEvent.ClipSelected, {});
 		handles.draw();
 	};
 
@@ -68,8 +74,7 @@ describe("SelectionHandles hit zones", () => {
 			propagationStopped: false,
 			stopPropagation() {
 				this.propagationStopped = true;
-			},
-			getLocalPosition: () => ({ x, y })
+			}
 		};
 		stage.emit("pointerdowncapture", event as unknown as pixi.FederatedPointerEvent);
 		stage.emit("pointerdown", event as unknown as pixi.FederatedPointerEvent);
@@ -93,6 +98,7 @@ describe("SelectionHandles hit zones", () => {
 
 			expect(outcome()).toBe("corner topLeft");
 			expect(event.propagationStopped).toBe(true);
+			expect(clicked).toHaveBeenCalledTimes(1);
 			expect(dismissed).not.toHaveBeenCalled();
 		});
 
@@ -108,15 +114,13 @@ describe("SelectionHandles hit zones", () => {
 			press("touch", 424, 324);
 
 			expect(outcome()).toBe("rotate");
+			expect(clicked).not.toHaveBeenCalled();
 			expect(dismissed).not.toHaveBeenCalled();
 		});
 
-		it.each([
-			["off screen", { active: false }],
-			["being exported", { exporting: true }]
-		])("leaves a touch to whatever is under it when the selected clip is %s", (_why, clip) => {
-			select(400, 300, 1, clip);
-			const event = { pointerType: "touch", propagationStopped: false, stopPropagation: jest.fn(), getLocalPosition: () => ({ x: 200, y: 150 }) };
+		it("leaves a touch to whatever is under it when the selected clip is off screen", () => {
+			select(400, 300, 1, { active: false });
+			const event = { pointerType: "touch", propagationStopped: false, stopPropagation: jest.fn(), globalX: 200, globalY: 150 };
 
 			stage.emit("pointerdowncapture", event as unknown as pixi.FederatedPointerEvent);
 

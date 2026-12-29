@@ -50,6 +50,7 @@ let context: PluginContext;
 
 const shape = (width: number, height: number): Clip["asset"] => ({ type: "shape", shape: "rectangle", width, height, rectangle: { width, height } });
 const SQUARE: Clip = { asset: shape(100, 100), start: 0, length: 2, fit: "none" };
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>';
 
 async function mount(...also: Array<(made: Edit) => void>): Promise<void> {
 	({ edit, canvas } = await mountStudio(made => {
@@ -227,6 +228,49 @@ describe("clip frames", () => {
 describe("our selection handles", () => {
 	const offset = (id: string) => edit.getClipById(id)?.offset;
 
+	/** The width on screen of the corner handle on the selected clip, drawn at `x, y` in its own pixels */
+	function handleWidth(id: string): number {
+		const corner = player(id).getContainer().toGlobal({ x: 0, y: 0 });
+		const under = (node: pixi.Container): pixi.Container[] => (node.children.length ? node.children.flatMap(under) : [node]);
+		const boxes = under(canvas.overlayContainer)
+			.filter(node => node instanceof pixi.Graphics && node.cursor?.includes("resize") === false && node.eventMode === "static")
+			.map(node => node.getBounds());
+		const handle = boxes.find(box => Math.hypot(box.x + box.width / 2 - corner.x, box.y + box.height / 2 - corner.y) < 0.5);
+		return handle ? round(handle.width) : NaN;
+	}
+
+	it.each([
+		["a shape without a size", { asset: shape(100, 100), fit: undefined }],
+		["html without a size", { asset: { type: "html", html: '<p data-html-type="text">Hi</p>', width: 400, height: 100 }, fit: undefined }],
+		["an svg without a size", { asset: { type: "svg", src: SVG }, fit: undefined }],
+		["an svg with one", { asset: { type: "svg", src: SVG }, width: 300, height: 200 }],
+		["text", { asset: { type: "text", text: "Hi" }, width: 400, height: 100, scale: 1.5 }],
+		["a scaled shape", { scale: 2 }]
+	] as Array<[string, Partial<Clip>]>)("are 8 px on %s at any zoom", async (_, clip) => {
+		await mount();
+		const id = await add(clip);
+		edit.selectClip(0, 0);
+		const widths = [0.5, 2].map(zoom => {
+			canvas.setZoom(zoom);
+			frames(canvas, 1);
+			return handleWidth(id);
+		});
+
+		expect(widths).toEqual([8, 8]);
+	});
+
+	it("turn a clip about its own centre, wherever its text sits in it", async () => {
+		await mount();
+		const id = await add({ asset: { type: "text", text: "Hi", alignment: { horizontal: "left" } }, width: 400, height: 100 });
+		edit.selectClip(0, 0);
+		frames(canvas, 1);
+		// From just past the bottom right corner, 60° about the clip's centre at 640, 360
+		drag([850, 420], [693.04, 571.87]);
+		pointer("pointerup", 693.04, 571.87);
+
+		expect(edit.getClipById(id)?.transform?.rotate?.angle).toBeCloseTo(60, 1);
+	});
+
 	it.each(["mouse", "touch"])("select a clip and drag it in one press of a %s", async pointerType => {
 		await mount();
 		const id = await add();
@@ -246,6 +290,18 @@ describe("our selection handles", () => {
 		pointer("pointerup", 665, 382);
 
 		expect(offset(id)?.x).toBeCloseTo(0.125);
+	});
+
+	it("ignore a sound clip as they snap", async () => {
+		await mount();
+		await add({ asset: { type: "audio", src: "https://example.com/a.mp3" } });
+		await edit.updateClip(0, 0, { offset: { x: 0.1, y: 0 } });
+		const id = await add();
+		// Centres the clip 3 px past where the sound clip would sit
+		drag([640, 360], [771, 460]);
+		pointer("pointerup", 771, 460);
+
+		expect(offset(id)?.x).toBeCloseTo(131 / 1280, 4);
 	});
 
 	it.each([

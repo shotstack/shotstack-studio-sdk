@@ -7,6 +7,8 @@ import { InternalEvent } from "@core/events/edit-events";
 import { Controls } from "@core/inputs/controls";
 import type { PluginActions, StudioPlugin } from "@core/plugins";
 
+import handlesOn from "./helpers/handles-on";
+
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 const plugin = (name: string, setup: (actions: PluginActions) => void): StudioPlugin => ({ name, setup: context => setup(context.unstable_actions) });
@@ -395,6 +397,19 @@ describe("actions", () => {
 			await settle();
 
 			expect([event.defaultPrevented, offset(), edit.playbackTime]).toEqual([true, keyframed, 0]);
+		});
+
+		it("lets a plugin lock clips, so the handles and arrows refuse to move them", async () => {
+			edit.use(plugin("acme-lock", actions => actions.wrap("clip.move", move => ({ ...move, can: () => "Locked" }))));
+			const handles = handlesOn(edit) as unknown as { startDrag(event: unknown): void; isDragging: boolean };
+			edit.selectClip(0, 0);
+			const before = offset();
+
+			handles.startDrag({ globalX: 0, globalY: 0 });
+			press("ArrowRight");
+			await settle();
+
+			expect([handles.isDragging, offset()]).toEqual([false, before]);
 		});
 	});
 

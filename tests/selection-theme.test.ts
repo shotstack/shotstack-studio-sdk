@@ -111,4 +111,27 @@ describe("the selection on the canvas", () => {
 		expect(marks(outline)).toEqual([expect.objectContaining({ color: 0x0d99ff, width: 1 })]);
 		expect(marks(handles.get("topLeft"))[0]).toEqual(expect.objectContaining({ shape: [-4, -4, 8, 8, 1] }));
 	});
+
+	it("resizes from anywhere on a bigger corner handle and rotates past it", async () => {
+		const rig = await themed({ "--ss-selection-handle-size": "16px" });
+		const { handles } = rig.draw();
+
+		// Outside the circle that fits the square handle, but on the handle
+		rig.press(-7, -7, { ...mouse, target: handles.get("topLeft") });
+		const onHandle = { scale: rig.drawn.scaleDirection, rotating: rig.drawn.isRotating };
+		rig.lift(-7, -7, mouse);
+		rig.press(-10, -10, mouse);
+
+		expect(onHandle).toEqual({ scale: "topLeft", rotating: false });
+		expect(rig.drawn.isRotating).toBe(true);
+	});
+
+	it("resizes from the end of a side handle where a corner's rotate zone reaches it", async () => {
+		const rig = await themed({ "--ss-selection-handle-size": "16px" }, { width: 80, height: 60 });
+		const { edgeHandles } = rig.draw();
+
+		rig.press(-3, 12, { ...mouse, target: edgeHandles.get("left") });
+
+		expect({ edge: rig.drawn.edgeDragDirection, rotating: rig.drawn.isRotating }).toEqual({ edge: "left", rotating: false });
+	});
 });

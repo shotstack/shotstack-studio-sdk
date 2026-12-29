@@ -42,13 +42,8 @@ export function pinch(view: View, from: Pair, to: Pair, limits: ZoomLimits): Vie
 export interface PinchTarget {
 	move: (landed: Pair, now: Pair) => void;
 	end: () => void;
-	/** The platform took a finger, or the sequence lost its end: whatever the gesture changed goes back. */
+	/** The browser took a finger, the canvas went, or the sequence lost its end: whatever the gesture changed goes back. */
 	cancel: () => void;
-}
-
-/** A two-finger gesture starting on the canvas. A listener that claims it takes it over from the canvas. */
-export interface CanvasGesture {
-	claim: (pinch: PinchTarget) => void;
 }
 
 export interface CanvasGesturesOptions {
@@ -88,6 +83,7 @@ export class CanvasGestures {
 		this.root.removeEventListener("gesturestart", this.blockPageZoom);
 		this.root.removeEventListener("gesturechange", this.blockPageZoom);
 		this.pointers.clear();
+		this.target?.cancel();
 	}
 
 	private onDown = (e: PointerEvent): void => {
@@ -104,6 +100,9 @@ export class CanvasGestures {
 
 		e.stopPropagation();
 		if (this.pointers.size !== 2) return;
+		// As a browser does on taking a touch for itself, so whoever follows the first finger puts back what it did before a target writes
+		const [pointerId] = this.pointers.keys();
+		this.canvas.dispatchEvent(new PointerEvent("pointercancel", { pointerId, pointerType: "touch", isPrimary: true }));
 		this.target = this.options.onStart();
 		if (this.target) this.landed = new Map(this.pointers);
 	};
