@@ -155,14 +155,14 @@ export type Layer = "forward" | "backward" | "front" | "back";
 
 /**
  * A clip move: one frame earlier or later along its track, one track up (towards the top) or down, to a start on a track, or over or
- * under the clips that show with it.
+ * under the clips that show with it, and still over the track at `above`.
  * @internal
  */
 export type ClipMove =
 	| { kind: "nudge"; direction: -1 | 1 }
 	| { kind: "track"; direction: -1 | 1 }
 	| { kind: "place"; start: number; trackIndex: number }
-	| { kind: "layer"; to: Layer };
+	| { kind: "layer"; to: Layer; above?: number };
 
 const UNDRAWN = new Set([PlayerType.Luma, PlayerType.Audio, PlayerType.TextToSpeech]);
 
@@ -1554,6 +1554,9 @@ export class Edit {
 			if (next?.clipId && this.document.getClipById(next.clipId)?.clip.start === "auto") {
 				return { refused: "The next clip starts when this one ends, so it can't change track" };
 			}
+			const { above = this.tracks.length } = move;
+			if (move.above !== undefined && !this.tracks[above]) return { refused: `No track at index ${above}` };
+			if (found.trackIndex >= above) return { refused: `This clip isn't over the track at index ${above}` };
 			const up = move.to === "forward" || move.to === "front";
 			const downwards = this.tracks.flatMap((others, trackIndex) =>
 				drawOrder(others)
@@ -1563,11 +1566,11 @@ export class Edit {
 			const onward = up ? downwards.reverse() : downwards;
 			const passable = onward
 				.slice(onward.findIndex(({ other }) => other === player) + 1)
-				.filter(({ other }) => !UNDRAWN.has(other.playerType) && overlaps(other, start, player.getEnd()));
+				.filter(({ other, trackIndex }) => trackIndex < above && !UNDRAWN.has(other.playerType) && overlaps(other, start, player.getEnd()));
 			const past = passable.at(move.to === "front" || move.to === "back" ? -1 : 0)?.trackIndex;
 			if (past === undefined) return { refused: `This clip is already at the ${up ? "front" : "back"}` };
 			toTrack = up ? past - 1 : past + 1;
-			addsTrack = !this.tracks[toTrack] || this.tracks[toTrack].some(other => inTheWay(other, start, player.getEnd()));
+			addsTrack = toTrack < 0 || toTrack === above || this.tracks[toTrack].some(other => inTheWay(other, start, player.getEnd()));
 			// A new track goes in above the one at its index
 			if (addsTrack && up) toTrack = past;
 		} else {

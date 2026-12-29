@@ -271,12 +271,12 @@ export function addEditActions(edit: Edit): void {
 	});
 	add<Step>("clip.stepFrame", stepping("nudge"));
 	add<Step>("clip.stepTrack", stepping("track"));
-	add<{ clipId: string; to: Layer }>("clip.layer", {
-		can: ({ clipId, to }) =>
+	add<{ clipId: string; to: Layer; above?: number }>("clip.layer", {
+		can: ({ clipId, to, above }) =>
 			LAYERS.includes(to)
-				? (atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind: "layer", to })) ?? undefined)
+				? (atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind: "layer", to, above })) ?? undefined)
 				: 'Give to as "forward", "backward", "front" or "back"',
-		run: ({ clipId, to }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind: "layer", to }))
+		run: ({ clipId, to, above }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind: "layer", to, above }))
 	});
 	add<{ clipId: string }>("clip.duplicate", {
 		can: ({ clipId }) => atClip(clipId, () => undefined),

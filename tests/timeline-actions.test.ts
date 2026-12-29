@@ -343,6 +343,31 @@ describe("clip.layer", () => {
 		expect([refusal, await actions.run("clip.layer", payload()), timing()]).toEqual([reason, reason, before]);
 	});
 
+	it.each([
+		["back, under the clips over it", 0, "back"],
+		["backward, though that track has room", 4, "backward"]
+	])("keeps a clip over a given track as it goes %s", async (_, start, to) => {
+		await mount();
+		await load([image("a", start, 3)], [image("b", start, 3)], [image("main", 0, 3)]);
+		const before = timing();
+		await actions.run("clip.layer", { clipId: id(0, 0), to, above: 2 });
+		const after = names();
+		await edit.undo();
+
+		expect([after, timing()]).toEqual([["b", "a", "main"], before]);
+	});
+
+	it.each([
+		["only the given track's clips are under it", 1, 2, "This clip is already at the back"],
+		["the clip is on the given track", 2, 2, "This clip isn't over the track at index 2"],
+		["there is no such track", 0, -1, "No track at index -1"]
+	])("refuses when %s", async (_, trackIndex, above, reason) => {
+		await mount();
+		await load([image("a", 0, 3)], [image("b", 0, 3)], [image("main", 0, 3)]);
+
+		expect(actions.can("clip.layer", { clipId: id(trackIndex, 0), to: "backward", above })).toBe(reason);
+	});
+
 	it("leaves sound out: it has no layer, and nothing is over it or under it", async () => {
 		await mount();
 		await load([image("top", 0, 2)], [{ asset: { type: "audio", src: "https://example.com/song.mp3" }, start: 0, length: 2 }]);
