@@ -453,8 +453,8 @@ export class Timeline {
 
 	private readonly onEditChanged = (): void => {
 		this.step = null;
-		// The ruler's labels can read the frame rate, and a load that drops the rate sends no other event
-		this.drawRuler();
+		// A transaction's commit sends no other event, nor does a load that drops the frame rate, which the ruler's labels can read
+		this.requestRender();
 	};
 
 	/** On a touch layout an undo or redo has no pointer to show what it did, so it selects that clip and scrolls to it */

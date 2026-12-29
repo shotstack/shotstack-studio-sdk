@@ -42,6 +42,7 @@ export class TimelineStateManager {
 
 		// Listen on clip/timeline events
 		this.edit.events.on(EditEvent.ClipUpdated, this.invalidateCache);
+		this.edit.events.on(EditEvent.EditChanged, this.invalidateCache);
 		this.edit.events.on(EditEvent.TimelineUpdated, this.invalidateCache);
 		this.edit.events.on(EditEvent.ClipGenerationStarted, this.invalidateCache);
 		this.edit.events.on(EditEvent.ClipGenerationCompleted, this.invalidateCache);
@@ -233,6 +234,7 @@ export class TimelineStateManager {
 		this.edit.getInternalEvents().off(InternalEvent.Resolved, this.invalidateCache);
 		this.edit.getInternalEvents().off(InternalEvent.CaptureProgressChanged, this.invalidateCache);
 		this.edit.events.off(EditEvent.ClipUpdated, this.invalidateCache);
+		this.edit.events.off(EditEvent.EditChanged, this.invalidateCache);
 		this.edit.events.off(EditEvent.TimelineUpdated, this.invalidateCache);
 		this.edit.events.off(EditEvent.ClipGenerationStarted, this.invalidateCache);
 		this.edit.events.off(EditEvent.ClipGenerationCompleted, this.invalidateCache);
