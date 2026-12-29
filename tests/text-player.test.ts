@@ -114,6 +114,21 @@ describe("a text clip ends on the last change made", () => {
 		expect(drawn()).toBe("Lato");
 	});
 
+	it("before the edit settles, when its size changes as its font loads", async () => {
+		await edit.addClip(0, { ...inFont("Open Sans"), start: 2, length: 1 });
+		await settle();
+		await pick("Lato");
+		await edit.updateClipById(edit.getClipId(0, 1)!, { width: 300 });
+		const settled = jest.fn();
+		const waiting = edit.whenSettled().then(() => settled(drawn()));
+		await settle();
+		const early = settled.mock.calls.length;
+		landLato();
+		await waiting;
+
+		expect([early, settled.mock.calls]).toEqual([0, [["Lato"]]]);
+	});
+
 	it.each([
 		["lands", () => landLato()],
 		["fails", () => failLato()]

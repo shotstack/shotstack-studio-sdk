@@ -132,6 +132,22 @@ export interface PluginCanvasTool {
 	cancel?(): void;
 }
 
+export interface PluginClipRenderer {
+	/** Runs when the clip changes. Draw with the element's background or children of your own, and leave ours be. */
+	render(clip: ResolvedClip, element: HTMLElement): void;
+	/** Undoes `render`: runs when the clip goes, or another renderer takes it over */
+	dispose?(element: HTMLElement): void;
+	/** Hides our icon and label from view, for a renderer that draws its own. Screen readers still read ours. */
+	hideLabel?: boolean;
+}
+
+export interface PluginClipDecoration {
+	/** Runs when the clip changes. The layer covers the clip's block and lets presses through: give what you can press `pointer-events: auto`. Place along the clip with `left` as a percentage of its length. */
+	render(clip: ResolvedClip, layer: HTMLElement): void;
+	/** Runs when the clip goes, or the plugin does */
+	dispose?(layer: HTMLElement): void;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change until the returned call. */
@@ -170,6 +186,11 @@ export interface PluginContext {
 	unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void;
 	/** `canvasTool.use` puts it in use as `name:id`. A tool in use takes the canvas's presses from the select tool. */
 	unstable_registerCanvasTool(tool: PluginCanvasTool): void;
+	/** Takes the timeline blocks of clips whose asset is of `type` over from ours. The renderer installed last wins. */
+	unstable_registerClipRenderer(type: string, renderer: PluginClipRenderer): void;
+	/** Draws on every clip's timeline block. Decorations stack, the plugin installed last on top, and a press on one never drags its clip. */
+	unstable_registerClipDecoration(decoration: PluginClipDecoration): void;
+	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip draws nothing at the playhead. */
 	unstable_getClipRect(clipId: string): DOMRect | null;
@@ -396,6 +417,24 @@ export class PluginHost {
 				whileInstalled(() => () => {
 					if (edit.editorState.get().canvasTool === id) edit.editorState.set({ canvasTool: null });
 				});
+			},
+			unstable_registerClipRenderer: (type, renderer) => {
+				whileInstalled(() =>
+					edit.clipRenderers.add({
+						type,
+						render: untilThrows((clip, element) => renderer.render(clip, element)),
+						dispose: element => attempt(() => renderer.dispose?.(element)),
+						hideLabel: renderer.hideLabel === true
+					})
+				);
+			},
+			unstable_registerClipDecoration: decoration => {
+				whileInstalled(() =>
+					edit.clipDecorations.add({
+						render: untilThrows((clip, layer) => decoration.render(clip, layer)),
+						dispose: layer => attempt(() => decoration.dispose?.(layer))
+					})
+				);
 			},
 			unstable_whenSettled: () => edit.whenSettled(),
 			unstable_getClipRect: clipId => {

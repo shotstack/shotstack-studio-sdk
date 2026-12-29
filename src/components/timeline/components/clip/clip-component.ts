@@ -1,3 +1,4 @@
+import type { PluginClipDecoration } from "@core/plugins";
 import { aiAssetKind, getAiAssetTypeLabel, isAiAsset, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
 import type { ResolvedClip } from "@schemas";
 
@@ -5,6 +6,34 @@ import { AI_ICON_LINE_PATHS } from "../../../canvas/players/generation/icons";
 import { formatClipErrorMessage } from "../../error-messages";
 import { isTouchPointer } from "../../interaction/interaction-calculations";
 import type { ClipState, ClipRenderer } from "../../timeline.types";
+
+/** Draws each decoration on a layer of its own in `parent`, and takes down the layers of those that went */
+export function drawLayers<Subject, Decoration extends { render(subject: Subject, layer: HTMLElement): void; dispose(layer: HTMLElement): void }>(
+	layers: Map<Decoration, HTMLElement>,
+	current: readonly Decoration[],
+	parent: HTMLElement,
+	className: string,
+	subject: Subject
+): void {
+	layers.forEach((layer, decoration) => {
+		if (current.includes(decoration)) return;
+		decoration.dispose(layer);
+		layer.remove();
+		layers.delete(decoration);
+	});
+	current.forEach(decoration => {
+		let layer = layers.get(decoration);
+		if (!layer) {
+			layer = document.createElement("div");
+			layer.className = className;
+			// A press on a decoration is the plugin's, so it neither selects nor drags anything under it
+			layer.addEventListener("pointerdown", event => event.stopPropagation());
+			parent.appendChild(layer);
+			layers.set(decoration, layer);
+		}
+		decoration.render(subject, layer);
+	});
+}
 
 /** Reference to an attached luma clip */
 interface LumaRef {
@@ -16,6 +45,7 @@ export interface ClipComponentOptions {
 	showBadges: boolean;
 	onSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
 	getRenderer: (type: string) => ClipRenderer | undefined;
+	getDecorations: () => readonly Required<PluginClipDecoration>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
@@ -93,6 +123,10 @@ export class ClipComponent {
 	private errorBadge: HTMLElement | null = null;
 	private currentError: { error: string; assetType: string } | null = null;
 	private needsUpdate = true;
+	// The renderer that drew the element last, so the one that drew it is the one that cleans up
+	private renderer: ClipRenderer | undefined;
+	// Each decoration's layer, the one added last on top
+	private readonly decorations = new Map<Required<PluginClipDecoration>, HTMLElement>();
 
 	// Cached element references (avoid querySelector every frame)
 	private iconEl: HTMLElement | null = null;
@@ -196,8 +230,8 @@ export class ClipComponent {
 
 		// Once the browser takes a touch as a pan it sends pointercancel, so pointerup means a tap
 		this.element.addEventListener("pointerup", e => {
-			// A pinch cancels its fingers' lifts
-			if (!isTouchPointer(e) || e.defaultPrevented || !this.currentState) return;
+			// A pinch cancels its fingers' lifts, and a tap on a decoration is its plugin's
+			if (!isTouchPointer(e) || e.defaultPrevented || !this.currentState || (e.target as Element).closest(".ss-clip-decoration")) return;
 			this.options.onSelect(this.currentState.trackIndex, this.currentState.clipIndex, false);
 		});
 	}
@@ -264,11 +298,14 @@ export class ClipComponent {
 		// Update generation state (show while an AI asset is generating)
 		this.updateGenerationState();
 
-		// Apply custom renderer if available
 		const renderer = this.options.getRenderer(assetType);
-		if (renderer) {
-			renderer.render(config, this.element);
+		if (renderer !== this.renderer) {
+			this.renderer?.dispose?.(this.element);
+			this.renderer = renderer;
 		}
+		renderer?.render(config, this.element);
+		this.element.classList.toggle("ss-clip--own-label", renderer?.hideLabel === true);
+		drawLayers(this.decorations, this.options.getDecorations(), this.element, "ss-clip-decoration", config);
 	}
 
 	/** Show/hide mask badge based on attached luma */
@@ -360,15 +397,8 @@ export class ClipComponent {
 	}
 
 	public dispose(): void {
-		// Call dispose on custom renderer if exists
-		if (this.currentState) {
-			const assetType = this.getAssetType(this.currentState.config);
-			const renderer = this.options.getRenderer(assetType);
-			if (renderer?.dispose) {
-				renderer.dispose(this.element);
-			}
-		}
-
+		this.renderer?.dispose?.(this.element);
+		this.decorations.forEach((layer, decoration) => decoration.dispose(layer));
 		this.element.remove();
 	}
 

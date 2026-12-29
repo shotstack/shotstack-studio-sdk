@@ -86,7 +86,15 @@ import type { GenerationSettingsHandler } from "./generation/generation-settings
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
-import { type ClipFrame, type PluginCanvasOverlay, type PluginCanvasTool, PluginHost, type StudioPlugin } from "./plugins";
+import {
+	type ClipFrame,
+	type PluginCanvasOverlay,
+	type PluginCanvasTool,
+	type PluginClipDecoration,
+	type PluginClipRenderer,
+	PluginHost,
+	type StudioPlugin
+} from "./plugins";
 import { Registry } from "./registry";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
 import {
@@ -226,6 +234,10 @@ export class Edit {
 	public readonly canvasOverlays = new Registry<PluginCanvasOverlay>();
 	/** @internal */
 	public readonly canvasTools = new Registry<Required<PluginCanvasTool>>();
+	/** @internal */
+	public readonly clipRenderers = new Registry<Required<PluginClipRenderer> & { type: string }>();
+	/** @internal */
+	public readonly clipDecorations = new Registry<Required<PluginClipDecoration>>();
 	/** @internal Each loaded timeline's zoom and clip blocks. `timeline.zoom` runs the one loaded last. */
 	public readonly zoomTargets = new Registry<TimelineTarget>();
 	private heldEvents: Array<() => void> | null = null;
@@ -2037,6 +2049,7 @@ export class Edit {
 						return [new SetUpdatedClipCommand(was.clip as ResolvedClip, final as ResolvedClip, { trackIndex, clipIndex })];
 					});
 					if (steps.length === 0) {
+						this.playerReconciler.redrawResized();
 						if (gone) {
 							// The previews of the others are back by then
 							await Promise.resolve();
@@ -2063,6 +2076,7 @@ export class Edit {
 				if (!open) return;
 				open = false;
 				this.withoutPreviews(() => this.gestures.delete(gesture));
+				this.playerReconciler.redrawResized();
 			}
 		};
 	}
@@ -2261,6 +2275,7 @@ export class Edit {
 				// Disposing a clip prunes fonts outside the command's own undo
 				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
 				this.mergeFieldService.refreshBindings(this.document);
+				this.playerReconciler.redrawResized();
 				this.selectionManager.followEdit();
 			},
 			kept,
@@ -3031,8 +3046,8 @@ export class Edit {
 	}
 
 	/**
-	 * Resolve once all in-flight asset loads have finished, including any that
-	 * begin after the initial `load()`. Await before driving playback or
+	 * Resolve once all in-flight asset loads and redraws at a new size have
+	 * finished, including any that begin while it waits. Await before driving playback or
 	 * capturing a frame so the canvas shows fully-loaded content rather than a
 	 * partially-loaded first frame.
 	 * @internal

@@ -1300,6 +1300,19 @@ describe("RichCaptionPlayer", () => {
 			expect(sizes(player)).toEqual([800, 1080, 800, 1080]);
 		});
 
+		it("before its resize is over, so that a capture waits for it", async () => {
+			const player = playerWith(withFont("Roboto"));
+			await player.load();
+			const land = hold(mockFetch);
+			change(player, { asset: withFont("Slow") });
+			Object.assign(player.clipConfiguration, { width: 800 });
+			const resized = player.notifyDimensionsChanged();
+			settle().then(() => land());
+			await resized;
+
+			expect(drawn().font.family).toBe("Slow");
+		});
+
 		it("in size, when it is given one and when that is undone", async () => {
 			const player = playerWith(withFont("Roboto"));
 			await player.load();

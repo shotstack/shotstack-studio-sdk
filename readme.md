@@ -721,6 +721,62 @@ const stamp = (src: string): StudioPlugin => ({
 - Removing the plugin gives the select tool back.
 - An error in a tool is logged with the plugin's name.
 
+### Clip renderers
+
+`unstable_registerClipRenderer(type, renderer)` takes the timeline's blocks for clips of one asset type over from ours. If two plugins draw the same type, the one installed last wins.
+
+```typescript
+const swatches: StudioPlugin = {
+  name: "acme-swatches",
+  setup({ unstable_registerClipRenderer: registerClipRenderer }) {
+    registerClipRenderer("text", {
+      render(clip, element) {
+        if (clip.asset.type !== "text") return;
+        // A text clip's block takes the text's colour
+        element.style.borderLeft = `4px solid ${clip.asset.font?.color ?? "#ffffff"}`;
+      },
+      dispose(element) {
+        element.style.borderLeft = "";
+      }
+    });
+  }
+};
+```
+
+- `render` runs each time the clip changes, a drag included, so keep it cheap.
+- The element holds our label, badges and resize handles. Draw with its background or with children of your own.
+- `hideLabel: true` hides our icon and label from view, for a renderer that draws its own. Screen readers still read ours.
+- `dispose` undoes `render`. It runs when the clip goes, and when another renderer takes the clip over. Removing the plugin hands its clips back to ours.
+
+### Clip decorations
+
+`unstable_registerClipDecoration` draws on every clip's block, over whichever renderer drew it. Decorations from several plugins stack.
+
+```typescript
+const beats = (every: number): StudioPlugin => ({
+  name: "acme-beats",
+  setup({ unstable_registerClipDecoration: registerClipDecoration }) {
+    registerClipDecoration({
+      render(clip, layer) {
+        if (clip.asset.type !== "audio") return;
+        const ticks: HTMLElement[] = [];
+        for (let time = every; time < clip.length; time += every) {
+          const tick = document.createElement("div");
+          tick.style.cssText = `position: absolute; top: 0; bottom: 0; width: 1px; background: #fff8; left: ${(time / clip.length) * 100}%`;
+          ticks.push(tick);
+        }
+        layer.replaceChildren(...ticks);
+      }
+    });
+  }
+});
+```
+
+- The layer covers the clip's block. Place things with `left` as a percentage of the clip's length, and they keep their place at any zoom.
+- Presses pass through the layer to the clip. Anything you give `pointer-events: auto` takes its own presses, and a press on it never selects or drags the clip.
+- The plugin installed last draws on top.
+- `render` runs each time the clip changes.
+
 ### Reading the canvas
 
 Unless a call below says otherwise, it takes and gives the page's client pixels, as a pointer event's `clientX` and `clientY` do.

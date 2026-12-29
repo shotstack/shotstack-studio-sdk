@@ -413,6 +413,18 @@ describe("RichTextPlayer font caching", () => {
 			expect([early, drawn(), (mockRenderFrame.mock.lastCall![0] as { width: number }).width]).toEqual(["Fast", "Slow", 800]);
 		});
 
+		it("before its resize is over, so that a capture waits for it", async () => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset(400, "Fast")));
+			await player.load();
+			pick(player, "Slow");
+			Object.assign(player.clipConfiguration, { width: 800 });
+			const resized = player.notifyDimensionsChanged();
+			settle().then(() => slow.resolve(bytes));
+			await resized;
+
+			expect(drawn()).toBe("Slow");
+		});
+
 		it.each([
 			["", () => {}],
 			[", and a seek comes", (player: RichTextPlayer) => player.update(0, 101)]

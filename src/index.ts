@@ -19,6 +19,8 @@ export type {
 	PluginActions,
 	PluginCanvasOverlay,
 	PluginCanvasTool,
+	PluginClipDecoration,
+	PluginClipRenderer,
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,

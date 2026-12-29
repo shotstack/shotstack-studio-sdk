@@ -1,3 +1,5 @@
+import type { PluginClipDecoration } from "@core/plugins";
+
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT, TOUCH_MIN_TRACK_HEIGHT, getTrackHeight } from "../../timeline.types";
 import { ClipComponent } from "../clip/clip-component";
@@ -6,6 +8,7 @@ export interface TrackComponentOptions {
 	showBadges: boolean;
 	onClipSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
 	getClipRenderer: (type: string) => ClipRenderer | undefined;
+	getClipDecorations: () => readonly Required<PluginClipDecoration>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
@@ -166,6 +169,7 @@ export class TrackComponent {
 							showBadges: this.options.showBadges,
 							onSelect: this.options.onClipSelect,
 							getRenderer: this.options.getClipRenderer,
+							getDecorations: this.options.getClipDecorations,
 							getClipError: this.options.getClipError,
 							getClipGenerationState: this.options.getClipGenerationState,
 							getClipCaptureProgress: this.options.getClipCaptureProgress,
@@ -196,6 +200,7 @@ export class TrackComponent {
 						showBadges: this.options.showBadges,
 						onSelect: this.options.onClipSelect,
 						getRenderer: this.options.getClipRenderer,
+						getDecorations: this.options.getClipDecorations,
 						getClipError: this.options.getClipError,
 						getClipGenerationState: this.options.getClipGenerationState,
 						getClipCaptureProgress: this.options.getClipCaptureProgress,
