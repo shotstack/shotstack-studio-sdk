@@ -46,7 +46,7 @@ export class Canvas {
 	// The root's content width at the last resize; a refit moves a chosen view only when this changes
 	private rootWidth = 0;
 	/** @internal */
-	public readonly application: pixi.Application;
+	public application: pixi.Application;
 
 	private readonly edit: Edit;
 
@@ -71,6 +71,9 @@ export class Canvas {
 	private onTickBound: (ticker: pixi.Ticker) => void;
 	private onBackgroundClickBound: (event: pixi.FederatedPointerEvent) => void;
 	private onWheelBound: (e: WheelEvent) => void;
+	// The root a load began in, which it marks before there is a frame to place
+	private root: HTMLDivElement | null = null;
+	// The same root, once the canvas has loaded
 	private canvasRoot: HTMLDivElement | null = null;
 	private gestures: CanvasGestures | null = null;
 	private layoutTier?: LayoutTierObserver;
@@ -107,6 +110,9 @@ export class Canvas {
 			throw new WebGLUnsupportedError(webglSupport.reason);
 		}
 
+		if (this.root) this.unload();
+		this.root = root;
+
 		const rect = root.getBoundingClientRect();
 		this.viewportSize =
 			rect.width > 0 && rect.height > 0 ? { width: rect.width, height: rect.height } : { width: this.edit.size.width, height: this.edit.size.height };
@@ -140,7 +146,13 @@ export class Canvas {
 
 		this.subscribeToEditEvents();
 
-		await this.configureApplication();
+		const { application } = this;
+		await this.configureApplication(application);
+		// Disposed or loaded again while the renderer started, so this one has no canvas to draw
+		if (application !== this.application) {
+			this.destroyApplication(application);
+			return;
+		}
 		this.configureStage();
 
 		const tracks = this.edit.getTracks();
@@ -151,16 +163,17 @@ export class Canvas {
 		}
 
 		// Before the first fit, which reads the tier
-		this.layoutTier?.dispose();
 		this.layoutTier = new LayoutTierObserver(root, root);
+		this.edit.setCanvas(this);
 		this.setupTouchHandling(root);
 		this.watchRoot(root);
 		this.zoomToFit();
+		// What hears of the zoom or the first frame can dispose the canvas
+		if (application !== this.application) return;
 
 		root.style.position = "relative";
 		root.appendChild(this.application.canvas);
 		this.bufferingNotice.mount(root);
-		this.handles?.dispose();
 		this.handles = this.selectionHandles ? new SelectionHandles(this.edit) : null;
 		this.handles?.mount(this.overlayContainer, this.application);
 	}
@@ -347,7 +360,7 @@ export class Canvas {
 	}
 
 	private resizeViewport(size?: Size): boolean {
-		// Renderer is undefined until load() initialises it and null after dispose().
+		// Only a load that has started its renderer has one to size
 		if (!this.application.renderer) return false;
 
 		const root = document.querySelector<HTMLDivElement>(Canvas.CanvasSelector);
@@ -688,7 +701,7 @@ export class Canvas {
 		}
 	}
 
-	private async configureApplication(): Promise<void> {
+	private async configureApplication(application: pixi.Application): Promise<void> {
 		const options: Partial<pixi.ApplicationOptions> = {
 			background: "#000000",
 			width: this.viewportSize.width,
@@ -708,10 +721,7 @@ export class Canvas {
 			manageImports: false
 		};
 
-		await this.application.init(options);
-		this.application.ticker.add(this.onTickBound);
-
-		this.application.ticker.maxFPS = 60;
+		await application.init(options);
 	}
 
 	private onTick(ticker: pixi.Ticker): void {
@@ -734,6 +744,8 @@ export class Canvas {
 		this.container.addChild(this.overlayContainer); // Above content for handles/guides
 
 		this.application.stage.addChild(this.container);
+		this.application.ticker.add(this.onTickBound);
+		this.application.ticker.maxFPS = 60;
 
 		this.application.stage.eventMode = "static";
 		this.application.stage.hitArea = new pixi.Rectangle(0, 0, this.viewportSize.width, this.viewportSize.height);
@@ -760,6 +772,15 @@ export class Canvas {
 	}
 
 	public dispose(): void {
+		this.unload();
+		if (this.edit.getCanvas() === this) {
+			this.edit.setCanvas(null);
+		}
+		if (!this.overlayContainer.destroyed) this.overlayContainer.destroy();
+	}
+
+	/** Lets go of all a load made or began, in the root it loaded in */
+	private unload(): void {
 		this.bufferingNotice.dispose();
 		// Unsubscribe from Edit internal events
 		const internalEvents = this.edit.getInternalEvents();
@@ -770,26 +791,19 @@ export class Canvas {
 		this.edit.events.off(EditEvent.PlaybackPause, this.onPlaybackPause);
 		internalEvents.off(InternalEvent.ViewportNeedsZoomToFit, this.onViewportNeedsZoomToFit);
 
-		const root = document.querySelector<HTMLDivElement>(Canvas.CanvasSelector);
-		if (root && root.contains(this.application.canvas)) {
-			root.removeChild(this.application.canvas);
-		}
-
-		this.application.ticker.remove(this.onTickBound);
 		this.background?.off("pointerdown", this.onBackgroundClickBound);
 
 		// Remove canvas root listeners
 		this.canvasRoot?.removeEventListener("wheel", this.onWheelBound, { capture: true });
 		this.canvasRoot?.removeEventListener("pointerdown", this.onPanPointerDown);
-		this.gestures?.dispose();
-		this.gestures = null;
 		this.layoutTier?.dispose();
 		this.layoutTier = undefined;
 		this.rootObserver?.disconnect();
 		document.removeEventListener("focusout", this.queueRefit);
 		cancelAnimationFrame(this.refitFrame);
-		document.removeEventListener("pointermove", this.onPanPointerMove);
-		document.removeEventListener("pointerup", this.onPanPointerUp);
+		this.refitFrame = 0;
+		this.onPanPointerUp();
+		this.root = null;
 		this.canvasRoot = null;
 
 		// Clean up alignment guides
@@ -800,14 +814,24 @@ export class Canvas {
 		this.editBackground?.destroy();
 		this.viewportMask?.destroy();
 		this.viewportContainer?.destroy();
+		this.viewportContainer = undefined;
 
 		this.background?.destroy();
 		this.handles?.dispose();
 		this.handles = null;
-		this.overlayContainer.destroy();
+		this.gestures?.dispose();
+		this.gestures = null;
 		this.container?.destroy();
 
+		const { application } = this;
+		this.application = new pixi.Application();
+		this.destroyApplication(application);
+	}
+
+	/** One whose renderer is still starting goes as its load finds it replaced, and one that went before the load went on has none left */
+	private destroyApplication(application: pixi.Application): void {
+		if (!application.renderer) return;
 		// `releaseGlobalResources` stays unset: pixi's pools are shared by every canvas in the document.
-		this.application.destroy({ removeView: true }, { children: true, texture: true });
+		application.destroy({ removeView: true }, { children: true, texture: true });
 	}
 }
