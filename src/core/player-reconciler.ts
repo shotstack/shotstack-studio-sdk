@@ -37,6 +37,8 @@ export class PlayerReconciler {
 	 */
 	private enableCreation = true;
 
+	private readonly drops = new WeakMap<Player, () => void>();
+
 	/** In-flight player loads by clip id: captureFrame awaits them, and an export that gives up on one names its clip. */
 	private readonly inFlightLoads = new Map<Promise<void>, string>();
 	private readonly redraws = new Set<Promise<void>>();
@@ -107,6 +109,24 @@ export class PlayerReconciler {
 
 	public getLoadingClipIds(): string[] {
 		return [...this.inFlightLoads.values()];
+	}
+
+	/** For a clip given another file, or disposed: the file it was loading may never land, and nothing should wait for it. */
+	public dropLoad(player: Player): void {
+		this.drops.get(player)?.();
+	}
+
+	private trackLoad(player: Player, load: Promise<void>): Promise<void> {
+		this.dropLoad(player);
+		const dropped = new Promise<void>(resolve => {
+			this.drops.set(player, resolve);
+		});
+		const tracked = Promise.race([load, dropped]).finally(() => {
+			this.inFlightLoads.delete(tracked);
+			this.redrawResized();
+		});
+		this.inFlightLoads.set(tracked, player.clipId!);
+		return tracked;
 	}
 
 	/**
@@ -239,7 +259,7 @@ export class PlayerReconciler {
 
 		// Load asynchronously
 		const assetType = (clip.asset as { type?: string })?.type ?? "unknown";
-		const loadPromise = player
+		const loaded = player
 			.load()
 			.then(() => {
 				if (player.loadError) this.reportLoadFailure(player, player.loadError);
@@ -281,12 +301,7 @@ export class PlayerReconciler {
 				});
 			});
 
-		// Track the load so off-playback captures can await asset readiness (see whenSettled()).
-		this.inFlightLoads.set(loadPromise, clipId);
-		return loadPromise.finally(() => {
-			this.inFlightLoads.delete(loadPromise);
-			this.redrawResized();
-		});
+		return this.trackLoad(player, loaded);
 	}
 
 	/**
@@ -420,7 +435,7 @@ export class PlayerReconciler {
 		}
 
 		if (needsReload && player.reloadAsset) {
-			player
+			const loaded = player
 				.reloadAsset()
 				.then(() => {
 					player.reconfigureAfterRestore();
@@ -430,6 +445,7 @@ export class PlayerReconciler {
 					console.error("Failed to reload asset:", error);
 					this.reportLoadFailure(player, error instanceof Error ? error.message : String(error));
 				});
+			this.trackLoad(player, loaded);
 		} else {
 			player.reconfigureAfterRestore();
 		}

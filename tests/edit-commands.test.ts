@@ -2277,6 +2277,58 @@ describe("an auto-length clip", () => {
 	});
 });
 
+it("waits for nothing once a clip whose file never loads is deleted", async () => {
+	const edit = new Edit({
+		timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/first.jpg" }, start: 0, length: 2 }] }] },
+		output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+	});
+	await edit.load();
+	jest.spyOn(edit.assetLoader, "load").mockReturnValueOnce(new Promise(() => {}));
+	await edit.addClip(0, { asset: { type: "image", src: "https://example.com/never.jpg" }, start: 2, length: 2 });
+	expect(edit.getLoadingClipIds()).toHaveLength(1);
+
+	await edit.deleteClip(0, 1);
+
+	await edit.whenSettled();
+	expect(edit.getLoadingClipIds()).toEqual([]);
+	edit.dispose();
+});
+
+it("takes a picture once a clip's replaced file has loaded, whatever became of one replaced before it", async () => {
+	const image = (name: string) => ({ asset: { type: "image", src: `https://example.com/${name}.jpg` } }) as Pick<Clip, "asset">;
+	const edit = new Edit({
+		timeline: { tracks: [{ clips: [{ ...image("first"), start: 0, length: 2 }] }] },
+		output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+	});
+	await edit.load();
+	const draw = jest.fn().mockResolvedValue("data:,");
+	edit.setCanvas({ ...createMockCanvas(), captureFrame: draw } as unknown as Parameters<typeof edit.setCanvas>[0]);
+	// The mocked containers can't be placed
+	jest.spyOn(edit.getPlayerClip(0, 0)!, "applyPlayheadState").mockReturnValue();
+	const texture = await edit.assetLoader.load("", {});
+	let land!: () => void;
+	jest
+		.spyOn(edit.assetLoader, "load")
+		.mockReturnValueOnce(new Promise(() => {}))
+		.mockReturnValueOnce(
+			new Promise(resolve => {
+				land = () => resolve(texture);
+			})
+		);
+
+	await edit.updateClip(0, 0, image("never"));
+	const picture = edit.captureFrame();
+	await edit.updateClip(0, 0, image("last"));
+	await new Promise(resolve => {
+		setTimeout(resolve);
+	});
+	expect([draw.mock.calls.length, edit.getLoadingClipIds()]).toEqual([0, [edit.getClipId(0, 0)]]);
+
+	land();
+	await expect(picture).resolves.toBe("data:,");
+	edit.dispose();
+});
+
 describe("an auto-length clip added after load", () => {
 	const src = "https://example.com/added.mp4";
 	let edit: Edit;

@@ -2774,6 +2774,7 @@ export class Edit {
 		container.parent?.removeChild(container);
 		this.unloadClipAssets(clip);
 		clip.dispose();
+		this.playerReconciler.dropLoad(clip);
 	}
 
 	private unloadClipAssets(clip: Player): void {
