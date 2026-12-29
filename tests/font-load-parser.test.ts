@@ -63,6 +63,26 @@ describe("readPostscriptName", () => {
 	});
 });
 
+it("loads a woff2 font with a decoder fetched by its hash", async () => {
+	const notdef = new opentype.Glyph({ name: ".notdef", unicode: 0, advanceWidth: 500, path: new opentype.Path() });
+	const file = new opentype.Font({ familyName: "Acme", styleName: "Bold", unitsPerEm: 1000, ascender: 800, descender: -200, glyphs: [notdef] });
+	const decoder = "var Module = { decompress: buffer => buffer }; setTimeout(() => Module.onRuntimeInitialized())";
+	const fetchFile = jest.fn().mockResolvedValue({ arrayBuffer: async () => file.toArrayBuffer(), text: async () => decoder });
+	const globals = global as unknown as Record<string, unknown>;
+	const original = { fetch: globals["fetch"], FontFace: globals["FontFace"], document: globals["document"] };
+	Object.assign(globals, {
+		fetch: fetchFile,
+		FontFace: jest.fn((family: string) => ({ family, load: async () => {} })),
+		document: { fonts: { add: () => {} } }
+	});
+	try {
+		expect(await new FontLoadParser().load("https://example.com/acme.woff2")).toMatchObject({ family: "Acme", postscriptName: "AcmeBold" });
+		expect(fetchFile.mock.calls[1]).toEqual([expect.stringContaining("wawoff2@"), { integrity: expect.stringMatching(/^sha384-.{64}$/) }]);
+	} finally {
+		Object.assign(globals, original);
+	}
+});
+
 describe("readFaceDescriptors", () => {
 	const withOs2 = (os2: Record<string, number>, tables: Record<string, unknown> = {}) =>
 		({ tables: { os2, ...tables } }) as unknown as Parameters<typeof readFaceDescriptors>[0];

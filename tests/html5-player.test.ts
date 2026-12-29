@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
 import { BakeQueue } from "@canvas/players/bake-queue";
+import { Html5Page } from "@canvas/players/html5-page";
 import { Html5Player, bakeScaleFor, captureFramesInFlight, heldFrame } from "@canvas/players/html5-player";
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -99,23 +100,42 @@ jest.mock("@canvas/players/html5-cache", () => ({
 	html5CachePut: jest.fn(async () => undefined)
 }));
 const cacheLib = jest.requireMock("@canvas/players/html5-cache") as { html5CacheGet: jest.Mock };
+// jsdom never runs a srcdoc's scripts, so this page skips the messages and draws the iframe's document itself.
+jest.mock("@canvas/players/html5-page", () => {
+	const { Html5Page: Page } = jest.requireActual("@canvas/players/html5-page");
+	Object.assign(Page, { seek: () => {} });
+	Object.assign(Page.prototype, {
+		connect(this: { loading: Set<() => void> }) {
+			this.loading.forEach(onLoad => onLoad());
+			this.loading.clear();
+		},
+		fontsReady: async () => {},
+		async draw(this: Html5Page, seconds: number) {
+			Page.seek(seconds, this.iframe.contentWindow);
+			const doc = this.iframe.contentDocument!;
+			const markup = (el: Element) => new XMLSerializer().serializeToString(el);
+			return { styles: Array.from(doc.querySelectorAll("style"), markup).join(""), body: markup(doc.body) };
+		}
+	});
+	return { Html5Page: Page };
+});
+const pages = Html5Page as unknown as { seek(seconds: number, win: Window): void };
 jest.mock("@canvas/players/placeholder-graphic", () => ({
 	createPlaceholderGraphic: () => ({ kind: "failed", destroy: jest.fn() }),
 	createCaptureLoadingGraphic: () => ({ container: { kind: "loading", destroy: jest.fn() }, setProgress: jest.fn() })
 }));
 
 type PlayerHarness = {
-	iframe: HTMLIFrameElement;
+	page: Html5Page | null;
+	stillPage: Html5Page | null;
 	contentHash: string;
 	capturedHash: string | null;
 	capturedFrames: Blob[] | null;
 	clipConfiguration: { width?: number; height?: number };
 	contentContainer: { children: unknown[] };
-	captureIframeAsForeignObjectSvg(width: number, height: number, iframe?: HTMLIFrameElement | null): string;
 	captureInFlight: Promise<Blob[] | null> | null;
 	captureFrames(minScale?: number): Promise<Blob[] | null>;
 	runCapture(minScale?: number): Promise<Blob[] | null>;
-	seekHarness(seconds: number, win?: Window | null): void;
 	hashAsset(): Promise<string>;
 	beginCapture(): void;
 	renderStill(seconds: number): Promise<unknown>;
@@ -138,14 +158,14 @@ function createPlayer() {
 	};
 	const clip = { id: "background", start: 0, length: 60, asset: { type: "html5", html: "<div>Background</div>" } };
 	const player = new Html5Player(edit as unknown as Edit, clip as ResolvedClip);
-	const iframe = document.createElement("iframe");
-	document.body.appendChild(iframe);
+	const page = new Html5Page(1080, 1920, document.body);
+	const { iframe } = page;
 	const children: unknown[] = [];
 	Object.assign(player, {
 		edit,
 		clipConfiguration: clip,
 		clipId: clip.id,
-		iframe,
+		page,
 		contentHash: "original",
 		contentContainer: {
 			children,
@@ -297,7 +317,7 @@ it("ignores an older iframe timeout while newer content is loading", async () =>
 it("counts frames from the page's markup when keying and capturing it", async () => {
 	const { player, harness, iframe } = createPlayer();
 	Object.assign(player, { getLength: () => 1 });
-	jest.spyOn(harness, "seekHarness").mockImplementation(() => {
+	jest.spyOn(pages, "seek").mockImplementation(() => {
 		throw new Error("stop after first seek");
 	});
 
@@ -317,7 +337,7 @@ it("captures from a freshly loaded document rather than the live-edited one", as
 	iframe.srcdoc = "<html><body>Scrubbed</body></html>";
 	const steps: string[] = [];
 	iframe.addEventListener("load", () => steps.push("load"));
-	jest.spyOn(harness, "seekHarness").mockImplementation(() => {
+	jest.spyOn(pages, "seek").mockImplementation(() => {
 		steps.push(`seek ${iframe.srcdoc}`);
 		throw new Error("stop after first seek");
 	});
@@ -329,91 +349,6 @@ it("captures from a freshly loaded document rather than the live-edited one", as
 	await expect(capture).rejects.toThrow("stop after first seek");
 	expect(steps.at(-1)).toBe("seek <html><body>Updated</body></html>");
 	expect(steps.indexOf("load")).toBeLessThan(steps.length - 1);
-});
-
-it("captures inline SVG backgrounds and CSS metacharacters as valid XML without changing their contents", () => {
-	const { harness, iframe } = createPlayer();
-	const doc = iframe.contentDocument!;
-	const css = `.grain{background-image:url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22><rect/></svg>')} .label::before{content:'A & B < C ]]> D'}`;
-	const style = doc.createElement("style");
-	style.textContent = css;
-	doc.head.appendChild(style);
-	doc.body.innerHTML = "<div class='grain'>A &amp; B</div>";
-
-	const svg = harness.captureIframeAsForeignObjectSvg(1080, 1920);
-	const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
-
-	expect(parsed.querySelector("parsererror")).toBeNull();
-	expect(parsed.querySelector("style")?.textContent).toBe(css);
-	expect(parsed.querySelector("body")?.namespaceURI).toBe("http://www.w3.org/1999/xhtml");
-	expect(parsed.querySelector(".grain")?.textContent).toBe("A & B");
-	expect(doc.head.querySelector("style")?.textContent).toBe(css);
-});
-
-it("leaves scripts out of the capture so their source can't break the frame", () => {
-	const { harness, iframe } = createPlayer();
-	const doc = iframe.contentDocument!;
-	const script = doc.createElement("script");
-	script.textContent = 'const unit = "\u0001";';
-	doc.body.replaceChildren(script, Object.assign(doc.createElement("div"), { className: "title", textContent: "Shown" }));
-
-	const parsed = new DOMParser().parseFromString(harness.captureIframeAsForeignObjectSvg(1080, 1920), "image/svg+xml");
-
-	expect(parsed.querySelector("parsererror")).toBeNull();
-	expect(parsed.querySelector("script")).toBeNull();
-	expect(parsed.querySelector(".title")?.textContent).toBe("Shown");
-	expect(doc.body.querySelector("script")).not.toBeNull();
-});
-
-it("paints canvas pixels into the capture as the canvas's own background", () => {
-	const { harness, iframe } = createPlayer();
-	const doc = iframe.contentDocument!;
-	const canvas = doc.createElement("canvas");
-	canvas.setAttribute("style", "border: 4px solid gold;");
-	doc.body.replaceChildren(canvas);
-	jest.spyOn(Object.getPrototypeOf(canvas) as HTMLCanvasElement, "toDataURL").mockReturnValue("data:image/png;base64,AAAA");
-
-	const parsed = new DOMParser().parseFromString(harness.captureIframeAsForeignObjectSvg(1080, 1920), "image/svg+xml");
-	const style = parsed.querySelector("canvas")?.getAttribute("style") ?? "";
-
-	expect(style).toMatch(/background-image: url\("?data:image\/png;base64,AAAA"?\)/);
-	expect(style).toContain("background-size: 100% 100%");
-	expect(style).toContain("border: 4px solid gold");
-	expect(canvas.getAttribute("style")).toBe("border: 4px solid gold;");
-});
-
-it("decodes every image a capture embeds before the page paints in WebKit, without drawing it", () => {
-	const { harness, iframe } = createPlayer();
-	const doc = iframe.contentDocument!;
-	jest.spyOn(navigator, "vendor", "get").mockReturnValue("Apple Computer, Inc.");
-	const photo = "data:image/jpeg;base64,/9j/4AAQ";
-	const style = doc.createElement("style");
-	style.textContent = `.hero{background:url(${photo}) center/cover} .again{background-image:url('${photo}')} .grain{background:url('data:image/svg+xml;utf8,<svg/>')}`;
-	doc.head.appendChild(style);
-	const canvas = doc.createElement("canvas");
-	doc.body.replaceChildren(Object.assign(doc.createElement("div"), { className: "hero" }), canvas);
-	jest.spyOn(Object.getPrototypeOf(canvas) as HTMLCanvasElement, "toDataURL").mockReturnValue("data:image/png;base64,AAAA");
-
-	const parsed = new DOMParser().parseFromString(harness.captureIframeAsForeignObjectSvg(1080, 1920), "image/svg+xml");
-	const [decoders, page] = Array.from(parsed.documentElement.children);
-	const images = Array.from(decoders.querySelectorAll("img"));
-
-	expect(parsed.querySelector("parsererror")).toBeNull();
-	expect(images.map(img => img.getAttribute("src"))).toEqual([photo, "data:image/png;base64,AAAA"]);
-	expect(images.every(img => img.getAttribute("decoding") === "sync" && img.getAttribute("style")!.includes("filter:opacity(0)"))).toBe(true);
-	expect(page.querySelector(".hero")).not.toBeNull();
-});
-
-it("leaves embedded images to the page outside WebKit", () => {
-	const { harness, iframe } = createPlayer();
-	const doc = iframe.contentDocument!;
-	jest.spyOn(navigator, "vendor", "get").mockReturnValue("Google Inc.");
-	doc.body.replaceChildren(Object.assign(doc.createElement("img"), { src: "data:image/jpeg;base64,/9j/4AAQ" }));
-
-	const parsed = new DOMParser().parseFromString(harness.captureIframeAsForeignObjectSvg(1080, 1920), "image/svg+xml");
-
-	expect(parsed.documentElement.children).toHaveLength(1);
-	expect(parsed.querySelectorAll("img")).toHaveLength(1);
 });
 
 it("keeps a failed capture inside its canvas layer and retries only after the asset changes", async () => {
@@ -438,7 +373,7 @@ it("keeps a failed capture inside its canvas layer and retries only after the as
 	jest.spyOn(harness, "hashAsset").mockResolvedValue("updated");
 	capture.mockImplementation(() => new Promise(() => {}));
 	const reload = player.reloadAsset();
-	await Promise.resolve();
+	await flush();
 	iframe.dispatchEvent(new Event("load"));
 	await reload;
 
@@ -528,7 +463,7 @@ it("marks the clip failed when an ingest file can't be inlined at mount", async 
 it("recovers a clip whose ingest file failed at mount once the asset changes", async () => {
 	const { player, harness, events, edit } = createPlayer();
 	Object.assign(edit, { getOutputFps: () => 30, getCanvas: () => null });
-	Object.assign(player, { iframe: null });
+	Object.assign(player, { page: null });
 	jest.spyOn(harness, "hashAsset").mockResolvedValueOnce("broken").mockResolvedValueOnce("fixed");
 	jest.spyOn(harness, "beginCapture").mockImplementation(() => {});
 	jest.spyOn(console, "error").mockImplementation(() => {});
@@ -546,7 +481,7 @@ it("recovers a clip whose ingest file failed at mount once the asset changes", a
 	await player.reloadAsset();
 
 	expect(player.loadError).toBeNull();
-	expect(harness.iframe?.isConnected).toBe(true);
+	expect(harness.page?.iframe.isConnected).toBe(true);
 	expect(harness.contentContainer.children).toEqual([]);
 	expect(events.emit.mock.calls.filter(([name]) => name === EditEvent.ClipCaptureFailed)).toHaveLength(1);
 });
@@ -554,7 +489,7 @@ it("recovers a clip whose ingest file failed at mount once the asset changes", a
 it("applies an asset change made during a slow mount to the one mounted iframe", async () => {
 	const { player, harness, edit } = createPlayer();
 	Object.assign(edit, { getOutputFps: () => 30, getCanvas: () => null });
-	Object.assign(player, { iframe: null });
+	Object.assign(player, { page: null });
 	jest.spyOn(harness, "hashAsset").mockResolvedValueOnce("mounted").mockResolvedValueOnce("changed");
 	jest.spyOn(harness, "beginCapture").mockImplementation(() => {});
 	let finishMount: (asset: unknown) => void = () => {};
@@ -573,17 +508,17 @@ it("applies an asset change made during a slow mount to the one mounted iframe",
 	finishMount({ type: "html5", html: "mounted" });
 	await load;
 	await flush();
-	harness.iframe.dispatchEvent(new Event("load"));
+	harness.page!.iframe.dispatchEvent(new Event("load"));
 	await reload;
 
 	expect(document.querySelectorAll("iframe")).toHaveLength(2);
-	expect(harness.iframe.srcdoc).toBe("<p>changed</p>");
+	expect(harness.page!.iframe.srcdoc).toBe("<p>changed</p>");
 });
 
 it("mounts no iframe for a player disposed while its ingest files load", async () => {
 	const { player, harness, edit } = createPlayer();
 	Object.assign(edit, { getOutputFps: () => 30, getCanvas: () => null });
-	Object.assign(player, { iframe: null });
+	Object.assign(player, { page: null });
 	jest.spyOn(harness, "hashAsset").mockResolvedValue("mounted");
 	let finishInline: (asset: unknown) => void = () => {};
 	canvasLib.findHtml5IngestUrls.mockReturnValueOnce([INGEST_URL]);
@@ -600,7 +535,7 @@ it("mounts no iframe for a player disposed while its ingest files load", async (
 	await load;
 
 	expect(document.querySelectorAll("iframe")).toHaveLength(1);
-	expect(harness.iframe).toBeNull();
+	expect(harness.page).toBeNull();
 });
 
 it("leaves an in-flight capture's page alone when a reload finishes inlining later", async () => {
@@ -672,8 +607,13 @@ function createStillPlayer() {
 	});
 	const result = { ...created, seeks: [] as string[], onSeek: null as ((seek: string) => void) | null };
 	// A seek writes its time into the page. A rewind marks it, the way a rewound tween leaves its start values inline.
-	jest.spyOn(created.harness, "seekHarness").mockImplementation((seconds, win = created.iframe.contentWindow) => {
-		const { body } = win!.document;
+	const others = jest.mocked(pages.seek).getMockImplementation?.();
+	jest.spyOn(pages, "seek").mockImplementation((seconds, win) => {
+		if (![created.harness.page, created.harness.stillPage].some(page => page?.iframe.contentWindow === win)) {
+			others?.(seconds, win);
+			return;
+		}
+		const { body } = win.document;
 		if (seconds < Number(body.getAttribute("data-t") ?? 0)) body.setAttribute("data-rewound", "");
 		body.setAttribute("data-t", String(seconds));
 		body.textContent = `t=${seconds}`;
@@ -683,6 +623,44 @@ function createStillPlayer() {
 	});
 	return result;
 }
+
+const drawnStill = async ({ player, harness }: ReturnType<typeof createStillPlayer>, styles: string, body: string) => {
+	jest.spyOn(Html5Page.prototype, "draw").mockResolvedValue({ styles, body });
+	await player.prepareStaticRender();
+	const markup = await frameMarkup((harness.contentContainer.children[0] as StaticSprite).texture.source.blob);
+	return new DOMParser().parseFromString(markup.slice(markup.indexOf(",") + 1), "image/svg+xml");
+};
+
+it("decodes every image a frame embeds before the page paints in WebKit, without drawing it", async () => {
+	const setup = createStillPlayer();
+	jest.spyOn(navigator, "vendor", "get").mockReturnValue("Apple Computer, Inc.");
+	const photo = "data:image/jpeg;base64,/9j/4AAQ";
+	const css = `.hero{background:url(${photo}) center/cover} .again{background-image:url('${photo}')} .grain{background:url('data:image/svg+xml;utf8,&lt;svg/>')}`;
+	const canvas = '<canvas style="background-image: url(&quot;data:image/png;base64,AAAA&quot;)"></canvas>';
+
+	const parsed = await drawnStill(
+		setup,
+		`<style xmlns="http://www.w3.org/1999/xhtml">${css}</style>`,
+		`<body xmlns="http://www.w3.org/1999/xhtml"><div class="hero"></div>${canvas}</body>`
+	);
+	const [decoders, page] = Array.from(parsed.documentElement.children);
+	const images = Array.from(decoders.querySelectorAll("img"));
+
+	expect(parsed.querySelector("parsererror")).toBeNull();
+	expect(images.map(img => img.getAttribute("src"))).toEqual([photo, "data:image/png;base64,AAAA"]);
+	expect(images.every(img => img.getAttribute("decoding") === "sync" && img.getAttribute("style")!.includes("filter:opacity(0)"))).toBe(true);
+	expect(page.querySelector(".hero")).not.toBeNull();
+});
+
+it("leaves embedded images to the page outside WebKit", async () => {
+	const setup = createStillPlayer();
+	jest.spyOn(navigator, "vendor", "get").mockReturnValue("Google Inc.");
+
+	const parsed = await drawnStill(setup, "", '<body xmlns="http://www.w3.org/1999/xhtml"><img src="data:image/jpeg;base64,/9j/4AAQ" /></body>');
+
+	expect(parsed.documentElement.children).toHaveLength(1);
+	expect(parsed.querySelectorAll("img")).toHaveLength(1);
+});
 
 it("announces bake progress in 5% steps, not on every frame", async () => {
 	const { harness, events } = createStillPlayer(); // 2 s at 30 fps: 60 frames
@@ -698,14 +676,14 @@ it("renders a still from its own page without waiting for the clip's capture", a
 	const { player, harness, iframe } = createStillPlayer();
 	Object.assign(player, { getLength: () => 60, getPlaybackTime: () => 12.5 });
 	jest.spyOn(harness, "captureFrames").mockImplementation(() => new Promise(() => {}));
-	const serialise = jest.spyOn(harness, "captureIframeAsForeignObjectSvg");
+	const serialise = jest.spyOn(Html5Page.prototype, "draw");
 	harness.beginCapture();
 
 	await player.prepareStaticRender();
 
 	const [sprite, loading] = harness.contentContainer.children as [StaticSprite, { visible?: boolean }];
 	expect(serialise).toHaveBeenCalledTimes(1);
-	expect(serialise.mock.calls[0][2]).not.toBe(iframe);
+	expect((serialise.mock.contexts[0] as Html5Page).iframe).not.toBe(iframe);
 	expect(await frameMarkup(sprite.texture.source.blob)).toContain(">t=12.5<");
 	expect(loading.visible).toBe(false);
 	player.endStaticRender();
@@ -726,7 +704,7 @@ it("counts frames from the page's markup when rendering a still", async () => {
 it("takes a still from captured frames, in memory or cached, without rendering one", async () => {
 	const { player, harness } = createStillPlayer();
 	Object.assign(player, { getPlaybackTime: () => 1 });
-	const serialise = jest.spyOn(harness, "captureIframeAsForeignObjectSvg");
+	const serialise = jest.spyOn(Html5Page.prototype, "draw");
 	cacheLib.html5CacheGet.mockResolvedValueOnce({ pngs: [new Blob(["cached 0"]), new Blob(["cached 1"])], fps: 1, frameCount: 2 });
 
 	await player.prepareStaticRender();
@@ -791,7 +769,7 @@ it("bakes from the playhead to the clip's end, then from a fresh page up to the 
 
 it("draws a frame only when the page changed, reusing the last frame's blob", async () => {
 	const { harness } = createStillPlayer(); // 2 s at 30 fps: 60 frames
-	const seek = jest.mocked(harness.seekHarness);
+	const seek = jest.mocked(pages.seek);
 	const write = seek.getMockImplementation()!;
 	seek.mockImplementation((seconds, win) => write(Math.min(seconds, 0.5), win));
 	const toBlob = jest.mocked(HTMLCanvasElement.prototype.toBlob);
@@ -806,9 +784,9 @@ it("draws a frame only when the page changed, reusing the last frame's blob", as
 });
 
 it("draws each frame of a looping page once, reusing it every time the loop comes round", async () => {
-	const { harness, iframe } = createStillPlayer(); // 2 s at 30 fps: 60 frames
-	jest.mocked(harness.seekHarness).mockImplementation((seconds, win = iframe.contentWindow) => {
-		const { body } = win!.document;
+	const { harness } = createStillPlayer(); // 2 s at 30 fps: 60 frames
+	jest.mocked(pages.seek).mockImplementation((seconds, win) => {
+		const { body } = win.document;
 		body.textContent = `phase=${Math.round(seconds * 30) % 15}`;
 	});
 	const toBlob = jest.mocked(HTMLCanvasElement.prototype.toBlob);
@@ -823,9 +801,9 @@ it("draws each frame of a looping page once, reusing it every time the loop come
 });
 
 it("shares no frame between pages that differ only in their styles", async () => {
-	const { harness, iframe } = createStillPlayer(); // 2 s at 30 fps: 60 frames
-	jest.mocked(harness.seekHarness).mockImplementation((seconds, win = iframe.contentWindow) => {
-		const doc = win!.document;
+	const { harness } = createStillPlayer(); // 2 s at 30 fps: 60 frames
+	jest.mocked(pages.seek).mockImplementation((seconds, win) => {
+		const doc = win.document;
 		const style = doc.querySelector("style") ?? doc.head.appendChild(doc.createElement("style"));
 		style.textContent = seconds >= 2 / 3 && seconds < 4 / 3 ? ".b{}" : ".a{}";
 		doc.body.textContent = "same";
@@ -910,8 +888,8 @@ it("publishes frames and progress while later frames still draw", async () => {
 	sliceEveryFrame();
 	const steps = () => events.emit.mock.calls.filter(([name]) => name === InternalEvent.CaptureProgressChanged).length;
 	let atLastSeek = { landed: 0, steps: 0 };
-	const record = jest.mocked(harness.seekHarness).getMockImplementation()!;
-	jest.mocked(harness.seekHarness).mockImplementation((seconds, win) => {
+	const record = jest.mocked(pages.seek).getMockImplementation()!;
+	jest.mocked(pages.seek).mockImplementation((seconds, win) => {
 		record(seconds, win);
 		if (seconds === 59 / 30) atLastSeek = { landed: harness.bakingFrames!.filter(Boolean).length, steps: steps() };
 	});
@@ -997,7 +975,7 @@ const countYields = () =>
 
 it("yields once per time slice, not per frame, when every frame is held", async () => {
 	const { harness } = createStillPlayer();
-	const seek = jest.mocked(harness.seekHarness);
+	const seek = jest.mocked(pages.seek);
 	const write = seek.getMockImplementation()!;
 	seek.mockImplementation((_seconds, win) => write(0, win));
 	jest.spyOn(performance, "now").mockReturnValue(1000);
@@ -1117,7 +1095,7 @@ it("inlines ingest files sized for the bake's scale, and for full size in a stil
 it("keeps stills and captures at full resolution while a scaled bake exists", async () => {
 	const { player, harness } = createStillPlayer();
 	Object.assign(harness, { capturedFrames: [new Blob(["baked 0"])], capturedHash: "original@0.5", capturedScale: 0.5 });
-	const serialise = jest.spyOn(harness, "captureIframeAsForeignObjectSvg");
+	const serialise = jest.spyOn(Html5Page.prototype, "draw");
 
 	await player.prepareStaticRender();
 
@@ -1150,7 +1128,7 @@ it("leaves a scaled bake hidden when a capture's still fails", async () => {
 	await harness.transitionToPlayback();
 	const playback = harness.contentContainer.children[0] as PlaybackSprite;
 	jest.spyOn(console, "warn").mockImplementation(() => {});
-	jest.spyOn(harness, "captureIframeAsForeignObjectSvg").mockImplementation(() => {
+	jest.spyOn(Html5Page.prototype, "draw").mockImplementation(() => {
 		throw new Error("serialise failed");
 	});
 
@@ -1174,7 +1152,7 @@ it("rejects an export's frame that can't be drawn, after hiding the clip's bake"
 	await harness.runCapture();
 	await harness.transitionToPlayback();
 	const playback = harness.contentContainer.children[0] as PlaybackSprite;
-	jest.spyOn(harness, "captureIframeAsForeignObjectSvg").mockImplementation(() => {
+	jest.spyOn(Html5Page.prototype, "draw").mockImplementation(() => {
 		throw new Error("serialise failed");
 	});
 
@@ -1616,7 +1594,7 @@ it("renders an export's still mid-bake, never a frame from the bake in progress"
 	baking(harness);
 	harness.beginCapture();
 	Object.assign(harness, { bakingFrames: bakedAt(...Array.from({ length: 60 }, (_, i) => i)), bakingScale: 1 });
-	const serialise = jest.spyOn(harness, "captureIframeAsForeignObjectSvg");
+	const serialise = jest.spyOn(Html5Page.prototype, "draw");
 
 	await player.prepareStaticRender();
 
@@ -1990,9 +1968,9 @@ it("destroys the still with the player", async () => {
 function createMountingPlayer(html5Prerender: "on-load" | "on-play") {
 	const created = createPlayer();
 	Object.assign(created.edit, { getOutputFps: () => 30, getCanvas: () => null, getHtml5Prerender: () => html5Prerender });
-	Object.assign(created.player, { iframe: null });
+	Object.assign(created.player, { page: null });
 	const still = jest.spyOn(created.harness, "renderStill").mockResolvedValue(null);
-	jest.spyOn(created.harness, "seekHarness").mockImplementation(() => {});
+	jest.spyOn(pages, "seek").mockImplementation(() => {});
 	const capture = jest.spyOn(created.harness, "captureFrames").mockImplementation(() => new Promise(() => {}));
 	return { ...created, capture, still };
 }
@@ -2026,7 +2004,7 @@ it("doesn't pre-render a changed clip before playback when the edit pre-renders 
 
 	const reload = player.reloadAsset();
 	await flush();
-	harness.iframe.dispatchEvent(new Event("load"));
+	harness.page!.iframe.dispatchEvent(new Event("load"));
 	await reload;
 
 	expect(capture).not.toHaveBeenCalled();
@@ -2093,7 +2071,7 @@ it("doesn't mount a clip that hasn't loaded when its length resolves", async () 
 	await flush();
 
 	expect(reload).not.toHaveBeenCalled();
-	expect(harness.iframe).toBeNull();
+	expect(harness.page).toBeNull();
 	expect(document.querySelectorAll("iframe")).toHaveLength(1);
 });
 
@@ -2128,6 +2106,6 @@ it("shows stills, not the live page, before an on-play edit plays", async () => 
 	player.update(0, 0);
 
 	expect(still).toHaveBeenCalledWith(0);
-	expect(harness.iframe.style.left).toBe("-10000px");
+	expect(harness.page!.iframe.style.opacity).toBe("0");
 	expect(capture).not.toHaveBeenCalled();
 });

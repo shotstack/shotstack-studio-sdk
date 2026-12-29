@@ -5,7 +5,7 @@ import { EditEvent } from "./events/edit-events";
 import { parseFontFamily } from "./fonts/font-config";
 import type { MergeFieldService } from "./merge";
 import { ClipSchema, type Clip, type RichTextAsset, type TextAsset } from "./schemas";
-import { getNestedValue, setNestedValue } from "./shared/utils";
+import { escapeHtml, getNestedValue, setNestedValue } from "./shared/utils";
 
 /**
  * Type guard for empty TextAsset (used as shape).
@@ -17,19 +17,12 @@ function isEmptyTextAsset(asset: unknown): asset is TextAsset {
 }
 
 /**
- * Escape a string for use in XML/SVG attribute values.
- */
-function escapeXmlAttr(value: string): string {
-	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-}
-
-/**
  * Build raw SVG markup from empty text asset properties.
  */
 function buildSvgMarkup(textAsset: TextAsset): string {
 	const width = textAsset.width ?? 100;
 	const height = textAsset.height ?? 100;
-	const fillColor = escapeXmlAttr(textAsset.background?.color ?? "#000000");
+	const fillColor = escapeHtml(textAsset.background?.color ?? "#000000");
 	const fillOpacity = textAsset.background?.opacity ?? 1;
 	const borderRadius = textAsset.background?.borderRadius ?? 0;
 
@@ -44,7 +37,7 @@ function buildSvgMarkup(textAsset: TextAsset): string {
 	}
 
 	if (textAsset.stroke?.width && textAsset.stroke.width > 0) {
-		const strokeColor = escapeXmlAttr(textAsset.stroke.color ?? "#000000");
+		const strokeColor = escapeHtml(textAsset.stroke.color ?? "#000000");
 		rectAttrs.push(`stroke="${strokeColor}"`);
 		rectAttrs.push(`stroke-width="${textAsset.stroke.width}"`);
 	}
