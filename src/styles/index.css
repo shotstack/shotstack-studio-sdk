@@ -1,13 +1,9 @@
 /* Everything `injectShotstackStyles` puts in the page */
 
-/* UI Component Styles */
+@import "./theme.css";
 @import "./ui/webgl-error.css";
 @import "./ui/buffering-notice.css";
-
-/* Canvas Styles */
 @import "./canvas/canvas-pan.css";
 @import "./canvas/text-input.css";
-
-/* Timeline Styles */
 @import "./timeline/timeline-resize-handle.css";
 @import "./timeline/timeline.css";

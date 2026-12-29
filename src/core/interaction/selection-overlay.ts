@@ -135,8 +135,8 @@ export interface HitAreaRect {
  * The margin scales inversely with UI scale so hit zones stay consistent in screen space.
  * Pure function - no side effects.
  */
-export function calculateHitArea(size: Size, uiScale: number): HitAreaRect {
-	const hitMargin = (SELECTION_CONSTANTS.ROTATION_HIT_ZONE + SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS) / uiScale;
+export function calculateHitArea(size: Size, uiScale: number, handleSize = SELECTION_CONSTANTS.SCALE_HANDLE_RADIUS * 2): HitAreaRect {
+	const hitMargin = (SELECTION_CONSTANTS.ROTATION_HIT_ZONE + handleSize / 2) / uiScale;
 
 	return {
 		x: -hitMargin,
@@ -144,47 +144,4 @@ export function calculateHitArea(size: Size, uiScale: number): HitAreaRect {
 		width: size.width + hitMargin * 2,
 		height: size.height + hitMargin * 2
 	};
-}
-
-// ─── Selection State Types ────────────────────────────────────────────────────
-
-/**
- * State needed to render a selection overlay
- */
-export interface SelectionState {
-	/** Whether the element is currently selected */
-	isSelected: boolean;
-	/** Whether the mouse is hovering over the element */
-	isHovering: boolean;
-	/** Whether the element is being dragged/transformed */
-	isInteracting: boolean;
-	/** Current UI scale (for handle sizing) */
-	uiScale: number;
-}
-
-/**
- * Get the selection outline color based on state.
- * Pure function - no side effects.
- */
-export function getSelectionColor(state: SelectionState): number {
-	return state.isHovering || state.isInteracting ? SELECTION_CONSTANTS.ACTIVE_COLOR : SELECTION_CONSTANTS.DEFAULT_COLOR;
-}
-
-/**
- * Determine if selection UI should be visible.
- * Pure function - no side effects.
- */
-export function shouldShowSelection(state: SelectionState, isActive: boolean, isExporting: boolean): boolean {
-	if (isExporting) return false;
-	if (!isActive && !state.isHovering) return false;
-	if (!state.isSelected && !state.isHovering) return false;
-	return true;
-}
-
-/**
- * Determine if scale handles should be visible.
- * Pure function - no side effects.
- */
-export function shouldShowHandles(state: SelectionState, isActive: boolean): boolean {
-	return isActive && state.isSelected;
 }

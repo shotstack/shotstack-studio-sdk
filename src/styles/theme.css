@@ -1,0 +1,50 @@
+/* Zero specificity, so a host's or kit's own rule on :root, or on an element holding the editor, wins */
+:where(:root) {
+	--ss-timeline-bg: #ffffff;
+	--ss-timeline-fg: #1f2937;
+	--ss-timeline-muted: #6b7280;
+	--ss-timeline-line-strong: #d1d5db;
+	--ss-timeline-line: #e5e7eb;
+	--ss-timeline-line-soft: #f3f4f6;
+	--ss-timeline-snap: #22c55e;
+
+	--ss-accent: #3b82f6;
+	--ss-danger: #dc2626;
+	--ss-shadow: #000000;
+	--ss-notice-bg: #111827;
+	--ss-notice-fg: #ffffff;
+	--ss-mask: #00d4aa;
+	--ss-on-mask: #0a1a15;
+
+	--ss-clip-bg: #71717a;
+	--ss-clip-fg: #333333;
+	--ss-clip-border: #555555;
+	--ss-clip-video-bg: #e8def8;
+	--ss-clip-video-fg: #4a148c;
+	--ss-clip-video-border: #7c4dff;
+	--ss-clip-image-bg: #d1e8ff;
+	--ss-clip-image-fg: #0d47a1;
+	--ss-clip-image-border: #2196f3;
+	--ss-clip-audio-bg: #b8e6d4;
+	--ss-clip-audio-fg: #004d40;
+	--ss-clip-audio-border: #00897b;
+	--ss-clip-text-bg: #ffe4c9;
+	--ss-clip-text-fg: #bf360c;
+	--ss-clip-text-border: #e65100;
+	--ss-clip-caption-bg: #fce4ec;
+	--ss-clip-caption-fg: #880e4f;
+	--ss-clip-caption-border: #c2185b;
+	--ss-clip-svg-bg: #fbe9e7;
+	--ss-clip-svg-fg: #bf360c;
+	--ss-clip-svg-border: #e64a19;
+	--ss-clip-highlight: #ffffff;
+	--ss-clip-focus: #ffab00;
+
+	--ss-selection: #0d99ff;
+	--ss-selection-active: #40e0ff;
+	--ss-selection-width: 1px;
+	--ss-selection-handle-size: 8px;
+	--ss-selection-handle-radius: 1px;
+
+	--ss-radius-scale: 1;
+}

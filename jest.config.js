@@ -5,6 +5,7 @@ export default {
 	moduleNameMapper: {
 		"^(\\.{1,2}/.*)\\.js$": "$1",
 		"\\.css\\?inline$": "<rootDir>/tests/__mocks__/css-inline.js",
+		"^earcut$": "<rootDir>/tests/__mocks__/earcut.js",
 		"^@shotstack/shotstack-studio/schema$": "<rootDir>/dist/schema/index.cjs",
 		"^@core/(.*)$": "<rootDir>/src/core/$1",
 		"^@canvas/(.*)$": "<rootDir>/src/components/canvas/$1",
@@ -33,12 +34,7 @@ export default {
 			}
 		]
 	},
-	collectCoverageFrom: [
-		"src/**/*.ts",
-		"!src/**/*.d.ts",
-		"!src/**/index.ts",
-		"!src/styles/**"
-	],
+	collectCoverageFrom: ["src/**/*.ts", "!src/**/*.d.ts", "!src/**/index.ts", "!src/styles/**"],
 	coverageDirectory: "coverage",
 	coverageReporters: ["text", "text-summary", "lcov"],
 	coverageThreshold: {

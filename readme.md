@@ -396,6 +396,69 @@ edit.events.on("mergefield:changed", ({ fields }) => {
 });
 ```
 
+## Theme
+
+The editor's colours, corners and fonts are CSS variables. Set them on `:root`, or on an element holding the editor. Our defaults have no specificity, so your rule wins wherever it sits in the page.
+
+```css
+:root {
+  --ss-accent: #7c3aed;
+  --ss-timeline-bg: #18181b;
+  --ss-timeline-fg: #fafafa;
+}
+```
+
+| Variable                    | Default   | Colours                                                                |
+| --------------------------- | --------- | ---------------------------------------------------------------------- |
+| `--ss-timeline-bg`          | `#ffffff` | The timeline                                                           |
+| `--ss-timeline-fg`          | `#1f2937` | Its text, focus rings, and the time shown while dragging a clip        |
+| `--ss-timeline-muted`       | `#6b7280` | Its quieter text and ruler labels                                      |
+| `--ss-timeline-line-strong` | `#d1d5db` | Ruler ticks                                                            |
+| `--ss-timeline-line`        | `#e5e7eb` | Borders                                                                |
+| `--ss-timeline-line-soft`   | `#f3f4f6` | Lines between tracks, and an empty track                               |
+| `--ss-timeline-snap`        | `#22c55e` | Snap lines, and a clip's start                                         |
+| `--ss-accent`               | `#3b82f6` | The playhead, drop targets and focus rings                             |
+| `--ss-danger`               | `#dc2626` | A clip that failed to load or generate                                 |
+| `--ss-shadow`               | `#000000` | Shadows, and the tints on clips and over thumbnails                    |
+| `--ss-notice-bg`            | `#111827` | The buffering notice, and what shows where the browser can't run WebGL |
+| `--ss-notice-fg`            | `#ffffff` | Their text and spinner                                                 |
+| `--ss-mask`                 | `#00d4aa` | A luma mask on a clip: its badge, and the rings while attaching one    |
+| `--ss-on-mask`              | `#0a1a15` | Text on the badge                                                      |
+| `--ss-clip-highlight`       | `#ffffff` | Highlights on clips, and text over thumbnails                          |
+| `--ss-clip-focus`           | `#ffab00` | A clip highlighted with `clip.focus`                                   |
+
+| Clips                    | Background                       | Text                             | Border                               |
+| ------------------------ | -------------------------------- | -------------------------------- | ------------------------------------ |
+| Any other type           | `--ss-clip-bg` `#71717a`         | `--ss-clip-fg` `#333333`         | `--ss-clip-border` `#555555`         |
+| Video and image to video | `--ss-clip-video-bg` `#e8def8`   | `--ss-clip-video-fg` `#4a148c`   | `--ss-clip-video-border` `#7c4dff`   |
+| Image and text to image  | `--ss-clip-image-bg` `#d1e8ff`   | `--ss-clip-image-fg` `#0d47a1`   | `--ss-clip-image-border` `#2196f3`   |
+| Audio and text to speech | `--ss-clip-audio-bg` `#b8e6d4`   | `--ss-clip-audio-fg` `#004d40`   | `--ss-clip-audio-border` `#00897b`   |
+| Text and rich text       | `--ss-clip-text-bg` `#ffe4c9`    | `--ss-clip-text-fg` `#bf360c`    | `--ss-clip-text-border` `#e65100`    |
+| Caption and rich caption | `--ss-clip-caption-bg` `#fce4ec` | `--ss-clip-caption-fg` `#880e4f` | `--ss-clip-caption-border` `#c2185b` |
+| SVG, shape and HTML      | `--ss-clip-svg-bg` `#fbe9e7`     | `--ss-clip-svg-fg` `#bf360c`     | `--ss-clip-svg-border` `#e64a19`     |
+
+- Each variable is one colour. Our styles mix it with transparency where they use it, so `--ss-timeline-line-soft` also sets an empty track's tint.
+
+| Variable                       | Default   | Sets                                                                                    |
+| ------------------------------ | --------- | --------------------------------------------------------------------------------------- |
+| `--ss-radius-scale`            | `1`       | A multiplier on every corner's radius. `0` squares them                                 |
+| `--ss-font`                    | None      | The typeface of the editor's text, in place of each part's system font stack            |
+| `--ss-font-mono`               | None      | The typeface of times, merge field names and shortcuts                                  |
+| `--ss-timeline-track`          | None      | The band behind each track's clips, in place of a tint of their colour                  |
+| `--ss-timeline-track-radius`   | None      | The band's rounding                                                                     |
+| `--ss-timeline-track-gap`      | None      | Space between the bands. The tracks keep their height                                   |
+| `--ss-timeline-playhead`       | None      | The playhead, in place of `--ss-accent`                                                 |
+| `--ss-clip-selected`           | None      | The ring around the selected clip on the timeline, in place of the clip's border colour |
+| `--ss-selection`               | `#0d99ff` | The outline and handles of the selected clip on the canvas                              |
+| `--ss-selection-active`        | `#40e0ff` | The outline and handles while the pointer is over the clip or dragging it               |
+| `--ss-selection-width`         | `1px`     | The outline's width                                                                     |
+| `--ss-selection-handle`        | None      | The handles' fill, in place of the outline's colour                                     |
+| `--ss-selection-handle-border` | None      | A 1px border around the handles                                                         |
+| `--ss-selection-handle-size`   | `8px`     | The corner handles' size. The side handles keep their proportions                       |
+| `--ss-selection-handle-radius` | `1px`     | The corner handles' rounding. Half their size makes them round                          |
+
+The canvas draws the selection itself, so the `--ss-selection` variables take colours as hex, `rgb()`, `hsl()` or a name, and lengths in px. A value it can't read keeps its default.
+
 ## API Reference
 
 For schema-level details and type definitions, see the [Shotstack API Reference](https://shotstack.io/docs/api/#tocs_edit).
