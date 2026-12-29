@@ -24,6 +24,7 @@ export type {
 	PluginContext,
 	PluginEdit,
 	PluginEditorState,
+	PluginFonts,
 	PluginKeyframes,
 	PluginMergeFields,
 	PluginTrackDecoration,
@@ -33,6 +34,7 @@ export type {
 	StudioPlugin,
 	TrackHeight
 } from "@core/plugins";
+export type { FontInfo } from "@core/fonts/google-fonts";
 export type { EditorState } from "@core/editor-state";
 export type { Action, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
 export type { ClipChange, ClipUpdate, TransactionChange, TransactionHooks } from "@core/transactions";

@@ -221,6 +221,24 @@ describe("transactions", () => {
 			expect(edit.canUndo).toBe(false);
 		});
 
+		it("adds a font from the built-in Google list at once, before the picker's next write, where plugins see it", async () => {
+			const google = { src: "https://fonts.gstatic.com/s/roboto/v50/KFOmCnqEu92Fr1Me5WZLCzYlKw.ttf" };
+			const fonts: TransactionChange["fonts"][] = [];
+			edit.use(
+				watching("fonts", {
+					veto: change => {
+						fonts.push(change.fonts);
+					}
+				})
+			);
+
+			const added = edit.addFont(google.src);
+
+			expect(fontsOf()).toEqual([google]);
+			await added;
+			expect([fonts, edit.canUndo]).toEqual([[{ before: [], after: [google] }], false]);
+		});
+
 		it("leaves the fonts exactly as they were when a plugin refuses", async () => {
 			edit.use(watching("fixed", { veto: change => (change.fonts ? "fonts are fixed" : undefined) }));
 			const changed = jest.fn();

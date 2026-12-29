@@ -8,6 +8,7 @@ import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import { type EditEventMap, InternalEvent } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
+import { type FontInfo, GOOGLE_FONTS } from "./fonts/google-fonts";
 import { Registry } from "./registry";
 import { type Clip, ClipSchema, type ResolvedClip } from "./schemas";
 import { stripInternalProperties } from "./shared/clip-utils";
@@ -193,6 +194,17 @@ export interface PluginKeyframes {
 	on(listener: () => void): () => void;
 }
 
+export interface PluginFonts {
+	/** Google's fonts, the most used first. A clip names one by its `filename`, once `addFont` has put its `url` in the edit. */
+	list(): readonly FontInfo[];
+	/** By URL, the fonts of every edit loaded so far, so look up the ones in `getEdit()`. A font added since the load isn't there. */
+	metadata(): ReadonlyMap<string, { baseFamilyName: string; weight: number; italic: boolean }>;
+	/** Whether the font of a rich text clip has other weights to show. Null for any other clip, and while the clip names no font Studio can find. */
+	supportsBold(clipId: string): boolean | null;
+	/** Runs once a rich text clip's font is first checked, and after each change that redraws the clip */
+	on(listener: () => void): () => void;
+}
+
 export interface PluginMergeFields {
 	/** The field a property holds, or the first one its text does. Null where `getEdit()` writes no placeholder. */
 	forProperty(clipId: string, path: string): string | null;
@@ -259,6 +271,7 @@ export interface PluginContext {
 	unstable_getResolvedClip(clipId: string): ResolvedClip | null;
 	/** As `getEdit()` writes it, placeholders included */
 	unstable_getTemplateClip(clipId: string): Clip | null;
+	readonly unstable_fonts: PluginFonts;
 	readonly unstable_mergeFields: PluginMergeFields;
 }
 
@@ -542,6 +555,12 @@ export class PluginHost {
 			unstable_getTracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
 			unstable_getResolvedClip: clipId => structuredClone(edit.getResolvedClipById(clipId)),
 			unstable_getTemplateClip: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
+			unstable_fonts: {
+				list: () => GOOGLE_FONTS.map(font => ({ ...font })),
+				metadata: () => structuredClone(edit.getFontMetadata()),
+				supportsBold: clipId => edit.supportsBold(clipId),
+				on: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.FontCapabilitiesChanged, logged<void>(listener)))
+			},
 			unstable_mergeFields: {
 				forProperty: (clipId, path) => edit.getMergeFieldForProperty(clipId, path),
 				resolve: text => edit.resolveMergeFields(text)

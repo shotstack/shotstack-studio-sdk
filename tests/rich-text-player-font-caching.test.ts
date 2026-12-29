@@ -366,6 +366,18 @@ describe("RichTextPlayer font caching", () => {
 			mockOpenTypeParse.mockReturnValueOnce({ tables: { fvar: { axes: [{ tag: "wght" }] } } }).mockReturnValue({ tables: {} });
 		});
 
+		it("when an earlier font's file lands after it, with what its own font can do", async () => {
+			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset(400, "Fast")));
+			await player.load();
+			pick(player, "Slow");
+			pick(player, "Fast");
+			await settle();
+			slow.resolve(bytes);
+			await settle();
+
+			expect([drawn(), player.supportsBold()]).toEqual(["Fast", true]);
+		});
+
 		it("when the first font is still loading, and finishes the load", async () => {
 			const player = new RichTextPlayer(createMockEdit(fonts), createClip(createAsset(400, "Slow")));
 			const loaded = player.load();
@@ -477,6 +489,19 @@ describe("RichTextPlayer font caching", () => {
 			await capture;
 
 			expect(early).toBe(0);
+		});
+
+		it("and tells nobody what its font can do once deleted while it loads", async () => {
+			const edit = createMockEdit(fonts);
+			const player = new RichTextPlayer(edit, createClip(createAsset(400, "Fast")));
+			await player.load();
+			await pick(player, "Slow");
+			const told = jest.spyOn(edit.getInternalEvents(), "emit").mockClear();
+			player.dispose();
+			slow.resolve(bytes);
+			await settle();
+
+			expect(told).not.toHaveBeenCalled();
 		});
 
 		it.each(["starting its engine", "laying out a frame", "painting a frame"])("and draws nothing once deleted while %s", async wait => {

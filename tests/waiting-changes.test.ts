@@ -411,6 +411,25 @@ describe("a change for an edit that has gone by its turn", () => {
 		}
 	);
 
+	const image = clip(0, { asset: { type: "image", src: "https://example.com/a.jpg" } });
+	const captions = clip(0, { asset: { type: "rich-caption", src: "alias://speech" } });
+	const speech = clip(6, { asset: { type: "audio", src: "https://example.com/a.mp3" } });
+	it.each<[string, () => Promise<unknown>]>([
+		["addClip", () => edit.addClip(0, image)],
+		["addTrack", () => edit.addTrack(0, { clips: [image] })],
+		["addTrack, with captions to link", () => edit.addTrack(0, { clips: [captions] })],
+		["addFont", () => edit.addFont("https://example.com/a.ttf")],
+		["setFonts", () => edit.setFonts([{ src: "https://example.com/a.ttf" }])]
+	])("changes nothing when it goes while a URL is checked: %s", async (_, act) => {
+		await load([clip(0)]);
+		const added = act();
+		await edit.loadEdit(config([clip(5), speech]));
+		await added;
+		await settled();
+
+		expect(edit.getEdit()).toEqual(config([clip(5), speech]));
+	});
+
 	it("leaves a clip alone that a load hasn't drawn yet, as it is nudged", async () => {
 		const next = config([clip(5), clip(6)]);
 		const withIds = config([{ ...clip(5), id: "five" } as Clip, clip(6)]);

@@ -1,6 +1,7 @@
 import { TIME_EPSILON } from "@animations/keyframe-builder";
 import { type Player, PlayerType } from "@canvas/players/player";
 import { PlayerFactory } from "@canvas/players/player-factory";
+import type { RichTextPlayer } from "@canvas/players/rich-text-player";
 import type { Canvas } from "@canvas/shotstack-canvas";
 import { DuckLevelService } from "@core/audio/duck-levels";
 // TODO: Consolidate commands - many have overlapping concerns and could be unified
@@ -34,7 +35,7 @@ import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
-import { parseFontFamily } from "@core/fonts/font-config";
+import { parseFontFamily, resolveGoogleFontUrl } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumasForContent } from "@core/luma-pairing";
@@ -1548,15 +1549,18 @@ export class Edit {
 	 * Add a font to the timeline.
 	 */
 	public async addFont(src: string): Promise<void> {
-		await this.preflightAssetUrls([src]);
-		await this.loadFont(src);
 		const { document } = this;
-		await this.enqueue(async () => {
+		// A picker writes the family straight after, so a listed font, or one the edit has, waits on no check
+		const known = resolveGoogleFontUrl(this.extractFilenameFromUrl(src) ?? "") === src || document.getFonts().some(font => font.src === src);
+		if (!known) await this.preflightAssetUrls([src]);
+		const loading = this.loadFont(src);
+		const writing = this.enqueue(async () => {
 			const fonts = this.document.getFonts();
 			if (!fonts.some(font => font.src === src)) return this.writeFonts([...fonts, { src }], "addFont");
 			this.emitEditChanged("addFont");
 			return CommandSuccess();
 		}, document);
+		await Promise.all([loading, writing]);
 	}
 
 	/**
@@ -3214,6 +3218,12 @@ export class Edit {
 	 */
 	public getFontMetadata(): ReadonlyMap<string, { baseFamilyName: string; weight: number; italic: boolean; postscriptName?: string }> {
 		return this.fontMetadata;
+	}
+
+	/** @internal Null while the clip has no rich text font to check */
+	public supportsBold(clipId: string): boolean | null {
+		const player = this.getPlayerByClipId(clipId);
+		return player?.playerType === PlayerType.RichText ? (player as RichTextPlayer).supportsBold() : null;
 	}
 
 	/**

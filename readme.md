@@ -578,6 +578,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `merge.remove`                                                        | `{ find }`                                                                                                 |                                                                                                 |
 | `merge.bind`                                                          | `{ clipId, path, find, replace? }`                                                                         |                                                                                                 |
 | `merge.unbind`                                                        | `{ clipId, path }`                                                                                         |                                                                                                 |
+| `font.prune`                                                          |                                                                                                            |                                                                                                 |
 | `keyframe.add`                                                        | `{ clipId, path, time, value? }`                                                                           |                                                                                                 |
 | `keyframe.move`                                                       | `{ clipId, path, time, to }`                                                                               |                                                                                                 |
 | `keyframe.remove`                                                     | `{ clipId, path, time }`                                                                                   |                                                                                                 |
@@ -921,6 +922,17 @@ Two more calls read one clip. Each gives a copy, or null for a clip that isn't i
 `unstable_timelineClipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
 
 `unstable_setRulerFormat(format)` labels the timeline's ruler from `format(seconds, fps)`, such as ``(seconds, fps) => `${Math.round(seconds * fps)}f` `` for frames, until the plugin goes. The format set last wins. It runs once for each label when the zoom, the length, the frame rate or the format changes, up to 1,801 times for a ten-minute edit at full zoom, so keep it cheap. Labels are text, at least 75 pixels apart. A format that throws or returns anything but a string is logged once and dropped, and the ruler goes back to the format before it. The time shown during a drag stays in seconds.
+
+### Fonts
+
+`edit.addFont(src)` adds a font to the edit, and `unstable_fonts` reads what the editor knows of them.
+
+- `list()` gives Google's fonts, the most used first, each with its `displayName`, `category` and `url`. To use one, call `edit.addFont(url)` and set the clip's `asset.font.family` to its `filename`, the name a render looks it up by.
+- `metadata()` gives each font's family name and weight by its URL. It holds the fonts of every edit loaded so far, so read it by the URLs in `getEdit()`. A font added since the load isn't there.
+- `supportsBold(clipId)` says whether a rich text clip's font has other weights to show. It is null for any other clip, and for one that names no font Studio can find.
+- `on(listener)` runs once a rich text clip's font is first checked, and after each change that redraws a rich text clip.
+
+The `font.prune` action takes the Google fonts no clip uses out of the edit, and leaves your own files in. Neither it nor `addFont` is an undo step.
 
 ## API Reference
 

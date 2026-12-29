@@ -462,18 +462,6 @@ export class EditDocument {
 	}
 
 	/**
-	 * Add a font to the timeline (if not already present)
-	 */
-	addFont(src: string): void {
-		if (!this.data.timeline.fonts) {
-			this.data.timeline.fonts = [];
-		}
-		if (!this.data.timeline.fonts.some(f => f.src === src)) {
-			this.data.timeline.fonts.push({ src });
-		}
-	}
-
-	/**
 	 * Remove a font from the timeline
 	 */
 	removeFont(src: string): void {
