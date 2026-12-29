@@ -89,7 +89,11 @@ export class AssetLoader {
 	 * Each call creates an independent video element, allowing multiple VideoPlayers
 	 * to control playback independently even when using the same video URL.
 	 */
-	public async loadVideoUnique(identifier: string, loadOptions: pixi.UnresolvedAsset): Promise<pixi.Texture<pixi.VideoSource> | null> {
+	public async loadVideoUnique(
+		identifier: string,
+		loadOptions: pixi.UnresolvedAsset,
+		readyEvent: "loadedmetadata" | "canplay" = "loadedmetadata"
+	): Promise<pixi.Texture<pixi.VideoSource> | null> {
 		this.updateAssetLoadMetadata(identifier, "pending", 0);
 		// Note: Don't increment ref count - each unique video manages its own lifecycle
 
@@ -110,7 +114,7 @@ export class AssetLoader {
 				let onAbort: () => void;
 				const cleanup = () => {
 					clearTimeout(deadline);
-					video.removeEventListener("loadedmetadata", onSettled);
+					video.removeEventListener(readyEvent, onSettled);
 					video.removeEventListener("error", onError);
 					video.removeEventListener("abort", onAbort);
 				};
@@ -143,14 +147,14 @@ export class AssetLoader {
 				video.preload = "auto"; // Preload for smooth seeking
 
 				deadline = setTimeout(() => rejectVideo("Video loading timed out", true), MEDIA_LOAD_DEADLINE_MS);
-				video.addEventListener("loadedmetadata", onSettled);
+				video.addEventListener(readyEvent, onSettled);
 				video.addEventListener("error", onError);
 				video.addEventListener("abort", onAbort);
 
 				this.updateAssetLoadMetadata(identifier, "loading", 0.5);
 				toVideoElementSrc(url)
 					.then(src => {
-						video.src = src;
+						if (!settled) video.src = src;
 					})
 					.catch(() => rejectVideo("Video loading failed", true));
 			});
@@ -160,6 +164,15 @@ export class AssetLoader {
 		} catch (_error) {
 			this.updateAssetLoadMetadata(identifier, "failed", 1, url);
 			return null;
+		}
+	}
+
+	public isTimedLumaVideo(url: string): boolean {
+		if (this.isSafariBrowser() || url.startsWith("blob:")) return false;
+		try {
+			return this.hasVideoExtension(url);
+		} catch {
+			return false;
 		}
 	}
 
@@ -221,12 +234,15 @@ export class AssetLoader {
 		return contentType?.startsWith("video/") ? document.createElement("video").canPlayType(contentType) !== "" : false;
 	}
 
+	private isSafariBrowser(): boolean {
+		return /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+	}
+
 	private async shouldUseSafariVideoLoader(loadOptions: pixi.UnresolvedAsset): Promise<boolean> {
 		// A named parser (audio read from a video file) has chosen its own loader.
 		if (typeof loadOptions === "object" && loadOptions.parser) return false;
-		const isSafariBrowser = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 		const url = this.extractUrl(loadOptions);
-		return isSafariBrowser && url !== undefined && (await this.isPlayableVideo(url));
+		return this.isSafariBrowser() && url !== undefined && (await this.isPlayableVideo(url));
 	}
 
 	private async loadVideoForSafari<TResolvedAsset>(identifier: string, loadOptions: pixi.UnresolvedAsset): Promise<TResolvedAsset> {

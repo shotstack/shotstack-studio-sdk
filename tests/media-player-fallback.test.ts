@@ -3,6 +3,8 @@
  */
 /* eslint-disable max-classes-per-file, @typescript-eslint/lines-between-class-members, no-underscore-dangle */
 
+import "./helpers/text-encoding";
+
 const mockCreatePlaceholderGraphic = jest.fn((width: number, height: number) => ({
 	__placeholder: true,
 	width,
@@ -20,6 +22,8 @@ jest.mock("@canvas/players/generation/pending-overlay", () => ({
 		dispose: jest.fn()
 	}))
 }));
+
+jest.mock("pixi-filters", () => ({}));
 
 jest.mock("pixi.js", () => {
 	class MockPoint {
@@ -149,7 +153,7 @@ jest.mock("pixi.js", () => {
 		Rectangle: MockRectangle,
 		ImageSource: MockImageSource,
 		VideoSource: MockVideoSource,
-		Assets: { setPreferences: jest.fn() }
+		Assets: { setPreferences: jest.fn(), load: jest.fn(), unload: jest.fn(), cache: { has: jest.fn().mockReturnValue(false) } }
 	};
 });
 
@@ -162,6 +166,12 @@ import { AssetLoader } from "@loaders/asset-loader";
 import { ImageToVideoPlayer } from "@canvas/players/image-to-video-player";
 // eslint-disable-next-line import/first
 import { VideoPlayer } from "@canvas/players/video-player";
+// eslint-disable-next-line import/first
+import { Edit } from "@core/edit-session";
+// eslint-disable-next-line import/first
+import { EditEvent } from "@core/events/edit-events";
+// eslint-disable-next-line import/first
+import { MEDIA_LOAD_DEADLINE_MS } from "@core/shared/utils";
 // eslint-disable-next-line import/first
 import type { ResolvedClip } from "@schemas";
 // eslint-disable-next-line import/first
@@ -223,6 +233,45 @@ function createVideoTexture(width: number, height: number) {
 }
 
 describe("media player fallbacks", () => {
+	it("opens the initial edit with one failed luma when video never becomes ready", async () => {
+		jest.useFakeTimers();
+		const luma = { asset: { type: "luma" as const, src: "https://example.com/matte.mp4" }, start: 0, length: 5 };
+		const image = { asset: { type: "image" as const, src: "https://example.com/image.png" }, start: 0, length: 5 };
+		const imageTexture = new pixi.Texture({ source: new pixi.ImageSource({}), frame: new pixi.Rectangle(0, 0, 400, 300) });
+		const loadAsset = jest.mocked<(options: pixi.UnresolvedAsset) => Promise<unknown>>(pixi.Assets.load);
+		const stalledAsset = new Promise<never>(() => {});
+		loadAsset.mockImplementation(options =>
+			typeof options === "object" && "src" in options && options.src === luma.asset.src ? stalledAsset : Promise.resolve(imageTexture)
+		);
+		const loadVideo = jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+		const edit = new Edit({ timeline: { tracks: [{ clips: [luma, image] }] }, output: { format: "mp4", size: { width: 400, height: 300 } } });
+		const failed = jest.fn();
+		const opened = jest.fn();
+		edit.events.on(EditEvent.ClipLoadFailed, failed);
+		try {
+			const loading = edit.load().then(opened);
+			await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS - 1);
+			expect(edit.getLoadingClipIds()).toEqual([edit.getClipId(0, 0)]);
+			expect(failed).not.toHaveBeenCalled();
+
+			await jest.advanceTimersByTimeAsync(1);
+			expect(failed).toHaveBeenCalledTimes(1);
+			expect(failed).toHaveBeenCalledWith({ trackIndex: 0, clipIndex: 0, assetType: "luma", error: expect.stringContaining("Invalid luma source") });
+			expect(opened).toHaveBeenCalledTimes(1);
+			await loading;
+			expect(edit.getLoadingClipIds()).toEqual([]);
+			const imageId = edit.getClipId(0, 1);
+			expect(imageId && edit.getPlayerByClipId(imageId)?.getSize()).toEqual({ width: 400, height: 300 });
+			expect(loadVideo).toHaveBeenCalledTimes(1);
+			expect(loadVideo.mock.contexts[0].getAttribute("src")).toBe("");
+		} finally {
+			edit.dispose();
+			loadAsset.mockReset();
+			loadVideo.mockRestore();
+			jest.useRealTimers();
+		}
+	});
+
 	it("loadVideoUnique rejects when the video element never fires loadedmetadata", async () => {
 		jest.useFakeTimers();
 		const loader = new AssetLoader();

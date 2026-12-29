@@ -9,6 +9,7 @@ type LumaSource = pixi.ImageSource | pixi.VideoSource;
 
 export class LumaPlayer extends Player {
 	private texture: pixi.Texture<LumaSource> | null;
+	private ownsTexture = false;
 	private sprite: pixi.Sprite | null;
 	private isPlaying: boolean;
 
@@ -27,7 +28,21 @@ export class LumaPlayer extends Player {
 
 		const identifier = lumaAsset.src;
 		const loadOptions: pixi.UnresolvedAsset = { src: identifier, data: { autoPlay: false, muted: true } };
-		const texture = await this.edit.assetLoader.load<pixi.Texture<LumaSource>>(identifier, loadOptions);
+		const { assetLoader } = this.edit;
+		const { contentContainer } = this;
+		const ownsTexture = assetLoader.isTimedLumaVideo(identifier);
+		if (ownsTexture) {
+			if (contentContainer.destroyed) return;
+			assetLoader.incrementRef(identifier); // Edit releases this reference when it disposes the clip.
+		}
+		const texture = ownsTexture
+			? await assetLoader.loadVideoUnique(identifier, { ...loadOptions, data: { ...loadOptions.data, autoLoad: false } }, "canplay")
+			: await assetLoader.load<pixi.Texture<LumaSource>>(identifier, loadOptions);
+
+		if (ownsTexture && contentContainer.destroyed) {
+			texture?.destroy(true);
+			return;
+		}
 
 		const isValidLumaSource = texture?.source instanceof pixi.ImageSource || texture?.source instanceof pixi.VideoSource;
 		if (!isValidLumaSource) {
@@ -41,9 +56,20 @@ export class LumaPlayer extends Player {
 		// Fix alpha channel rendering for WebM VP9 videos
 		// PixiJS 8's auto-detection is buggy, causing invisible rendering
 		if (texture.source instanceof pixi.VideoSource) {
-			texture.source.alphaMode = "no-premultiply-alpha";
+			const { source } = texture;
+			source.alphaMode = "no-premultiply-alpha";
+			if (ownsTexture) {
+				// Pixi can overwrite the alpha mode when its probe finishes.
+				source
+					.load()
+					.then(() => {
+						if (!source.destroyed) source.alphaMode = "no-premultiply-alpha";
+					})
+					.catch(() => {});
+			}
 		}
 
+		this.ownsTexture = ownsTexture;
 		this.texture = texture;
 		this.sprite = new pixi.Sprite(this.texture);
 
@@ -101,9 +127,12 @@ export class LumaPlayer extends Player {
 		this.sprite?.destroy();
 		this.sprite = null;
 
-		// DON'T destroy the texture - it's managed by Assets
-		// The unloadClipAssets() method in Edit already calls Assets.unload()
+		if (this.ownsTexture && this.texture?.source instanceof pixi.VideoSource) {
+			this.texture.source.autoUpdate = false;
+			this.texture.destroy(true);
+		}
 		this.texture = null;
+		this.isPlaying = false;
 	}
 
 	public override getSize(): Size {
