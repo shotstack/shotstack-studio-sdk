@@ -6,6 +6,7 @@ import * as pixi from "pixi.js";
 import { ColorFilter } from "./color-filter";
 import { GradeFilter } from "./grade-filter";
 import { HueFilter } from "./hue-filter";
+import { LookFilter } from "./look-filter";
 import { PixelateFilter } from "./pixelate-filter";
 import { RgbSplitFilter } from "./rgb-split-filter";
 import { SharpenFilter } from "./sharpen-filter";
@@ -143,6 +144,13 @@ function buildClipFilter(entry: ClipFilterEntry): BuiltClipFilter | null {
 			return buildUniformFilter(() => new RgbSplitFilter(), { uX: readField(entry.x, UNIT), uY: readField(entry.y, UNIT) });
 		case "blur":
 			return buildBlur(entry);
+		case "dusk":
+		case "faded":
+		case "mono":
+		case "noir":
+		case "sepia":
+		case "silver":
+			return { filter: new LookFilter(entry.type), update: () => undefined };
 		default:
 			return null;
 	}
