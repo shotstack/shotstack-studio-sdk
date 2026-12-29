@@ -10,7 +10,7 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 export class MoveClipWithPushCommand implements EditCommand {
 	readonly name = "moveClipWithPush";
 	private moveCommand: MoveClipCommand;
-	private pushedClipIds: Array<{ clipId: string; originalStart: Seconds }> = [];
+	private pushedClipIds: Array<{ clipId: string; originalStart: Clip["start"] }> = [];
 
 	constructor(
 		private fromTrackIndex: number,
@@ -37,7 +37,11 @@ export class MoveClipWithPushCommand implements EditCommand {
 
 		// Get clips in target track from document
 		const targetClips = doc.getClipsInTrack(this.toTrackIndex);
-		const startOf = ({ start }: Clip): Seconds => sec(typeof start === "number" ? start : 0);
+		const startOf = ({ id, start }: Clip & { id?: string }): Seconds => {
+			// A merge field can stand in for the start, so read where the clip plays
+			const bound = id && context.getClipBinding(id, "start") ? context.getPlayerByClipId(id)?.getStart() : undefined;
+			return sec(Number(bound ?? (typeof start === "number" ? start : 0)));
+		};
 		const isInTheWay = (clip: Clip): boolean => clip.asset?.type !== "luma" && startOf(clip) >= this.newStart && startOf(clip) < newEnd;
 
 		// Each clip in the way takes the lumas that mask it along, wherever those start
@@ -48,9 +52,8 @@ export class MoveClipWithPushCommand implements EditCommand {
 		for (const { clipId } of pushed) {
 			const found = clipId ? doc.getClipById(clipId) : null;
 			if (clipId && found) {
-				const originalStart = startOf(found.clip);
-				this.pushedClipIds.push({ clipId, originalStart });
-				doc.updateClip(found.trackIndex, found.clipIndex, { start: sec(originalStart + this.pushOffset) });
+				this.pushedClipIds.push({ clipId, originalStart: doc.templateOf(found.clip).start });
+				doc.updateClip(found.trackIndex, found.clipIndex, { start: sec(startOf(found.clip) + this.pushOffset) });
 			}
 		}
 

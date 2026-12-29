@@ -11,8 +11,11 @@
 import type { Size } from "@layouts/geometry";
 
 import { resolveGoogleFontUrl } from "./fonts/font-config";
-import type { Clip, Track, Edit, Soundtrack } from "./schemas";
-import { generateUuid, setNestedValue } from "./shared/utils";
+import { MERGE_FIELD_PATTERN, MERGE_FIELD_TEST_PATTERN } from "./merge/merge-field-service";
+import { fromSerialized } from "./merge/types";
+import { typedMergeValue } from "./resolver";
+import type { Clip, Track, Edit, MergeField, Soundtrack } from "./schemas";
+import { generateUuid, getNestedValue, setNestedValue } from "./shared/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -21,6 +24,11 @@ type InternalClip = Clip & { id?: string };
 export interface MergeFieldBinding {
 	placeholder: string;
 	resolvedValue: string;
+}
+
+/** @internal Whether a property still follows the merge field bound to it. A drag writes over the value and leaves the binding, for an undo to find. */
+export function holdsBinding(value: unknown, { placeholder, resolvedValue }: MergeFieldBinding): boolean {
+	return value === placeholder || value === resolvedValue || value === typedMergeValue(resolvedValue);
 }
 
 export interface ClipLookupResult {
@@ -48,9 +56,11 @@ export class EditDocument {
 	 */
 	private clipBindings: Map<string, Map<string, MergeFieldBinding>> = new Map();
 
-	constructor(edit: Edit) {
+	constructor(edit: Edit, bindings?: Map<string, Map<string, MergeFieldBinding>>) {
 		this.data = ingest(edit);
 		this.hydrateIds();
+		if (bindings) bindings.forEach((bound, clipId) => this.setClipBindingsForClip(clipId, bound));
+		else this.bindAllMergeFields();
 	}
 
 	/**
@@ -268,6 +278,10 @@ export class EditDocument {
 	 */
 	addTrack(index: number, track?: Track): Track {
 		const newTrack: Track = track ? ingest(track) : { clips: [] };
+		for (const clip of newTrack.clips as InternalClip[]) {
+			clip.id = this.freeId(clip.id);
+			this.bindMergeFields(clip.id, clip);
+		}
 		this.data.timeline.tracks.splice(index, 0, newTrack);
 		return newTrack;
 	}
@@ -285,10 +299,16 @@ export class EditDocument {
 			return null;
 		}
 		const [removed] = this.data.timeline.tracks.splice(index, 1);
+		removed?.clips.forEach(({ id }: InternalClip) => id && this.clipBindings.delete(id));
 		return removed ?? null;
 	}
 
 	// ─── Clip Mutations ───────────────────────────────────────────────────────
+
+	/** The id a clip comes with, unless one in the edit has it, as when a host adds a copy of a clip */
+	private freeId(id?: string): string {
+		return id && !this.getClipById(id) ? id : generateUuid();
+	}
 
 	/**
 	 * Add a clip to a track
@@ -301,9 +321,8 @@ export class EditDocument {
 		}
 
 		const owned = ingest(clip) as InternalClip;
-		if (!owned.id) {
-			owned.id = generateUuid();
-		}
+		owned.id = this.freeId(owned.id);
+		this.bindMergeFields(owned.id, owned);
 
 		const insertIndex = clipIndex ?? track.clips.length;
 		track.clips.splice(insertIndex, 0, owned);
@@ -320,6 +339,8 @@ export class EditDocument {
 			return null;
 		}
 		const [removed] = track.clips.splice(clipIndex, 1);
+		const { id } = removed as InternalClip;
+		if (id) this.clipBindings.delete(id);
 		return removed ?? null;
 	}
 
@@ -331,7 +352,9 @@ export class EditDocument {
 		if (!clip) {
 			throw new Error(`Clip at track ${trackIndex}, index ${clipIndex} does not exist`);
 		}
-		Object.assign(clip, ingest(updates));
+		const written = ingest(updates);
+		this.bindMergeFields((clip as InternalClip).id, written);
+		Object.assign(clip, written);
 	}
 
 	/**
@@ -349,6 +372,7 @@ export class EditDocument {
 		if (id) {
 			next.id = id;
 		}
+		this.bindMergeFields(id, next);
 		track.clips[clipIndex] = next;
 	}
 
@@ -389,7 +413,9 @@ export class EditDocument {
 
 		// Apply updates (e.g., new start time)
 		if (updates) {
-			Object.assign(clip, ingest(updates));
+			const written = ingest(updates);
+			this.bindMergeFields((clip as InternalClip).id, written);
+			Object.assign(clip, written);
 		}
 
 		// Find insertion point based on start time
@@ -454,13 +480,6 @@ export class EditDocument {
 		if (this.data.timeline.fonts) {
 			this.data.timeline.fonts = this.data.timeline.fonts.filter(f => f.src !== src);
 		}
-	}
-
-	/**
-	 * Set all timeline fonts (replaces existing)
-	 */
-	setFonts(fonts: Array<{ src: string }>): void {
-		this.data.timeline.fonts = ingest(fonts);
 	}
 
 	/** Returns the fonts it replaced. Undefined leaves the edit with no `fonts` at all. */
@@ -534,10 +553,41 @@ export class EditDocument {
 	/**
 	 * Set merge field definitions
 	 */
-	setMergeFields(mergeFields: Edit["merge"]): void {
-		this.data.merge = ingest(mergeFields);
+	setMergeFields(mergeFields: readonly MergeField[] | undefined): void {
+		this.data.merge = mergeFields && ingest([...mergeFields]);
 	}
+
 	// ─── Clip Binding Management ─────────────────────────────────────────────
+
+	/**
+	 * @internal Binds every placeholder in what a clip is written with, so an edit that writes the values it shows leaves them bound.
+	 * A clip that points at another finds it by its alias here, so an alias alone is written as its field's value.
+	 */
+	bindMergeFields(clipId: string | undefined, written: Partial<Clip>): void {
+		if (!clipId) return;
+		const fill = (placeholder: string, name: string): string => {
+			const field = this.data.merge?.findLast(({ find }) => find.toUpperCase() === name.toUpperCase());
+			return field ? fromSerialized(field).defaultValue : placeholder;
+		};
+		const bind = (value: unknown, path: string[]): void => {
+			if (typeof value === "string" && MERGE_FIELD_TEST_PATTERN.test(value)) {
+				const bound = this.getClipBinding(clipId, path.join("."));
+				// The text a clip shows still holds the placeholders that no field fills
+				if (bound?.resolvedValue === value && bound.placeholder !== value) return;
+				const resolvedValue = value.replace(MERGE_FIELD_PATTERN, fill);
+				this.setClipBinding(clipId, path.join("."), { placeholder: value, resolvedValue });
+				if (path[0] === "alias") Object.assign(written, { alias: resolvedValue });
+			} else if (value !== null && typeof value === "object") {
+				Object.entries(value).forEach(([key, child]) => bind(child, [...path, key]));
+			}
+		};
+		bind(written, []);
+	}
+
+	/** @internal Binds every placeholder the document holds, to its field's value as it is */
+	bindAllMergeFields(): void {
+		this.data.timeline.tracks.forEach(track => track.clips.forEach((clip: InternalClip) => this.bindMergeFields(clip.id, clip)));
+	}
 
 	/**
 	 * Set a merge field binding for a clip property.
@@ -636,15 +686,7 @@ export class EditDocument {
 		// Restore placeholders from document bindings before optionally stripping IDs
 		for (const track of result.timeline.tracks) {
 			for (const clip of track.clips) {
-				const clipId = (clip as InternalClip).id;
-				if (clipId) {
-					const bindings = this.clipBindings.get(clipId);
-					if (bindings) {
-						for (const [path, { placeholder }] of bindings) {
-							setNestedValue(clip, path, placeholder);
-						}
-					}
-				}
+				this.restorePlaceholders(clip);
 				if (!includeIds) {
 					// Strip internal ID — render API ignores it; default keeps payloads clean.
 					delete (clip as InternalClip).id;
@@ -669,6 +711,30 @@ export class EditDocument {
 		return result;
 	}
 
+	/** A copy of the clip as `toJSON` writes it, or null if no clip has that id */
+	getTemplateClip(clipId: string): Clip | null {
+		const found = this.getClipById(clipId);
+		if (!found) return null;
+		const clip: InternalClip = this.templateOf(found.clip);
+		delete clip.id;
+		return clip;
+	}
+
+	/** @internal A copy of the clip with its placeholders, which is what an undo puts back: a merge field's value can have changed by then */
+	templateOf(clip: Clip): Clip {
+		const copy = structuredClone(clip);
+		this.restorePlaceholders(copy);
+		return copy;
+	}
+
+	/** Puts the placeholders a clip still holds back into a copy of it */
+	private restorePlaceholders(clip: InternalClip): void {
+		if (!clip.id) return;
+		this.clipBindings.get(clip.id)?.forEach((binding, path) => {
+			if (holdsBinding(getNestedValue(clip, path), binding)) setNestedValue(clip, path, binding.placeholder);
+		});
+	}
+
 	/**
 	 * Create an EditDocument from raw Edit JSON
 	 */
@@ -680,6 +746,6 @@ export class EditDocument {
 	 * Create a deep clone of this document
 	 */
 	clone(): EditDocument {
-		return new EditDocument(this.data);
+		return new EditDocument(this.data, this.clipBindings);
 	}
 }

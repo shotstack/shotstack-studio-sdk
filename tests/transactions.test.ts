@@ -50,6 +50,42 @@ describe("transactions", () => {
 		expect([edit.getEdit(), updated.mock.calls, edit.canUndo]).toEqual([before, [], false]);
 	});
 
+	it("shows each hook its own copy of the clips a change touched, before and after", async () => {
+		const seen: TransactionChange[] = [];
+		edit.use(
+			watching("first", {
+				veto: change => {
+					Object.assign(change.clips[0].after!.clip, { opacity: 0 });
+				}
+			})
+		);
+		edit.use(
+			watching("second", {
+				veto: change => {
+					seen.push(change);
+				}
+			})
+		);
+
+		await edit.updateClip(0, 0, { opacity: 0.5 });
+		expect(seen).toEqual([
+			{
+				phase: "commit",
+				output: null,
+				fonts: null,
+				merge: null,
+				clips: [
+					{
+						id: ids[0],
+						before: { track: 0, clip: expect.objectContaining({ opacity: 1 }) },
+						after: { track: 0, clip: expect.objectContaining({ opacity: 0.5 }) }
+					}
+				]
+			}
+		]);
+		expect(opacityOf(0)).toBe(0.5);
+	});
+
 	it("applies a plugin's appended updates with the change, and undoes and redoes them as one step", async () => {
 		edit.use(
 			watching("link", {
@@ -270,6 +306,203 @@ describe("transactions", () => {
 			await paired.load();
 
 			expect(paired.getEdit().timeline.tracks[0].clips[1]).toMatchObject({ start: 0.5, length: 1 });
+		});
+
+		describe("to merge values", () => {
+			const opacity = { find: "OPACITY", replace: 0.5 };
+			let merged: Edit;
+			let clipId: string;
+			const watchMerge = () => {
+				const seen: TransactionChange["merge"][] = [];
+				merged.use(
+					watching("merge", {
+						veto: change => {
+							seen.push(change.merge);
+						}
+					})
+				);
+				return seen;
+			};
+			const fixMerge = () => merged.use(watching("fixed", { veto: change => (change.merge ? "merge values are fixed" : undefined) }));
+
+			beforeEach(async () => {
+				merged = new Edit({
+					timeline: {
+						tracks: [{ clips: [{ asset: image("https://example.com/a.jpg"), start: 0, length: 1, opacity: "{{ OPACITY }}" as unknown as number }] }]
+					},
+					output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+					merge: [opacity]
+				});
+				await merged.load();
+				clipId = merged.getClipId(0, 0)!;
+			});
+
+			it("shows plugins a value set live as a change to merge values alone, outside history", () => {
+				const seen: TransactionChange[] = [];
+				merged.use(
+					watching("all", {
+						veto: change => {
+							seen.push(change);
+						}
+					})
+				);
+
+				merged.updateMergeFieldValueLive("OPACITY", "0.8");
+
+				expect([seen, merged.canUndo]).toEqual([
+					[{ phase: "commit", clips: [], output: null, fonts: null, merge: { before: [opacity], after: [{ find: "OPACITY", replace: "0.8" }] } }],
+					false
+				]);
+			});
+
+			it("leaves a field it doesn't know out of the edit when set live", () => {
+				expect([merged.updateMergeFieldValueLive("UNKNOWN", "x"), merged.getEdit().merge]).toEqual([
+					{ status: "noop", message: 'No merge field "UNKNOWN"' },
+					[opacity]
+				]);
+			});
+
+			it("leaves a value set live, its clips and the export as they were when a plugin refuses", async () => {
+				fixMerge();
+				const before = merged.getEdit();
+
+				expect(merged.updateMergeFieldValueLive("OPACITY", "0.8")).toEqual({
+					status: "noop",
+					message: 'Refused by plugin "fixed": merge values are fixed'
+				});
+				expect([merged.getEdit(), merged.getResolvedClipById(clipId)?.opacity]).toEqual([before, 0.5]);
+			});
+
+			it("shows plugins the field a clip property takes, and leaves no field behind when a plugin refuses", async () => {
+				const seen = watchMerge();
+				fixMerge();
+
+				await merged.actions.run("merge.bind", { clipId, path: "scale", find: "SCALE", replace: "2" });
+
+				expect([seen, merged.getEdit().merge]).toEqual([[{ before: [opacity], after: [opacity, { find: "SCALE", replace: "2" }] }], [opacity]]);
+			});
+
+			it("keeps a field's value, its type and the picture when a plugin refuses taking it off a property", async () => {
+				fixMerge();
+
+				await merged.actions.run("merge.unbind", { clipId, path: "opacity" });
+
+				expect([merged.getEdit().merge, merged.getResolvedClipById(clipId)?.opacity]).toEqual([[opacity], 0.5]);
+			});
+
+			it("keeps a clip bound to its field through later edits, whichever values plugins refuse", async () => {
+				const bound = new Edit({
+					timeline: { tracks: [{ clips: [{ asset: image("{{ URL }}"), start: 0, length: 1 }] }] },
+					output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+					merge: [{ find: "URL", replace: "https://example.com/a.jpg" }]
+				});
+				await bound.load();
+				const boundId = bound.getClipId(0, 0)!;
+				const refused = "https://example.com/c.jpg";
+				bound.use(
+					watching("no-c", { veto: change => (change.merge?.after.some(({ replace }) => replace === refused) ? "c is refused" : undefined) })
+				);
+
+				bound.updateMergeFieldValueLive("URL", "https://example.com/b.jpg");
+				bound.updateMergeFieldValueLive("URL", refused);
+				await bound.updateClip(0, 0, { opacity: 0.3 });
+
+				expect([bound.getMergeFieldForProperty(boundId, "asset.src"), bound.getResolvedClipById(boundId)?.asset]).toEqual([
+					"URL",
+					image("https://example.com/b.jpg")
+				]);
+			});
+
+			it("shows a later value in a prompt typed with a field, keeping the field for the render, unless a plugin refuses", async () => {
+				const typed = new Edit({
+					timeline: { tracks: [{ clips: [{ asset: { type: "text-to-image", prompt: "a cat" }, start: 0, length: 1 }] }] },
+					output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+					merge: [{ find: "ANIMAL", replace: "dog" }]
+				});
+				await typed.load();
+				const typedId = typed.getClipId(0, 0)!;
+				// What the text bars do with text typed with a field
+				typed.getDocument()!.setClipBinding(typedId, "asset.prompt", { placeholder: "a {{ ANIMAL }}", resolvedValue: "a dog" });
+				await typed.updateClip(0, 0, { asset: { type: "text-to-image", prompt: "a dog" } });
+				const prompts = () =>
+					[typed.getResolvedClipById(typedId)?.asset, typed.getEdit().timeline.tracks[0].clips[0].asset].map(
+						asset => (asset as { prompt: string }).prompt
+					);
+
+				typed.updateMergeFieldValueLive("ANIMAL", "fox");
+				const followed = prompts();
+				typed.use(watching("fixed", { veto: change => (change.merge ? "merge values are fixed" : undefined) }));
+				typed.updateMergeFieldValueLive("ANIMAL", "owl");
+
+				expect([followed, prompts()]).toEqual([
+					["a fox", "a {{ ANIMAL }}"],
+					["a fox", "a {{ ANIMAL }}"]
+				]);
+			});
+
+			describe("events", () => {
+				const announced = () => {
+					const emit = jest.spyOn(merged.getInternalEvents(), "emit");
+					return () => emit.mock.calls.map(([name]) => name).filter(name => name === "timeline:updated" || name === "mergefield:changed");
+				};
+
+				it("tells the timeline about a new value", () => {
+					const sent = announced();
+
+					merged.updateMergeFieldValueLive("OPACITY", "0.8");
+
+					expect(sent()).toEqual(["timeline:updated"]);
+				});
+
+				it("sends none for a value a plugin refuses", () => {
+					fixMerge();
+					const sent = announced();
+
+					merged.updateMergeFieldValueLive("OPACITY", "0.8");
+
+					expect(sent()).toEqual([]);
+				});
+
+				it("sends a value's at once while a command a plugin refuses awaits", async () => {
+					merged.use(
+						watching("lengths", {
+							veto: change => (change.clips.some(({ before, after }) => before?.clip.length !== after?.clip.length) ? "lengths are fixed" : undefined)
+						})
+					);
+					const sent = announced();
+
+					const refused = merged.updateClip(0, 0, { length: 2 });
+					merged.updateMergeFieldValueLive("OPACITY", "0.8");
+					const atOnce = sent();
+					await refused;
+
+					expect([atOnce, sent()]).toEqual([["timeline:updated"], ["timeline:updated"]]);
+				});
+			});
+
+			it("keeps the value a plugin fails on, and logs the failure", () => {
+				const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+				merged.use(
+					watching("broken", {
+						veto: () => {
+							throw new Error("boom");
+						}
+					})
+				);
+
+				expect(merged.updateMergeFieldValueLive("OPACITY", "0.8")).toEqual({ status: "noop", message: 'Plugin "broken" failed in veto: boom' });
+				expect([merged.getEdit().merge, warn.mock.calls.length]).toEqual([[opacity], 1]);
+			});
+
+			it("sets a value live past a host's listener that throws, and logs the failure", () => {
+				const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+				merged.events.on("timeline:updated", () => {
+					throw new Error("boom");
+				});
+
+				expect(merged.updateMergeFieldValueLive("OPACITY", "0.8")).toEqual({ status: "success" });
+				expect([merged.getEdit().merge, warn.mock.calls.length]).toEqual([[{ find: "OPACITY", replace: "0.8" }], 1]);
+			});
 		});
 	});
 

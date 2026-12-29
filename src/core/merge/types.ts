@@ -14,9 +14,6 @@ export interface MergeField {
 
 	/** Default value used for preview when no runtime value is provided */
 	defaultValue: string;
-
-	/** Optional description for UI display */
-	description?: string;
 }
 
 /**

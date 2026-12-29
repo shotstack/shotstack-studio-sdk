@@ -91,6 +91,13 @@ export interface PluginEditorState {
 	on(listener: (state: EditorState) => void): () => void;
 }
 
+export interface PluginMergeFields {
+	/** The field a property holds, or the first one its text does. Null where `getEdit()` writes no placeholder. */
+	forProperty(clipId: string, path: string): string | null;
+	/** Puts each field's value in place of its placeholder. One no field answers stays as written. */
+	resolve(text: string): string;
+}
+
 export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
@@ -102,6 +109,7 @@ export interface PluginContext {
 	readonly unstable_state: PluginEditorState;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	readonly unstable_beginTransaction: () => Transaction;
+	readonly unstable_mergeFields: PluginMergeFields;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -252,6 +260,10 @@ export class PluginHost {
 					},
 					cancel
 				};
+			},
+			unstable_mergeFields: {
+				forProperty: (clipId, path) => edit.getMergeFieldForProperty(clipId, path),
+				resolve: text => edit.resolveMergeFields(text)
 			}
 		};
 	}

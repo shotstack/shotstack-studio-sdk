@@ -1,4 +1,3 @@
-import type { MergeFieldBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
 import type { Clip } from "@schemas";
 
@@ -15,7 +14,6 @@ export class DeleteClipCommand implements EditCommand {
 	private deletedClipId?: string;
 	private deleteTrackCommand?: DeleteTrackCommand;
 	private trackWasDeleted = false;
-	private storedBindings?: Map<string, MergeFieldBinding>;
 	private convertedReferences?: AliasReferenceMap;
 
 	constructor(
@@ -39,16 +37,8 @@ export class DeleteClipCommand implements EditCommand {
 		}
 
 		// Save config for undo
-		this.deletedClipConfig = structuredClone(clip);
+		this.deletedClipConfig = document.templateOf(clip);
 		this.deletedClipId = (clip as { id?: string }).id;
-
-		// Save merge field bindings for undo (from document)
-		if (this.deletedClipId) {
-			const bindings = context.getClipBindings(this.deletedClipId);
-			this.storedBindings = bindings ? new Map(bindings) : undefined;
-			// Clear bindings from document (will be recreated on undo)
-			document.clearClipBindings(this.deletedClipId);
-		}
 
 		// Convert alias references to resolved values before deletion
 		const clipAlias = (clip as { alias?: string }).alias;
@@ -109,13 +99,7 @@ export class DeleteClipCommand implements EditCommand {
 		}
 
 		// Document mutation - add clip back at original position
-		const restoredClip = context.documentAddClip(this.trackIdx, this.deletedClipConfig, this.clipIdx);
-
-		// Restore merge field bindings to document (source of truth)
-		const restoredClipId = (restoredClip as { id?: string }).id;
-		if (restoredClipId && this.storedBindings && this.storedBindings.size > 0) {
-			document.setClipBindingsForClip(restoredClipId, this.storedBindings);
-		}
+		context.documentAddClip(this.trackIdx, this.deletedClipConfig, this.clipIdx);
 
 		// Restore alias references that were converted to numeric values
 		if (this.convertedReferences && this.convertedReferences.size > 0) {
@@ -133,7 +117,6 @@ export class DeleteClipCommand implements EditCommand {
 				trackIndex: this.trackIdx,
 				totalTracks: document.getTrackCount()
 			});
-			this.trackWasDeleted = false;
 		}
 
 		// Emit event so luma masking can rebuild after restore
@@ -149,7 +132,6 @@ export class DeleteClipCommand implements EditCommand {
 		this.deletedClipConfig = undefined;
 		this.deletedClipId = undefined;
 		this.deleteTrackCommand = undefined;
-		this.storedBindings = undefined;
 		this.convertedReferences = undefined;
 	}
 }

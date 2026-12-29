@@ -32,7 +32,7 @@ export class PairLumasCommand implements EditCommand {
 		const replaced = patches.flatMap(({ clipId, updates }) => {
 			const found = document?.getClipById(clipId);
 			if (!document || !found) return [];
-			const { start, length } = found.clip;
+			const { start, length } = document.templateOf(found.clip);
 			context.documentUpdateClip(found.trackIndex, found.clipIndex, updates);
 			return [{ clipId, updates: { start, length } }];
 		});

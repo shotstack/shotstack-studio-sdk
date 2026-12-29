@@ -1,8 +1,12 @@
-import type { MergeFieldBinding } from "@core/edit-document";
+import { type MergeFieldBinding, holdsBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
-import { setNestedValue } from "@core/shared/utils";
+import { typedMergeValue } from "@core/resolver";
+import { getNestedValue, setNestedValue } from "@core/shared/utils";
+import type { Clip, MergeField } from "@schemas";
 
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "./types";
+
+const isGroup = (value: unknown): boolean => typeof value === "object" && value !== null;
 
 /**
  * Command to apply or remove a merge field on a clip property.
@@ -13,41 +17,51 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 export class SetMergeFieldCommand implements EditCommand {
 	readonly name = "setMergeField";
 
-	private storedPreviousValue: string;
 	private storedNewValue: string;
 	private storedPreviousBinding: MergeFieldBinding | undefined;
+	/** What the clip held where the placeholder went: at the property, or at the first group above it the clip lacked */
+	private replaced?: { path: string; value: unknown };
+	/** The edit's fields before this took the last clip off one */
+	private fieldsBefore: MergeField[] | undefined;
+	private addedField = false;
 
 	constructor(
 		private clipId: string,
 		private propertyPath: string,
 		private fieldName: string | null,
 		private previousFieldName: string | null,
-		previousValue: string,
 		newValue: string
 	) {
-		this.storedPreviousValue = previousValue;
 		this.storedNewValue = newValue;
 	}
 
 	/**
 	 * Write a value to the document clip at this command's property path.
-	 * When storing a placeholder (raw=true), the string is written as-is.
-	 * When storing a resolved value (raw=false), it is coerced to match
-	 * the existing property's type (e.g. string "5" → number 5).
+	 * When storing what the document held (raw=true), the value is written as-is.
+	 * When storing a resolved value (raw=false), it takes the property's type
+	 * (e.g. string "5" → number 5, or "5" for text).
 	 */
 	private updateDocumentClip(context: CommandContext, value: string, raw: boolean): void {
 		const document = context.getDocument();
 		if (!document) return;
 		const lookup = document.getClipById(this.clipId);
 		if (!lookup) return;
-		const clip = lookup.clip as Record<string, unknown>;
-		if (raw) {
-			setNestedValue(clip, this.propertyPath, value);
-		} else {
-			const trimmed = typeof value === "string" ? value.trim() : "";
-			const num = trimmed.length > 0 ? Number(value) : NaN;
-			setNestedValue(clip, this.propertyPath, Number.isFinite(num) ? num : value);
-		}
+		setNestedValue(lookup.clip, this.propertyPath, raw ? value : typedMergeValue(value, this.propertyPath.split(".").pop()));
+		document.bindMergeFields(this.clipId, lookup.clip);
+	}
+
+	private holding(clip: Clip): { path: string; value: unknown } {
+		const keys = this.propertyPath.split(".");
+		const paths = keys.map((_, at) => keys.slice(0, at + 1).join("."));
+		const path = paths.find(group => !isGroup(getNestedValue(clip, group))) ?? this.propertyPath;
+		return { path, value: structuredClone(getNestedValue(clip, path)) };
+	}
+
+	private putBack(clip: Clip, { path, value }: { path: string; value: unknown }): void {
+		setNestedValue(clip, path, structuredClone(value));
+		if (value !== undefined) return;
+		const at = path.lastIndexOf(".");
+		Reflect.deleteProperty(at < 0 ? clip : (getNestedValue(clip, path.slice(0, at)) as object), path.slice(at + 1));
 	}
 
 	async execute(context?: CommandContext): Promise<CommandResult> {
@@ -57,6 +71,8 @@ export class SetMergeFieldCommand implements EditCommand {
 
 		// Save previous binding for undo (from document - source of truth)
 		this.storedPreviousBinding = context.getClipBinding(this.clipId, this.propertyPath);
+		const found = context.getDocument()?.getClipById(this.clipId);
+		this.replaced = found ? this.holding(found.clip) : undefined;
 
 		// 1. Update bindings (document = source of truth)
 		if (this.fieldName) {
@@ -70,11 +86,13 @@ export class SetMergeFieldCommand implements EditCommand {
 			context.removeClipBinding(this.clipId, this.propertyPath);
 		}
 
-		// 2. Register/update merge field (silent to prevent duplicate reload)
+		// 2. Register/update merge field
 		if (this.fieldName) {
-			mergeFields.register({ name: this.fieldName, defaultValue: this.storedNewValue }, { silent: true });
-		} else if (this.previousFieldName) {
-			mergeFields.remove(this.previousFieldName, { silent: true });
+			this.addedField = !mergeFields.get(this.fieldName);
+			mergeFields.register({ name: this.fieldName, defaultValue: this.storedNewValue });
+		} else if (this.previousFieldName && !this.isBound(context, this.previousFieldName)) {
+			this.fieldsBefore = context.getDocument()?.getMergeFields();
+			mergeFields.remove(this.previousFieldName);
 		}
 
 		// 3. Update document with placeholder (not resolved value)
@@ -108,17 +126,18 @@ export class SetMergeFieldCommand implements EditCommand {
 			context.removeClipBinding(this.clipId, this.propertyPath);
 		}
 
-		// 2. Re-register previous field (silent)
-		if (this.previousFieldName) {
-			mergeFields.register({ name: this.previousFieldName, defaultValue: this.storedPreviousValue }, { silent: true });
-		}
+		// 2. Take out the field this added, or put back the one it removed
+		if (this.addedField && this.fieldName) mergeFields.remove(this.fieldName);
+		if (this.previousFieldName && this.fieldsBefore) mergeFields.putBack(this.previousFieldName, this.fieldsBefore);
 
 		// 3. Restore document with previous value
-		// If there was a previous binding, store the placeholder; otherwise store resolved value
-		if (this.storedPreviousBinding) {
-			this.updateDocumentClip(context, this.storedPreviousBinding.placeholder, true);
-		} else {
-			this.updateDocumentClip(context, this.storedPreviousValue, false);
+		// The placeholder goes back where the property still followed its field, whose value can have changed since
+		const binding = this.storedPreviousBinding;
+		if (binding && holdsBinding(this.replaced?.value, binding)) {
+			this.updateDocumentClip(context, binding.placeholder, true);
+		} else if (this.replaced) {
+			const found = context.getDocument()?.getClipById(this.clipId);
+			if (found) this.putBack(found.clip, this.replaced);
 		}
 
 		// 4. Resolve → Reconciler handles player updates
@@ -128,6 +147,11 @@ export class SetMergeFieldCommand implements EditCommand {
 		context.emitEvent(EditEvent.MergeFieldChanged, { fields: mergeFields.getAll() });
 
 		return CommandSuccess();
+	}
+
+	private isBound(context: CommandContext, fieldName: string): boolean {
+		const document = context.getDocument();
+		return document ? context.getMergeFields().bindingsOf(document, fieldName).length > 0 : false;
 	}
 
 	dispose(): void {

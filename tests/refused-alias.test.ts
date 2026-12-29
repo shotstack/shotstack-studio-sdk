@@ -4,8 +4,11 @@
 import { AddClipCommand } from "@core/commands/add-clip-command";
 import { AttachLumaCommand } from "@core/commands/attach-luma-command";
 import { CompositeCommand } from "@core/commands/composite-command";
+import { CreateTrackAndMoveClipCommand } from "@core/commands/create-track-and-move-clip-command";
 import { DeleteClipCommand } from "@core/commands/delete-clip-command";
 import { DetachLumaCommand } from "@core/commands/detach-luma-command";
+import { MoveClipCommand } from "@core/commands/move-clip-command";
+import { MoveClipWithMatteCommand } from "@core/commands/move-clip-with-matte-command";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import * as resolver from "@core/timing/resolver";
@@ -28,6 +31,8 @@ const NOPE = clip("alias://nope");
 const TRACK = [clip(0, "alias://last", "one"), clip(1), clip("auto", 1, "last")];
 
 const UNKNOWN = /^Alias reference "alias:\/\/nope" not found/;
+const DUPLICATE = /^Duplicate alias "one"/;
+const CIRCULAR = /Circular alias reference/;
 
 /** Throws the reason an action gives for refusing up front, which leaves nothing to put back */
 const run = async (edit: Edit, action: string, payload: { path?: string; [key: string]: unknown }, index = 1): Promise<unknown> => {
@@ -36,6 +41,91 @@ const run = async (edit: Edit, action: string, payload: { path?: string; [key: s
 	if (typeof reason === "string") throw new Error(reason);
 	return edit.actions.run(action, given);
 };
+
+/** The last column is what the steps before the refused one tell of. All but the duration waits for the last step. */
+const changes: [string, RegExp, (edit: Edit) => Promise<unknown>, string[]?][] = [
+	["updateClip, for an unknown start", UNKNOWN, edit => edit.updateClip(0, 1, NOPE)],
+	["updateClip, for an unknown length", UNKNOWN, edit => edit.updateClip(0, 1, clip(1, "alias://nope"))],
+	["updateClip, for an alias another clip has", DUPLICATE, edit => edit.updateClip(0, 1, clip(1, 1, "one"))],
+	[
+		"updateClip, for an alias it gives up while in use",
+		/^Alias reference "alias:\/\/last" not found/,
+		edit => edit.updateClip(0, 2, { alias: "end" })
+	],
+	["updateClip, for a circle", CIRCULAR, edit => edit.updateClip(0, 2, { start: "alias://one" } as unknown as Partial<ResolvedClip>)],
+	["clip.set", UNKNOWN, async edit => edit.actions.run("clip.set", { clipId: edit.getClipId(0, 1)!, path: "start", value: "alias://nope" })],
+	[
+		"merge.bind",
+		/^Internal error: Alias "nope" not resolved/,
+		async edit => edit.actions.run("merge.bind", { clipId: edit.getClipId(0, 1)!, path: "start", find: "START", replace: "alias://nope" })
+	],
+	["updateClipTiming", UNKNOWN, edit => edit.updateClipTiming(0, 1, { start: "alias://nope" } as never)],
+	["clip.timing", /^start can.t be alias:/, edit => run(edit, "clip.timing", { start: "alias://nope" })],
+	["clip.timing, for a circle", CIRCULAR, edit => run(edit, "clip.timing", { start: "auto" })],
+	["clip.timing, for a circle with a length to the end", CIRCULAR, edit => run(edit, "clip.timing", { start: "auto", length: "end" })],
+	[
+		"clip.template, for an unknown start",
+		/^Set start with clip.timing/,
+		edit => run(edit, "clip.template", { path: "start", template: "alias://nope" })
+	],
+	[
+		"clip.template, for an alias another clip has",
+		/^Set alias with clip.set/,
+		edit => run(edit, "clip.template", { path: "alias", template: "one" })
+	],
+	[
+		"clip.template, for an alias it gives up while in use",
+		/^Set alias with clip.set/,
+		edit => run(edit, "clip.template", { path: "alias", template: "end" }, 2)
+	],
+	["addClip", UNKNOWN, edit => edit.addClip(0, NOPE)],
+	["addClip, two tracks on", UNKNOWN, edit => edit.addClip(2, NOPE)],
+	["addTrack", UNKNOWN, edit => edit.addTrack(0, { clips: [NOPE as Clip] })],
+	[
+		"addTracksFromJson",
+		UNKNOWN,
+		edit => edit.addTracksFromJson([{ clips: [clip(0, "alias://nope") as Clip] }, { clips: [clip(0, 50) as Clip] }]),
+		["duration:changed", "duration:changed"]
+	],
+	// Without the clip between them, `last` follows `one`, whose length it sets
+	["a drag to a new track, for a circle", CIRCULAR, edit => edit.executeEditCommand(new CreateTrackAndMoveClipCommand(1, 0, 1, sec(1)))]
+];
+
+describe.each([
+	["with no plugins", () => {}],
+	["while a plugin watches transactions", (edit: Edit) => edit.use({ name: "watcher", setup: context => context.unstable_onTransaction({}) })]
+])("an alias the edit refuses, %s", (_, install) => {
+	it.each(changes)("leaves the edit as it was: %s", async (_name, reason, change, told = []) => {
+		const edit = new Edit(edits(TRACK));
+		await edit.load();
+		install(edit);
+		const before = edit.getEdit({ includeIds: true });
+		const resolved = structuredClone(edit.getResolvedEdit());
+		const players = edit.getTracks().flat();
+		const heard: string[] = [];
+		Object.values(EditEvent).forEach(name => edit.events.on(name, () => heard.push(name)));
+
+		await expect(change(edit)).rejects.toThrow(reason);
+
+		expect(edit.getEdit({ includeIds: true })).toStrictEqual(before);
+		expect(edit.getResolvedEdit()).toStrictEqual(resolved);
+		expect(
+			edit
+				.getTracks()
+				.flat()
+				.map(player => players.indexOf(player))
+		).toEqual([0, 1, 2]);
+		expect([edit.canUndo, heard]).toEqual([false, told]);
+
+		await edit.updateClip(0, 1, { opacity: 0.4 });
+		const next = [edit.getEdit().timeline.tracks[0]!.clips[1]!.opacity, edit.canUndo, heard];
+		await edit.undo();
+
+		expect(next).toEqual([0.4, true, expect.arrayContaining([EditEvent.ClipUpdated, EditEvent.EditChanged])]);
+		expect(edit.getEdit({ includeIds: true })).toStrictEqual(before);
+		edit.dispose();
+	});
+});
 
 it.each(["auto", "end"])("takes a length of %s between clips an alias links", async length => {
 	const edit = new Edit(edits(TRACK));
@@ -123,6 +213,39 @@ const fail = (): never => {
 	throw new Error("A step failed");
 };
 
+it.each(["undo", "redo"] as const)("leaves the edit as it was when the last step of its %s fails", async call => {
+	const edit = new Edit(edits([clip(0), clip(1)]));
+	await edit.load();
+	const [first, second] = [new DeleteClipCommand(0, 1), new AddClipCommand(0, clip(4))];
+	await edit.executeEditCommand(new CompositeCommand([first, second]));
+	if (call === "redo") await edit.undo();
+	if (call === "undo") jest.spyOn(first, "undo").mockImplementationOnce(fail);
+	else jest.spyOn(second, "execute").mockImplementationOnce(fail);
+	// The clip that the step before takes away
+	edit.selectClip(0, 1);
+	const shown = () => [
+		edit.getEdit({ includeIds: true }),
+		edit.getResolvedEdit(),
+		edit.getTracks().map(track => track.map(({ clipId, clipConfiguration }) => [clipId, clipConfiguration.start])),
+		edit.editorState.get().selection,
+		edit.canUndo,
+		edit.canRedo
+	];
+	const before = structuredClone(shown());
+	const drawn = jest.fn();
+	edit.events.on(EditEvent.TimelineUpdated, drawn);
+
+	await expect(edit[call]()).rejects.toThrow("A step failed");
+	expect(shown()).toStrictEqual(before);
+	expect(drawn).toHaveBeenLastCalledWith({ current: edit.getEdit() });
+
+	await edit.updateClip(0, 1, { opacity: 0.4 });
+	const { opacity } = edit.getEdit().timeline.tracks[0]!.clips[1]!;
+	await edit.undo();
+	expect([opacity, edit.getEdit({ includeIds: true })]).toStrictEqual([0.4, before[0]]);
+	edit.dispose();
+});
+
 /** An edit with a clip alone on its first track, and on the second a clip with one of `type` over it */
 const openPair = async (type: "image" | "luma"): Promise<Edit> => {
 	const config = edits([clip(5)]);
@@ -133,6 +256,33 @@ const openPair = async (type: "image" | "luma"): Promise<Edit> => {
 	await edit.load();
 	return edit;
 };
+const moveBoth = (edit: Edit) =>
+	edit.executeEditCommand(new MoveClipWithMatteCommand(new MoveClipCommand(1, 0, 0, sec(1)), edit.getClipId(1, 0)!, [edit.getClipId(1, 1)!]));
+
+it.each<[string, "clip:updated" | "clip:restored" | "clip:selected", (edit: Edit) => Promise<unknown>]>([
+	["a move that took its track away", EditEvent.ClipUpdated, edit => edit.moveClipById(edit.getClipId(0, 0)!, 1, sec(7))],
+	["a delete of a track's only clip", EditEvent.ClipRestored, edit => edit.deleteClip(0, 0)],
+	["a move with a matte", EditEvent.ClipUpdated, moveBoth],
+	["a move with a matte, stopped as it selects the clip,", EditEvent.ClipSelected, moveBoth]
+])("undoes %s when tried again after a listener stopped it", async (_, event, change) => {
+	const edit = await openPair("luma");
+	const shown = () => edit.getEdit({ includeIds: true });
+	const before = shown();
+	await change(edit);
+	edit.clearSelection();
+	const after = shown();
+	edit.events.on(event, jest.fn().mockImplementationOnce(fail));
+
+	await expect(edit.undo()).rejects.toThrow("A step failed");
+	const seen = [shown()];
+	await edit.undo();
+	seen.push(shown());
+	await edit.redo();
+	seen.push(shown());
+
+	expect(seen).toStrictEqual([after, before, after]);
+	edit.dispose();
+});
 
 it.each(["do", "undo", "redo"] as const)("leaves a matte with its clip when the %s of a change to it fails", async call => {
 	const edit = await openPair(call === "undo" ? "image" : "luma");
@@ -212,6 +362,26 @@ it("tells of a drag a plugin refuses, committed behind a change the edit refuses
 
 	await expect(refused).rejects.toThrow(UNKNOWN);
 	expect([(await committed).status, sources, edit.getEdit()]).toEqual(["noop", ["rollback:setUpdatedClip"], edits([clip(0), clip(1)])]);
+	edit.dispose();
+});
+
+it("keeps a clip's merge fields when a plugin adds an update to it that can't be copied", async () => {
+	const edit = new Edit({
+		...edits([{ ...clip(0), opacity: "{{ OPACITY }}" }, clip(1)]),
+		merge: [{ find: "OPACITY", replace: "0.5" }]
+	});
+	await edit.load();
+	const updates = { scale: [new Proxy({ from: 1, to: 2 }, {})] } as unknown as Partial<ResolvedClip>;
+	edit.use({
+		name: "adder",
+		setup: context => context.unstable_onTransaction({ append: () => [{ id: edit.getClipId(0, 0)!, updates }] })
+	});
+
+	await expect(edit.updateClip(0, 1, { opacity: 0.4 })).rejects.toThrow("could not be cloned");
+	edit.removePlugin("adder");
+	await edit.actions.run("merge.remove", { find: "OPACITY" });
+
+	expect(edit.getEdit().timeline.tracks[0]!.clips.map(({ opacity }) => opacity)).toEqual([0.5, undefined]);
 	edit.dispose();
 });
 

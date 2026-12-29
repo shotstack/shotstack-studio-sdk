@@ -16,6 +16,7 @@ const clip = (start: unknown, more: Given = {}): Clip =>
 	({ asset: { type: "shape", shape: "rectangle", rectangle: { width: 400, height: 200 } }, start, length: 1, ...more }) as Clip;
 const config = (clips: Clip[], more: Partial<EditConfig> = {}): EditConfig =>
 	({ timeline: { tracks: [{ clips }] }, output: { size: { width: 1280, height: 720 }, format: "mp4" }, ...more }) as EditConfig;
+const OVERTAKEN = { status: "noop", message: "Another edit was loaded" };
 
 let edit: Edit;
 let warn: jest.SpyInstance;
@@ -111,6 +112,65 @@ describe("a change that waits", () => {
 		expect(clips()[0]!.opacity).toEqual(cut);
 	});
 
+	const bind = () => edit.actions.run("merge.bind", { clipId: id(0), path: "opacity", find: "F" });
+	const unbind = () => edit.actions.run("merge.unbind", { clipId: id(0), path: "opacity" });
+	const fade = [{ from: 0, to: 1, start: 0, length: 1 }] as Clip["opacity"];
+	it.each<[string, boolean, () => unknown, Clip["opacity"], [unknown, boolean]]>([
+		["a field taken off once an undo has", true, () => [edit.undo(), unbind()], undefined, [undefined, false]],
+		["a field taken off once keyframes have", true, () => [edit.updateClip(0, 0, { opacity: fade }), unbind()], fade, ["{{ F }}", true]],
+		["a field taken off twice", true, () => [unbind(), unbind()], 0.3, ["{{ F }}", true]],
+		["a field whose value no longer fits", false, () => [edit.changeMergeValue("F", "wide"), bind()], undefined, [undefined, false]],
+		[
+			"a value that doesn't fit the property bound by then",
+			false,
+			() => [bind(), edit.changeMergeValue("F", "wide")],
+			"{{ F }}" as never,
+			[undefined, false]
+		],
+		["a field on a property that has keyframes by then", false, () => [edit.updateClip(0, 0, { opacity: fade }), bind()], fade, [undefined, false]]
+	])("does nothing where it would be refused by then: %s", async (_, bound, act, opacity, before) => {
+		await load([clip(0)], { merge: [{ find: "F", replace: "0.3" }] });
+		if (bound) await bind();
+		const release = hold();
+		act();
+		await release();
+
+		expect(clips()[0]!.opacity).toEqual(opacity);
+		// Only the change ahead is there to undo
+		await edit.undo();
+		expect([clips()[0]!.opacity, edit.canUndo]).toEqual(before);
+	});
+
+	it("binds typed text to the value its field has by then", async () => {
+		await load([clip(0)], { merge: [{ find: "F", replace: "0.3" }] });
+		const release = hold();
+		edit.changeMergeValue("F", "0.6");
+		edit.updateClipTemplate(0, 0, "opacity", "{{ F }}");
+		await release();
+
+		expect([clips()[0]!.opacity, Number(edit.getResolvedClip(0, 0)!.opacity)]).toEqual(["{{ F }}", 0.6]);
+	});
+
+	const byId: [string, (clipId: string) => unknown, Clip | null][] = [
+		["updateClip", () => edit.updateClip(0, 1, { opacity: 0.4 }), clip(1, { opacity: 0.4 })],
+		["updateClipById", clipId => edit.updateClipById(clipId, { opacity: 0.4 }), clip(1, { opacity: 0.4 })],
+		["moveClipById", clipId => edit.moveClipById(clipId, 0, sec(3)), clip(3)],
+		["clip.set", clipId => edit.actions.run("clip.set", { clipId, path: "opacity", value: 0.4 }), clip(1, { opacity: 0.4 })],
+		["clip.timing", clipId => edit.actions.run("clip.timing", { clipId, length: 3 }), clip(1, { length: 3 })],
+		["clip.delete", clipId => edit.actions.run("clip.delete", { clipId }), null],
+		["clip.template", clipId => edit.actions.run("clip.template", { clipId, path: "fit", template: "contain" }), clip(1, { fit: "contain" })]
+	];
+	it.each(byId)("reaches its own clip after one before it is deleted: %s", async (_, act, changed) => {
+		await load([clip(0), clip(1), clip(5)]);
+		const release = hold();
+		const clipId = id(1);
+		edit.deleteClipById(id(0));
+		act(clipId);
+		await release();
+
+		expect(clips()).toEqual([...(changed ? [changed] : []), clip(5)]);
+	});
+
 	it.each<[string, () => unknown, number[]]>([
 		["two, by an action", () => [0, 1].map(id).forEach(clipId => edit.actions.run("clip.delete", { clipId })), [2, 3]],
 		["the selected one, asked twice", () => [0, 1].forEach(() => edit.actions.run("selection.delete", undefined)), [1, 2, 3]]
@@ -189,6 +249,42 @@ describe("a change that waits", () => {
 });
 
 describe("a change for an edit that has gone by its turn", () => {
+	const loads: [string, () => EditConfig][] = [
+		["as many clips", () => config([clip(5), clip(6), clip(7)])],
+		["other clips", () => config([clip(5), clip(6), clip(7), clip(8)])]
+	];
+	const calls: [string, () => Promise<unknown>][] = [
+		["updateClip", () => edit.updateClip(0, 0, { opacity: 0.4 })],
+		["updateClipById", () => edit.updateClipById(id(0), { opacity: 0.4 })],
+		["updateClipTiming", () => edit.updateClipTiming(0, 0, { length: sec(3) })],
+		["moveClipById", () => edit.moveClipById(id(0), 0, sec(9))],
+		["deleteClip", () => edit.deleteClip(0, 0)],
+		["deleteClipById", () => edit.deleteClipById(id(0))],
+		["splitClip", () => edit.splitClip(0, 0, 0.5)],
+		["addClip", () => edit.addClip(0, clip(9))],
+		["addTrack", () => edit.addTrack(0, { clips: [clip(9)] })],
+		["deleteTrack", () => edit.deleteTrack(0)],
+		["setOutputFps", () => edit.setOutputFps(12)],
+		["setTimelineBackground", () => edit.setTimelineBackground("#123456")],
+		["changeMergeValue", () => edit.changeMergeValue("X", "1")],
+		["undo", () => edit.undo()]
+	];
+	it.each(loads.flatMap(([shape, next]) => calls.map(([name, act]) => ({ name, shape, next, act }))))(
+		"changes nothing in one with $shape: $name",
+		async ({ next, act }) => {
+			await load([clip(0), clip(1), clip(2)]);
+			await edit.updateClip(0, 1, { opacity: 0.9 });
+			const release = hold();
+			const result = act();
+			const loading = edit.loadEdit(next());
+			await release();
+			await loading;
+
+			expect(await result).toEqual(OVERTAKEN);
+			expect(edit.getEdit()).toEqual(next());
+		}
+	);
+
 	it("leaves a clip alone that a load hasn't drawn yet, as it is nudged", async () => {
 		const next = config([clip(5), clip(6)]);
 		const withIds = config([{ ...clip(5), id: "five" } as Clip, clip(6)]);

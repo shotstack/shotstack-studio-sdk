@@ -399,6 +399,8 @@ Merge fields are template placeholders, typically in the form `{{ FIELD_NAME }}`
 }
 ```
 
+Plugins read and change the fields with the `merge` [actions](#actions-keys-and-gestures) and `unstable_mergeFields`.
+
 You can also subscribe to merge field events when integrations update merge data:
 
 ```typescript
@@ -564,12 +566,17 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `playhead.goTo`                                                       | `"start"`, `"end"`, `"clipStart"` or `"clipEnd"`                                                           | Home and End, the selected clip's with Shift                                                    |
 | `clip.move`                                                           | `{ clipId, x, y }` in pixels                                                                               |                                                                                                 |
 | `clip.set`                                                            | `{ clipId, path, value }`, as `path: "opacity"`                                                            |                                                                                                 |
+| `clip.template`                                                       | `{ clipId, path, template }`, as `path: "asset.text"` with `template: "Hi {{ NAME }}"`                     |                                                                                                 |
 | `clip.timing`                                                         | `{ clipId, start?, length? }`, start a number of seconds or `"auto"`, length a number, `"auto"` or `"end"` |                                                                                                 |
 | `clip.nudge`                                                          | `{ x, y }` in pixels                                                                                       | the arrows on a selected clip, 10 px with Shift                                                 |
 | `clip.delete`                                                         | `{ clipId }`                                                                                               |                                                                                                 |
 | `selection.delete`                                                    |                                                                                                            | Delete or Backspace                                                                             |
 | `clip.copy`                                                           |                                                                                                            | Mod+C                                                                                           |
 | `clip.paste`                                                          | `{ signal? }`, an `AbortSignal`                                                                            | Mod+V                                                                                           |
+| `merge.set`                                                           | `{ find, replace }`                                                                                        |                                                                                                 |
+| `merge.remove`                                                        | `{ find }`                                                                                                 |                                                                                                 |
+| `merge.bind`                                                          | `{ clipId, path, find, replace? }`                                                                         |                                                                                                 |
+| `merge.unbind`                                                        | `{ clipId, path }`                                                                                         |                                                                                                 |
 | `edit.undo`, `edit.redo`                                              |                                                                                                            | Mod+Z, Mod+Shift+Z                                                                              |
 | `selection.set`                                                       | `{ clipIds }`                                                                                              |                                                                                                 |
 | `clip.open`                                                           | `{ clipId }`                                                                                               | double tap                                                                                      |
@@ -585,7 +592,13 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.menu` is yours to add, and the timeline runs it with `{ clipId, x, y }` in client pixels for the clip's menu button, which shows only while the action exists. An action has one owner, so a second `clip.menu` throws.
 
-`clip.timing` sets a clip's start, its length or both, as one undo step. It refuses a number below 0 and any other word. It asks `clip.set` first, so a wrapper that refuses a path keeps its changes out too.
+`merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. `merge.bind` puts a field's placeholder on a clip's property, and refuses `alias` and a field whose value the property can't take. Given `replace`, it adds the field with that value in the same step, and refuses a field the edit has. `merge.unbind` puts back the value the property shows, and drops the field once no clip uses it. Each is one undo step.
+
+`unstable_mergeFields.forProperty(clipId, path)` names the field a property holds, or the first field where a text holds several. It is null where `getEdit()` writes no placeholder, as for a property dragged off its field. `unstable_mergeFields.resolve(text)` puts each field's value in place of its placeholder, and leaves a placeholder no field answers as written.
+
+`clip.set` refuses a property a merge field holds, so a bound property stays locked until `merge.unbind` takes its field off. Ask `can("clip.set", { clipId, path })` with no `value` to see whether a control of yours should be locked, and why.
+
+`clip.template` writes text with its placeholders: the canvas shows the fields' values, and the edit keeps the text as given. It refuses text the property can't take, a property that holds a number, which `clip.set`, `clip.timing` or `merge.bind` sets, and `alias`, which `clip.set` sets. `clip.timing` sets a clip's start, its length or both. It refuses a number below 0, any other word, and a start or length a merge field holds. Each is one undo step. Both ask `clip.set` first, so a wrapper that refuses a path keeps their changes out too. For text it sees `{ clipId, path, template }`.
 
 `clip.place`, `clip.split`, `clip.trim`, `clip.stepFrame` and `clip.stepTrack` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip. `clip.stepFrame` moves a clip a frame, and the clips that follow it with an `"auto"` start go with it. `clip.duplicate` copies a clip to straight after its end, without its matte.
 

@@ -2,12 +2,14 @@ import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import type { CommandResult } from "@core/commands/types";
 import type { ClipMove, Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
+import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { deepMerge, getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
-import type { Clip } from "@schemas";
+import { ResolvedClipSchema, type Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
+import type { PluginActions } from "./plugins";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
 
@@ -22,6 +24,26 @@ export function changeAt(edit: Edit, clipId: string, path: string, value: unknow
 	const update = structuredClone(getNestedValue(edit.getDocumentClipById(clipId), field) ?? {});
 	setNestedValue(update, rest.join("."), value);
 	return { [field]: update };
+}
+
+/** @internal Why the clip's property can't be set, as a locked field shows it */
+export function lockReason(actions: Pick<PluginActions, "can">, clipId: string, path: string): string | null {
+	return actions.can("clip.set", { clipId, path }) ?? null;
+}
+
+const ALIAS_REFUSAL = "Set alias with clip.set: other clips find this one by name, which a merge field can't hold";
+
+/** Why the clip's property can't take the text, checked with its merge fields' values in place as the clip would hold it */
+function templateRefusal(edit: Edit, clipId: string, path: string, template: string): string | undefined {
+	if (path === "start" || path === "length") return `Set ${path} with clip.timing`;
+	if (path === "alias") return ALIAS_REFUSAL;
+	const clip = edit.getDocumentClipById(clipId);
+	const changed = deepMerge({ ...clip }, changeAt(edit, clipId, path, edit.resolveMergeFields(template)));
+	const { success, data, error } = ResolvedClipSchema.safeParse(changed);
+	if (!success) return `${path} can't take this text: ${error.issues[0]?.message}`;
+	return typeof getNestedValue(data, path) === "string"
+		? undefined
+		: `${path} can't take text. Set a value with clip.set, or a merge field with merge.bind`;
 }
 
 const TIMING_WORDS = { start: ["auto"], length: ["auto", "end"] };
@@ -40,6 +62,13 @@ export function addEditActions(edit: Edit): void {
 	const add = actions.add.bind(actions);
 	const selected = () => edit.getSelectedClipInfo();
 	const needsClip = () => (selected() ? undefined : "No clip is selected");
+	const mergeValue = (find: string) => {
+		const field = edit
+			.getDocument()
+			?.getMergeFields()
+			?.find(entry => entry.find === find);
+		return field && fromSerialized(field).defaultValue;
+	};
 	const atClip = <T>(clipId: string, call: (trackIndex: number, clipIndex: number) => T): T | string => {
 		const found = edit.getClipPositionById(clipId);
 		return found ? call(found.trackIndex, found.clipIndex) : `No clip with id ${clipId}`;
@@ -66,17 +95,25 @@ export function addEditActions(edit: Edit): void {
 		},
 		run: ({ clipId, x, y }) => edit.moveOnCanvas(clipId, x, y)
 	});
-	add<{ clipId: string; path: string; value?: unknown }>("clip.set", {
-		can: ({ path }) => {
+	add<{ clipId: string; path: string; value?: unknown; template?: string }>("clip.set", {
+		can: ({ clipId, path, template }) => {
 			// Nothing is written at a path that leads out of the clip
 			const written = {};
 			setNestedValue(written, path, true);
-			return getNestedValue(written, path) === true ? undefined : `${path} isn't a clip property`;
+			if (getNestedValue(written, path) !== true) return `${path} isn't a clip property`;
+			// `clip.template` asks here too, and its text brings its own placeholders
+			const name = template === undefined && edit.getMergeFieldForProperty(clipId, path);
+			return name ? `Merge field: {{ ${name} }}` : undefined;
 		},
 		run: ({ clipId, path, value }) => {
 			const given = structuredClone(deepMerge({}, { value }));
 			return edit.updateClipAt(clipId, path, () => given.value);
 		}
+	});
+	add<{ clipId: string; path: string; template: string }>("clip.template", {
+		can: ({ clipId, path, template }) =>
+			atClip(clipId, () => actions.can("clip.set", { clipId, path, template }) ?? templateRefusal(edit, clipId, path, template)),
+		run: ({ clipId, path, template }) => atClip(clipId, (track, index) => edit.updateClipTemplate(track, index, path, template))
 	});
 	add<{ clipId: string; start?: number | "auto"; length?: number | "auto" | "end" }>("clip.timing", {
 		can: ({ clipId, ...timing }) =>
@@ -106,6 +143,48 @@ export function addEditActions(edit: Edit): void {
 			const clipId = selected()?.player.clipId;
 			return clipId ? actions.run("clip.delete", { clipId }) : undefined;
 		}
+	});
+	add<{ find: string; replace: string }>("merge.set", {
+		can: ({ find, replace }) => edit.validateMergeFieldValue(find, replace) ?? undefined,
+		run: ({ find, replace }) => edit.changeMergeValue(find, replace)
+	});
+	add<{ find: string }>("merge.remove", {
+		can: ({ find }) => (mergeValue(find) === undefined ? `No merge field "${find}"` : undefined),
+		run: ({ find }) => edit.changeMergeValue(find, null)
+	});
+	// Both are asked again when the change's turn comes, as the ones ahead of it can change the property or the field
+	const bindRefusal = (clipId: string, path: string, find: string, value: string): string | undefined => {
+		const clip = edit.getResolvedClipById(clipId);
+		if (!clip) return `No clip with id ${clipId}`;
+		if (path === "alias") return ALIAS_REFUSAL;
+		if (Array.isArray(getNestedValue(clip, path))) return `${path} is keyframed`;
+		return edit.isValueCompatibleWithClipProperty(clipId, path, value) ? undefined : `${path} can't take ${find}'s value`;
+	};
+	const unbindRefusal = (clipId: string, path: string) => (edit.getMergeFieldForProperty(clipId, path) ? undefined : `${path} holds no merge field`);
+	add<{ clipId: string; path: string; find: string; replace?: string }>("merge.bind", {
+		can: ({ clipId, path, find, replace }) => {
+			const existing = mergeValue(find);
+			const value = replace ?? existing;
+			if (replace !== undefined && existing !== undefined) return `Merge field "${find}" exists`;
+			return value === undefined ? `No merge field "${find}"` : bindRefusal(clipId, path, find, value);
+		},
+		run: ({ clipId, path, find, replace }) => {
+			const given = replace ?? mergeValue(find);
+			if (given === undefined) return undefined;
+			return edit.changeMergeBinding(clipId, path, find, () => {
+				const value = mergeValue(find) ?? given;
+				return { value, refused: bindRefusal(clipId, path, find, value) };
+			});
+		}
+	});
+	add<{ clipId: string; path: string }>("merge.unbind", {
+		can: ({ clipId, path }) => unbindRefusal(clipId, path),
+		run: ({ clipId, path }) =>
+			edit.changeMergeBinding(clipId, path, null, () => ({
+				// The property keeps the value it shows
+				value: String(getNestedValue(edit.getResolvedClipById(clipId), path)),
+				refused: unbindRefusal(clipId, path)
+			}))
 	});
 	add("clip.copy", {
 		// Text selected anywhere on the page is the browser's to copy

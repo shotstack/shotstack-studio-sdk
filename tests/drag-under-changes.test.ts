@@ -188,6 +188,21 @@ describe("a change made under a drag", () => {
 		expect(clips()).toEqual(start);
 	});
 
+	it.each([
+		["as it was when the drag began", 0.1],
+		["as the field shows it", 0.3]
+	])("keeps a field that is bound under the drag, as the drag writes the rest of its group with the value %s", async (_, x) => {
+		await load([clip(0, { offset: { x: 0.1, y: 0.1 } })]);
+		const drag = edit.beginTransaction();
+		drag.update(id(0), { offset: { x: 0.1, y: 0.4 } });
+		await edit.actions.run("merge.bind", { clipId: id(0), path: "offset.x", find: "F", replace: "0.3" });
+		drag.update(id(0), { offset: { x, y: 0.5 } });
+		expect(clips()[0]!.offset).toEqual({ x: "{{ F }}", y: 0.5 });
+		await drag.commit();
+
+		expect(clips()).toEqual([clip(0, { offset: { x: "{{ F }}" as never, y: 0.5 } })]);
+	});
+
 	it("commits a released drag over what was asked for before it, and a drag opened since stays on top", async () => {
 		const start = clip(0, { opacity: 0.5 });
 		await load([start]);

@@ -112,11 +112,6 @@ export function nextTask(): Promise<void> {
 	});
 }
 
-/** Escape text for HTML or XML element content and quoted attribute values. @internal */
-export function escapeHtml(value: string): string {
-	return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-}
-
 /** Resolve on the next animation frame, or a timer when rAF stalls. A hidden page paints nothing, so it waits a task. @internal */
 export function nextFrame(): Promise<void> {
 	if (typeof document !== "undefined" && document.hidden) return nextTask();

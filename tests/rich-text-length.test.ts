@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 
-import { ShotstackEdit } from "@core/shotstack-edit";
+import { Edit } from "@core/edit-session";
 import { ms } from "@core/timing/types";
 import type { EditConfig } from "@schemas";
 import * as pixi from "pixi.js";
@@ -129,13 +129,12 @@ jest.mock("@shotstack/shotstack-canvas", () => ({
 }));
 
 describe("Rich-text clip size", () => {
-	let edit: ShotstackEdit;
+	let edit: Edit;
 
 	async function loadRichText(output: EditConfig["output"], clip: { width?: number; height?: number } = {}) {
-		globalThis.structuredClone ??= value => JSON.parse(JSON.stringify(value));
 		jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 		Object.assign(pixi.Texture, { from: () => ({ source: { update() {} }, destroy() {} }) });
-		edit = new ShotstackEdit({
+		edit = new Edit({
 			timeline: { tracks: [{ clips: [{ asset: { type: "rich-text", text: "Hello" }, start: 0, length: 3, ...clip }] }] },
 			output
 		});

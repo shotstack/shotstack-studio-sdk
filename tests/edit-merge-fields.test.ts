@@ -1,18 +1,19 @@
 /**
  * Edit Class Merge Field Tests
  *
- * Tests the merge field system: applyMergeField, removeMergeField, getMergeFieldForProperty,
- * updateMergeFieldValueLive, deleteMergeFieldGlobally.
+ * Tests the merge field system: the merge actions, getMergeFieldForProperty and updateMergeFieldValueLive.
  *
  * Merge fields enable dynamic content substitution using {{ FIELD_NAME }} templates.
  * The system uses dual storage: originalEdit stores templates, clipConfiguration stores resolved values.
  */
 
-import { ShotstackEdit } from "@core/shotstack-edit";
+import { Edit } from "@core/edit-session";
 import { PlayerType } from "@canvas/players/player";
 import { EditEvent } from "@core/events/edit-events";
 import type { EventEmitter } from "@core/events/event-emitter";
-import type { Clip, ResolvedClip } from "@schemas";
+import { EditSchema, type Clip, type EditConfig, type ResolvedClip } from "@schemas";
+
+import mergeFieldsOf from "./helpers/merge-fields";
 
 // Mock pixi-filters
 jest.mock("pixi-filters", () => ({
@@ -142,7 +143,7 @@ const createMockPlayerContainer = () => {
 };
 
 // Mock player factory - create functional mock players
-const createMockPlayer = (edit: ShotstackEdit, config: ResolvedClip, type: PlayerType) => {
+const createMockPlayer = (edit: Edit, config: ResolvedClip, type: PlayerType) => {
 	const container = createMockPlayerContainer();
 	const contentContainer = createMockPlayerContainer();
 
@@ -250,7 +251,7 @@ jest.mock("@canvas/players/caption-player", () => ({
 /**
  * Helper to access private Edit state for testing.
  */
-function getEditState(edit: ShotstackEdit): {
+function getEditState(edit: Edit): {
 	tracks: unknown[][];
 	commandHistory: unknown[];
 	commandIndex: number;
@@ -270,7 +271,7 @@ function getEditState(edit: ShotstackEdit): {
 /**
  * Helper to resolve clipId from track/clip indices, throwing if not found.
  */
-function getClipIdOrFail(edit: ShotstackEdit, trackIdx: number, clipIdx: number): string {
+function getClipIdOrFail(edit: Edit, trackIdx: number, clipIdx: number): string {
 	const clipId = edit.getClipId(trackIdx, clipIdx);
 	if (!clipId) throw new Error(`No clipId found at track ${trackIdx}, clip ${clipIdx}`);
 	return clipId;
@@ -301,13 +302,16 @@ function createTextClip(start: number, length: number, text: string = "Hello Wor
 }
 
 describe("Edit Merge Fields", () => {
-	let edit: ShotstackEdit;
+	let edit: Edit;
 	let events: EventEmitter;
 	let emitSpy: jest.SpyInstance;
 
+	const bind = (clipId: string, path: string, find: string, replace?: string) => edit.actions.run("merge.bind", { clipId, path, find, replace });
+	const unbind = (clipId: string, path: string) => edit.actions.run("merge.unbind", { clipId, path });
+
 	beforeEach(async () => {
 		const minimalClip = { asset: { type: "image" as const, src: "https://example.com/image.jpg" }, start: 0, length: 1 };
-		edit = new ShotstackEdit({
+		edit = new Edit({
 			timeline: { tracks: [{ clips: [minimalClip] }] },
 			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 		});
@@ -338,20 +342,20 @@ describe("Edit Merge Fields", () => {
 		jest.clearAllMocks();
 	});
 
-	describe("applyMergeField()", () => {
-		it("resolves a command outcome, and removeMergeField resolves noop when no field exists", async () => {
+	describe("merge.bind", () => {
+		it("resolves a command outcome, and refuses to unbind a property with no field", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
-			// No merge field on the property yet — removal reports it did nothing
-			expect(await edit.removeMergeField(clipId, "asset.src", "restore")).toEqual({
-				status: "noop",
-				message: "No merge field on this property"
+			const refused = edit.actions.can("merge.unbind", { clipId, path: "asset.src" });
+			const applied = await edit.actions.attempt("merge.bind", {
+				clipId,
+				path: "asset.src",
+				find: "MEDIA_URL",
+				replace: "https://cdn.example.com/new.jpg"
 			});
-
-			const applied = await edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg");
-			expect(applied.status).toBe("success");
+			expect([refused, applied]).toEqual(["asset.src holds no merge field", { returned: { status: "success" } }]);
 		});
 
 		it("stores {{ FIELD }} template in document bindings", async () => {
@@ -361,7 +365,7 @@ describe("Edit Merge Fields", () => {
 
 			// Apply merge field
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg");
+			bind(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg");
 
 			// Check document has binding with template
 			const document = edit.getDocument();
@@ -375,7 +379,7 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg");
+			bind(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg");
 
 			// Check player's clipConfiguration has resolved value
 			const player = edit.getPlayerClip(0, 0);
@@ -387,7 +391,7 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "IMAGE_SRC", "https://example.com/image.png");
+			bind(clipId, "asset.src", "IMAGE_SRC", "https://example.com/image.png");
 
 			const player = edit.getPlayerClip(0, 0);
 			expect(player?.clipConfiguration.asset).toHaveProperty("src", "https://example.com/image.png");
@@ -398,10 +402,10 @@ describe("Edit Merge Fields", () => {
 			const clip = createTextClip(0, 3, "Original text");
 			await edit.addClip(0, clip);
 
-			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.text", "HEADLINE", "New headline text");
+			const clipId = getClipIdOrFail(edit, 0, 1);
+			bind(clipId, "asset.text", "HEADLINE", "New headline text");
 
-			const player = edit.getPlayerClip(0, 0);
+			const player = edit.getPlayerClip(0, 1);
 			expect(player?.clipConfiguration.asset).toHaveProperty("text", "New headline text");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.text")).toBe("HEADLINE");
 		});
@@ -409,12 +413,12 @@ describe("Edit Merge Fields", () => {
 		it("keeps a numeric text value a string on live update (does not coerce to number)", async () => {
 			const clip = createTextClip(0, 3, "4");
 			await edit.addClip(0, clip);
-			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.text", "BEDROOMS", "4");
+			const clipId = getClipIdOrFail(edit, 0, 1);
+			bind(clipId, "asset.text", "BEDROOMS", "4");
 
 			edit.updateMergeFieldValueLive("BEDROOMS", "3");
 
-			const { text } = edit.getPlayerClip(0, 0)?.clipConfiguration.asset as { text: unknown };
+			const { text } = edit.getPlayerClip(0, 1)?.clipConfiguration.asset as { text: unknown };
 			expect(text).toBe("3");
 			expect(typeof text).toBe("string"); // not the number 3 — rich-text can't render a non-string
 		});
@@ -425,15 +429,15 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			// Apply merge field
-			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg", originalSrc);
+			const clipId = getClipIdOrFail(edit, 0, 1);
+			bind(clipId, "asset.src", "MEDIA_URL", "https://cdn.example.com/new.jpg");
 
 			// Undo
 			await edit.undo();
 			await Promise.resolve(); // Flush async operations
 
 			// Check restored value
-			const player = edit.getPlayerClip(0, 0);
+			const player = edit.getPlayerClip(0, 1);
 			expect(player?.clipConfiguration.asset).toHaveProperty("src", originalSrc);
 		});
 
@@ -442,9 +446,9 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "NEW_FIELD", "https://example.com/value.jpg");
+			bind(clipId, "asset.src", "NEW_FIELD", "https://example.com/value.jpg");
 
-			const field = edit.mergeFields.get("NEW_FIELD");
+			const field = mergeFieldsOf(edit).get("NEW_FIELD");
 			expect(field).toBeDefined();
 			expect(field?.defaultValue).toBe("https://example.com/value.jpg");
 		});
@@ -455,7 +459,7 @@ describe("Edit Merge Fields", () => {
 			emitSpy.mockClear();
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
+			bind(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
 			// Flush microtask queue - command.execute() is async
 			await Promise.resolve();
 
@@ -474,11 +478,11 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
 			// Apply first merge field
-			await edit.applyMergeField(clipId, "asset.src", "FIELD_A", "https://a.example.com/a.jpg");
+			await bind(clipId, "asset.src", "FIELD_A", "https://a.example.com/a.jpg");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("FIELD_A");
 
 			// Apply second merge field to same property
-			await edit.applyMergeField(clipId, "asset.src", "FIELD_B", "https://b.example.com/b.jpg");
+			await bind(clipId, "asset.src", "FIELD_B", "https://b.example.com/b.jpg");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("FIELD_B");
 		});
 
@@ -490,7 +494,7 @@ describe("Edit Merge Fields", () => {
 			const reloadSpy = jest.spyOn(player!, "reloadAsset");
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
+			await bind(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
 
 			expect(reloadSpy).toHaveBeenCalled();
 		});
@@ -502,7 +506,7 @@ describe("Edit Merge Fields", () => {
 			const { commandIndex: beforeIndex } = getEditState(edit);
 
 			// Try to apply to non-existent clip
-			edit.applyMergeField("nonexistent-clip-id", "asset.src", "FIELD", "value");
+			bind("nonexistent-clip-id", "asset.src", "FIELD", "value");
 
 			const { commandIndex: afterIndex } = getEditState(edit);
 			// Command should not have been added
@@ -510,7 +514,7 @@ describe("Edit Merge Fields", () => {
 		});
 	});
 
-	describe("removeMergeField()", () => {
+	describe("merge.unbind", () => {
 		it("removes binding from player", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
@@ -518,10 +522,10 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
 			// Apply merge field first
-			await edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
+			await bind(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
 
 			// Remove merge field
-			await edit.removeMergeField(clipId, "asset.src", "https://example.com/restored.jpg");
+			await unbind(clipId, "asset.src");
 
 			// Check binding was removed from document
 			const document = edit.getDocument();
@@ -529,16 +533,16 @@ describe("Edit Merge Fields", () => {
 			expect(binding).toBeUndefined();
 		});
 
-		it("sets restoreValue in clipConfiguration", async () => {
+		it("leaves the property the value it shows", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
-			await edit.removeMergeField(clipId, "asset.src", "https://example.com/restored.jpg");
+			await bind(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
+			await unbind(clipId, "asset.src");
 
 			const player = edit.getPlayerClip(0, 0);
-			expect(player?.clipConfiguration.asset).toHaveProperty("src", "https://example.com/restored.jpg");
+			expect(player?.clipConfiguration.asset).toHaveProperty("src", "https://example.com/new.jpg");
 		});
 
 		it("removes field from registry", async () => {
@@ -546,11 +550,30 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "asset.src", "REMOVE_ME", "https://example.com/value.jpg");
-			expect(edit.mergeFields.get("REMOVE_ME")).toBeDefined();
+			await bind(clipId, "asset.src", "REMOVE_ME", "https://example.com/value.jpg");
+			expect(mergeFieldsOf(edit).get("REMOVE_ME")).toBeDefined();
 
-			await edit.removeMergeField(clipId, "asset.src", "https://example.com/restored.jpg");
-			expect(edit.mergeFields.get("REMOVE_ME")).toBeUndefined();
+			await unbind(clipId, "asset.src");
+			expect(mergeFieldsOf(edit).get("REMOVE_ME")).toBeUndefined();
+		});
+
+		it("keeps a field another clip still uses, and undo leaves its value alone", async () => {
+			await edit.addClip(0, createImageClip(0, 3));
+			await edit.addClip(0, createImageClip(3, 3));
+			const first = getClipIdOrFail(edit, 0, 0);
+			const second = getClipIdOrFail(edit, 0, 1);
+			await bind(first, "asset.src", "SHARED", "https://example.com/shared.jpg");
+			await bind(second, "asset.src", "SHARED");
+
+			await unbind(first, "asset.src");
+			const kept = [mergeFieldsOf(edit).get("SHARED")?.defaultValue, edit.getResolvedClipById(second)?.asset];
+			await edit.undo();
+
+			expect([kept, mergeFieldsOf(edit).get("SHARED")?.defaultValue, edit.getMergeFieldForProperty(first, "asset.src")]).toEqual([
+				["https://example.com/shared.jpg", expect.objectContaining({ src: "https://example.com/shared.jpg" })],
+				"https://example.com/shared.jpg",
+				"SHARED"
+			]);
 		});
 
 		it("is undoable - re-applies field", async () => {
@@ -558,8 +581,8 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "asset.src", "UNDO_TEST", "https://example.com/merged.jpg");
-			await edit.removeMergeField(clipId, "asset.src", "https://example.com/original.jpg");
+			await bind(clipId, "asset.src", "UNDO_TEST", "https://example.com/merged.jpg");
+			await unbind(clipId, "asset.src");
 
 			// Undo the remove
 			await edit.undo();
@@ -579,7 +602,7 @@ describe("Edit Merge Fields", () => {
 			const { commandIndex: beforeIndex } = getEditState(edit);
 
 			// Try to remove non-existent merge field
-			edit.removeMergeField(clipId, "asset.src", "https://example.com/restored.jpg");
+			unbind(clipId, "asset.src");
 
 			const { commandIndex: afterIndex } = getEditState(edit);
 			// No command should have been added
@@ -591,7 +614,7 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
+			bind(clipId, "asset.src", "MEDIA_URL", "https://example.com/new.jpg");
 			emitSpy.mockClear();
 
 			await edit.undo();
@@ -612,7 +635,7 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "IMAGE_URL", "https://example.com/image.jpg");
+			bind(clipId, "asset.src", "IMAGE_URL", "https://example.com/image.jpg");
 
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("IMAGE_URL");
 		});
@@ -648,8 +671,8 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
-			const getEdit = jest.spyOn(edit, "getEdit");
+			bind(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
+			const copy = jest.spyOn(edit.getDocument()!, "toJSON");
 			let payload: { current: unknown } | undefined;
 			edit.events.on(EditEvent.TimelineUpdated, event => {
 				payload = event;
@@ -657,9 +680,9 @@ describe("Edit Merge Fields", () => {
 
 			edit.updateMergeFieldValueLive("LIVE_UPDATE", "https://example.com/updated.jpg");
 
-			expect(getEdit).not.toHaveBeenCalled();
+			expect(copy).not.toHaveBeenCalled();
 			expect(payload?.current).toHaveProperty("timeline");
-			expect(getEdit).toHaveBeenCalledTimes(1);
+			expect(copy).toHaveBeenCalledTimes(1);
 		});
 
 		it("updates field defaultValue in registry", async () => {
@@ -667,11 +690,11 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
+			bind(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
 
 			edit.updateMergeFieldValueLive("LIVE_UPDATE", "https://example.com/updated.jpg");
 
-			const field = edit.mergeFields.get("LIVE_UPDATE");
+			const field = mergeFieldsOf(edit).get("LIVE_UPDATE");
 			expect(field?.defaultValue).toBe("https://example.com/updated.jpg");
 		});
 
@@ -680,7 +703,7 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
+			bind(clipId, "asset.src", "LIVE_UPDATE", "https://example.com/initial.jpg");
 
 			edit.updateMergeFieldValueLive("LIVE_UPDATE", "https://example.com/updated.jpg");
 
@@ -693,7 +716,7 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			edit.applyMergeField(clipId, "asset.src", "NO_UNDO", "https://example.com/initial.jpg");
+			bind(clipId, "asset.src", "NO_UNDO", "https://example.com/initial.jpg");
 
 			const { commandIndex: beforeIndex } = getEditState(edit);
 
@@ -727,8 +750,8 @@ describe("Edit Merge Fields", () => {
 			const clipId1 = getClipIdOrFail(edit, 0, 1);
 
 			// Apply same merge field to both
-			await edit.applyMergeField(clipId0, "asset.src", "SHARED_FIELD", "https://example.com/initial.jpg");
-			await edit.applyMergeField(clipId1, "asset.src", "SHARED_FIELD", "https://example.com/initial.jpg");
+			await bind(clipId0, "asset.src", "SHARED_FIELD", "https://example.com/initial.jpg");
+			await bind(clipId1, "asset.src", "SHARED_FIELD");
 
 			// Update the field value
 			await edit.updateMergeFieldValueLive("SHARED_FIELD", "https://example.com/updated.jpg");
@@ -821,27 +844,27 @@ describe("Edit Merge Fields", () => {
 		});
 	});
 
-	describe("deleteMergeFieldGlobally()", () => {
+	describe("merge.remove", () => {
 		it("removes field from registry", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "asset.src", "DELETE_ME", "https://example.com/value.jpg");
-			expect(edit.mergeFields.get("DELETE_ME")).toBeDefined();
+			await bind(clipId, "asset.src", "DELETE_ME", "https://example.com/value.jpg");
+			expect(mergeFieldsOf(edit).get("DELETE_ME")).toBeDefined();
 
-			await edit.deleteMergeFieldGlobally("DELETE_ME");
-			expect(edit.mergeFields.get("DELETE_ME")).toBeUndefined();
+			await edit.actions.run("merge.remove", { find: "DELETE_ME" });
+			expect(mergeFieldsOf(edit).get("DELETE_ME")).toBeUndefined();
 		});
 
 		it("does not emit mergefield:removed and does emit mergefield:changed", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "asset.src", "DELETE_EVENT_CONTRACT", "https://example.com/value.jpg");
+			await bind(clipId, "asset.src", "DELETE_EVENT_CONTRACT", "https://example.com/value.jpg");
 			emitSpy.mockClear();
 
-			await edit.deleteMergeFieldGlobally("DELETE_EVENT_CONTRACT");
+			await edit.actions.run("merge.remove", { find: "DELETE_EVENT_CONTRACT" });
 
 			expect(emitSpy).not.toHaveBeenCalledWith("mergefield:removed", expect.anything());
 			expect(emitSpy).toHaveBeenCalledWith(
@@ -853,10 +876,10 @@ describe("Edit Merge Fields", () => {
 		});
 
 		it("emits mergefield:changed once when removing a registry-only field", async () => {
-			edit.mergeFields.register({ name: "REGISTRY_ONLY", defaultValue: "value" });
+			mergeFieldsOf(edit).register({ name: "REGISTRY_ONLY", defaultValue: "value" });
 			emitSpy.mockClear();
 
-			await edit.deleteMergeFieldGlobally("REGISTRY_ONLY");
+			await edit.actions.run("merge.remove", { find: "REGISTRY_ONLY" });
 
 			const changedCalls = emitSpy.mock.calls.filter(([eventName]) => eventName === "mergefield:changed");
 			expect(changedCalls).toHaveLength(1);
@@ -868,9 +891,9 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "asset.src", "RESTORE_TEST", "https://example.com/merged.jpg");
+			await bind(clipId, "asset.src", "RESTORE_TEST", "https://example.com/merged.jpg");
 
-			await edit.deleteMergeFieldGlobally("RESTORE_TEST");
+			await edit.actions.run("merge.remove", { find: "RESTORE_TEST" });
 
 			// The clip should have the default value restored
 			const player = edit.getPlayerClip(0, 0);
@@ -891,11 +914,11 @@ describe("Edit Merge Fields", () => {
 			const clipId1 = getClipIdOrFail(edit, 0, 1);
 
 			// Apply same merge field to both
-			await edit.applyMergeField(clipId0, "asset.src", "SHARED", "https://example.com/shared.jpg");
-			await edit.applyMergeField(clipId1, "asset.src", "SHARED", "https://example.com/shared.jpg");
+			await bind(clipId0, "asset.src", "SHARED", "https://example.com/shared.jpg");
+			await bind(clipId1, "asset.src", "SHARED");
 
 			// Delete globally
-			await edit.deleteMergeFieldGlobally("SHARED");
+			await edit.actions.run("merge.remove", { find: "SHARED" });
 
 			// Both should have merge field removed
 			expect(edit.getMergeFieldForProperty(clipId0, "asset.src")).toBeNull();
@@ -904,7 +927,7 @@ describe("Edit Merge Fields", () => {
 
 		it("removes binding after updateMergeFieldValueLive (regression)", async () => {
 			// Bug: After updateMergeFieldValueLive wrote resolved values into the document clip,
-			// deleteMergeFieldGlobally still needs to find and remove the binding from each clip.
+			// merge.remove still needs to find and remove the binding from each clip.
 			await edit.loadEdit({
 				timeline: {
 					tracks: [
@@ -926,10 +949,10 @@ describe("Edit Merge Fields", () => {
 			edit.updateMergeFieldValueLive("START", "5");
 
 			// Delete globally — should still find and remove the binding
-			await edit.deleteMergeFieldGlobally("START");
+			await edit.actions.run("merge.remove", { find: "START" });
 
 			// Field should be gone from both registry and clip binding
-			expect(edit.mergeFields.get("START")).toBeUndefined();
+			expect(mergeFieldsOf(edit).get("START")).toBeUndefined();
 			expect(edit.getMergeFieldForProperty(clipId, "start")).toBeNull();
 
 			// Document clip should have the restore value, not a placeholder
@@ -944,7 +967,7 @@ describe("Edit Merge Fields", () => {
 
 			const { commandIndex: beforeIndex } = getEditState(edit);
 
-			await edit.deleteMergeFieldGlobally("NONEXISTENT");
+			await edit.actions.run("merge.remove", { find: "NONEXISTENT" });
 
 			const { commandIndex: afterIndex } = getEditState(edit);
 			// No commands added for non-existent field
@@ -953,50 +976,31 @@ describe("Edit Merge Fields", () => {
 	});
 
 	describe("MergeFieldService integration", () => {
-		it("generateUniqueName creates unique field names", async () => {
-			// Register some fields
-			edit.mergeFields.register({ name: "MEDIA_1", defaultValue: "value1" });
-			edit.mergeFields.register({ name: "MEDIA_2", defaultValue: "value2" });
-
-			// Should skip existing and return MEDIA_3
-			const uniqueName = edit.mergeFields.generateUniqueName("MEDIA");
-			expect(uniqueName).toBe("MEDIA_3");
-		});
-
 		it("createTemplate formats {{ FIELD }} correctly", async () => {
-			const template = edit.mergeFields.createTemplate("MY_FIELD");
+			const template = mergeFieldsOf(edit).createTemplate("MY_FIELD");
 			expect(template).toBe("{{ MY_FIELD }}");
 		});
 
 		it("extractFieldName parses template string", async () => {
-			expect(edit.mergeFields.extractFieldName("{{ MY_FIELD }}")).toBe("MY_FIELD");
-			expect(edit.mergeFields.extractFieldName("{{MY_FIELD}}")).toBe("MY_FIELD");
-			expect(edit.mergeFields.extractFieldName("{{  MY_FIELD  }}")).toBe("MY_FIELD");
-			expect(edit.mergeFields.extractFieldName("no field here")).toBeNull();
+			expect(mergeFieldsOf(edit).extractFieldName("{{ MY_FIELD }}")).toBe("MY_FIELD");
+			expect(mergeFieldsOf(edit).extractFieldName("{{MY_FIELD}}")).toBe("MY_FIELD");
+			expect(mergeFieldsOf(edit).extractFieldName("{{  MY_FIELD  }}")).toBe("MY_FIELD");
+			expect(mergeFieldsOf(edit).extractFieldName("no field here")).toBeNull();
 		});
 
 		it("isMergeFieldTemplate detects template strings", async () => {
-			expect(edit.mergeFields.isMergeFieldTemplate("{{ FIELD }}")).toBe(true);
-			expect(edit.mergeFields.isMergeFieldTemplate("{{FIELD}}")).toBe(true);
-			expect(edit.mergeFields.isMergeFieldTemplate("no template")).toBe(false);
-			expect(edit.mergeFields.isMergeFieldTemplate("")).toBe(false);
+			expect(mergeFieldsOf(edit).isMergeFieldTemplate("{{ FIELD }}")).toBe(true);
+			expect(mergeFieldsOf(edit).isMergeFieldTemplate("{{FIELD}}")).toBe(true);
+			expect(mergeFieldsOf(edit).isMergeFieldTemplate("no template")).toBe(false);
+			expect(mergeFieldsOf(edit).isMergeFieldTemplate("")).toBe(false);
 		});
 
 		it("resolve substitutes field values in strings", async () => {
-			edit.mergeFields.register({ name: "NAME", defaultValue: "John" });
-			edit.mergeFields.register({ name: "GREETING", defaultValue: "Hello" });
+			mergeFieldsOf(edit).register({ name: "NAME", defaultValue: "John" });
+			mergeFieldsOf(edit).register({ name: "GREETING", defaultValue: "Hello" });
 
-			const result = edit.mergeFields.resolve("{{ GREETING }}, {{ NAME }}!");
+			const result = mergeFieldsOf(edit).resolve("{{ GREETING }}, {{ NAME }}!");
 			expect(result).toBe("Hello, John!");
-		});
-
-		it("toSerializedArray exports in Shotstack format", async () => {
-			edit.mergeFields.register({ name: "FIELD_A", defaultValue: "value_a" });
-			edit.mergeFields.register({ name: "FIELD_B", defaultValue: "value_b" });
-
-			const serialized = edit.mergeFields.toSerializedArray();
-			expect(serialized).toContainEqual({ find: "FIELD_A", replace: "value_a" });
-			expect(serialized).toContainEqual({ find: "FIELD_B", replace: "value_b" });
 		});
 	});
 
@@ -1049,7 +1053,7 @@ describe("Edit Merge Fields", () => {
 
 			// Simulate text edit in toolbar: user types "{{ TITLE }} extra text"
 			const rawText = "{{ TITLE }} extra text";
-			const resolvedText = edit.mergeFields.resolve(rawText); // "Hello World extra text"
+			const resolvedText = mergeFieldsOf(edit).resolve(rawText); // "Hello World extra text"
 
 			// Update document binding (what toolbar should do)
 			if (clipId && document) {
@@ -1229,7 +1233,7 @@ describe("Edit Merge Fields", () => {
 			expect(clipId && document?.getClipBinding(clipId, "asset.src")).toBeDefined();
 
 			// Remove merge field via API (updates document data AND removes binding)
-			await edit.removeMergeField(clipId!, "asset.src", "https://cdn.example.com/image.jpg");
+			await unbind(clipId!, "asset.src");
 
 			// No binding should exist
 			expect(clipId && document?.getClipBinding(clipId, "asset.src")).toBeUndefined();
@@ -1248,7 +1252,7 @@ describe("Edit Merge Fields", () => {
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
 			const newValue = "https://new.example.com/image.jpg";
-			edit.applyMergeField(clipId, "asset.src", "SEQUENCE_TEST", newValue, "https://original.example.com/image.jpg");
+			bind(clipId, "asset.src", "SEQUENCE_TEST", newValue);
 
 			// Verify applied
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("SEQUENCE_TEST");
@@ -1264,17 +1268,82 @@ describe("Edit Merge Fields", () => {
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("SEQUENCE_TEST");
 		});
 
+		it("undoing a bind takes out the field it added, and keeps a field the edit had", async () => {
+			await edit.addClip(0, createImageClip(0, 3, "https://original.example.com/a.jpg"));
+			await edit.addClip(0, createImageClip(3, 3, "https://original.example.com/b.jpg"));
+			const [first, second] = [getClipIdOrFail(edit, 0, 0), getClipIdOrFail(edit, 0, 1)];
+			const has = () => (edit.getEdit().merge ?? []).some(({ find }) => find === "PHOTO");
+
+			await bind(first, "asset.src", "PHOTO", "https://new.example.com/image.jpg");
+			await bind(second, "asset.src", "PHOTO");
+			await edit.undo();
+			const kept = has();
+			await edit.undo();
+			const removed = !has();
+			await edit.redo();
+
+			expect([kept, removed, has()]).toEqual([true, true, true]);
+		});
+
+		it.each<[string, object, string, string]>([
+			["a property it didn't set", {}, "opacity", "0.5"],
+			["a number", { opacity: 0.7 }, "opacity", "0.5"],
+			["one value of a group it didn't set", {}, "offset.x", "0.1"],
+			["one value of a group it set", { offset: { y: 0.2 } }, "offset.x", "0.1"],
+			["a style two groups down", {}, "asset.font.color", "#ff0000"],
+			["an automatic start", { start: "auto" }, "start", "3"],
+			["an automatic length", { length: "auto" }, "length", "3"],
+			["a length to the end", { length: "end" }, "length", "3"],
+			["text that reads as a number", { asset: { type: "text", text: "5" } }, "asset.text", "Hello"],
+			["keyframes", { scale: [{ from: 1, to: 2, start: 0, length: 1 }] }, "scale", "2"],
+			["another field's placeholder", { opacity: "{{ OLD }}" }, "opacity", "0.8"]
+		])("undoing a bind puts back %s, and redo binds it again", async (_, more, path, value) => {
+			await edit.loadEdit({
+				timeline: { tracks: [{ clips: [{ asset: { type: "text", text: "One" }, start: 0, length: 1, ...more }] }] },
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+				merge: [{ find: "OLD", replace: 0.5 }]
+			} as EditConfig);
+			const before = edit.getEdit();
+
+			await bind(getClipIdOrFail(edit, 0, 0), path, "NEW", value);
+			const bound = edit.getEdit();
+			await edit.undo();
+			const undone = edit.getEdit();
+			await edit.redo();
+
+			expect(undone).toStrictEqual(before);
+			expect(EditSchema.safeParse(undone).success).toBe(true);
+			expect(edit.getEdit()).toStrictEqual(bound);
+		});
+
+		it.each<[string, () => void, string]>([
+			["as it was", () => {}, "auto"],
+			["changed since", () => edit.updateMergeFieldValueLive("OLD", "2"), "2"]
+		])("undoing a bind leaves the field it replaced with its own value, %s", async (_, change, value) => {
+			await edit.loadEdit({
+				timeline: { tracks: [{ clips: [{ asset: { type: "text", text: "One" }, start: 0, length: "{{ OLD }}" }] }] },
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+				merge: [{ find: "OLD", replace: "auto" }]
+			} as unknown as EditConfig);
+
+			await bind(getClipIdOrFail(edit, 0, 0), "length", "NEW", "4");
+			change();
+			await edit.undo();
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OLD", replace: value }]);
+		});
+
 		it("multiple merge field operations can be undone in sequence", async () => {
 			const clip = createTextClip(0, 3, "Original");
 			await edit.addClip(0, clip);
 
-			const clipId = getClipIdOrFail(edit, 0, 0);
+			const clipId = getClipIdOrFail(edit, 0, 1);
 
 			// Apply first merge field
-			edit.applyMergeField(clipId, "asset.text", "FIELD_1", "Value 1", "Original");
+			bind(clipId, "asset.text", "FIELD_1", "Value 1");
 
 			// Apply second merge field (replaces first)
-			edit.applyMergeField(clipId, "asset.text", "FIELD_2", "Value 2");
+			bind(clipId, "asset.text", "FIELD_2", "Value 2");
 
 			// Undo second
 			await edit.undo();
@@ -1412,10 +1481,10 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "start", "START_TIME", "5");
+			await bind(clipId, "start", "START_TIME", "5");
 
 			expect(edit.getMergeFieldForProperty(clipId, "start")).toBe("START_TIME");
-			expect(edit.mergeFields.get("START_TIME")?.defaultValue).toBe("5");
+			expect(mergeFieldsOf(edit).get("START_TIME")?.defaultValue).toBe("5");
 		});
 
 		it("applies merge field to opacity property", async () => {
@@ -1423,17 +1492,17 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "opacity", "CLIP_OPACITY", "0.5");
+			await bind(clipId, "opacity", "CLIP_OPACITY", "0.5");
 
 			expect(edit.getMergeFieldForProperty(clipId, "opacity")).toBe("CLIP_OPACITY");
-			expect(edit.mergeFields.get("CLIP_OPACITY")?.defaultValue).toBe("0.5");
+			expect(mergeFieldsOf(edit).get("CLIP_OPACITY")?.defaultValue).toBe("0.5");
 		});
 
 		it.each(["MEDIA_SCALE", "SCALE", "SIZE"])("finds a scale bound under the field name %s by property path alone", async name => {
 			await edit.addClip(0, createImageClip(0, 3));
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "scale", name, "0.5");
+			await bind(clipId, "scale", name, "0.5");
 
 			expect(edit.getMergeFieldForProperty(clipId, "scale")).toBe(name);
 			expect(edit.getResolvedClipById(clipId)?.scale).toBe(0.5);
@@ -1477,7 +1546,7 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 			expect(edit.getMergeFieldForProperty(clipId, "start")).toBe("START");
 
-			await edit.removeMergeField(clipId, "start", "5");
+			await unbind(clipId, "start");
 
 			expect(edit.getMergeFieldForProperty(clipId, "start")).toBeNull();
 		});
@@ -1487,7 +1556,7 @@ describe("Edit Merge Fields", () => {
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
-			await edit.applyMergeField(clipId, "start", "START_TIME", "5");
+			await bind(clipId, "start", "START_TIME", "5");
 			expect(edit.getMergeFieldForProperty(clipId, "start")).toBe("START_TIME");
 
 			await edit.undo();
@@ -1582,9 +1651,9 @@ describe("Edit Merge Fields", () => {
 			expect(player?.clipConfiguration.opacity).toBe(0.8);
 
 			// All three should be registered
-			expect(edit.mergeFields.get("URL")).toBeDefined();
-			expect(edit.mergeFields.get("START")).toBeDefined();
-			expect(edit.mergeFields.get("OPACITY")).toBeDefined();
+			expect(mergeFieldsOf(edit).get("URL")).toBeDefined();
+			expect(mergeFieldsOf(edit).get("START")).toBeDefined();
+			expect(mergeFieldsOf(edit).get("OPACITY")).toBeDefined();
 
 			// All three should have bindings
 			const clipId = player?.clipId;
@@ -1799,7 +1868,7 @@ describe("Edit Merge Fields", () => {
 	});
 
 	describe("undo after updateMergeFieldValueLive", () => {
-		it("undo of applyMergeField restores original state after live update", async () => {
+		it("undo of merge.bind restores original state after live update", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
 
@@ -1807,7 +1876,7 @@ describe("Edit Merge Fields", () => {
 			const originalSrc = "https://example.com/image.jpg";
 
 			// Apply merge field (creates undo entry)
-			await edit.applyMergeField(clipId, "asset.src", "MY_URL", "https://cdn.example.com/new.jpg", originalSrc);
+			await bind(clipId, "asset.src", "MY_URL", "https://cdn.example.com/new.jpg");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBe("MY_URL");
 
 			// Live update (no undo entry)
@@ -1823,7 +1892,7 @@ describe("Edit Merge Fields", () => {
 			expect((player?.clipConfiguration.asset as { src: string }).src).toBe(originalSrc);
 		});
 
-		it("undo of applyMergeField on numeric property restores original after live update", async () => {
+		it("undo of merge.bind on numeric property restores original after live update", async () => {
 			await edit.loadEdit({
 				timeline: {
 					tracks: [
@@ -1838,7 +1907,7 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
 			// Apply merge field to opacity
-			await edit.applyMergeField(clipId, "opacity", "FADE", "0.5");
+			await bind(clipId, "opacity", "FADE", "0.5");
 			expect(edit.getMergeFieldForProperty(clipId, "opacity")).toBe("FADE");
 
 			// Live update
@@ -1859,7 +1928,7 @@ describe("Edit Merge Fields", () => {
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
-			await edit.applyMergeField(clipId, "opacity", "FADE", "1");
+			await bind(clipId, "opacity", "FADE", "1");
 			edit.updateMergeFieldValueLive("FADE", "0");
 
 			const player = edit.getPlayerClip(0, 0);
@@ -1871,12 +1940,12 @@ describe("Edit Merge Fields", () => {
 			const clip = createTextClip(0, 3, "World");
 			await edit.addClip(0, clip);
 
-			const clipId = getClipIdOrFail(edit, 0, 0);
+			const clipId = getClipIdOrFail(edit, 0, 1);
 
-			await edit.applyMergeField(clipId, "asset.text", "TITLE", "Hello");
+			await bind(clipId, "asset.text", "TITLE", "Hello");
 			edit.updateMergeFieldValueLive("TITLE", "");
 
-			const player = edit.getPlayerClip(0, 0);
+			const player = edit.getPlayerClip(0, 1);
 			expect((player?.clipConfiguration.asset as { text: string }).text).toBe("");
 			expect(typeof (player?.clipConfiguration.asset as { text: string }).text).toBe("string");
 		});
@@ -1885,12 +1954,12 @@ describe("Edit Merge Fields", () => {
 			const clip = createTextClip(0, 3, "Placeholder");
 			await edit.addClip(0, clip);
 
-			const clipId = getClipIdOrFail(edit, 0, 0);
+			const clipId = getClipIdOrFail(edit, 0, 1);
 
-			await edit.applyMergeField(clipId, "asset.text", "VAL", "Placeholder");
+			await bind(clipId, "asset.text", "VAL", "Placeholder");
 			edit.updateMergeFieldValueLive("VAL", "Infinity");
 
-			const player = edit.getPlayerClip(0, 0);
+			const player = edit.getPlayerClip(0, 1);
 			expect((player?.clipConfiguration.asset as { text: string }).text).toBe("Infinity");
 			expect(typeof (player?.clipConfiguration.asset as { text: string }).text).toBe("string");
 		});
@@ -1899,12 +1968,12 @@ describe("Edit Merge Fields", () => {
 			const clip = createTextClip(0, 3, "Placeholder");
 			await edit.addClip(0, clip);
 
-			const clipId = getClipIdOrFail(edit, 0, 0);
+			const clipId = getClipIdOrFail(edit, 0, 1);
 
-			await edit.applyMergeField(clipId, "asset.text", "VAL", "Placeholder");
+			await bind(clipId, "asset.text", "VAL", "Placeholder");
 			edit.updateMergeFieldValueLive("VAL", "NaN");
 
-			const player = edit.getPlayerClip(0, 0);
+			const player = edit.getPlayerClip(0, 1);
 			expect((player?.clipConfiguration.asset as { text: string }).text).toBe("NaN");
 			expect(typeof (player?.clipConfiguration.asset as { text: string }).text).toBe("string");
 		});
@@ -1917,12 +1986,12 @@ describe("Edit Merge Fields", () => {
 			const clip = createTextClip(0, 3, "Placeholder");
 			await edit.addClip(0, clip);
 
-			const clipId = getClipIdOrFail(edit, 0, 0);
+			const clipId = getClipIdOrFail(edit, 0, 1);
 
-			await edit.applyMergeField(clipId, "asset.text", "VAL", "99");
+			await bind(clipId, "asset.text", "VAL", "99");
 			edit.updateMergeFieldValueLive("VAL", "-5");
 
-			const player = edit.getPlayerClip(0, 0);
+			const player = edit.getPlayerClip(0, 1);
 			expect((player?.clipConfiguration.asset as { text: string }).text).toBe("-5");
 			expect(typeof (player?.clipConfiguration.asset as { text: string }).text).toBe("string");
 		});
@@ -1933,7 +2002,7 @@ describe("Edit Merge Fields", () => {
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
-			await edit.applyMergeField(clipId, "opacity", "ALPHA", "1");
+			await bind(clipId, "opacity", "ALPHA", "1");
 			edit.updateMergeFieldValueLive("ALPHA", "0.333");
 
 			const player = edit.getPlayerClip(0, 0);
@@ -1945,12 +2014,12 @@ describe("Edit Merge Fields", () => {
 			const clip = createTextClip(0, 3, "Placeholder");
 			await edit.addClip(0, clip);
 
-			const clipId = getClipIdOrFail(edit, 0, 0);
+			const clipId = getClipIdOrFail(edit, 0, 1);
 
-			await edit.applyMergeField(clipId, "asset.text", "VAL", "Hello");
+			await bind(clipId, "asset.text", "VAL", "Hello");
 			edit.updateMergeFieldValueLive("VAL", "   ");
 
-			const player = edit.getPlayerClip(0, 0);
+			const player = edit.getPlayerClip(0, 1);
 			expect((player?.clipConfiguration.asset as { text: string }).text).toBe("   ");
 			expect(typeof (player?.clipConfiguration.asset as { text: string }).text).toBe("string");
 		});
@@ -1964,8 +2033,8 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
 			// Bind two different properties
-			await edit.applyMergeField(clipId, "asset.src", "IMAGE_URL", "https://example.com/img.jpg");
-			await edit.applyMergeField(clipId, "opacity", "FADE_LEVEL", "0.8");
+			await bind(clipId, "asset.src", "IMAGE_URL", "https://example.com/img.jpg");
+			await bind(clipId, "opacity", "FADE_LEVEL", "0.8");
 
 			// Update only IMAGE_URL
 			edit.updateMergeFieldValueLive("IMAGE_URL", "https://example.com/updated.jpg");
@@ -1976,26 +2045,26 @@ describe("Edit Merge Fields", () => {
 			expect(edit.getMergeFieldForProperty(clipId, "opacity")).toBe("FADE_LEVEL");
 		});
 
-		it("deleting one field globally does not remove another field on the same clip", async () => {
+		it("removing one field does not remove another field on the same clip", async () => {
 			const clip = createImageClip(0, 3);
 			await edit.addClip(0, clip);
 
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
 			// Bind two different properties
-			await edit.applyMergeField(clipId, "asset.src", "IMAGE_URL", "https://example.com/img.jpg");
-			await edit.applyMergeField(clipId, "opacity", "FADE_LEVEL", "0.8");
+			await bind(clipId, "asset.src", "IMAGE_URL", "https://example.com/img.jpg");
+			await bind(clipId, "opacity", "FADE_LEVEL", "0.8");
 
 			// Delete only IMAGE_URL globally
-			await edit.deleteMergeFieldGlobally("IMAGE_URL");
+			await edit.actions.run("merge.remove", { find: "IMAGE_URL" });
 
 			// IMAGE_URL should be gone
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBeNull();
-			expect(edit.mergeFields.get("IMAGE_URL")).toBeUndefined();
+			expect(mergeFieldsOf(edit).get("IMAGE_URL")).toBeUndefined();
 
 			// FADE_LEVEL should remain
 			expect(edit.getMergeFieldForProperty(clipId, "opacity")).toBe("FADE_LEVEL");
-			expect(edit.mergeFields.get("FADE_LEVEL")).toBeDefined();
+			expect(mergeFieldsOf(edit).get("FADE_LEVEL")).toBeDefined();
 		});
 
 		it("undo of removing one field does not affect another field on the same clip", async () => {
@@ -2005,11 +2074,11 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
 			// Bind two properties
-			await edit.applyMergeField(clipId, "asset.src", "IMAGE_URL", "https://example.com/img.jpg");
-			await edit.applyMergeField(clipId, "opacity", "FADE_LEVEL", "0.8");
+			await bind(clipId, "asset.src", "IMAGE_URL", "https://example.com/img.jpg");
+			await bind(clipId, "opacity", "FADE_LEVEL", "0.8");
 
-			// Remove IMAGE_URL via removeMergeField
-			await edit.removeMergeField(clipId, "asset.src", "https://example.com/restored.jpg");
+			// Remove IMAGE_URL
+			await unbind(clipId, "asset.src");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.src")).toBeNull();
 			expect(edit.getMergeFieldForProperty(clipId, "opacity")).toBe("FADE_LEVEL");
 
@@ -2052,7 +2121,7 @@ describe("Edit Merge Fields", () => {
 		it("applies merge field on asset.border.width when border does not exist", async () => {
 			const clipId = await loadRichTextClip();
 
-			await edit.applyMergeField(clipId, "asset.border.width", "BORDER_W", "2");
+			await bind(clipId, "asset.border.width", "BORDER_W", "2");
 
 			// Binding should be stored
 			const binding = edit.getDocument()?.getClipBinding(clipId, "asset.border.width");
@@ -2063,25 +2132,25 @@ describe("Edit Merge Fields", () => {
 			expect(edit.getMergeFieldForProperty(clipId, "asset.border.width")).toBe("BORDER_W");
 
 			// Field should be in the registry
-			expect(edit.mergeFields.get("BORDER_W")).toBeDefined();
+			expect(mergeFieldsOf(edit).get("BORDER_W")).toBeDefined();
 		});
 
 		it("applies merge field on asset.padding.top when padding does not exist", async () => {
 			const clipId = await loadRichTextClip();
 
-			await edit.applyMergeField(clipId, "asset.padding.top", "PAD_TOP", "10");
+			await bind(clipId, "asset.padding.top", "PAD_TOP", "10");
 
 			expect(edit.getMergeFieldForProperty(clipId, "asset.padding.top")).toBe("PAD_TOP");
-			expect(edit.mergeFields.get("PAD_TOP")?.defaultValue).toBe("10");
+			expect(mergeFieldsOf(edit).get("PAD_TOP")?.defaultValue).toBe("10");
 		});
 
 		it("removes merge field from deep path and restores value", async () => {
 			const clipId = await loadRichTextClip();
 
-			await edit.applyMergeField(clipId, "asset.border.width", "BORDER_W", "2");
+			await bind(clipId, "asset.border.width", "BORDER_W", "2");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.border.width")).toBe("BORDER_W");
 
-			await edit.removeMergeField(clipId, "asset.border.width", "2");
+			await unbind(clipId, "asset.border.width");
 
 			// Field should no longer be bound
 			expect(edit.getMergeFieldForProperty(clipId, "asset.border.width")).toBeNull();
@@ -2094,7 +2163,7 @@ describe("Edit Merge Fields", () => {
 		it("undo of apply on deep path removes the merge field", async () => {
 			const clipId = await loadRichTextClip();
 
-			await edit.applyMergeField(clipId, "asset.padding.left", "PAD_LEFT", "8");
+			await bind(clipId, "asset.padding.left", "PAD_LEFT", "8");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.padding.left")).toBe("PAD_LEFT");
 
 			await edit.undo();
@@ -2106,7 +2175,7 @@ describe("Edit Merge Fields", () => {
 		it("redo after undo re-applies deep path merge field", async () => {
 			const clipId = await loadRichTextClip();
 
-			await edit.applyMergeField(clipId, "asset.shadow.color", "SHADOW_CLR", "#000000");
+			await bind(clipId, "asset.shadow.color", "SHADOW_CLR", "#000000");
 			expect(edit.getMergeFieldForProperty(clipId, "asset.shadow.color")).toBe("SHADOW_CLR");
 
 			await edit.undo();
@@ -2121,7 +2190,7 @@ describe("Edit Merge Fields", () => {
 		it("export round-trip preserves placeholder on deep path", async () => {
 			const clipId = await loadRichTextClip();
 
-			await edit.applyMergeField(clipId, "asset.padding.left", "PAD_LEFT", "16");
+			await bind(clipId, "asset.padding.left", "PAD_LEFT", "16");
 
 			const exported = edit.getDocument()?.toJSON();
 			const exportedClip = exported?.timeline?.tracks?.[0]?.clips?.[0];
@@ -2137,7 +2206,7 @@ describe("Edit Merge Fields", () => {
 			expect(edit.isValueCompatibleWithClipProperty(clipId, "asset.border.width", "5")).toBe(true);
 		});
 
-		it("deleteMergeFieldGlobally removes deep-path merge field from all clips", async () => {
+		it("merge.remove removes deep-path merge field from all clips", async () => {
 			await edit.loadEdit({
 				timeline: {
 					tracks: [
@@ -2168,20 +2237,20 @@ describe("Edit Merge Fields", () => {
 			const clipId2 = getClipIdOrFail(edit, 1, 0);
 
 			// Bind the same field to both clips on a deep path
-			await edit.applyMergeField(clipId1, "asset.shadow.offsetX", "SHADOW_X", "4");
-			await edit.applyMergeField(clipId2, "asset.shadow.offsetX", "SHADOW_X", "4");
+			await bind(clipId1, "asset.shadow.offsetX", "SHADOW_X", "4");
+			await bind(clipId2, "asset.shadow.offsetX", "SHADOW_X");
 
 			expect(edit.getMergeFieldForProperty(clipId1, "asset.shadow.offsetX")).toBe("SHADOW_X");
 			expect(edit.getMergeFieldForProperty(clipId2, "asset.shadow.offsetX")).toBe("SHADOW_X");
 
-			await edit.deleteMergeFieldGlobally("SHADOW_X");
+			await edit.actions.run("merge.remove", { find: "SHADOW_X" });
 
 			// Both clips should be unbound
 			expect(edit.getMergeFieldForProperty(clipId1, "asset.shadow.offsetX")).toBeNull();
 			expect(edit.getMergeFieldForProperty(clipId2, "asset.shadow.offsetX")).toBeNull();
 
 			// Field should be removed from registry
-			expect(edit.mergeFields.get("SHADOW_X")).toBeUndefined();
+			expect(mergeFieldsOf(edit).get("SHADOW_X")).toBeUndefined();
 		});
 	});
 
@@ -2189,14 +2258,75 @@ describe("Edit Merge Fields", () => {
 		it("returns the track/clip index of the clip bound to a field", async () => {
 			const clip = createTextClip(0, 3);
 			await edit.addClip(1, clip);
-			const clipId = getClipIdOrFail(edit, 1, 0);
-			await edit.applyMergeField(clipId, "asset.text", "HEADLINE", "New headline");
+			const clipId = getClipIdOrFail(edit, 1, 1);
+			await bind(clipId, "asset.text", "HEADLINE", "New headline");
 
-			expect(edit.getMergeFieldClipLocation("HEADLINE")).toEqual({ trackIndex: 1, clipIndex: 0 });
+			expect(edit.getMergeFieldClipLocation("HEADLINE")).toEqual({ trackIndex: 1, clipIndex: 1 });
 		});
 
 		it("returns null for a field no clip references", () => {
 			expect(edit.getMergeFieldClipLocation("NONEXISTENT")).toBeNull();
+		});
+	});
+
+	describe("merge values in the edit's document", () => {
+		const loadOpacity = () =>
+			edit.loadEdit({
+				timeline: {
+					tracks: [
+						{
+							clips: [
+								{
+									asset: { type: "image", src: "https://example.com/img.jpg" },
+									start: 0,
+									length: 3,
+									fit: "crop",
+									opacity: "{{ OPACITY }}" as unknown as number
+								}
+							]
+						}
+					]
+				},
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" },
+				merge: [{ find: "OPACITY", replace: 0.5 }]
+			});
+
+		it("exports a value with the JSON type it was loaded with", async () => {
+			await loadOpacity();
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OPACITY", replace: 0.5 }]);
+		});
+
+		it("keeps a value's type through a check of another value", async () => {
+			await loadOpacity();
+
+			edit.validateMergeFieldValue("OPACITY", "2");
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OPACITY", replace: 0.5 }]);
+		});
+
+		it("keeps a value's type when another property takes the field", async () => {
+			await loadOpacity();
+
+			await bind(getClipIdOrFail(edit, 0, 0), "scale", "OPACITY", "0.5");
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OPACITY", replace: 0.5 }]);
+		});
+
+		it("exports a value set live as the text it was given", async () => {
+			await loadOpacity();
+
+			edit.updateMergeFieldValueLive("OPACITY", "0.9");
+
+			expect(edit.getEdit().merge).toEqual([{ find: "OPACITY", replace: "0.9" }]);
+		});
+
+		it("leaves the fields out of the export once the last one goes", async () => {
+			await loadOpacity();
+
+			mergeFieldsOf(edit).remove("OPACITY");
+
+			expect(edit.getEdit().merge).toBeUndefined();
 		});
 	});
 });

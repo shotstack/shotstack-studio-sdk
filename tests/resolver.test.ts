@@ -1,11 +1,10 @@
 import { EditDocument } from "@core/edit-document";
-import { EventEmitter } from "@core/events/event-emitter";
 import { MergeFieldService } from "@core/merge/merge-field-service";
 import { resolve } from "@core/resolver";
 import type { Edit } from "@schemas";
 
-function createMergeFieldService(): MergeFieldService {
-	return new MergeFieldService(new EventEmitter());
+function createMergeFieldService(doc: EditDocument): MergeFieldService {
+	return new MergeFieldService({ get: () => doc.getMergeFields(), set: fields => doc.setMergeFields(fields) });
 }
 
 function createEditWithAutoStart(): Edit {
@@ -69,7 +68,7 @@ describe("Resolver", () => {
 	describe("resolve()", () => {
 		it("resolves 'auto' starts to sequential positions", () => {
 			const doc = new EditDocument(createEditWithAutoStart());
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 
 			const resolved = resolve(doc, { mergeFields });
 
@@ -81,7 +80,7 @@ describe("Resolver", () => {
 
 		it("resolves 'end' length to extend to timeline end", () => {
 			const doc = new EditDocument(createEditWithEndLength());
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 
 			const resolved = resolve(doc, { mergeFields });
 
@@ -94,7 +93,7 @@ describe("Resolver", () => {
 
 		it("substitutes merge fields in assets", () => {
 			const doc = new EditDocument(createEditWithMergeFields());
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 			mergeFields.register({ name: "NAME", defaultValue: "Claude" });
 
 			const resolved = resolve(doc, { mergeFields });
@@ -105,7 +104,7 @@ describe("Resolver", () => {
 
 		it("preserves clip IDs through resolution", () => {
 			const doc = new EditDocument(createEditWithAutoStart());
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 
 			// Get the ID assigned during hydration
 			const originalId = doc.getClipId(0, 0);
@@ -119,7 +118,7 @@ describe("Resolver", () => {
 
 		it("assigns unique IDs to all resolved clips", () => {
 			const doc = new EditDocument(createEditWithAutoStart());
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 
 			const resolved = resolve(doc, { mergeFields });
 
@@ -130,7 +129,7 @@ describe("Resolver", () => {
 
 		it("is pure - same input produces same output", () => {
 			const doc = new EditDocument(createEditWithAutoStart());
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 
 			const resolved1 = resolve(doc, { mergeFields });
 			const resolved2 = resolve(doc, { mergeFields });
@@ -145,7 +144,7 @@ describe("Resolver", () => {
 			const originalClip = doc.getClip(0, 1);
 			const originalStart = originalClip?.start;
 
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 			resolve(doc, { mergeFields });
 
 			// Document should be unchanged
@@ -168,7 +167,7 @@ describe("Resolver", () => {
 			};
 
 			const doc = new EditDocument(edit);
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 
 			const resolved = resolve(doc, { mergeFields });
 
@@ -185,7 +184,7 @@ describe("Resolver", () => {
 			};
 
 			const doc = new EditDocument(edit);
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 
 			const resolved = resolve(doc, { mergeFields });
 
@@ -206,7 +205,7 @@ describe("Resolver", () => {
 			};
 
 			const doc = new EditDocument(edit);
-			const mergeFields = createMergeFieldService();
+			const mergeFields = createMergeFieldService(doc);
 
 			const resolved = resolve(doc, { mergeFields });
 
@@ -234,7 +233,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
+				const mergeFields = createMergeFieldService(doc);
 
 				expect(() => resolve(doc, { mergeFields })).toThrow(/Alias reference.*nonexistent.*not found/);
 			});
@@ -258,7 +257,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
+				const mergeFields = createMergeFieldService(doc);
 
 				expect(() => resolve(doc, { mergeFields })).toThrow(/Alias reference.*missing.*not found/);
 			});
@@ -293,7 +292,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
+				const mergeFields = createMergeFieldService(doc);
 
 				const result = resolve(doc, { mergeFields });
 				const { clips } = result.timeline.tracks[0];
@@ -339,7 +338,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
+				const mergeFields = createMergeFieldService(doc);
 
 				const resolved = resolve(doc, { mergeFields });
 
@@ -380,7 +379,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
+				const mergeFields = createMergeFieldService(doc);
 
 				const resolved = resolve(doc, { mergeFields });
 
@@ -421,7 +420,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
+				const mergeFields = createMergeFieldService(doc);
 
 				const resolved = resolve(doc, { mergeFields });
 
@@ -461,8 +460,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
-				mergeFields.loadFromSerialized(edit.merge!);
+				const mergeFields = createMergeFieldService(doc);
 
 				const resolved = resolve(doc, { mergeFields });
 				expect(resolved.timeline.tracks[0].clips[0].start).toBe(3);
@@ -488,8 +486,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
-				mergeFields.loadFromSerialized(edit.merge!);
+				const mergeFields = createMergeFieldService(doc);
 
 				const resolved = resolve(doc, { mergeFields });
 				expect(resolved.timeline.tracks[0].clips[0].length).toBe(7.5);
@@ -518,8 +515,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
-				mergeFields.loadFromSerialized(edit.merge!);
+				const mergeFields = createMergeFieldService(doc);
 
 				const resolved = resolve(doc, { mergeFields });
 				const clip = resolved.timeline.tracks[0].clips[0];
@@ -548,8 +544,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
-				mergeFields.loadFromSerialized(edit.merge!);
+				const mergeFields = createMergeFieldService(doc);
 
 				const resolved = resolve(doc, { mergeFields });
 				expect(resolved.timeline.tracks[0].clips[0].scale).toBe(0.5);
@@ -575,8 +570,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
-				mergeFields.loadFromSerialized(edit.merge!);
+				const mergeFields = createMergeFieldService(doc);
 
 				const resolved = resolve(doc, { mergeFields });
 				const titleAsset = resolved.timeline.tracks[0].clips[0].asset as { text: string };
@@ -602,7 +596,7 @@ describe("Resolver", () => {
 				};
 
 				const doc = new EditDocument(edit);
-				const mergeFields = createMergeFieldService();
+				const mergeFields = createMergeFieldService(doc);
 
 				// Unresolved merge fields are preserved as template strings
 				// This allows downstream code to detect and report the issue

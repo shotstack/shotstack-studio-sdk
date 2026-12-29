@@ -38,14 +38,14 @@ import { parseFontFamily } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumasForContent } from "@core/luma-pairing";
-import { MergeFieldService, type SerializedMergeField } from "@core/merge";
+import { keepPlaceholders, MergeFieldService } from "@core/merge";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
 import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import { findCaptionSource, ensureClipAlias } from "@core/shared/source-clip-finder";
-import { deepMerge, generateUuid, isObject, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
+import { deepMerge, generateUuid, getNestedValue, isObject, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
 import { autoLength, calculateTimelineEnd, mediaSrc, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
@@ -74,9 +74,11 @@ import { Actions } from "./actions";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
+import { SetMergeFieldCommand } from "./commands/set-merge-field-command";
+import { SetMergeValueCommand } from "./commands/set-merge-value-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { addEditActions, changeAt } from "./edit-actions";
-import { EditDocument } from "./edit-document";
+import { EditDocument, holdsBinding } from "./edit-document";
 import { type EditorState, EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationSettingsHandler } from "./generation/generation-settings";
@@ -320,7 +322,10 @@ export class Edit {
 			emitFailed: (clipId, error) => this.internalEvents.emit(EditEvent.ClipGenerationFailed, { clipId, error }),
 			emitStatusChanged: clipId => this.internalEvents.emit(InternalEvent.GenerationStatusChanged, { clipId })
 		});
-		this.mergeFieldService = new MergeFieldService(this.internalEvents);
+		this.mergeFieldService = new MergeFieldService({
+			get: () => this.document.getMergeFields(),
+			set: fields => this.document.setMergeFields(fields)
+		});
 		this.duckLevels = new DuckLevelService(this.internalEvents);
 		this.internalEvents.on(InternalEvent.Resolved, this.onResolvedForDucking);
 		this.outputSettings = new OutputSettingsManager(this);
@@ -349,54 +354,42 @@ export class Edit {
 		this.latestLoad = document;
 		const rawEdit = document.toJSON();
 
-		// 1. Load merge fields into service
-		const serializedMergeFields = rawEdit.merge ?? [];
-		this.mergeFieldService.loadFromSerialized(serializedMergeFields);
-
-		// 2. Invalidate resolved cache and detect merge field bindings
+		// 1. Invalidate resolved cache
 		this.lastResolved = null;
-		const bindingsPerClip = this.detectMergeFieldBindings(serializedMergeFields);
 
-		// 3. Parse raw edit
+		// 2. Parse raw edit
 		const parsedEdit = EditSchema.parse(rawEdit) as EditConfig;
 
-		// 4. Load fonts
+		// 3. Load fonts
 		await Promise.all((parsedEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
 
-		// 5. Resolve the document
 		if (signal.aborted) return;
 
+		// 4. Resolve the document
 		const resolvedEdit = this.getResolvedEdit();
 
-		// 6. Initialize luma mask controller
+		// 5. Initialize luma mask controller
 		this.lumaMaskController.initialize();
 
-		// 7. Create players
+		// 6. Create players
 		this.timingManager.loading = true;
 		await this.playerReconciler.reconcileInitial(resolvedEdit);
 		this.timingManager.loading = false;
 
-		// 8. Set up clip bindings for merge field tracking
-		for (const [clipId, bindings] of bindingsPerClip) {
-			if (bindings.size > 0) {
-				this.document.setClipBindingsForClip(clipId, bindings);
-			}
-		}
-
-		// 9. Resolve async timing (auto-length for videos, etc.)
+		// 7. Resolve async timing (auto-length for videos, etc.)
 		await this.timingManager.resolveAllTiming();
 
-		// 9.5 Pair each luma with its content once lengths are measured, since pairing goes by time overlap
+		// 8. Pair each luma with its content once lengths are measured, since pairing goes by time overlap
 		await this.normalizeLumaAttachments();
 		this.resolve();
 
-		// 10. Update total duration
+		// 9. Update total duration
 		this.updateTotalDuration();
 
-		// Players built their dips at step 7, before timing resolved, and a Custom or unmeasurable dip never gets a level to rebuild on.
+		// Players built their dips at step 6, before timing resolved, and a Custom or unmeasurable dip never gets a level to rebuild on.
 		this.internalEvents.emit(InternalEvent.DuckLevelsChanged, {});
 
-		// 11. Load soundtrack if present
+		// 10. Load soundtrack if present. A load that has taken over brings its own, unless it only changes clips.
 		if (this.latestLoad === document && !signal.aborted) await this.loadSoundtrack();
 
 		this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
@@ -522,7 +515,11 @@ export class Edit {
 	public async loadEdit(edit: EditConfig): Promise<void> {
 		// Validate the incoming config before any mutations
 		EditSchema.parse(edit);
+		// The schema passes an alias no clip has, which the resolver refuses
 		const incoming = new EditDocument(edit);
+		resolveDocument(incoming, {
+			mergeFields: new MergeFieldService({ get: () => incoming.getMergeFields(), set: () => {} })
+		});
 
 		const { signal } = this.life;
 		// Stop playback before mutating — prevents audio bleed from old players
@@ -627,10 +624,7 @@ export class Edit {
 	 * Serialise the current edit to plain JSON.
 	 */
 	public getEdit(options?: { includeIds?: boolean }): EditConfig {
-		const doc = this.document.toJSON(options);
-		const mergeFields = this.mergeFieldService.toSerializedArray();
-		if (mergeFields.length > 0) doc.merge = mergeFields;
-		return doc;
+		return this.document.toJSON(options);
 	}
 
 	// ─── ID-Based Clip Mutations (public passthroughs) ─────────────────────────
@@ -1249,35 +1243,6 @@ export class Edit {
 	}
 
 	/**
-	 * Get the exportable asset for a clip, preserving merge field templates.
-	 * @internal
-	 */
-	public getOriginalAsset(trackIndex: number, clipIndex: number): unknown | undefined {
-		const player = this.getPlayerClip(trackIndex, clipIndex);
-		if (!player) return undefined;
-
-		const clip = player.getExportableClip();
-		if (!clip) return undefined;
-
-		// Restore merge field placeholders from document bindings
-		const { clipId } = player;
-		if (clipId && this.document) {
-			const bindings = this.document.getClipBindings(clipId);
-			if (bindings) {
-				for (const [path, { placeholder }] of bindings) {
-					// Only restore if path is within asset
-					if (path.startsWith("asset.")) {
-						const assetPath = path.slice(6); // Remove "asset." prefix
-						setNestedValue(clip.asset as Record<string, unknown>, assetPath, placeholder);
-					}
-				}
-			}
-		}
-
-		return clip.asset;
-	}
-
-	/**
 	 * Whether the clip at `(trackIdx, clipIdx)` can be deleted.
 	 */
 	public canDeleteClip(trackIdx: number, clipIdx: number): boolean {
@@ -1617,10 +1582,12 @@ export class Edit {
 			if (!command.undo) return CommandNoop("Command cannot be undone");
 
 			const context = this.createCommandContext();
-			this.commandIndex -= 1;
 			const result = await this.inThisEdit(
 				() => command.undo!(context),
 				() => {
+					this.mergeFieldService.refreshBindings(this.document);
+					this.commandIndex -= 1;
+
 					this.internalEvents.emit(EditEvent.EditUndo, { command: command.name });
 					this.emitEditChanged(`undo:${command.name}`);
 				}
@@ -1642,10 +1609,12 @@ export class Edit {
 			const nextIndex = this.commandIndex + 1;
 			const command = this.commandHistory[nextIndex];
 			const context = this.createCommandContext();
-			this.commandIndex = nextIndex;
 			const result = await this.inThisEdit(
 				() => command.execute(context),
 				() => {
+					this.mergeFieldService.refreshBindings(this.document);
+					this.commandIndex = nextIndex;
+
 					this.internalEvents.emit(EditEvent.EditRedo, { command: command.name });
 					this.emitEditChanged(`redo:${command.name}`);
 				}
@@ -1777,6 +1746,19 @@ export class Edit {
 		return this.applyClipUpdate(this.document.getClipId(trackIdx, clipIdx), updates, `No clip at track ${trackIdx}, index ${clipIdx}`);
 	}
 
+	/**
+	 * @internal Writes text typed into a clip as one undo step: the canvas shows its merge fields' values, and the export keeps their placeholders.
+	 */
+	public updateClipTemplate(trackIdx: number, clipIdx: number, path: string, template: string): Promise<CommandResult> {
+		const clipId = this.document.getClipId(trackIdx, clipIdx);
+		const written = () => {
+			const value = this.resolveMergeFields(template);
+			const binding = this.mergeFieldService.isMergeFieldTemplate(template) ? { placeholder: template, resolvedValue: value } : null;
+			return { updates: changeAt(this, clipId ?? "", path, value), bindings: { [path]: binding } };
+		};
+		return this.changeClip(clipId, found => this.planUpdate(found, written()), `No clip at track ${trackIdx}, index ${clipIdx}`);
+	}
+
 	/** @internal Sets one property of a clip to what `read` gives when its turn comes, and keeps what the changes ahead wrote beside it */
 	public updateClipAt(clipId: string, path: string, read: () => unknown): Promise<CommandResult> {
 		return this.changeClip(clipId, found => this.planUpdate(found, { updates: changeAt(this, clipId, path, read()) }));
@@ -1788,14 +1770,17 @@ export class Edit {
 		return this.changeClip(clipId, found => this.planUpdate(found, { updates }), missing);
 	}
 
-	private planUpdate({ clip, trackIndex, clipIndex }: ClipLookupResult, { updates }: { updates: Partial<Clip> }): EditCommand {
+	private planUpdate(
+		{ clip, trackIndex, clipIndex }: ClipLookupResult,
+		{ updates, bindings }: { updates: Partial<Clip>; bindings?: Record<string, MergeFieldBinding | null> }
+	): EditCommand {
 		const initialConfig = structuredClone(clip) as ResolvedClip;
 		// Cast to ResolvedClip - the timing resolver handles "auto"/"end" at runtime
 		const mergedConfig = deepMerge(structuredClone(initialConfig), updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
 
 		// Validate the merged clip before applying
 		ResolvedClipSchema.parse(mergedConfig);
-		return new SetUpdatedClipCommand(initialConfig, mergedConfig, { trackIndex, clipIndex });
+		return new SetUpdatedClipCommand(initialConfig, mergedConfig, { trackIndex, clipIndex, bindings });
 	}
 
 	/**
@@ -1921,11 +1906,55 @@ export class Edit {
 	}
 
 	/**
+	 * @internal Sets a merge field's value. It lands at once, outside history, even while a command awaits in the queue.
+	 * Plugins can refuse it but not extend it: an appended clip update can wait on media.
+	 */
+	public updateMergeFieldValueLive(fieldName: string, newValue: string): CommandResult {
+		if (!this.mergeFieldService.get(fieldName)) return CommandNoop(`No merge field "${fieldName}"`);
+		const command = new SetMergeValueCommand(fieldName, newValue);
+		const context = this.createCommandContext();
+		const hooks = this.plugins.transactionHooks.items();
+		const before = hooks.length > 0 ? readState(this.document) : null;
+		const events: Array<() => void> = [];
+		const outer = this.heldEvents;
+		let result: CommandResult | undefined;
+		const refuse = (reason: string): CommandResult => {
+			if (result) {
+				command.undo(context);
+				events.length = 0;
+			}
+			return CommandNoop(reason);
+		};
+		// Held apart from the events of a command the queue is part way through
+		this.heldEvents = events;
+		try {
+			this.assertWritable();
+			result = command.execute(context);
+			const refusal = before && this.inHook(() => vetoOf(hooks, changeSince(before, readState(this.document), "commit")));
+			return refusal ? refuse(refusal) : result;
+		} catch (error) {
+			// Inputs call this as the user types, so a plugin that fails refuses the value rather than throwing into them
+			console.warn("Kept the previous merge value after a plugin failed:", error);
+			return refuse(error instanceof Error ? error.message : String(error));
+		} finally {
+			this.heldEvents = outer;
+			events.forEach(emit => {
+				try {
+					emit();
+				} catch (error) {
+					console.warn("A listener failed on a merge value set live:", error);
+				}
+			});
+		}
+	}
+
+	/**
 	 * Clip updates previewed as they arrive and settled as one change, for gestures and sliders.
 	 * @internal
 	 */
 	public beginTransaction(): Transaction {
 		const initial = new Map<string, ClipState>();
+		const shown = new Map<string, ResolvedClip | null>();
 		const written = new Map<string, Set<string>>();
 		let open = true;
 		/** The clips without the previews and with them, while they are off */
@@ -1943,6 +1972,8 @@ export class Edit {
 		const restore = (state: ClipState, clipId: string): boolean => {
 			const found = this.document.getClipById(clipId);
 			if (!found) return true;
+			// The clip binds its own placeholders again, and none that a preview wrote
+			this.document.clearClipBindings(clipId);
 			this.document.replaceClipProperties(found.trackIndex, found.clipIndex, structuredClone(state.clip));
 			try {
 				show(clipId);
@@ -1957,7 +1988,7 @@ export class Edit {
 			initial.forEach((start, clipId) => {
 				const found = this.document.getClipById(clipId);
 				if (!found) return;
-				const clip: Record<string, unknown> = stripInternalProperties(found.clip);
+				const clip: Record<string, unknown> = stripInternalProperties(this.document.templateOf(found.clip));
 				const was: Record<string, unknown> = start.clip;
 				written.get(clipId)?.forEach(key => {
 					if (key in was) clip[key] = structuredClone(was[key]);
@@ -1998,19 +2029,21 @@ export class Edit {
 				const hooks = this.plugins.transactionHooks.items();
 				if (!open || !this.document.getClipById(clipId)) return false;
 				// A load since the last step has brought clips of its own
-				if (this.gestures.get(gesture) !== this.document) [initial, written].forEach(of => of.clear());
+				if (this.gestures.get(gesture) !== this.document) [initial, shown, written].forEach(of => of.clear());
 				this.gestures.set(gesture, this.document);
 				// A listener can call this while a change has the previews off, and they go off again for the rest of it
 				gesture.putBack();
 				const previous = readState(this.document, new Set([clipId])).clips.get(clipId)!;
 				if (!initial.has(clipId)) {
 					initial.set(clipId, previous);
+					shown.set(clipId, this.getResolvedClipById(clipId));
 				}
+				const kept = keepPlaceholders(updates, shown.get(clipId), initial.get(clipId)?.clip);
 				const keys = written.get(clipId) ?? new Set<string>();
 				written.set(clipId, keys);
 				Object.keys(updates).forEach(key => keys.add(key));
 				const found = this.document.getClipById(clipId);
-				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, updates);
+				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, kept);
 				let refused = false;
 				try {
 					show(clipId);
@@ -2031,6 +2064,8 @@ export class Edit {
 				this.assertWritable();
 				if (!open) return Promise.resolve(CommandNoop("The transaction has ended"));
 				open = false;
+				// Dragged back to where it began, a value is its placeholder again, and the field can have changed meanwhile
+				this.mergeFieldService.refreshBindings(this.document);
 				const document = this.gestures.get(gesture) ?? this.document;
 				// Views showed the previews, and no other event tells them the clips went back
 				const snappedBack = (): void => {
@@ -2272,6 +2307,7 @@ export class Edit {
 				this.lumaContentRelations = mattes;
 				// Disposing a clip prunes fonts outside the command's own undo
 				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
+				this.mergeFieldService.refreshBindings(this.document);
 				this.selectionManager.followEdit();
 			},
 			kept,
@@ -2301,87 +2337,6 @@ export class Edit {
 		if (this.isBatchingEvents) return;
 		this.selectionManager.followEdit();
 		this.internalEvents.emit(EditEvent.EditChanged, { source, timestamp: Date.now() });
-	}
-
-	/**
-	 * Detects merge field placeholders in the raw edit before substitution.
-	 */
-	private detectMergeFieldBindings(mergeFields: SerializedMergeField[]): Map<string, Map<string, MergeFieldBinding>> {
-		const result = new Map<string, Map<string, MergeFieldBinding>>();
-
-		if (!mergeFields.length) return result;
-
-		// Build lookup map: FIELD_NAME -> replacement value
-		const fieldValues = new Map<string, string>();
-		for (const { find, replace } of mergeFields) {
-			// Convert unknown replace value to string for placeholder matching
-			const replaceStr = typeof replace === "string" ? replace : JSON.stringify(replace);
-			fieldValues.set(find.toUpperCase(), replaceStr);
-		}
-
-		// Walk each clip and detect placeholder strings
-		for (let t = 0; t < this.document.getTrackCount(); t += 1) {
-			const clips = this.document.getClipsInTrack(t);
-			for (let c = 0; c < clips.length; c += 1) {
-				const clipId = this.document.getClipId(t, c);
-				if (clipId) {
-					const bindings = this.detectBindingsInObject(clips[c], "", fieldValues);
-					if (bindings.size > 0) {
-						result.set(clipId, bindings);
-					}
-				}
-			}
-		}
-
-		return result;
-	}
-
-	/**
-	 * Recursively walks an object to find merge field placeholders.
-	 */
-	private detectBindingsInObject(obj: unknown, basePath: string, fieldValues: Map<string, string>): Map<string, MergeFieldBinding> {
-		const bindings = new Map<string, MergeFieldBinding>();
-
-		if (typeof obj === "string") {
-			// Check if this string contains a merge field placeholder
-			const regex = /\{\{\s*([A-Z_0-9]+)\s*\}\}/gi;
-			const hasMatch = regex.test(obj);
-			if (hasMatch) {
-				// Compute the fully resolved text by replacing all merge fields
-				const resolvedText = obj.replace(
-					/\{\{\s*([A-Z_0-9]+)\s*\}\}/gi,
-					(match, fieldName: string) => fieldValues.get(fieldName.toUpperCase()) ?? match
-				);
-				bindings.set(basePath, {
-					placeholder: obj,
-					resolvedValue: resolvedText
-				});
-			}
-			return bindings;
-		}
-
-		if (Array.isArray(obj)) {
-			for (let i = 0; i < obj.length; i += 1) {
-				const path = basePath ? `${basePath}[${i}]` : `[${i}]`;
-				const childBindings = this.detectBindingsInObject(obj[i], path, fieldValues);
-				for (const [p, b] of childBindings) {
-					bindings.set(p, b);
-				}
-			}
-			return bindings;
-		}
-
-		if (obj !== null && typeof obj === "object") {
-			for (const [key, value] of Object.entries(obj)) {
-				const path = basePath ? `${basePath}.${key}` : key;
-				const childBindings = this.detectBindingsInObject(value, path, fieldValues);
-				for (const [p, b] of childBindings) {
-					bindings.set(p, b);
-				}
-			}
-		}
-
-		return bindings;
 	}
 
 	/**
@@ -3341,42 +3296,111 @@ export class Edit {
 	}
 
 	/**
-	 * Re-detect merge field placeholders across the document and re-resolve the canvas.
-	 * Use after registering or updating fields directly on the merge field service (rather
-	 * than through a clip-level command): clips that already contain `{{ FIELD }}`
-	 * placeholders pick up their resolved values immediately, without a reload.
+	 * Re-detect merge field placeholders across the document and re-resolve the canvas:
+	 * clips that already contain `{{ FIELD }}` placeholders pick up their resolved values
+	 * immediately, without a reload.
 	 */
 	public refreshMergeFields(): void {
-		const bindingsPerClip = this.detectMergeFieldBindings(this.mergeFieldService.toSerializedArray());
-		for (const [clipId, bindings] of bindingsPerClip) {
-			if (bindings.size > 0) {
-				this.document.setClipBindingsForClip(clipId, bindings);
-			}
-		}
+		this.document.bindAllMergeFields();
 		// resolve() recomputes the resolved edit and emits Resolved — the player
 		// reconciler and timeline react to that event and repaint with the new values.
 		this.resolve();
 	}
 
+	// ─── Merge Field Calls ─────────────────────────────────────────────────────
+
+	/** @internal Puts a merge field on a clip's property, or takes its field off, with the value `read` gives when its turn comes, unless it's refused by then */
+	public changeMergeBinding(
+		clipId: string,
+		path: string,
+		fieldName: string | null,
+		read: () => { value: string; refused?: string }
+	): Promise<CommandResult> {
+		return this.changeClip(clipId, () => {
+			const { value, refused } = read();
+			return refused ?? new SetMergeFieldCommand(clipId, path, fieldName, fieldName ? null : this.getMergeFieldForProperty(clipId, path), value);
+		});
+	}
+
 	/**
-	 * Get the exportable clip by its stable ID (with merge field placeholders restored).
+	 * Get the merge field name for a clip property, if any.
 	 * @internal
 	 */
-	protected getTemplateClipById(clipId: string): ResolvedClip | null {
-		const player = this.getPlayerByClipId(clipId);
-		if (!player) return null;
+	public getMergeFieldForProperty(clipId: string, propertyPath: string): string | null {
+		const value = getNestedValue(this.document.getTemplateClip(clipId), propertyPath);
+		if (typeof value === "string") return this.mergeFieldService.extractFieldName(value);
+		return null;
+	}
 
-		const clip = player.getExportableClip();
-		if (!clip || !this.document) return null;
+	/** @internal As one history entry, sets a merge field's value, adding the field when it's missing, or removes it when the value is null. */
+	public changeMergeValue(fieldName: string, value: string | null): Promise<CommandResult> {
+		this.assertWritable();
+		return this.enqueue(() => {
+			const refused = value === null ? null : this.validateMergeFieldValue(fieldName, value);
+			return refused ? CommandNoop(refused) : this.runCommand(new SetMergeValueCommand(fieldName, value));
+		});
+	}
 
-		const bindings = this.document.getClipBindings(clipId);
-		if (bindings) {
-			for (const [path, { placeholder }] of bindings) {
-				setNestedValue(clip as Record<string, unknown>, path, placeholder);
+	/**
+	 * Check if a value is type-compatible with all properties a merge field is bound to.
+	 * Resolves each bound clip with the candidate value, which is never stored, and validates
+	 * against ClipSchema — the same Zod schema used at load time.
+	 * @internal
+	 */
+	public validateMergeFieldValue(fieldName: string, value: string): string | null {
+		return this.withoutPreviews(() => this.mergeValueRefusal(fieldName, value));
+	}
+
+	private mergeValueRefusal(fieldName: string, value: string): string | null {
+		const field = this.mergeFieldService.get(fieldName);
+		if (!field) return null;
+
+		const candidate = { ...field, defaultValue: value };
+		const clipIds = new Set(this.mergeFieldService.bindingsOf(this.document, fieldName).map(([clipId]) => clipId));
+		for (const clipId of clipIds) {
+			const lookup = this.document.getClipById(clipId);
+			if (lookup) {
+				// Each binding's placeholder resolves with the candidate value, set on the clip as the raw string.
+				// ClipSchema's z.preprocess handles type coercion (string → number, etc.) during safeParse.
+				const clipForValidation = structuredClone(lookup.clip) as Record<string, unknown>;
+				this.document.getClipBindings(clipId)?.forEach((binding, path) => {
+					if (!holdsBinding(getNestedValue(lookup.clip, path), binding)) return;
+					setNestedValue(clipForValidation, path, this.mergeFieldService.resolve(binding.placeholder, candidate));
+				});
+
+				delete clipForValidation["id"];
+				const result = ClipSchema.safeParse(clipForValidation);
+				if (!result.success) return result.error.issues[0]?.message ?? "Invalid value";
 			}
 		}
+		return null;
+	}
 
-		return clip as ResolvedClip;
+	/**
+	 * Check if a value is compatible with a specific clip property via Zod schema validation.
+	 * @internal
+	 */
+	public isValueCompatibleWithClipProperty(clipId: string, propertyPath: string, value: string): boolean {
+		const clip = this.getResolvedClipById(clipId);
+		if (!clip) return true;
+
+		const testClip = structuredClone(clip) as Record<string, unknown>;
+		setNestedValue(testClip, propertyPath, value);
+		// Nothing is written at a path that leads out of the clip
+		if (getNestedValue(testClip, propertyPath) !== value) return false;
+		delete testClip["id"];
+		return ClipSchema.safeParse(testClip).success;
+	}
+
+	/**
+	 * Track/clip index of the first clip bound to the given merge field, or
+	 * null if none. Pairs with `getClipViewportRect` so an overlay can anchor
+	 * UI to the clip a variable drives (e.g. a coach-mark on `{{ADDRESS}}`).
+	 * @internal
+	 */
+	public getMergeFieldClipLocation(fieldName: string): { trackIndex: number; clipIndex: number } | null {
+		const [bound] = this.mergeFieldService.bindingsOf(this.document, fieldName);
+		return bound ? this.getClipPositionById(bound[0]) : null;
 	}
 
 	// ─── Luma Mask API ──────────────────────────────────────────────────────────

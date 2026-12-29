@@ -1,10 +1,10 @@
 import type { Player } from "@canvas/players/player";
-import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
+import type { EditDocument } from "@core/edit-document";
 import { type SplitInput, isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent } from "@core/events/edit-events";
 import { isPendingAiAsset } from "@core/shared/ai-asset-utils";
 import { stripInternalProperties } from "@core/shared/clip-utils";
-import { generateUuid, getNestedValue } from "@core/shared/utils";
+import { generateUuid } from "@core/shared/utils";
 import { type Seconds, sec } from "@core/timing/types";
 import type { Clip } from "@schemas";
 
@@ -33,14 +33,14 @@ export function readSplitInput(context: CommandContext, clipId: string, cut: Sec
 	const lumas = lumasAtCut(context, player, cut).cutThrough.flatMap(luma => {
 		const lumaClip = luma.clipId ? document.getClipById(luma.clipId)?.clip : undefined;
 		return lumaClip
-			? { clip: structuredClone(lumaClip), resolved: luma.clipConfiguration, startTrim: (t: Seconds) => luma.getStartTrim(t)?.trim ?? null }
+			? { clip: document.templateOf(lumaClip), resolved: luma.clipConfiguration, startTrim: (t: Seconds) => luma.getStartTrim(t)?.trim ?? null }
 			: [];
 	});
 	const clips = [found.clip, ...lumas.map(luma => luma.clip)];
 	const isBound = ({ id }: { id?: string }): boolean => id !== undefined && TIMING_PATHS.some(path => context.getClipBinding(id, path));
 
 	return {
-		clip: structuredClone(found.clip),
+		clip: document.templateOf(found.clip),
 		resolved: player.clipConfiguration,
 		cut,
 		frame: sec(1 / context.getOutputFps()),
@@ -52,25 +52,18 @@ export function readSplitInput(context: CommandContext, clipId: string, cut: Sec
 	};
 }
 
-type Bindings = Map<string, MergeFieldBinding>;
-
 interface SplitPart {
 	id: string;
 	secondId: string;
 	original: Clip;
 	first: Clip;
 	second: Clip;
-	bindings: Bindings;
 }
 
-// A binding follows a half only where the split left its value alone; toJSON would otherwise write a stale placeholder back
-const keptBindings = ({ bindings, original }: SplitPart, half: Clip): Bindings =>
-	new Map([...bindings].filter(([path]) => getNestedValue(half, path) === getNestedValue(original, path)));
-
 function splitPart(document: EditDocument, id: string, changes: Partial<Clip>, second: Clip, secondId: string): SplitPart {
-	const original = structuredClone(document.getClipById(id)!.clip);
+	const original = document.templateOf(document.getClipById(id)!.clip);
 	const first = Object.fromEntries(Object.entries({ ...original, ...changes }).filter(([, value]) => value !== undefined)) as Clip;
-	return { id, secondId, original, first, second: { ...second, id: secondId }, bindings: new Map(document.getClipBindings(id)) };
+	return { id, secondId, original, first, second: { ...second, id: secondId } };
 }
 
 function locate(document: EditDocument, clipId: string): { trackIndex: number; clipIndex: number } {
@@ -124,14 +117,15 @@ export class SplitClipCommand implements EditCommand {
 		const held = this.parts.map(({ id }) => document.getClipById(id)!.clip);
 		for (const part of this.parts) {
 			const { trackIndex, clipIndex } = locate(document, part.id);
+			// The half binds the placeholders it's written with. A field it gave to the other half would come back with its value.
+			document.clearClipBindings(part.id);
 			document.replaceClipProperties(trackIndex, clipIndex, part.first);
-			document.setClipBindingsForClip(part.id, keptBindings(part, part.first));
-			context.documentAddClip(trackIndex, part.second, clipIndex + 1);
-			document.setClipBindingsForClip(part.secondId, keptBindings(part, part.second));
+			part.secondId = (context.documentAddClip(trackIndex, part.second, clipIndex + 1) as { id: string }).id;
 		}
 		const session = context.getEditSession();
-		for (const { secondId } of this.parts.slice(1)) session.setLumaContentRelationship(secondId, this.secondId);
-		for (const lumaId of this.movedLumaIds) session.setLumaContentRelationship(lumaId, this.secondId);
+		const [half, ...lumaHalves] = this.parts;
+		for (const { secondId } of lumaHalves) session.setLumaContentRelationship(secondId, half.secondId);
+		for (const lumaId of this.movedLumaIds) session.setLumaContentRelationship(lumaId, half.secondId);
 
 		context.resolve();
 		context.updateDuration();
@@ -159,13 +153,11 @@ export class SplitClipCommand implements EditCommand {
 			const at = locate(document, part.secondId);
 			context.clearClipError(at.trackIndex, at.clipIndex);
 			document.removeClip(at.trackIndex, at.clipIndex);
-			document.clearClipBindings(part.secondId);
 			return at;
 		});
 		for (const part of this.parts) {
 			const at = locate(document, part.id);
 			document.replaceClipProperties(at.trackIndex, at.clipIndex, part.original);
-			document.setClipBindingsForClip(part.id, part.bindings);
 		}
 		const session = context.getEditSession();
 		for (const { secondId } of this.parts.slice(1)) session.clearLumaContentRelationship(secondId);
