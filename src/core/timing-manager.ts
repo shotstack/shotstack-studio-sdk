@@ -93,8 +93,10 @@ export class TimingManager {
 	async resolveAllTiming(): Promise<void> {
 		const tracks = this.edit.getTracks();
 		const autoClips = tracks.flat().filter(player => player.getTimingIntent().length === "auto");
-		await Promise.all(autoClips.map(player => this.measureAutoLength(player.clipConfiguration.asset, player.clipId)));
-		if (tracks !== this.edit.getTracks()) return;
+		for (let i = 0; i < autoClips.length; i += 4) {
+			await Promise.all(autoClips.slice(i, i + 4).map(player => this.measureAutoLength(player.clipConfiguration.asset, player.clipId)));
+			if (tracks !== this.edit.getTracks()) return;
+		}
 
 		const resolved = this.edit.getResolvedEdit();
 

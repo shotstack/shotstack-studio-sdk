@@ -1419,6 +1419,12 @@ describe("loading clips with auto length", () => {
 	};
 	const createElement = jest.fn(() => media);
 	const makeEdit = (type: string) => new Edit(createMinimalEdit([{ clips: [MINIMAL_CLIP, { asset: { type, src }, start: 0, length: "auto" }] }]));
+	const autoAudioClips = (count: number) =>
+		Array.from({ length: count }, (_, index): TestClip => ({
+			asset: { type: "audio", src: `${src}/${index}` },
+			start: "auto",
+			length: "auto"
+		}));
 
 	beforeEach(() => {
 		jest.useFakeTimers();
@@ -1535,6 +1541,48 @@ describe("loading clips with auto length", () => {
 			});
 			edit.dispose();
 		}
+	});
+
+	it("measures nine auto lengths with at most four open probes", async () => {
+		const edit = new Edit(createMinimalEdit([{ clips: autoAudioClips(9) }]));
+		let open = 0;
+		let peak = 0;
+		createElement.mockImplementation(() => {
+			const probe = { ...media, duration: 7 + createElement.mock.calls.length };
+			open += 1;
+			peak = Math.max(peak, open);
+			setTimeout(() => {
+				open -= 1;
+				probe.onloadedmetadata?.();
+			}, 100);
+			return probe;
+		});
+
+		try {
+			const loading = edit.load();
+			await jest.runAllTimersAsync();
+			await loading;
+			expect(peak).toBe(4);
+			expect(edit.getTracks()[0].map(clip => clip.getLength())).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16]);
+		} finally {
+			createElement.mockImplementation(() => media);
+			edit.dispose();
+		}
+	});
+
+	it.each(["replace", "dispose"])("starts no further auto length probes after %s", async action => {
+		const edit = new Edit(createMinimalEdit([{ clips: autoAudioClips(5) }]));
+		const loading = edit.load();
+		await jest.advanceTimersByTimeAsync(0);
+		expect(createElement).toHaveBeenCalled();
+
+		if (action === "replace") await edit.loadEdit(createMinimalEdit());
+		else edit.dispose();
+
+		await jest.runAllTimersAsync();
+		await loading;
+		expect(createElement).toHaveBeenCalledTimes(4);
+		if (action === "replace") edit.dispose();
 	});
 
 	it("uses the measured duration when resolving mixed auto, end, and fixed timing", async () => {
