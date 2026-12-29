@@ -33,7 +33,12 @@ export function readSplitInput(context: CommandContext, clipId: string, cut: Sec
 	const lumas = lumasAtCut(context, player, cut).cutThrough.flatMap(luma => {
 		const lumaClip = luma.clipId ? document.getClipById(luma.clipId)?.clip : undefined;
 		return lumaClip
-			? { clip: structuredClone(lumaClip), resolved: luma.clipConfiguration, startTrim: (t: Seconds) => luma.getStartTrim(t)?.trim ?? null }
+			? {
+					clip: structuredClone(lumaClip),
+					resolved: luma.clipConfiguration,
+					unmeasured: lumaClip.length === "auto" && !context.hasKnownLength(luma),
+					startTrim: (t: Seconds) => luma.getStartTrim(t)?.trim ?? null
+				}
 			: [];
 	});
 	const clips = [found.clip, ...lumas.map(luma => luma.clip)];

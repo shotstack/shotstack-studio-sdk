@@ -25,7 +25,11 @@ export class TimingManager {
 	private readonly offPlayerLoaded: () => void;
 
 	constructor(private readonly edit: Edit) {
-		this.offPlayerLoaded = edit.getInternalEvents().on(InternalEvent.PlayerLoaded, ({ player }) => this.recordSourceDuration(player));
+		this.offPlayerLoaded = edit.getInternalEvents().on(InternalEvent.PlayerLoaded, ({ player }) => {
+			if (this.recordSourceDuration(mediaSrc(player.clipConfiguration.asset), player.getSourceDuration())) {
+				edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: edit.getEdit() });
+			}
+		});
 	}
 
 	dispose(): void {
@@ -33,17 +37,16 @@ export class TimingManager {
 	}
 
 	/** Record the duration a loaded player reports, so "auto" lengths on its src take it without a probe. */
-	private recordSourceDuration(player: Player): void {
-		const src = mediaSrc(player.clipConfiguration.asset);
-		const duration = player.getSourceDuration();
-		if (src === undefined || duration === null || this.mediaDurations.has(src)) return;
+	private recordSourceDuration(src: string | undefined, duration: number | null): boolean {
+		if (src === undefined || duration === null || this.mediaDurations.has(src)) return false;
 		this.mediaDurations.set(src, duration);
-		if (this.loading) return;
+		if (this.loading) return false;
 
 		const follows = (clip: Player): boolean => clip.getTimingIntent().length === "auto" && mediaSrc(clip.clipConfiguration.asset) === src;
-		if (!this.edit.getTracks().some(track => track.some(follows))) return;
+		if (!this.edit.getTracks().some(track => track.some(follows))) return false;
 		this.edit.resolve();
-		this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });
+		this.edit.normalizeLumaAttachments(src);
+		return true;
 	}
 
 	// ─── Timeline End Cache ──────────────────────────────────────────────────
@@ -67,7 +70,7 @@ export class TimingManager {
 	// ─── Full Resolution ─────────────────────────────────────────────────────
 
 	/** An "auto" length for `asset`, probing its media the first time its src is seen. */
-	async measureAutoLength(asset: Asset, clipId?: string | null): Promise<Seconds> {
+	async measureAutoLength(asset: Asset, clipId?: string | null): Promise<void> {
 		const src = mediaSrc(asset);
 		const player = clipId ? this.edit.getPlayerByClipId(clipId) : null;
 		if (src !== undefined && !this.mediaDurations.has(src)) {
@@ -76,7 +79,7 @@ export class TimingManager {
 			const duration = await probeMediaDuration(src, loadFailed ? 5000 : undefined);
 			const indices = player && this.edit.findClipIndices(player);
 			if (typeof duration === "number" && !Number.isNaN(duration) && (!player || indices)) {
-				this.mediaDurations.set(src, duration);
+				this.recordSourceDuration(src, duration);
 			}
 			if (duration === "timeout" && !loadFailed && player && indices) {
 				const error = `Media duration probe timed out for '${src}'.`;
@@ -84,7 +87,6 @@ export class TimingManager {
 				this.edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, { ...indices, error, assetType: asset.type });
 			}
 		}
-		return autoLength(asset, this.mediaDurations);
 	}
 
 	/**

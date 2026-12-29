@@ -15,7 +15,7 @@ export interface SplitInput {
 	isTimingBound: boolean;
 	startTrim: StartTrim;
 	/** The lumas on the clip that the cut goes through. */
-	lumas?: { clip: Clip; resolved: ResolvedClip; startTrim: StartTrim }[];
+	lumas?: { clip: Clip; resolved: ResolvedClip; unmeasured?: boolean; startTrim: StartTrim }[];
 }
 
 export interface SplitPlan {
@@ -238,12 +238,12 @@ export function planSplit(input: SplitInput): SplitPlan | SplitRefusal {
 
 	const { first, second } = halves(input.clip, input.resolved, input.cut, input.startTrim);
 	const { cut } = input;
-	const lumas = (input.lumas ?? []).map(({ clip, resolved, startTrim }) => {
+	const lumas = (input.lumas ?? []).map(({ clip, resolved, unmeasured, startTrim }) => {
 		const luma = halves(clip, resolved, cut, startTrim);
 		// The timeline pairs a luma over a whole clip by exact timing, so its halves take numbers, as an "auto" or "end" length could drift
 		return {
 			first: { ...luma.first, start: resolved.start, length: sec(cut - resolved.start) },
-			second: { ...luma.second, start: cut, length: sec(resolved.start + resolved.length - cut) }
+			second: { ...luma.second, start: cut, length: unmeasured ? clip.length : sec(resolved.start + resolved.length - cut) }
 		};
 	});
 	return { first, second, lumas };

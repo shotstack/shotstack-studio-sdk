@@ -848,21 +848,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 		// Re-establish luma→content relationship using stable clip IDs
 		const lumaIndices = lumaPlayer ? this.edit.findClipIndices(lumaPlayer) : null;
 		if (lumaIndices && lumaPlayer?.clipId && contentPlayer?.clipId) {
-			// Update relationship
-			this.edit.setLumaContentRelationship(lumaPlayer.clipId, contentPlayer.clipId);
-
-			// Sync timing to match content
-			lumaPlayer.setResolvedTiming({
-				start: contentPlayer.getStart(),
-				length: contentPlayer.getLength()
-			});
-			lumaPlayer.reconfigureAfterRestore();
-
-			// Update document (bypassing command for this immediate sync)
-			this.edit.getDocument()?.updateClip(lumaIndices.trackIndex, lumaIndices.clipIndex, {
-				start: contentPlayer.getStart(),
-				length: contentPlayer.getLength()
-			});
+			this.edit.setLumaContentRelationship(lumaPlayer.clipId, contentPlayer.clipId, true);
 		}
 	}
 
