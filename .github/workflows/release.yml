@@ -1,10 +1,10 @@
 name: Release
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
 
 concurrency:
-  group: release
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -60,7 +60,7 @@ jobs:
 
       - name: "[Extended] Clone regression suite"
         if: env.HAS_EXTENDED_TESTS == 'true'
-        run: git clone git@github.com:shotstack/shotstack-studio-extended-regression-suite.git
+        run: git clone --branch ${{ github.ref_name == 'beta' && 'beta' || 'master' }} git@github.com:shotstack/shotstack-studio-extended-regression-suite.git
 
       - name: "[Extended] Install test dependencies"
         if: env.HAS_EXTENDED_TESTS == 'true'
@@ -135,4 +135,4 @@ jobs:
           name: npm-package
 
       - name: Publish
-        run: npm publish ./*.tgz
+        run: npm publish ./*.tgz ${{ github.ref_name == 'beta' && '--tag beta' || '' }}
