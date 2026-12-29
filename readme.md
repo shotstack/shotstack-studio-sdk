@@ -199,6 +199,8 @@ const { width, height } = edit.getOutputSize();
 
 A mutation or `loadEdit()` the edit can't resolve, such as a `start` of `alias://intro` when no clip has that alias, rejects and leaves the edit as it was.
 
+`updateClip()` merges what you give it into the clip, and removes a value set to `undefined`: `{ transition: undefined }` takes a clip's transitions off, where `{ transition: {} }` changes nothing.
+
 Changes run one at a time. `updateClip()` changes the clip that has that place when you call it, and `deleteClip()` the one that has it when its turn comes. A change whose edit another `loadEdit()` has replaced by then resolves `{ status: "noop", message }`.
 
 `loadEdit()` starts a new undo history. It keeps the one there only when the edit it loads has the same kinds of clip in the same places, and the same fonts, merge fields and soundtrack.
@@ -229,6 +231,20 @@ showPreparing();
 ```
 
 A `blob:` address has no file name of its own, so add one after a `#`, for example `` `${URL.createObjectURL(file)}#photo.jpg` ``.
+
+#### How a clip plays
+
+- At a constant `speed`, a clip plays its file from `speed × (trim + time)`, with `time` counted from the clip's start. At `speed: 2`, a `trim` of 3 starts 6 seconds into the file.
+- The first track is on top. Clips on one track can overlap: the one that starts later is on top, and of clips that start together, the last in the list. The [`clip.layer`](#actions-keys-and-gestures) action changes what is on top.
+- A clip with `duck` needs a plain number for its `volume`, not keyframes.
+- `transition.in` and `transition.out` take a name, which sets the length too. Add `Slow` or `Fast` to any name but `zoom`, as in `fadeSlow`:
+
+| Transition                                                                                                               | Seconds | `Slow` | `Fast` |
+| ------------------------------------------------------------------------------------------------------------------------ | ------- | ------ | ------ |
+| `fade`, `reveal`, `wipeLeft`, `wipeRight`                                                                                | 1       | 2      | 0.5    |
+| `slide` or `carousel`, then `Left`, `Right`, `Up` or `Down`                                                              | 0.5     | 1      | 0.25   |
+| `shuffle`, then `TopLeft`, `TopRight`, `BottomLeft`, `BottomRight`, `LeftTop`, `LeftBottom`, `RightTop` or `RightBottom` | 1       | 2      | 0.5    |
+| `zoom`                                                                                                                   | 0.4     |        |        |
 
 #### Events
 
@@ -700,6 +716,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.split`                                                          | `{ clipId, time? }`, the playhead by default                                                               |                                                                                                 |
 | `clip.trim`                                                           | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default                              |                                                                                                 |
 | `clip.stepFrame`, `clip.stepTrack`                                    | `{ clipId, direction }`, -1 for earlier or the track above                                                 |                                                                                                 |
+| `clip.layer`                                                          | `{ clipId, to }`, to `"forward"`, `"backward"`, `"front"` or `"back"`                                      |                                                                                                 |
 | `clip.duplicate`                                                      | `{ clipId }`                                                                                               |                                                                                                 |
 | `timeline.zoom`                                                       | `"in"`, `"out"`, `"fit"`, or pixels per second from 10 to 200                                              |                                                                                                 |
 | `timeline.snap`                                                       | `{ on }`                                                                                                   |                                                                                                 |
@@ -717,7 +734,9 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.template` writes text with its placeholders: the canvas shows the fields' values, and the edit keeps the text as given. It refuses text the property can't take, a property that holds a number, which `clip.set`, `clip.timing` or `merge.bind` sets, and `alias`, which `clip.set` sets. `clip.timing` sets a clip's start, its length or both. It refuses a number below 0, any other word, and a start or length a merge field holds. Each is one undo step. Both ask `clip.set` first, so a wrapper that refuses a path keeps their changes out too. For text it sees `{ clipId, path, template }`.
 
-`clip.place`, `clip.split`, `clip.trim`, `clip.stepFrame` and `clip.stepTrack` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip. `clip.stepFrame` moves a clip a frame, and the clips that follow it with an `"auto"` start go with it. `clip.duplicate` copies a clip to straight after its end, without its matte.
+`clip.place`, `clip.split`, `clip.trim`, `clip.stepFrame`, `clip.stepTrack` and `clip.layer` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip. `clip.stepFrame` moves a clip a frame, and the clips that follow it with an `"auto"` start go with it. `clip.duplicate` copies a clip to straight after its end, without its matte.
+
+`clip.layer` takes a clip over or under the clips that show at the same time: past the next track that has one, or past them all with `"front"` and `"back"`. The clip goes to the track beside where that has room, or to a new one, and a track it leaves empty is removed. No clip's timing changes. So it refuses a clip whose start is `"auto"`, an alias or a merge field, and one that the next clip follows with an `"auto"` start. It also refuses sound, and a clip already at the front or the back.
 
 `clip.focus` highlights a clip on the timeline without selecting it, and on the canvas too while a clip is selected. `clip.blur` ends the highlight, as do a load, the clip's deletion and the removal of the plugin whose `run` focused it last. A key bound to `clip.focus` leaves its highlight behind.
 
