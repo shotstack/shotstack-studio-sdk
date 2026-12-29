@@ -659,7 +659,7 @@ const skip: StudioPlugin = {
 - `add` names a new action. A second action with the same name throws, so prefix names with your plugin's.
 - `wrap` receives an action as it stands and returns the one to use. It can change the payload, refuse in `can` or replace `run`. Wrappers run in install order. A wrapper is built again on each `can` and `run`, so it keeps no state of its own.
 - `can` returns a reason to refuse. Buttons and handles ask it often, so keep it cheap.
-- `run` resolves to why nothing changed, worded for people, or `undefined` once it has run. An action can pass `can` and still change nothing, as a paste does with an empty clipboard. Your own action says so by returning `{ status: "noop", message }`, or what another `run` resolved to. `run` rejects where the action throws.
+- `run` resolves to why nothing changed, worded for people, or `undefined` once it has run. So check for a reason, as `if (await actions.run(name))` is true when nothing changed. An action can pass `can` and still change nothing, as a paste does with an empty clipboard. Your own action says so by returning `{ status: "noop", message }`, or what another `run` resolved to. `run` rejects where the action throws.
 - Keys are `KeyboardEvent.code` names, with `Mod` for Cmd or Ctrl, `Alt` and `Shift`. The most specific chord held wins, and a chord ignores modifiers it doesn't name. The first of its bindings that can run takes the key, and the browser gets a key nothing takes. Keys work while `Controls` is loaded.
 - A plugin that binds a key or gesture replaces what it did until the plugin is removed. `bindKey(key)` with no bindings, or `bindGesture(gesture)` with no action, makes it do nothing.
 - `doubleTap` runs its action with `{ clipId }`.
