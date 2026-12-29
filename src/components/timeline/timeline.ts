@@ -1,3 +1,4 @@
+import { runLogged } from "@core/actions";
 import { CreateTrackMoveAndDetachLumaCommand } from "@core/commands/create-track-move-and-detach-luma-command";
 import type { Edit } from "@core/edit-session";
 import { type ClipLocation, EditEvent, InternalEvent } from "@core/events/edit-events";
@@ -65,6 +66,7 @@ export class Timeline {
 	private feedbackLayer: HTMLElement | null = null;
 	private interactionController: InteractionController | null = null;
 	private pinch: TimelinePinch | null = null;
+	private stopActions: (() => void) | null = null;
 	private resizeHandle: TimelineResizeHandle | null = null;
 	private layoutTier: LayoutTierObserver | null = null;
 	private unsubscribeTier: (() => void) | null = null;
@@ -683,7 +685,8 @@ export class Timeline {
 				this.stateManager.isLumaVisibleForEditing(contentTrackIndex, contentClipIndex),
 			findContentForLuma: (lumaTrack, lumaClip) => this.stateManager.findContentForLuma(lumaTrack, lumaClip),
 			aiAssetNumbers: this.computeAiAssetNumbers(),
-			onHeightChange: () => this.requestRender()
+			onHeightChange: () => this.requestRender(),
+			onMenuClick: (trackIndex, clipIndex, anchorX, anchorY) => this.openClipMenu(this.edit.getClipId(trackIndex, clipIndex), anchorX, anchorY)
 		});
 
 		this.trackList.setScrollHandler((scrollX, scrollY) => {
@@ -748,6 +751,9 @@ export class Timeline {
 		});
 		this.pinch.mount();
 
+		this.stopActions = this.edit.actions.on(this.markClipMenu);
+		this.markClipMenu();
+
 		this.stateManager.setInteractionQuery({
 			isDragging: (t, c) => this.interactionController?.isDragging(t, c) ?? false,
 			isResizing: (t, c) => this.interactionController?.isResizing(t, c) ?? false
@@ -766,6 +772,18 @@ export class Timeline {
 				this.placeOrigin();
 				this.requestRender();
 			}) ?? null;
+	}
+
+	/** Each clip's button for the menu shows only while a plugin draws one, by the mark the stylesheet reads */
+	private readonly markClipMenu = (): void => {
+		this.element.toggleAttribute("data-ss-clip-menu", this.edit.actions.has("clip.menu"));
+	};
+
+	/** False with no plugin to draw one, which leaves a right click to the browser */
+	private openClipMenu(clipId: string | null | undefined, x: number, y: number): boolean {
+		if (!clipId || !this.edit.actions.has("clip.menu")) return false;
+		runLogged(this.edit.actions, "clip.menu", { clipId, x, y });
+		return true;
 	}
 
 	private disposeComponents(): void {
@@ -787,6 +805,10 @@ export class Timeline {
 
 		this.pinch?.dispose();
 		this.pinch = null;
+
+		this.stopActions?.();
+		this.stopActions = null;
+		this.element.removeAttribute("data-ss-clip-menu");
 
 		this.ruler?.dispose();
 		this.ruler = null;

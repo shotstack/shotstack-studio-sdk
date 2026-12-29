@@ -57,6 +57,13 @@ describe("readSvgFromClipboardItems", () => {
 
 		expect(await readSvgFromClipboardItems()).toBeNull();
 	});
+
+	it("rejects when the browser denies the read, so a paste can tell it from an empty clipboard", async () => {
+		const denied = new DOMException("denied", "NotAllowedError");
+		setClipboard({ read: jest.fn().mockRejectedValue(denied) } as unknown as Clipboard);
+
+		await expect(readSvgFromClipboardItems()).rejects.toBe(denied);
+	});
 });
 
 describe("looksLikeSvg", () => {

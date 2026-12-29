@@ -1,26 +1,31 @@
 /** @jest-environment jsdom */
+import { EditorStateStore } from "@core/editor-state";
 import { Timeline } from "@timeline/timeline";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
-import { EditEvent } from "@core/events/edit-events";
+import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import type { PendingCaptures, PlaybackReadiness } from "@core/pending-captures";
 import { sec } from "@core/timing/types";
+import pluginRegistries from "./helpers/plugin-registries";
 
 async function mountTimeline() {
 	const events = new EventEmitter();
 	const config = { timeline: { tracks: [{ clips: [{ id: "clip-1", asset: { type: "html5", html: "<p>Title</p>" }, start: 0, length: 5 }] }] } };
 	let state: PendingCaptures = { pending: 0, total: 0, progress: 1 };
 	const player = { readiness: null as PlaybackReadiness, progress: 1 };
+	const getPendingCaptures = jest.fn(() => state);
 	const edit = {
 		events,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
+		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,
 		isClipSelected: () => false,
 		getClipGenerationState: () => undefined,
 		getClipError: () => null,
-		getPendingCaptures: () => state,
+		getPendingCaptures,
 		getClipCaptureProgress: () => (player.readiness === "pending" ? player.progress : null),
 		playbackTime: sec(0),
 		totalDuration: sec(5),
@@ -32,12 +37,27 @@ async function mountTimeline() {
 	timeline.registerClipRenderer("html5", { render: () => {} });
 	await timeline.load();
 	jest.useFakeTimers();
+	const status = () => container.querySelector<HTMLElement>(".ss-toolbar-status")!;
+	const ring = () => container.querySelector<HTMLElement>(".ss-play-progress")!;
 	const clip = () => container.querySelector<HTMLElement>(".ss-clip")!;
 	const report = (next: PendingCaptures, event: string = EditEvent.ClipCaptureStarted) => {
 		state = next;
 		events.emit(event, { clipId: "clip-1", assetType: "html5" });
 	};
-	return { clip, player, report };
+	const step = () => events.emit(InternalEvent.CaptureProgressChanged, { clipId: "clip-1" });
+	return {
+		timeline,
+		status,
+		ring,
+		clip,
+		player,
+		report,
+		step,
+		getPendingCaptures,
+		setState: (next: PendingCaptures) => {
+			state = next;
+		}
+	};
 }
 
 afterEach(() => {

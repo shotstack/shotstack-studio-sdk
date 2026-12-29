@@ -75,7 +75,7 @@ import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
-import { addEditActions } from "./edit-actions";
+import { addEditActions, changeAt } from "./edit-actions";
 import { EditDocument } from "./edit-document";
 import { type EditorState, EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
@@ -122,13 +122,11 @@ const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
 });
 
 /**
- * A one-step clip move: one frame earlier or later along its track, or one track up (towards the top) or down.
+ * A clip move: one frame earlier or later along its track, one track up (towards the top) or down, or to a start on a track.
  * @internal
  */
-export interface ClipMove {
-	kind: "nudge" | "track";
-	direction: -1 | 1;
-}
+export type ClipMove =
+	{ kind: "nudge"; direction: -1 | 1 } | { kind: "track"; direction: -1 | 1 } | { kind: "place"; start: number; trackIndex: number };
 
 /** What a gesture shows on its clips before it commits */
 interface Gesture {
@@ -980,7 +978,7 @@ export class Edit {
 		return this.executeCommand(command, document);
 	}
 
-	public addSvgClip(svgMarkup: string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<void> {
+	public addSvgClip(svgMarkup: string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<CommandResult> {
 		const sanitised = sanitiseSvg(svgMarkup);
 		const { width, height } = parseSvgIntrinsicSize(sanitised);
 		const preferredTrackIdx = opts.trackIndex ?? this.selectionManager.getSelectedClipInfo()?.trackIndex ?? 0;
@@ -998,7 +996,7 @@ export class Edit {
 	}
 
 	/** Add a clip to the timeline from a Clip object or JSON string. */
-	public addClipFromJson(clipOrJson: Clip | string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<void> {
+	public addClipFromJson(clipOrJson: Clip | string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<CommandResult> {
 		const parsed = typeof clipOrJson === "string" ? tryParseClipJson(clipOrJson) : (structuredClone(clipOrJson) as Clip);
 		if (!parsed) {
 			return Promise.reject(new Error("addClipFromJson: invalid clip JSON or schema validation failed"));
@@ -1020,7 +1018,7 @@ export class Edit {
 	}
 
 	/** Paste one or more Track JSONs onto the timeline as new top tracks. */
-	public async addTracksFromJson(tracksOrJson: Track[] | Track | string, opts: { start?: Seconds } = {}): Promise<void> {
+	public async addTracksFromJson(tracksOrJson: Track[] | Track | string, opts: { start?: Seconds } = {}): Promise<CommandResult> {
 		let tracks: Track[];
 		if (typeof tracksOrJson === "string") {
 			const parsed = tryParseTracksJson(tracksOrJson);
@@ -1063,7 +1061,7 @@ export class Edit {
 			})
 		}));
 
-		await this.executeCommand(new AddTracksCommand(0, prepared));
+		return this.executeCommand(new AddTracksCommand(0, prepared));
 	}
 
 	public getClip(trackIdx: number, clipIdx: number): Clip | null {
@@ -1419,8 +1417,8 @@ export class Edit {
 	}
 
 	/**
-	 * @internal Move the clip at `(trackIdx, clipIdx)` one frame along its track or one track up or down, with its attached luma
-	 * mattes, as one undo step. A matte moves with the clip it masks. What was selected stays selected.
+	 * @internal Move the clip at `(trackIdx, clipIdx)` a frame along its track, a track up or down, or to a start on a track, with
+	 * its attached luma mattes, as one undo step. A matte moves with the clip it masks. What was selected stays selected.
 	 *
 	 * Resolves with the command outcome: `success` when the clip moved, or `noop` (with a `message` saying why) when it can't.
 	 */
@@ -1432,7 +1430,7 @@ export class Edit {
 		return this.enqueue(() => this.runPlan(this.planClipMove(clipId, move)));
 	}
 
-	private planClipMove(clipId: string, { kind, direction }: ClipMove): { command: EditCommand } | { refused: string } {
+	private planClipMove(clipId: string, move: ClipMove): { command: EditCommand } | { refused: string } {
 		const found = this.document.getClipById(clipId);
 		const selected = this.getPlayerByClipId(clipId);
 		if (!found || !selected) return { refused: `No clip with id ${clipId}` };
@@ -1447,7 +1445,7 @@ export class Edit {
 		const isLuma = player.playerType === PlayerType.Luma;
 		const sameKind = track.filter(other => (other.playerType === PlayerType.Luma) === isLuma);
 		const followers: Player[] = [];
-		if (kind === "nudge") {
+		if (move.kind === "nudge") {
 			for (const next of sameKind.slice(sameKind.indexOf(player) + 1)) {
 				if (!next.clipId || this.document.getClipById(next.clipId)?.clip.start !== "auto") break;
 				followers.push(next);
@@ -1466,17 +1464,24 @@ export class Edit {
 		const earliest = Math.min(start, ...lumas.map(luma => luma.getStart()));
 		let toTrack = found.trackIndex;
 		let newStart: number = start;
-		if (kind === "nudge") {
+		if (move.kind === "nudge") {
+			const { direction } = move;
 			if (direction < 0 && earliest <= TIME_EPSILON) return { refused: "This clip is already at the start" };
 			const fps = this.getOutputFps();
 			const frames = Math.round(start * fps);
 			// Stepping a frame length from a frame boundary would add its rounding error to every nudge
 			const stepped = Math.abs(start - frames / fps) <= TIME_EPSILON ? (frames + direction) / fps : start + direction / fps;
 			newStart = Math.round((direction < 0 ? Math.max(stepped, start - earliest) : stepped) * 1e6) / 1e6;
-		} else {
-			toTrack += direction;
+		} else if (move.kind === "track") {
+			toTrack += move.direction;
 			if (toTrack < 0) return { refused: "This clip is already on the top track" };
 			if (toTrack >= this.tracks.length) return { refused: "This clip is already on the bottom track" };
+		} else {
+			if (!this.tracks[move.trackIndex]) return { refused: `No track at index ${move.trackIndex}` };
+			if (!Number.isFinite(move.start)) return { refused: "Not a start" };
+			if (move.start - start + earliest < -TIME_EPSILON) return { refused: "This clip can't start before 0" };
+			toTrack = move.trackIndex;
+			newStart = move.start;
 		}
 
 		// A matte overlaps its own clip by design, so only clips of the same kind get in the way. The followers move too, so the
@@ -1504,7 +1509,7 @@ export class Edit {
 	/**
 	 * @internal Copy the clip at `(trackIdx, clipIdx)` to straight after its end, leaving the clipboard alone. Its luma matte isn't copied.
 	 */
-	public duplicateClip(trackIdx: number, clipIdx: number): Promise<void> {
+	public duplicateClip(trackIdx: number, clipIdx: number): Promise<CommandResult | void> {
 		const clip = this.getResolvedClip(trackIdx, clipIdx);
 		if (!clip) return Promise.resolve();
 
@@ -1770,6 +1775,11 @@ export class Edit {
 	 */
 	public updateClip(trackIdx: number, clipIdx: number, updates: Partial<Clip>): Promise<CommandResult> {
 		return this.applyClipUpdate(this.document.getClipId(trackIdx, clipIdx), updates, `No clip at track ${trackIdx}, index ${clipIdx}`);
+	}
+
+	/** @internal Sets one property of a clip to what `read` gives when its turn comes, and keeps what the changes ahead wrote beside it */
+	public updateClipAt(clipId: string, path: string, read: () => unknown): Promise<CommandResult> {
+		return this.changeClip(clipId, found => this.planUpdate(found, { updates: changeAt(this, clipId, path, read()) }));
 	}
 
 	private applyClipUpdate(clipId: string | null, given: Partial<Clip>, missing?: string): Promise<CommandResult> {
@@ -2953,7 +2963,7 @@ export class Edit {
 	 * Paste the copied clip at `start`, the playhead by default.
 	 * @internal
 	 */
-	public pasteClip(start = this.playbackTime as Seconds): Promise<void> {
+	public pasteClip(start = this.playbackTime as Seconds): Promise<CommandResult | void> {
 		return this.selectionManager.pasteClip(start);
 	}
 

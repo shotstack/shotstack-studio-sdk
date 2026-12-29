@@ -170,6 +170,20 @@ describe("a refused change leaves the selection as it was", () => {
 		expect([now(), heard, states]).toEqual([same(), [], []]);
 	});
 
+	it("when a refused move of another clip selects that one on its way back", async () => {
+		edit.dispose();
+		await load([clip(0, { alias: "one", length: "alias://last" }), clip(1), clip("auto", { alias: "last" })]);
+		edit.selectClips([ids[1]!, ids[0]!]);
+		await expect(edit.actions.run("clip.place", { clipId: ids[1], start: 8 })).rejects.toThrow("Circular alias");
+		const both = selected();
+		heard = [];
+		edit.clearSelection();
+		await expect(edit.actions.run("clip.place", { clipId: ids[1], start: 8 })).rejects.toThrow("Circular alias");
+
+		expect(both).toEqual({ ids: [ids[1], ids[0]], at: [0, 0], drawn: true });
+		expect([selected().ids, heard[heard.length - 1]]).toEqual([[], "cleared"]);
+	});
+
 	it.each<[string, () => unknown, () => Promise<unknown>]>([
 		["a plugin refuses its delete", veto, remove],
 		["a plugin refuses its track's delete", veto, () => edit.deleteTrack(0)],

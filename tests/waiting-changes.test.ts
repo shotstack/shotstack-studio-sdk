@@ -71,6 +71,20 @@ describe("a change that waits", () => {
 		expect(clips()).toEqual([clip(0)]);
 	});
 
+	it("writes what it was given, though the caller changes its object since", async () => {
+		await load([clip(0)]);
+		const release = hold();
+		const tween = { from: 0, to: 1, start: 0, length: 1 };
+		const updates = { offset: { x: 0.1 }, opacity: [{ ...tween }] };
+		edit.updateClip(0, 0, updates as Partial<Clip>);
+		edit.actions.run("clip.set", { clipId: id(0), path: "scale", value: updates.opacity });
+		updates.offset.x = 0.9;
+		updates.opacity[0]!.to = 0.5;
+		await release();
+
+		expect(clips()).toEqual([clip(0, { offset: { x: 0.1 }, opacity: [tween], scale: [tween] })]);
+	});
+
 	it("moves a clip as far as every nudge asked", async () => {
 		await load([clip(0)]);
 		const release = hold();

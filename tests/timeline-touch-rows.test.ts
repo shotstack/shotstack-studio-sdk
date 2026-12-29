@@ -2,12 +2,14 @@
  * @jest-environment jsdom
  */
 
+import { EditorStateStore } from "@core/editor-state";
 import { Timeline, type TimelineOptions } from "@timeline/timeline";
 import { TOUCH_MIN_TRACK_HEIGHT, TOUCH_TRACK_HEIGHTS, getTrackHeight } from "@timeline/timeline.types";
 
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
+import pluginRegistries from "./helpers/plugin-registries";
 
 jest.mock("@core/clipboard/paste-from-clipboard", () => ({ pasteFromClipboard: jest.fn() }));
 
@@ -33,10 +35,13 @@ function createEdit() {
 		player: {},
 		getSelectedClipInfo: () => null,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
+		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,
 		isClipSelected: () => false,
+		clearSelection: jest.fn(),
 		getClipGenerationState: () => undefined,
 		getClipError: () => null,
 		getPendingCaptures: () => ({ pending: 0, total: 0, progress: 1 }),

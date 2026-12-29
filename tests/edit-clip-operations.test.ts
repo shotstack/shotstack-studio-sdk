@@ -1,9 +1,4 @@
-import {
-	registerGenerationStatus,
-	type GenerationStatus,
-	type GenerationStatusProvider,
-	type GenerationStatusRequest
-} from "@core/generation/generation-status";
+import type { GenerationStatus, GenerationStatusProvider, GenerationStatusRequest } from "@core/generation/generation-status";
 /**
  * Edit Class Clip Operations Tests
  *
@@ -17,12 +12,14 @@ import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import { readSvgFromClipboardItems } from "@core/clipboard/svg-clipboard";
 import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
 import { Edit } from "@core/edit-session";
-import { ShotstackEdit } from "@core/shotstack-edit";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { PlayerType } from "@canvas/players/player";
 import type { EventEmitter } from "@core/events/event-emitter";
 import type { Clip, ResolvedClip } from "@schemas";
 import { ms, sec } from "@core/timing/types";
+import type { TransactionHooks } from "@core/transactions";
+
+import lumaOf from "./helpers/luma-of";
 
 // Stub the DOM-dependent svg-clipboard helpers — sanitisation is unit-tested
 // in svg-clipboard.test.ts. Here we verify addSvgClip's orchestration: clip
@@ -646,8 +643,7 @@ describe("Edit Clip Operations", () => {
 				options: { voice: "{{ VOICE }}" }
 			});
 			expect(mergedEdit.getResolvedClip(0, 0)?.asset).toMatchObject({ options: { voice: "Joanna" } });
-			// The exportable asset rebuilds from the resolved clip, so it needs the binding at its new path.
-			expect(mergedEdit.getOriginalAsset(0, 0)).toMatchObject({ options: { voice: "{{ VOICE }}" } });
+			expect(mergedEdit.getDocument()?.getClipBinding(clip.id, "asset.options.voice")?.placeholder).toBe("{{ VOICE }}");
 			mergedEdit.dispose();
 		});
 
@@ -677,7 +673,7 @@ describe("Edit Clip Operations", () => {
 			expect(mergedEdit.getResolvedClip(0, 0)?.asset).toMatchObject({
 				options: { inputSrc: "https://cdn.example.com/in.jpg" }
 			});
-			expect(mergedEdit.getOriginalAsset(0, 0)).toMatchObject({ options: { inputSrc: "{{ IMAGE }}" } });
+			expect(mergedEdit.getDocument()?.getClipBinding(clip.id, "asset.options.inputSrc")?.placeholder).toBe("{{ IMAGE }}");
 			mergedEdit.dispose();
 		});
 
@@ -692,13 +688,11 @@ describe("Edit Clip Operations", () => {
 
 			const completed: string[] = [];
 			refusedEdit.getInternalEvents().on(EditEvent.ClipGenerationCompleted, ({ clipId }) => completed.push(clipId));
-			jest
-				.spyOn(refusedEdit as unknown as { executeCommand: () => Promise<unknown> }, "executeCommand")
-				.mockResolvedValue({ status: "noop", message: "Invalid clip at 0/0" });
+			refusedEdit.use({ name: "lock", setup: context => context.unstable_onTransaction({ veto: () => "The edit is locked" }) });
 
 			await refusedEdit.generateClip(clip.id);
 
-			expect(refusedEdit.getClipGenerationState(clip.id)).toEqual({ status: "failed", error: "Invalid clip at 0/0" });
+			expect(refusedEdit.getClipGenerationState(clip.id)).toEqual({ status: "failed", error: 'Refused by plugin "lock": The edit is locked' });
 			expect(completed).toEqual([]);
 			refusedEdit.dispose();
 		});
@@ -773,6 +767,12 @@ describe("Edit Clip Operations", () => {
 		describe("luma pairs on one track", () => {
 			const luma = (start: number, length: number): Clip => ({ asset: { type: "luma", src: "https://example.com/matte.mp4" }, start, length });
 			const clipIds = (trackIdx: number) => getEditState(edit).tracks[trackIdx].map(player => (player as { clipId: string }).clipId);
+			/** Every event from here on */
+			const hear = (): string[] => {
+				const heard: string[] = [];
+				Object.values(EditEvent).forEach(name => edit.events.on(name, () => heard.push(name)));
+				return heard;
+			};
 
 			it("deleting a content clip removes only its own luma, by relation", async () => {
 				// LB spans A and B equally, so only the relation says it belongs to B
@@ -794,6 +794,174 @@ describe("Edit Clip Operations", () => {
 				await edit.deleteClip(1, 2);
 
 				expect(clipIds(1)).toEqual([a, la]);
+			});
+
+			// The matte spans both clips equally, so only the relation says it belongs to the second
+			describe.each([
+				["before", 1, 2],
+				["after", 2, 1]
+			])("a matte %s its clip on the track", (_, matteAt, clipAt) => {
+				let ids: { clip: string; matte: string };
+				let heard: string[];
+				const state = () => ({ edit: edit.getEdit({ includeIds: true }), attached: lumaOf(edit, ids.clip) });
+
+				beforeEach(async () => {
+					const pair = [createVideoClip(2, 2), luma(0, 4)];
+					await edit.addTrack(1, { clips: [createImageClip(0, 2), ...(matteAt < clipAt ? pair.reverse() : pair)] });
+					ids = { clip: clipIds(1)[clipAt], matte: clipIds(1)[matteAt] };
+					edit.setLumaContentRelationship(ids.matte, ids.clip);
+					heard = [];
+					edit.events.on(EditEvent.ClipDeleted, () => heard.push("deleted"));
+					edit.events.on(EditEvent.EditChanged, ({ source }) => heard.push(source));
+				});
+
+				it("goes with it as one step, and comes back attached", async () => {
+					const before = state();
+
+					expect(await edit.deleteClip(1, clipAt)).toEqual({ status: "success" });
+					const after = state();
+					expect([clipIds(1).length, heard]).toEqual([1, ["deleted", "deleted", "deleteClip"]]);
+					expect(after.attached).toBeNull();
+
+					await edit.undo();
+					expect(state()).toEqual(before);
+					await edit.redo();
+					expect(state()).toEqual(after);
+					await edit.undo();
+					expect(state()).toEqual(before);
+				});
+			});
+
+			it("a matte stays with its clip when the clip can't go", async () => {
+				// The matte ends last, so the edit is shorter once it's gone
+				const linked = [createImageClip(0, 2), createVideoClip(2, 2), luma(0, 9), createImageClip(0, 1)];
+				Object.assign(linked[0], { alias: "first", length: "alias://last" });
+				Object.assign(linked[3], { alias: "last", start: "auto" });
+				await edit.addTrack(1, { clips: linked });
+				const [, clip, matte] = clipIds(1);
+				edit.setLumaContentRelationship(matte, clip);
+				const { clipErrors } = edit as unknown as { clipErrors: Map<string, unknown> };
+				clipErrors.set("1-3", { error: "It has no picture", assetType: "image" });
+				const before = edit.getEdit({ includeIds: true });
+				const heard = hear();
+
+				await expect(edit.deleteClip(1, 1)).rejects.toThrow("Circular alias reference");
+
+				expect(edit.getEdit({ includeIds: true })).toEqual(before);
+				expect(lumaOf(edit, clip)).toBe(matte);
+				expect([edit.totalDuration, [...clipErrors.keys()]]).toEqual([9, ["1-3"]]);
+				// The duration is told as it changes, and the matte's new player is a stand-in that can't load
+				expect(heard.filter(name => name !== EditEvent.DurationChanged && name !== EditEvent.ClipLoadFailed)).toEqual([]);
+			});
+
+			describe("deleted from a busy queue", () => {
+				const fade = () => edit.updateClip(0, 0, { opacity: 0.5 });
+				const last = { status: "noop", message: "Cannot delete the last clip" };
+
+				it("a clip whose neighbour goes first stays, with its matte, as the last one", async () => {
+					await edit.loadEdit({
+						...edit.getEdit(),
+						timeline: { tracks: [{ clips: [createImageClip(0, 2), luma(0, 2), createVideoClip(2, 2)] }] }
+					});
+					const [clip, matte] = clipIds(0);
+					const heard = hear();
+
+					const results = await Promise.all([fade(), edit.deleteClip(0, 2), edit.deleteClip(0, 0)]);
+
+					expect(results).toEqual([{ status: "success" }, { status: "success" }, last]);
+					expect([clipIds(0), edit.getEdit().timeline.tracks[0]!.clips[0]!.opacity]).toEqual([[clip, matte], 0.5]);
+					expect(heard.filter(name => name !== EditEvent.DurationChanged)).toEqual([
+						EditEvent.ClipUpdated,
+						EditEvent.EditChanged,
+						EditEvent.ClipDeleted,
+						EditEvent.EditChanged
+					]);
+					await edit.undo();
+					await edit.undo();
+					expect([clipIds(0).length, edit.canUndo]).toEqual([3, false]);
+				});
+
+				it("a clip stays when it's a transaction hook that deletes it", async () => {
+					await edit.addClip(0, createImageClip(1, 1));
+					const deletes: Promise<unknown>[] = [];
+					edit.use({
+						name: "acme",
+						setup: context =>
+							context.unstable_onTransaction({
+								veto: () => {
+									deletes.push(edit.deleteClip(0, 1).catch(String));
+								}
+							})
+					});
+					await fade();
+
+					expect(await Promise.all(deletes)).toEqual([expect.stringContaining("A transaction hook can't change the edit")]);
+					expect(clipIds(0)).toHaveLength(2);
+				});
+
+				it("a clip deleted twice goes once, with its matte", async () => {
+					await edit.loadEdit({
+						...edit.getEdit(),
+						timeline: { tracks: [{ clips: [createImageClip(0, 9)] }, { clips: [createImageClip(0, 2), luma(0, 2)] }] }
+					});
+					const heard = hear();
+
+					const results = await Promise.all([fade(), edit.deleteClip(1, 0), edit.deleteClip(1, 0)]);
+
+					expect(results).toEqual([{ status: "success" }, { status: "success" }, { status: "noop", message: "No track at index 1" }]);
+					expect(edit.getEdit().timeline.tracks.map(({ clips }) => clips.length)).toEqual([1]);
+					expect(heard).toEqual([
+						EditEvent.ClipUpdated,
+						EditEvent.EditChanged,
+						EditEvent.ClipDeleted,
+						EditEvent.TrackRemoved,
+						EditEvent.ClipDeleted,
+						EditEvent.EditChanged
+					]);
+					await edit.undo();
+					await edit.undo();
+					expect([edit.getEdit().timeline.tracks.length, edit.canUndo]).toEqual([2, false]);
+				});
+			});
+
+			it("a matte that was another kind of clip for a while masks the clip it's over", async () => {
+				await edit.addTrack(1, { clips: [createImageClip(0, 2), luma(0, 2), createVideoClip(2, 2)] });
+				const [first, matte, second] = clipIds(1);
+				edit.setLumaContentRelationship(matte, first);
+
+				await edit.updateClip(1, 1, { asset: { type: "image", src: "https://example.com/image.jpg" } });
+				await edit.updateClip(1, 1, { start: 2 });
+				const { trackIndex, clipIndex } = edit.getClipPositionById(matte)!;
+				await edit.updateClip(trackIndex, clipIndex, { asset: { type: "luma", src: "https://example.com/matte.mp4" } });
+				expect([lumaOf(edit, first), lumaOf(edit, second)]).toEqual([null, matte]);
+
+				await edit.deleteClip(1, clipIds(1).indexOf(second));
+
+				expect(clipIds(1)).toEqual([first]);
+			});
+
+			it.each<[string, (id: string) => TransactionHooks]>([
+				["a plugin", () => ({ veto: () => "Kept" })],
+				["the edit, for what a plugin adds,", id => ({ append: () => [{ id, updates: { start: "alias://nope" } as object }] })]
+			])("a matte that %s keeps from being another kind of clip stays with its own", async (_, hooks) => {
+				await edit.addTrack(1, { clips: [createImageClip(0, 2), createVideoClip(2, 2), luma(0, 4)] });
+				const [, clip, matte] = clipIds(1);
+				edit.setLumaContentRelationship(matte, clip);
+				edit.use({ name: "keeper", setup: context => context.unstable_onTransaction(hooks(clip)) });
+
+				await edit.updateClip(1, 2, { asset: { type: "image", src: "https://example.com/image.jpg" } }).catch(() => {});
+
+				expect([edit.getClip(1, 2)?.asset.type, lumaOf(edit, clip)]).toEqual(["luma", matte]);
+			});
+
+			it("a matte turned into another kind of clip isn't one", async () => {
+				await edit.addTrack(1, { clips: [createImageClip(0, 2), luma(0, 2)] });
+				const [clip, matte] = clipIds(1);
+				edit.setLumaContentRelationship(matte, clip);
+
+				await edit.updateClip(1, 1, { asset: { type: "image", src: "https://example.com/image.jpg" } });
+
+				expect(lumaOf(edit, clip)).toBeNull();
 			});
 		});
 	});
@@ -1055,11 +1223,11 @@ describe("Edit Clip Operations", () => {
 			expect(clipId).not.toBeNull();
 
 			// Hosts may store returned clips in state that deep-freezes (e.g. immer autoFreeze).
-			// updateClipInDocument mutates the stored clip in place (the canvas resize/drag path),
+			// A transaction writes the stored clip in place (the canvas resize/drag path),
 			// so a leaked live reference would make this throw "object is not extensible".
 			Object.freeze(edit.getClipById(clipId!));
 
-			expect(() => edit.updateClipInDocument(clipId!, { width: 100, height: 100 })).not.toThrow();
+			expect(() => edit.beginTransaction().update(clipId!, { width: 100, height: 100 })).not.toThrow();
 			expect(edit.getClipById(clipId!)?.width).toBe(100);
 		});
 
@@ -1374,7 +1542,7 @@ describe("Edit Clip Operations", () => {
 			edit.copyClip(0, 1);
 			edit.playbackTime = sec(5);
 
-			await expect(edit.pasteClip()).resolves.toBeUndefined();
+			await expect(edit.pasteClip()).resolves.toEqual({ status: "success" });
 
 			const original = edit.getDocumentClip(0, 1) as { alias?: string } | null;
 			expect(original?.alias).toBe("VOICEOVER");
@@ -1394,7 +1562,7 @@ describe("Edit Clip Operations", () => {
 			payload.id = "should-be-stripped";
 			payload.start = 5;
 
-			await expect(edit.addClipFromJson(payload)).resolves.toBeUndefined();
+			await expect(edit.addClipFromJson(payload)).resolves.toEqual({ status: "success" });
 
 			const original = edit.getDocumentClip(0, 1) as { alias?: string } | null;
 			expect(original?.alias).toBe("VOICEOVER");
@@ -1781,6 +1949,25 @@ describe("Edit Clip Operations", () => {
 			await paste.mock.results[0].value;
 			expect(edit.getClip(0, 1)?.start).toBe(3);
 		});
+
+		it.each<[string, () => void]>([
+			["clip JSON", () => readLate(readSystemClipboardText, JSON.stringify(image))],
+			[
+				"clip JSON over another clip",
+				() => {
+					edit.playbackTime = sec(0);
+					readLate(readSystemClipboardText, JSON.stringify(image));
+				}
+			],
+			["tracks JSON", () => readLate(readSystemClipboardText, JSON.stringify([{ clips: [image] }]))],
+			["an SVG", () => readLate(readSvgFromClipboardItems, '<svg xmlns="http://www.w3.org/2000/svg"/>')],
+			["the copied clip", () => edit.copyClip(0, 0)]
+		])("says why a plugin refused %s", async (_, copy) => {
+			copy();
+			edit.use({ name: "acme", setup: context => context.unstable_onTransaction({ veto: () => "Locked by Acme" }) });
+
+			expect(await pasteFromClipboard(edit, () => false)).toEqual({ status: "noop", message: 'Refused by plugin "acme": Locked by Acme' });
+		});
 	});
 
 	describe("selection operations", () => {
@@ -1981,14 +2168,14 @@ describe("Edit Clip Operations", () => {
 		type Provider = jest.Mock<ReturnType<GenerationStatusProvider>, [GenerationStatusRequest]>;
 
 		const promptEdit = async (clip: Record<string, unknown>, merge: { find: string; replace: string }[] = []) => {
-			const e = new ShotstackEdit({
+			const e = new Edit({
 				timeline: { tracks: [{ clips: [{ start: 0, length: 4, ...clip }] }] },
 				...(merge.length ? { merge } : {}),
 				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 			} as never);
 			await e.load();
 			const status: Provider = jest.fn();
-			registerGenerationStatus(e, status);
+			e.registerGenerationStatus(status);
 			return { e, status };
 		};
 
@@ -2056,7 +2243,7 @@ describe("Edit Clip Operations", () => {
 		});
 
 		it("reports resolved seconds for end", async () => {
-			const e = new ShotstackEdit({
+			const e = new Edit({
 				timeline: {
 					tracks: [
 						{ clips: [{ asset: { type: "video", prompt: "pan" }, start: 2, length: "end" }] },
@@ -2067,7 +2254,7 @@ describe("Edit Clip Operations", () => {
 			} as never);
 			await e.load();
 			const status: Provider = jest.fn();
-			registerGenerationStatus(e, status);
+			e.registerGenerationStatus(status);
 			e.selectClip(0, 0);
 			expect(configs(status)[0].length).toBe(8);
 		});
@@ -2102,22 +2289,15 @@ describe("Edit Clip Operations", () => {
 			expect(configs(status).map(c => c.prompt)).toEqual(["a cat", "a cat"]);
 		});
 
-		it("asks again when a live merge field value edit changes the prompt", async () => {
-			const { e, status } = await promptEdit({ asset: { type: "image", prompt: "a {{ THING }}" } }, [{ find: "THING", replace: "cat" }]);
-			e.selectClip(0, 0);
-			e.updateMergeFieldValueLive("THING", "dog");
-			expect(configs(status).map(c => c.prompt)).toEqual(["a cat", "a dog"]);
-		});
-
 		it("describes the selection immediately when the internal hook is registered", async () => {
-			const e = new ShotstackEdit({
+			const e = new Edit({
 				timeline: { tracks: [{ clips: [{ asset: { type: "image", prompt: "a cat" }, start: 0, length: 4 }] }] },
 				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 			} as never);
 			await e.load();
 			e.selectClip(0, 0);
 			const status: Provider = jest.fn();
-			registerGenerationStatus(e, status);
+			e.registerGenerationStatus(status);
 			expect(configs(status).map(c => c.prompt)).toEqual(["a cat"]);
 		});
 
@@ -2190,9 +2370,9 @@ describe("Edit Clip Operations", () => {
 		it("ignores stale cleanup and clears the current provider on removal", async () => {
 			const { e, status } = await promptEdit({ asset: { type: "image", prompt: "a cat" } });
 			e.selectClip(0, 0);
-			const removeOld = registerGenerationStatus(e, status);
+			const removeOld = e.registerGenerationStatus(status);
 			const replacement = jest.fn(() => ({ text: "new" }));
-			const remove = registerGenerationStatus(e, replacement);
+			const remove = e.registerGenerationStatus(replacement);
 			removeOld();
 			const clipId = e.getClipId(0, 0) ?? "";
 			expect(e.getGenerationStatus(clipId)).toEqual({ text: "new" });
@@ -2465,41 +2645,14 @@ describe("rich text stroke", () => {
 	const stroke = { width: 3, color: "#112233", opacity: 1 };
 	type RichAsset = { stroke?: unknown; font?: { stroke?: unknown } };
 
-	const load = async (asset: Record<string, unknown>): Promise<ShotstackEdit> => {
-		const e = new ShotstackEdit({
-			timeline: { tracks: [{ clips: [{ start: 0, length: 4, asset }] }] },
+	it("swaps a font stroke for the asset stroke in one update that undo reverses", async () => {
+		const e = new Edit({
+			timeline: {
+				tracks: [{ clips: [{ start: 0, length: 4, asset: { type: "rich-text", text: "Hi", font: { family: "Open Sans", size: 32, stroke } } }] }]
+			},
 			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 		} as never);
 		await e.load();
-		return e;
-	};
-
-	const convert = async (asset: Record<string, unknown>): Promise<RichAsset> => {
-		const e = await load(asset);
-		const log = jest.spyOn(console, "log").mockImplementation();
-		await e.convertAllTextAssets();
-		const converted = JSON.parse(log.mock.calls[1][0] as string).timeline.tracks[0].clips[0].asset as RichAsset;
-		log.mockRestore();
-		e.dispose();
-		return converted;
-	};
-
-	it("converts a text clip's stroke to the asset stroke, where the toolbar edits it", async () => {
-		const converted = await convert({ type: "text", text: "Hi", stroke: { width: 3, color: "#112233" } });
-
-		expect(converted.stroke).toEqual(stroke);
-		expect(converted.font).not.toHaveProperty("stroke");
-	});
-
-	it("converts a text clip with no stroke to a rich text clip with none", async () => {
-		const converted = await convert({ type: "text", text: "Hi", stroke: { width: 0 } });
-
-		expect(converted).not.toHaveProperty("stroke");
-		expect(converted.font).not.toHaveProperty("stroke");
-	});
-
-	it("swaps a font stroke for the asset stroke in one update that undo reverses", async () => {
-		const e = await load({ type: "rich-text", text: "Hi", font: { family: "Open Sans", size: 32, stroke } });
 
 		await e.updateClip(0, 0, { asset: { stroke: { ...stroke, width: 8 }, font: { stroke: undefined } } } as never);
 

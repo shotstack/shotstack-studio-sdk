@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import { DELETE_DISABLED_REASON } from "@core/edit-actions";
 import { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { Controls } from "@core/inputs/controls";
@@ -10,9 +11,22 @@ jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-ass
 
 const plugin = (name: string, setup: (actions: PluginActions) => void): StudioPlugin => ({ name, setup: context => setup(context.unstable_actions) });
 
+// A move runs through the command queue
+const settle = () =>
+	new Promise(resolve => {
+		setTimeout(resolve, 0);
+	});
+
+function press(code: string, init: KeyboardEventInit = {}): KeyboardEvent {
+	const event = new KeyboardEvent("keydown", { code, bubbles: true, cancelable: true, ...init });
+	document.dispatchEvent(event);
+	return event;
+}
+
 describe("actions", () => {
 	let edit: Edit;
 	let controls: Controls;
+	let clipId: string;
 
 	beforeEach(async () => {
 		edit = new Edit({
@@ -20,6 +34,7 @@ describe("actions", () => {
 			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 		});
 		await edit.load();
+		clipId = edit.getClipId(0, 0)!;
 		controls = new Controls(edit);
 		await controls.load();
 	});
@@ -28,6 +43,287 @@ describe("actions", () => {
 		controls.dispose();
 		edit.dispose();
 		jest.restoreAllMocks();
+	});
+
+	it("runs a plugin's action from its own key, and keeps the browser from acting on that key", () => {
+		const run = jest.fn();
+		edit.use(
+			plugin("acme", actions => {
+				actions.add("acme.mark", { run });
+				actions.bindKey("Mod+KeyM", "acme.mark");
+			})
+		);
+
+		expect(press("KeyM", { metaKey: true }).defaultPrevented).toBe(true);
+		expect(press("KeyM", { ctrlKey: true }).defaultPrevented).toBe(true);
+		expect(press("KeyM").defaultPrevented).toBe(false);
+		expect(run).toHaveBeenCalledTimes(2);
+	});
+
+	it("lets a plugin rebind one of our keys until it is removed", () => {
+		const play = jest.spyOn(edit, "play").mockImplementation(() => {});
+		const run = jest.fn();
+		edit.use(
+			plugin("acme", actions => {
+				actions.add("acme.mark", { run });
+				actions.bindKey("Space", "acme.mark");
+			})
+		);
+
+		press("Space");
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(play).not.toHaveBeenCalled();
+
+		edit.removePlugin("acme");
+		press("Space");
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(play).toHaveBeenCalledTimes(1);
+	});
+
+	it("runs the most specific chord held, and ignores modifiers a chord doesn't name", () => {
+		const plain = jest.fn();
+		const shifted = jest.fn();
+		edit.use(
+			plugin("acme", actions => {
+				actions.add("acme.plain", { run: plain });
+				actions.add("acme.shifted", { run: shifted });
+				actions.bindKey("KeyD", "acme.plain");
+				actions.bindKey("Shift+KeyD", "acme.shifted");
+			})
+		);
+
+		press("KeyD", { shiftKey: true });
+		press("KeyD", { shiftKey: true, ctrlKey: true });
+		press("KeyD", { altKey: true });
+
+		expect(shifted).toHaveBeenCalledTimes(2);
+		expect(plain).toHaveBeenCalledTimes(1);
+	});
+
+	it("takes the first binding that can run, and leaves a key that nothing can take to the browser", () => {
+		const refused = jest.fn();
+		const fallback = jest.fn();
+		edit.use(
+			plugin("acme", actions => {
+				actions.add("acme.selected", { can: () => "Nothing is selected", run: refused });
+				actions.add("acme.fallback", { run: fallback });
+				actions.bindKey("KeyD", "acme.selected", "acme.fallback");
+				actions.bindKey("Shift+KeyD", "acme.selected");
+				actions.bindKey("KeyE", "acme.selected");
+			})
+		);
+
+		expect(press("KeyD").defaultPrevented).toBe(true);
+		expect(press("KeyD", { shiftKey: true }).defaultPrevented).toBe(true);
+		expect(press("KeyE").defaultPrevented).toBe(false);
+		expect(refused).not.toHaveBeenCalled();
+		expect(fallback).toHaveBeenCalledTimes(2);
+	});
+
+	it("lets the browser act on a key when its binding says so, and unbinds a key bound to nothing", () => {
+		const run = jest.fn();
+		edit.use(
+			plugin("acme", actions => {
+				actions.add("acme.mark", { run });
+				actions.bindKey("KeyD", { action: "acme.mark", preventDefault: false });
+			})
+		);
+		expect(press("KeyD").defaultPrevented).toBe(false);
+		expect(run).toHaveBeenCalledTimes(1);
+
+		edit.use(plugin("quiet", actions => actions.bindKey("KeyD")));
+		press("KeyD");
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+
+	it("runs wrappers in install order, each able to change the payload, refuse or replace the handler", async () => {
+		const calls: string[] = [];
+		edit.use(plugin("count", actions => actions.add<number>("acme.count", { run: n => calls.push(`count ${n}`) })));
+		edit.use(
+			plugin("double", actions =>
+				actions.wrap<number>("acme.count", inner => ({
+					...inner,
+					run: n => {
+						calls.push("double");
+						return inner.run(n * 2);
+					}
+				}))
+			)
+		);
+		edit.use(plugin("cap", actions => actions.wrap<number>("acme.count", inner => ({ ...inner, can: n => (n > 10 ? "Too many" : inner.can?.(n)) }))));
+
+		expect(await edit.actions.run("acme.count", 1)).toBe(true);
+		expect(calls).toEqual(["double", "count 2"]);
+		expect(edit.actions.can("acme.count", 11)).toBe("Too many");
+		expect(await edit.actions.run("acme.count", 11)).toBe(false);
+		expect(calls).toEqual(["double", "count 2"]);
+
+		edit.use(plugin("replace", actions => actions.wrap<number>("acme.count", () => ({ run: n => calls.push(`replaced ${n}`) }))));
+		await edit.actions.run("acme.count", 1);
+		expect(calls).toEqual(["double", "count 2", "double", "replaced 2"]);
+	});
+
+	it("hands our UI what a run resolved, or the reason it refused", async () => {
+		edit.use(plugin("count", actions => actions.add<number>("acme.count", { can: n => (n > 10 ? "Too many" : undefined), run: async n => n * 2 })));
+
+		expect([await edit.actions.attempt("acme.count", 2), await edit.actions.attempt("acme.count", 11)]).toEqual([
+			{ returned: 4 },
+			{ refused: "Too many" }
+		]);
+	});
+
+	it("tells a plugin why nothing changed: a refusal in the words of `can`, or what the run said", async () => {
+		let actions!: PluginActions;
+		edit.use(
+			plugin("count", own => {
+				actions = own;
+				own.add<number>("acme.count", {
+					can: n => (n > 10 ? "Too many" : undefined),
+					run: async n => {
+						if (n === 3) throw new Error("Lost count");
+						if (n === 2) return { status: "noop" };
+						return n ? { status: "success" } : { status: "noop", message: "Nothing to count" };
+					}
+				});
+			})
+		);
+
+		expect([
+			await actions.attempt("acme.count", 11),
+			await actions.attempt("acme.count", 0),
+			await actions.attempt("acme.count", 1),
+			await actions.attempt("acme.count", 2),
+			await actions.attempt("clip.focus", { clipId: "none" })
+		]).toEqual(["Too many", "Nothing to count", undefined, "Nothing changed", actions.can("clip.focus", { clipId: "none" })]);
+		await expect(actions.attempt("acme.count", 3)).rejects.toThrow("Lost count");
+		expect([await actions.attempt("acme.none"), await actions.run("acme.none")]).toEqual([actions.can("acme.none"), false]);
+		expect(actions.can("acme.none")).toBe('Unknown action "acme.none"');
+	});
+
+	it("drops a paste still reading the clipboard as the edit is disposed", async () => {
+		const paste = jest.spyOn(edit, "pasteClip");
+		edit.copyClip(0, 0);
+
+		const pasting = edit.actions.run("clip.paste", undefined);
+		edit.dispose();
+		await pasting;
+
+		expect(paste).not.toHaveBeenCalled();
+	});
+
+	it("pastes into an edit loaded again after it was disposed", async () => {
+		edit.dispose();
+		await edit.load();
+		const paste = jest.spyOn(edit, "pasteClip").mockResolvedValue();
+		edit.copyClip(0, 0);
+		await edit.actions.run("clip.paste", undefined);
+
+		expect(paste).toHaveBeenCalledTimes(1);
+	});
+
+	it("pastes into an edit loaded again while a paste from before it was disposed still reads", async () => {
+		const reads: Array<(text: string) => void> = [];
+		const readText = () =>
+			new Promise<string>(resolve => {
+				reads.push(resolve);
+			});
+		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
+		const paste = jest.spyOn(edit, "pasteClip").mockResolvedValue();
+		edit.copyClip(0, 0);
+		edit.playbackTime = 1;
+		const first = edit.actions.run("clip.paste", undefined);
+		await settle();
+
+		edit.dispose();
+		await edit.load();
+		edit.copyClip(0, 0);
+		edit.playbackTime = 2;
+		const second = edit.actions.run("clip.paste", undefined);
+		await settle();
+		reads.forEach(read => read(""));
+		await Promise.all([first, second]);
+		Reflect.deleteProperty(navigator, "clipboard");
+
+		expect(paste.mock.calls).toEqual([[2]]);
+	});
+
+	it("refuses a second action with the same name, undoing the plugin that tried", () => {
+		const run = jest.fn();
+		edit.use(plugin("first", actions => actions.add("acme.mark", { run })));
+
+		expect(() =>
+			edit.use(
+				plugin("second", actions => {
+					actions.bindKey("KeyQ", "acme.mark");
+					actions.add("acme.mark", { run });
+				})
+			)
+		).toThrow('Action "acme.mark" already exists');
+
+		press("KeyQ");
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it("takes a plugin's actions, wrappers and bindings away with it, and gives back what it replaced", async () => {
+		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+		const first = jest.fn();
+		const second = jest.fn();
+		edit.use(
+			plugin("first", actions => {
+				actions.add("first.run", { run: first });
+				actions.bindKey("KeyQ", "first.run");
+			})
+		);
+		edit.use(
+			plugin("second", actions => {
+				actions.add("second.run", { run: second });
+				actions.bindKey("KeyQ", "second.run");
+				actions.wrap("first.run", inner => ({ ...inner, can: () => "Wrapped" }));
+			})
+		);
+		expect(warn).toHaveBeenCalledWith('Plugin "second" replaces key KeyQ from plugin "first"');
+		press("KeyQ");
+		expect(edit.actions.can("first.run", undefined)).toBe("Wrapped");
+
+		edit.removePlugin("second");
+		press("KeyQ");
+
+		expect(second).toHaveBeenCalledTimes(1);
+		expect(first).toHaveBeenCalledTimes(1);
+		await expect(edit.actions.run("second.run", undefined)).resolves.toBe(false);
+		expect(edit.actions.can("second.run", undefined)).toBe('Unknown action "second.run"');
+	});
+
+	it("names what is wrong with a key it can't bind", () => {
+		expect(() => edit.use(plugin("acme", actions => actions.bindKey("Ctrl+KeyZ", "edit.undo")))).toThrow(
+			'Key "Ctrl+KeyZ": the modifiers are Mod, Alt and Shift'
+		);
+	});
+
+	it("treats a check that throws as a refusal, and logs a run that fails while still taking the key", async () => {
+		const error = jest.spyOn(console, "error").mockImplementation(() => {});
+		const run = jest.fn();
+		edit.use(
+			plugin("acme", actions => {
+				actions.add("acme.check", {
+					can: () => {
+						throw new Error("check broke");
+					},
+					run
+				});
+				actions.add("acme.fail", { run: () => Promise.reject(new Error("run broke")) });
+				actions.bindKey("KeyQ", "acme.check");
+				actions.bindKey("KeyW", "acme.fail");
+			})
+		);
+
+		expect(edit.actions.can("acme.check", undefined)).toBe("check broke");
+		expect(press("KeyQ").defaultPrevented).toBe(false);
+		expect(press("KeyW").defaultPrevented).toBe(true);
+		await Promise.resolve();
+
+		expect(run).not.toHaveBeenCalled();
+		expect(error).toHaveBeenCalledWith('Action "acme.fail" failed:', new Error("run broke"));
 	});
 
 	describe("a double tap on a clip", () => {
@@ -45,12 +341,111 @@ describe("actions", () => {
 			edit.selectClip(0, 0);
 		});
 
+		it("runs the action a plugin binds to it, in place of ours, until the plugin is removed", () => {
+			const run = jest.fn();
+			edit.use(
+				plugin("acme", actions => {
+					actions.add("acme.trim", { run });
+					actions.bindGesture("doubleTap", "acme.trim");
+				})
+			);
+
+			doubleTap();
+			expect(run).toHaveBeenCalledWith({ clipId });
+			expect(opened).not.toHaveBeenCalled();
+
+			edit.removePlugin("acme");
+			doubleTap();
+			expect(opened).toHaveBeenCalledTimes(1);
+		});
+
 		it("does nothing when bound to nothing", () => {
 			edit.use(plugin("acme", actions => actions.bindGesture("doubleTap")));
 
 			doubleTap();
 
 			expect(opened).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("clip.move", () => {
+		const offset = () => structuredClone(edit.getResolvedClipById(clipId)?.offset);
+
+		it("moves the selected clip with the arrows, as one undo step", async () => {
+			edit.selectClip(0, 0);
+			const before = offset();
+
+			press("ArrowRight");
+			await settle();
+			const moved = offset();
+			await edit.undo();
+
+			expect(moved?.x).toBeGreaterThan(0);
+			expect(offset()).toEqual(before);
+		});
+
+		it("takes an arrow key on a clip whose position is keyframed, moving neither the clip nor the playhead", async () => {
+			const keyframe = edit.beginTransaction();
+			keyframe.update(clipId, { offset: { x: [{ from: 0, to: 0.1, start: 0, length: 1 }], y: 0 } });
+			await keyframe.commit();
+			edit.selectClip(0, 0);
+			const keyframed = offset();
+
+			const event = press("ArrowRight");
+			await settle();
+
+			expect([event.defaultPrevented, offset(), edit.playbackTime]).toEqual([true, keyframed, 0]);
+		});
+	});
+
+	describe("clip.set", () => {
+		it("sets a value inside a list and keeps the rest of the list", async () => {
+			const fade = [
+				{ from: 0, to: 1, start: 0, length: 0.5, interpolation: "linear" as const },
+				{ from: 1, to: 0.5, start: 0.5, length: 0.5, interpolation: "linear" as const }
+			];
+			await edit.updateClipById(clipId, { opacity: fade });
+
+			await edit.actions.run("clip.set", { clipId, path: "opacity.1.to", value: 0.25 });
+
+			expect(edit.getDocumentClipById(clipId)?.opacity).toEqual([fade[0], { ...fade[1], to: 0.25 }]);
+		});
+
+		it.each(["__proto__", "asset.__proto__.extra", "asset.constructor", "asset.prototype.extra"])(
+			"refuses %s, a path the clip has no place for",
+			async path => {
+				const before = edit.getEdit();
+				const reason = edit.actions.can("clip.set", { clipId, path });
+				const ran = await edit.actions.run("clip.set", { clipId, path, value: "yes" });
+
+				expect([reason, ran, "extra" in structuredClone({}), edit.canUndo, edit.getEdit()]).toEqual([
+					`${path} isn't a clip property`,
+					false,
+					false,
+					false,
+					before
+				]);
+			}
+		);
+	});
+
+	describe("clip.delete", () => {
+		const clipCount = () => edit.getEdit().timeline.tracks[0].clips.length;
+
+		it("refuses to delete the timeline's only clip", () => {
+			expect(edit.actions.can("clip.delete", { clipId })).toBe(DELETE_DISABLED_REASON);
+		});
+
+		it("sends the clip's id from the Delete key, so a plugin can take deleting over", async () => {
+			await edit.duplicateClip(0, 0);
+			edit.selectClip(0, 0);
+			const deleted: unknown[] = [];
+			edit.use(plugin("acme-bin", actions => actions.wrap("clip.delete", remove => ({ ...remove, run: payload => deleted.push(payload) }))));
+
+			press("Delete");
+			await settle();
+
+			expect([deleted, clipCount()]).toEqual([[{ clipId }], 2]);
 		});
 	});
 });

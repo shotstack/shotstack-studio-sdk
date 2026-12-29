@@ -30,6 +30,13 @@ describe("readSystemClipboardText", () => {
 		setClipboard({ readText: jest.fn().mockResolvedValue("hello") } as unknown as Clipboard);
 		expect(await readSystemClipboardText()).toBe("hello");
 	});
+
+	it("rejects when the browser denies the read, so a paste can tell it from an empty clipboard", async () => {
+		const denied = new Error("denied");
+		setClipboard({ readText: jest.fn().mockRejectedValue(denied) } as unknown as Clipboard);
+
+		await expect(readSystemClipboardText()).rejects.toBe(denied);
+	});
 });
 
 describe("writeSystemClipboardText", () => {

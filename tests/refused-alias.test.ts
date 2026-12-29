@@ -29,6 +29,29 @@ const TRACK = [clip(0, "alias://last", "one"), clip(1), clip("auto", 1, "last")]
 
 const UNKNOWN = /^Alias reference "alias:\/\/nope" not found/;
 
+/** Throws the reason an action gives for refusing up front, which leaves nothing to put back */
+const run = async (edit: Edit, action: string, payload: { path?: string; [key: string]: unknown }, index = 1): Promise<unknown> => {
+	const given = { clipId: edit.getClipId(0, index)!, ...payload };
+	const reason = edit.actions.can(action, given);
+	if (typeof reason === "string") throw new Error(reason);
+	return edit.actions.run(action, given);
+};
+
+it.each(["auto", "end"])("takes a length of %s between clips an alias links", async length => {
+	const edit = new Edit(edits(TRACK));
+	await edit.load();
+	const before = edit.getEdit();
+
+	await run(edit, "clip.timing", { length });
+	await edit.updateClip(0, 1, { opacity: 0.4 });
+
+	expect(edit.getEdit().timeline.tracks[0]!.clips[1]).toMatchObject({ start: 1, length, opacity: 0.4 });
+	await edit.undo();
+	await edit.undo();
+	expect(edit.getEdit()).toStrictEqual(before);
+	edit.dispose();
+});
+
 describe.each([
 	["", () => {}],
 	[" while a plugin watches", (edit: Edit) => edit.use({ name: "watcher", setup: context => context.unstable_onTransaction({}) })]

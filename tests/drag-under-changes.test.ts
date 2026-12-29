@@ -121,6 +121,32 @@ describe("a change made under a drag", () => {
 		expect((await redoAll()).map(([first]) => first)).toEqual([changed, moved]);
 	});
 
+	it.each<[string, () => unknown]>([
+		["a start trim", () => edit.trimClipToPlayhead(0, 0, "start", 1)],
+		["an end trim", () => edit.trimClipToPlayhead(0, 0, "end", 1)],
+		["a move to another track and time", () => edit.moveClipWithMatte(0, 0, { kind: "place", start: 12, trackIndex: 1 })]
+	])("does the same to a clip and its matte with their timing dragged as without: %s", async (_, act) => {
+		const run = async (dragging: boolean): Promise<EditConfig[]> => {
+			await load([clip(0, { length: 4 }), matte(0, 4)], [clip(9)]);
+			const drag = edit.beginTransaction();
+			if (dragging) [id(0), id(1)].forEach(clipId => drag.update(clipId, { start: sec(2), length: sec(7) }));
+			await act();
+			await edit.undo();
+			await edit.redo();
+			drag.cancel();
+			const redone = edit.getEdit();
+			await edit.undo();
+			const undone = edit.getEdit();
+			edit.dispose();
+			return [redone, undone];
+		};
+
+		const [redone, undone] = await run(true);
+		expect(undone).toEqual(config([clip(0, { length: 4 }), matte(0, 4)], [clip(9)]));
+		expect(redone).not.toEqual(undone);
+		expect([redone, undone]).toEqual(await run(false));
+	});
+
 	it("takes a clip away as it was, with its matte", async () => {
 		await load([image({ opacity: 0.5 }), matte(0), clip(1)]);
 		const drag = edit.beginTransaction();
@@ -375,6 +401,34 @@ describe("a drag that ends", () => {
 });
 
 describe("what a host hears", () => {
+	const changes: [string, () => Promise<unknown>][] = [
+		["updateClip", () => edit.updateClip(0, 0, { scale: 2 })],
+		["clip.timing", async () => edit.actions.run("clip.timing", { clipId: id(0), length: 2 })],
+		["addClip", () => edit.addClip(0, clip(5))],
+		["deleteClip", () => edit.deleteClip(0, 1)],
+		["a start trim", () => edit.trimClipToPlayhead(0, 0, "start", 0.5)],
+		["undo", () => edit.undo()]
+	];
+	it.each(changes)("is the same with a drag open as with none: %s", async (_, act) => {
+		const heard = async (dragging: boolean): Promise<string[]> => {
+			await load([clip(0), clip(1), clip(2)]);
+			await edit.updateClip(0, 0, { opacity: 0.4 });
+			const drag = edit.beginTransaction();
+			if (dragging) drag.update(id(2), { opacity: 0.7 });
+			const names: string[] = [];
+			[EditEvent.EditChanged, EditEvent.EditUndo, EditEvent.ClipAdded, EditEvent.ClipDeleted, EditEvent.ClipUpdated].forEach(name =>
+				edit.events.on(name, () => names.push(name))
+			);
+			await act();
+			if (dragging) edit.dispose();
+			return names;
+		};
+		const during = await heard(true);
+
+		expect(during).not.toEqual([]);
+		expect(during).toEqual(await heard(false));
+	});
+
 	it.each<[string, (drags: ReturnType<Edit["beginTransaction"]>[]) => unknown, unknown[]]>([
 		["the drag itself is committed", ([, last]) => last!.commit(), [5, 7]],
 		["the other is cancelled", ([first]) => first!.cancel(), ["alias://b", 7]]

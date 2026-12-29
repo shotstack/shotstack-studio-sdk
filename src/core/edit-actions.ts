@@ -1,9 +1,11 @@
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import type { CommandResult } from "@core/commands/types";
-import type { Edit } from "@core/edit-session";
+import type { ClipMove, Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { isKeyframedValue } from "@core/shared/clip-utils";
+import { deepMerge, getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
+import type { Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
 
@@ -12,6 +14,25 @@ type Place = "start" | "end" | "clipStart" | "clipEnd";
 const FRAME = 1 / 60;
 
 export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
+
+/** @internal An update to the whole top field, so a value inside a list changes that item and keeps the rest */
+export function changeAt(edit: Edit, clipId: string, path: string, value: unknown): Partial<Clip> {
+	const [field = "", ...rest] = path.split(".");
+	if (!rest.length) return { [field]: value };
+	const update = structuredClone(getNestedValue(edit.getDocumentClipById(clipId), field) ?? {});
+	setNestedValue(update, rest.join("."), value);
+	return { [field]: update };
+}
+
+const TIMING_WORDS = { start: ["auto"], length: ["auto", "end"] };
+
+function timingRefusal(path: "start" | "length", value: unknown): string | undefined {
+	const words = TIMING_WORDS[path];
+	if (typeof value === "number" ? Number.isFinite(value) && value >= 0 : words.some(word => word === value)) return undefined;
+	return `${path} can't be ${value}: give seconds from 0, or ${words.map(word => `"${word}"`).join(" or ")}`;
+}
+
+const asSeconds = <T>(value: number | T) => (typeof value === "number" ? sec(value) : value);
 
 /** @internal Our actions, keys and gestures, under any a plugin adds. */
 export function addEditActions(edit: Edit): void {
@@ -44,6 +65,28 @@ export function addEditActions(edit: Edit): void {
 			return isKeyframedValue(offset?.x) || isKeyframedValue(offset?.y) ? "Position is keyframed" : undefined;
 		},
 		run: ({ clipId, x, y }) => edit.moveOnCanvas(clipId, x, y)
+	});
+	add<{ clipId: string; path: string; value?: unknown }>("clip.set", {
+		can: ({ path }) => {
+			// Nothing is written at a path that leads out of the clip
+			const written = {};
+			setNestedValue(written, path, true);
+			return getNestedValue(written, path) === true ? undefined : `${path} isn't a clip property`;
+		},
+		run: ({ clipId, path, value }) => {
+			const given = structuredClone(deepMerge({}, { value }));
+			return edit.updateClipAt(clipId, path, () => given.value);
+		}
+	});
+	add<{ clipId: string; start?: number | "auto"; length?: number | "auto" | "end" }>("clip.timing", {
+		can: ({ clipId, ...timing }) =>
+			atClip(clipId, () => {
+				const given = (["start", "length"] as const).filter(path => timing[path] !== undefined);
+				if (!given.length) return "Give a start or length";
+				return given.map(path => timingRefusal(path, timing[path]) ?? actions.can("clip.set", { clipId, path })).find(Boolean);
+			}),
+		run: ({ clipId, start, length }) =>
+			atClip(clipId, (track, index) => edit.updateClipTiming(track, index, { start: asSeconds(start), length: asSeconds(length) }))
 	});
 	add<{ x: number; y: number }>("clip.nudge", {
 		can: needsClip,
@@ -90,6 +133,31 @@ export function addEditActions(edit: Edit): void {
 	add<{ clipIds: readonly string[] }>("selection.set", { run: ({ clipIds }) => edit.selectClips(clipIds) });
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
+	type Placing = { clipId: string; start: number; trackIndex?: number };
+	const place = ({ start, trackIndex }: Placing, from: number): ClipMove => ({ kind: "place", start, trackIndex: trackIndex ?? from });
+	add<Placing>("clip.place", {
+		can: placing => atClip(placing.clipId, (track, index) => edit.getMoveRefusal(track, index, place(placing, track))) ?? undefined,
+		run: placing => atClip(placing.clipId, (track, index) => edit.moveClipWithMatte(track, index, place(placing, track)))
+	});
+	add<{ clipId: string; time?: number }>("clip.split", {
+		can: ({ clipId, time }) => atClip(clipId, (track, index) => edit.getSplitRefusal(track, index, time)) ?? undefined,
+		run: ({ clipId, time }) => atClip(clipId, (track, index) => edit.splitClip(track, index, time))
+	});
+	add<{ clipId: string; edge: "start" | "end"; time?: number }>("clip.trim", {
+		can: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.getTrimRefusal(track, index, edge, time)) ?? undefined,
+		run: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.trimClipToPlayhead(track, index, edge, time))
+	});
+	type Step = { clipId: string; direction: -1 | 1 };
+	const stepping = (kind: "nudge" | "track") => ({
+		can: ({ clipId, direction }: Step) => atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind, direction })) ?? undefined,
+		run: ({ clipId, direction }: Step) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind, direction }))
+	});
+	add<Step>("clip.stepFrame", stepping("nudge"));
+	add<Step>("clip.stepTrack", stepping("track"));
+	add<{ clipId: string }>("clip.duplicate", {
+		can: ({ clipId }) => atClip(clipId, () => undefined),
+		run: ({ clipId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index))
+	});
 	add<{ clipId: string }>("clip.open", {
 		run: ({ clipId }) => {
 			const player = edit.getPlayerByClipId(clipId);
