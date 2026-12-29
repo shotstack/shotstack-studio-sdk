@@ -42,7 +42,8 @@ export type {
 } from "@core/plugins";
 export type { FontInfo } from "@core/fonts/google-fonts";
 export type { EditorState } from "@core/editor-state";
-export type { Action, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
+export type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
+export type { OfferedPanel, StudioPanel } from "@core/panels";
 export type { ClipChange, ClipUpdate, TransactionChange, TransactionHooks } from "@core/transactions";
 export type { CommandResult } from "@core/commands/types";
 

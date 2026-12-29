@@ -1,7 +1,7 @@
 import type { Tween } from "@schemas";
 import type { Container } from "pixi.js";
 
-import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
+import type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import { dragClip } from "./clip-drag";
 import type { CommandResult } from "./commands/types";
 import type { Edit, Transaction } from "./edit-session";
@@ -12,6 +12,7 @@ import { type FontInfo, GOOGLE_FONTS } from "./fonts/google-fonts";
 import type { AssetGeneratorHandler, ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationStatus, GenerationStatusProvider } from "./generation/generation-status";
 import type { GenerationAssetType, GenerationModelCatalogueResponse, GenerationModelDefinition } from "./generation/model-catalogue";
+import { type OfferedPanel, offeredPanel, type StudioPanel } from "./panels";
 import { Registry } from "./registry";
 import { type Clip, ClipSchema, type ResolvedClip } from "./schemas";
 import { stripInternalProperties } from "./shared/clip-utils";
@@ -94,6 +95,10 @@ export interface PluginActions {
 	onTransaction(hooks: TransactionHooks): void;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	beginTransaction(): Transaction;
+	/** Every action, ours included, in the order added */
+	list(): readonly { name: string; button?: ActionButton }[];
+	/** Hears each action added or removed, until the returned call */
+	on(listener: () => void): () => void;
 }
 
 /** In the canvas container's pixels */
@@ -256,6 +261,14 @@ export interface Studio {
 	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
 	whenSettled(): Promise<void>;
 	readonly actions: PluginActions;
+	/** What plugins offer any layout to show */
+	readonly panels: {
+		add(panel: StudioPanel): void;
+		/** In the order added */
+		list(): readonly OfferedPanel[];
+		/** Hears each panel added or removed, until the returned call */
+		on(listener: () => void): () => void;
+	};
 	readonly clips: {
 		/** Each track's clips with start and length worked out, the top track first */
 		tracks(): ResolvedClip[][];
@@ -342,6 +355,7 @@ export class PluginHost {
 	readonly transactionHooks = new Registry<InstalledHooks>();
 	/** The plugin whose `clip.focus` highlights a clip, as its signal. The edit clears it at every focus and blur. */
 	focusOwner: AbortSignal | null = null;
+	private readonly panels = new Registry<OfferedPanel>();
 	private readonly installed = new Map<string, AbortController>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
@@ -382,7 +396,7 @@ export class PluginHost {
 	}
 
 	private contextFor(name: string, signal: AbortSignal): Studio {
-		const { edit, transactionHooks } = this;
+		const { edit, transactionHooks, panels } = this;
 		const { actions } = edit;
 		const untilGivenBack = (register: () => () => void): (() => void) => (signal.aborted ? () => {} : undoWith(signal, register()));
 		const whileInstalled = (register: () => () => void): void => {
@@ -491,7 +505,25 @@ export class PluginHost {
 						},
 						cancel
 					};
-				}
+				},
+				list: () => actions.list(),
+				on: listener => untilGivenBack(() => actions.on(logged<void>(listener)))
+			},
+			panels: {
+				add: panel =>
+					whileInstalled(() => {
+						if (panels.items().some(({ plugin, id }) => plugin === name && id === panel.id)) {
+							throw new Error(`Plugin "${name}" already has a panel "${panel.id}"`);
+						}
+						return panels.add(offeredPanel(name, panel, signal));
+					}),
+				list: () =>
+					panels.items().map(panel => ({
+						...panel,
+						// What a plugin opens goes when that plugin does
+						open: (container, options) => untilGivenBack(() => panel.open(container, options))
+					})),
+				on: listener => untilGivenBack(() => panels.on(logged<void>(listener)))
 			},
 			clips: {
 				tracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),

@@ -1,7 +1,15 @@
 import { Listeners } from "./listeners";
 import { Registry } from "./registry";
 
+/** How a layout shows an action it has never heard of. `icon` is SVG markup. One for a clip runs with `{ clipIds }`, the clips selected. */
+export interface ActionButton {
+	label: string;
+	icon: string;
+	for: "clip" | "project";
+}
+
 export interface Action<Payload = void> {
+	button?: ActionButton;
 	/** Return a reason to refuse. Buttons and handles ask often, so keep it cheap and change nothing. */
 	can?(payload: Payload): string | void;
 	run(payload: Payload): unknown;
@@ -75,6 +83,10 @@ export class Actions extends Listeners {
 			this.actions.delete(name);
 			this.emit();
 		};
+	}
+
+	list(): { name: string; button?: ActionButton }[] {
+		return [...this.actions].map(([name, { button }]) => ({ name, ...(button && { button: { ...button } }) }));
 	}
 
 	/** @internal */
