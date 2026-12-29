@@ -12,6 +12,9 @@ import * as pixi from "pixi.js";
 
 // Mock pixi.js VideoSource and Texture
 jest.mock("pixi.js", () => ({
+	extensions: { add: jest.fn() },
+	ExtensionType: {},
+	LoaderParserPriority: {},
 	VideoSource: jest.fn().mockImplementation(({ resource }) => ({
 		resource,
 		alphaMode: "no-premultiply-alpha"

@@ -200,11 +200,8 @@ export class Html5Player extends Player {
 		// A resized clip's stretch is on the sprite, under the container this reads.
 		const { width, height } = this.clipConfiguration;
 		const stretch = width && height ? Math.max(width / this.renderedWidth, height / this.renderedHeight) : 1;
-		return Math.max(Math.hypot(a, b), Math.hypot(c, d)) * stretch * (this.edit.getCanvas()?.application.renderer.resolution ?? 1);
-	}
-
-	private getPageMountElement(): HTMLElement {
-		return this.edit.getCanvas()?.getRootElement() ?? document.body;
+		// A canvas has no renderer until it has loaded
+		return Math.max(Math.hypot(a, b), Math.hypot(c, d)) * stretch * (this.edit.getCanvas()?.application.renderer?.resolution ?? 1);
 	}
 
 	private emitCaptureFailed(error: unknown, fallback: string): void {
@@ -305,7 +302,7 @@ export class Html5Player extends Player {
 		const srcdoc = await this.composePage(asset);
 		// Ingest fetches can outlast the player, and dispose only removes a page it can see.
 		if (this.disposed) return;
-		this.page = new Html5Page(width, height, this.getPageMountElement());
+		this.page = new Html5Page(width, height, document.body);
 		this.page.open(srcdoc);
 		this.transitionToEditing();
 	}
@@ -769,7 +766,7 @@ export class Html5Player extends Player {
 		// A capture usually asks for the frame the live still has just taken.
 		if (this.stillBlob && this.stillHash === cacheKey && this.stillTime === seconds) return this.stillBlob;
 		this.stillBlob = null;
-		this.stillPage ??= new Html5Page(this.renderedWidth, this.renderedHeight, this.getPageMountElement());
+		this.stillPage ??= new Html5Page(this.renderedWidth, this.renderedHeight, document.body);
 		const page = this.stillPage;
 		if (this.stillHash !== cacheKey || seconds < this.stillTime) {
 			this.stillHash = null;

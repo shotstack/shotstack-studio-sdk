@@ -462,7 +462,8 @@ it("marks the clip failed when an ingest file can't be inlined at mount", async 
 
 it("recovers a clip whose ingest file failed at mount once the asset changes", async () => {
 	const { player, harness, events, edit } = createPlayer();
-	Object.assign(edit, { getOutputFps: () => 30, getCanvas: () => null });
+	const root = document.body.appendChild(document.createElement("div"));
+	Object.assign(edit, { getOutputFps: () => 30, getCanvas: () => ({ getRootElement: () => root }) });
 	Object.assign(player, { page: null });
 	jest.spyOn(harness, "hashAsset").mockResolvedValueOnce("broken").mockResolvedValueOnce("fixed");
 	jest.spyOn(harness, "beginCapture").mockImplementation(() => {});
@@ -481,7 +482,8 @@ it("recovers a clip whose ingest file failed at mount once the asset changes", a
 	await player.reloadAsset();
 
 	expect(player.loadError).toBeNull();
-	expect(harness.page?.iframe.isConnected).toBe(true);
+	// Out of the canvas's root, which goes with the canvas and would take the page with it
+	expect(harness.page?.iframe.parentElement).toBe(document.body);
 	expect(harness.contentContainer.children).toEqual([]);
 	expect(events.emit.mock.calls.filter(([name]) => name === EditEvent.ClipCaptureFailed)).toHaveLength(1);
 });

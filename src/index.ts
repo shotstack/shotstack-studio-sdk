@@ -3,6 +3,7 @@ import pkg from "../package.json";
 export { Edit } from "@core/edit-session";
 export { Canvas } from "@canvas/shotstack-canvas";
 export { Controls } from "@core/inputs/controls";
+export { openStudio } from "@core/open-studio";
 export { VideoExporter, ExportError } from "@core/export";
 export type { ExportBlobOptions, ExportIssue, ExportIssueCode, ExportPhase } from "@core/export";
 export { Timeline } from "@timeline/index";
@@ -14,6 +15,7 @@ export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptio
 export type { GenerationStatus } from "@core/generation/generation-status";
 export type { GenerationModelDefinition } from "@core/generation/model-catalogue";
 export type { EditConfig } from "@core/schemas";
+export type { Layout, LayoutStudio, OpenEditor, StudioOptions } from "@core/open-studio";
 export type { PendingCaptures } from "@core/pending-captures";
 export type { EditOptions, Transaction } from "@core/edit-session";
 export type {

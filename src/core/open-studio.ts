@@ -1,0 +1,191 @@
+import { Canvas, type CanvasOptions } from "@canvas/shotstack-canvas";
+import { Timeline, type TimelineOptions } from "@timeline/index";
+
+import { Edit } from "./edit-session";
+import { Controls } from "./inputs/controls";
+import type { Studio } from "./plugins";
+
+export interface LayoutStudio extends Studio {
+	/** Once the edit has loaded, with the canvas and timeline mounted by then. It stays pending if the editor closes first. */
+	whenOpen(): Promise<void>;
+	readonly canvas: Studio["canvas"] & {
+		/** Follows the container's size. Mounting it again moves it, and the returned call removes it. */
+		mount(container: HTMLElement, options?: CanvasOptions): () => void;
+	};
+	readonly timeline: Studio["timeline"] & {
+		/** Follows the container's size. Mounting it again moves it, and the returned call removes it. */
+		mount(container: HTMLElement, options?: TimelineOptions): () => void;
+	};
+}
+
+export interface Layout {
+	name: string;
+	/** Opening doesn't wait for a promise it returns. */
+	mount(root: HTMLElement, studio: LayoutStudio): void | Promise<void>;
+}
+
+export interface StudioOptions {
+	edit: Edit;
+	layout: Layout;
+	/** Closes the editor, or gives up opening it */
+	signal?: AbortSignal;
+}
+
+export interface OpenEditor {
+	/** The edit stays loaded, to open again or dispose. */
+	close(): Promise<void>;
+}
+
+interface Part {
+	load(container: HTMLElement): Promise<void>;
+	resize(): void;
+	dispose(): void;
+}
+
+interface Mounted {
+	container: HTMLElement;
+	loading: Promise<void>;
+	remove(): void;
+}
+
+const editors = new WeakMap<Edit, { closing: AbortSignal; closed: Promise<void> }>();
+
+export async function openStudio(element: HTMLElement, { edit, layout, signal }: StudioOptions): Promise<OpenEditor> {
+	signal?.throwIfAborted();
+	for (let last = editors.get(edit); last; last = editors.get(edit)) {
+		if (!last.closing.aborted) throw new Error("This edit is already open. Close that editor first.");
+		await last.closed;
+		signal?.throwIfAborted();
+	}
+	const closing = new AbortController();
+	let free!: () => void;
+	const closed = new Promise<void>(resolve => {
+		free = resolve;
+	});
+	editors.set(edit, { closing: closing.signal, closed });
+
+	const root = document.createElement("div");
+	root.style.cssText = "width: 100%; height: 100%";
+	element.append(root);
+	const controls = new Controls(edit);
+	const parts = new Map<"canvas" | "timeline", Mounted>();
+	let installed = false;
+	let isOpen = false;
+	let open!: () => void;
+	let refuse!: (reason: unknown) => void;
+	const opened = new Promise<void>((resolve, reject) => {
+		open = resolve;
+		refuse = reject;
+	});
+
+	/** A step can reach a host's listener, and one that throws mustn't leave the editor half closed */
+	const attempt = (step: () => void): void => {
+		try {
+			step();
+		} catch (error) {
+			console.error(`[${layout.name}]`, error);
+		}
+	};
+	const close = async (): Promise<void> => {
+		if (closing.signal.aborted) {
+			await closed;
+			return;
+		}
+		closing.abort();
+		// A name that was taken is another plugin's
+		if (installed) edit.removePlugin(layout.name);
+		if (edit.isPlaying) {
+			attempt(() => edit.pause());
+			// Media hears of a pause as a frame is drawn, and the canvas may draw no more
+			attempt(() => edit.update(0, Edit.SEEK_ELAPSED_MARKER));
+		}
+		controls.dispose();
+		attempt(() => parts.get("timeline")?.remove());
+		root.remove();
+		await edit.changesMade();
+		attempt(() => parts.get("canvas")?.remove());
+		// The canvas commits a drag under way as it goes
+		await edit.changesMade();
+		editors.delete(edit);
+		free();
+	};
+	signal?.addEventListener(
+		"abort",
+		() => {
+			refuse(signal.reason);
+			close();
+		},
+		{ signal: closing.signal }
+	);
+
+	const failed = (error: unknown): void => {
+		if (isOpen) console.error(`[${layout.name}]`, error);
+		else refuse(error);
+	};
+	const mount = (name: "canvas" | "timeline", container: HTMLElement, make: () => Part): (() => void) => {
+		if (closing.signal.aborted) return () => {};
+		parts.get(name)?.remove();
+		// Each part styles its container, so a container holds one
+		[...parts.values()].find(other => other.container === container)?.remove();
+		const part = make();
+		const sizes = new ResizeObserver(() => part.resize());
+		// The canvas follows its own
+		if (name === "timeline") sizes.observe(container);
+		const { style } = container;
+		const { contain, containIntrinsicHeight, overflowX, overflowY, position } = style;
+		const marked = container.hasAttribute("data-shotstack-studio");
+		// What is drawn never sizes its container, but for the height of a timeline whose layout gives it none. A canvas with none is 200px high.
+		// Hidden overflow lets a flex or grid timeline be shorter than its tracks, and would let a canvas shrink to nothing.
+		Object.assign(style, name === "canvas" ? { contain: "size", containIntrinsicHeight: "200px" } : { contain: "inline-size", overflow: "hidden" });
+		const mounted: Mounted = {
+			container,
+			loading: part.load(container),
+			remove: () => {
+				if (parts.get(name) !== mounted) return;
+				parts.delete(name);
+				sizes.disconnect();
+				Object.assign(style, { contain }, name === "canvas" ? { containIntrinsicHeight } : { overflowX, overflowY });
+				// The canvas makes a static container relative
+				if (style.position === "relative") Object.assign(style, { position });
+				mounted.container.toggleAttribute("data-shotstack-studio", marked);
+				mounted.container.inert = false;
+				part.dispose();
+			}
+		};
+		parts.set(name, mounted);
+		mounted.container.inert = !isOpen;
+		mounted.loading.catch(failed);
+		return mounted.remove;
+	};
+	const start = async (): Promise<void> => {
+		edit.use({
+			name: layout.name,
+			setup: studio => {
+				installed = true;
+				const mounting = layout.mount(root, {
+					...studio,
+					whenOpen: () => opened.catch(() => new Promise<void>(() => {})),
+					canvas: { ...studio.canvas, mount: (container, options) => mount("canvas", container, () => new Canvas(edit, options)) },
+					timeline: { ...studio.timeline, mount: (container, options) => mount("timeline", container, () => new Timeline(edit, container, options)) }
+				});
+				Promise.resolve(mounting).catch(failed);
+			}
+		});
+		await edit.ensureLoaded();
+		await Promise.all([...parts.values()].map(({ loading }) => loading));
+		if (closing.signal.aborted) return;
+		isOpen = true;
+		controls.load();
+		for (const { container } of parts.values()) container.inert = false;
+		open();
+	};
+
+	start().catch(refuse);
+	try {
+		await opened;
+	} catch (error) {
+		await close();
+		throw error;
+	}
+	return { close };
+}

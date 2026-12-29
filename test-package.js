@@ -14,7 +14,7 @@ const CONTRACT = {
 			require: "./dist/shotstack-studio.umd.js"
 		}
 	},
-	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "VideoExporter", "ExportError", "WebGLUnsupportedError", "VERSION"],
+	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "VideoExporter", "ExportError", "WebGLUnsupportedError", "openStudio", "VERSION"],
 	dtsHiddenMembersByClass: {
 		Canvas: [
 			"overlayContainer:",
@@ -134,7 +134,7 @@ const CONTRACT = {
 				"canSplitClip(trackIdx: number, clipIdx: number, time?: number): boolean;"
 			]
 		},
-		{ className: "Canvas", tokens: ["load(): Promise<void>;"] },
+		{ className: "Canvas", tokens: ["load(root?: HTMLElement): Promise<void>;"] },
 		{ className: "Controls", tokens: ["dispose(): void;"] },
 		{ className: "Timeline", tokens: ["load(): Promise<void>;"] }
 	],

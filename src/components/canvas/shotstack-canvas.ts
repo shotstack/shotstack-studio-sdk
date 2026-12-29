@@ -14,9 +14,6 @@ import { sanitizeColor } from "@core/shared/color-utils";
 import { ms } from "@core/timing/types";
 import { checkWebGLSupport, WebGLUnsupportedError } from "@core/webgl-support";
 import { type Size } from "@layouts/geometry";
-import { AudioLoadParser } from "@loaders/audio-load-parser";
-import { FontLoadParser } from "@loaders/font-load-parser";
-import { SubtitleLoadParser } from "@loaders/subtitle-load-parser";
 import { injectShotstackStyles } from "@styles/inject";
 import * as pixi from "pixi.js";
 
@@ -45,8 +42,6 @@ export interface CanvasOptions {
 export class Canvas {
 	/** @internal */
 	public static readonly CanvasSelector = "[data-shotstack-studio]";
-
-	private static extensionsRegistered = false;
 
 	private viewportSize: Size = { width: 0, height: 0 };
 	// The root's content width at the last resize; a refit moves a chosen view only when this changes
@@ -78,9 +73,10 @@ export class Canvas {
 	private onBackgroundClickBound: (event: pixi.FederatedPointerEvent) => void;
 	private onWheelBound: (e: WheelEvent) => void;
 	// The root a load began in, which it marks before there is a frame to place
-	private root: HTMLDivElement | null = null;
+	private root: HTMLElement | null = null;
+	private followsRoot = false;
 	// The same root, once the canvas has loaded
-	private canvasRoot: HTMLDivElement | null = null;
+	private canvasRoot: HTMLElement | null = null;
 	private gestures: CanvasGestures | null = null;
 	private layoutTier?: LayoutTierObserver;
 	private rootObserver?: ResizeObserver;
@@ -107,8 +103,14 @@ export class Canvas {
 		if (!edit.getCanvas()?.getFrame()) edit.setCanvas(this);
 	}
 
-	public async load(): Promise<void> {
-		const root = document.querySelector<HTMLDivElement>(Canvas.CanvasSelector);
+	/** Loads in `root`, and follows its size. Without one, it loads in the page's `[data-shotstack-studio]`, and `resize()` is yours to call. */
+	public load(root?: HTMLElement): Promise<void> {
+		root?.setAttribute("data-shotstack-studio", "");
+		this.followsRoot = root !== undefined;
+		return this.loadIn(root ?? document.querySelector<HTMLElement>(Canvas.CanvasSelector));
+	}
+
+	private async loadIn(root: HTMLElement | null): Promise<void> {
 		if (!root) {
 			throw new Error(`Shotstack canvas root element '${Canvas.CanvasSelector}' not found.`);
 		}
@@ -127,8 +129,6 @@ export class Canvas {
 		const rect = root.getBoundingClientRect();
 		const size = rect.width > 0 && rect.height > 0 ? rect : this.edit.size;
 		this.measure(root, size);
-
-		this.registerExtensions();
 
 		this.container = new pixi.Container();
 
@@ -182,7 +182,10 @@ export class Canvas {
 		// What hears of the zoom or the first frame can dispose the canvas
 		if (application !== this.application) return;
 
-		root.style.position = "relative";
+		// A root that was given can have a position its layout depends on. One outside the page has none yet.
+		if (!this.followsRoot || ["", "static"].includes(getComputedStyle(root).position)) root.style.setProperty("position", "relative");
+		// Inline, it leaves a gap below that a root sized by its canvas would grow by on every refit
+		if (this.followsRoot) this.application.canvas.style.display = "block";
 		root.appendChild(this.application.canvas);
 		this.bufferingNotice.mount(root);
 		this.stopOverlays = this.edit.canvasOverlays.on(this.syncOverlays);
@@ -235,7 +238,7 @@ export class Canvas {
 		layer.destroy({ children: true });
 	}
 
-	private setupTouchHandling(root: HTMLDivElement): void {
+	private setupTouchHandling(root: HTMLElement): void {
 		this.canvasRoot = root;
 		root.addEventListener("wheel", this.onWheelBound, { passive: false, capture: true });
 		root.addEventListener("pointerdown", this.onPanPointerDown);
@@ -390,13 +393,13 @@ export class Canvas {
 		document.addEventListener("focusout", this.queueRefit);
 	}
 
-	// Desktop hosts call resize() themselves
+	// Desktop hosts that gave no root call resize() themselves
 	private readonly queueRefit = (): void => {
-		if (this.refitFrame || this.layoutTier?.tier === "desktop") return;
+		if (this.refitFrame || (!this.followsRoot && this.layoutTier?.tier === "desktop")) return;
 		this.refitFrame = requestAnimationFrame(() => {
 			this.refitFrame = 0;
 			// A WebView's keyboard shrinks the root, so typing holds the refit until focusout queues it again
-			if (!isEditable(document.activeElement)) this.refit();
+			if (this.layoutTier?.tier === "desktop" || !isEditable(document.activeElement)) this.refit();
 		});
 	};
 
@@ -463,7 +466,7 @@ export class Canvas {
 	 * The user supplied Studio root element.
 	 * @internal
 	 */
-	public getRootElement(): HTMLDivElement | null {
+	public getRootElement(): HTMLElement | null {
 		return this.canvasRoot;
 	}
 
@@ -766,15 +769,6 @@ export class Canvas {
 	private onViewportNeedsZoomToFit = (): void => {
 		this.zoomToFit();
 	};
-
-	private registerExtensions(): void {
-		if (!Canvas.extensionsRegistered) {
-			pixi.extensions.add(new AudioLoadParser());
-			pixi.extensions.add(new FontLoadParser());
-			pixi.extensions.add(new SubtitleLoadParser());
-			Canvas.extensionsRegistered = true;
-		}
-	}
 
 	private async configureApplication(application: pixi.Application): Promise<void> {
 		const options: Partial<pixi.ApplicationOptions> = {

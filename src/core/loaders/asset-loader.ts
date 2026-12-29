@@ -4,7 +4,12 @@ import * as pixi from "pixi.js";
 
 import { AssetLoadTracker, type AssetLoadInfoStatus } from "../events/asset-load-tracker";
 
+import { AudioLoadParser } from "./audio-load-parser";
+import { FontLoadParser } from "./font-load-parser";
+import { SubtitleLoadParser } from "./subtitle-load-parser";
+
 export class AssetLoader {
+	private static hasParsers = false;
 	private static readonly VIDEO_EXTENSIONS = [".mp4", ".m4v", ".webm", ".ogg", ".ogv"];
 	private static readonly VIDEO_MIME: Record<string, string> = {
 		".mp4": "video/mp4",
@@ -54,7 +59,14 @@ export class AssetLoader {
 		await this.cleanupFailedLoad(identifier);
 	}
 
+	private static addParsers(): void {
+		if (AssetLoader.hasParsers) return;
+		AssetLoader.hasParsers = true;
+		pixi.extensions.add(new AudioLoadParser(), new FontLoadParser(), new SubtitleLoadParser());
+	}
+
 	public async load<TResolvedAsset>(identifier: string, loadOptions: pixi.UnresolvedAsset): Promise<TResolvedAsset | null> {
+		AssetLoader.addParsers();
 		this.updateAssetLoadMetadata(identifier, "pending", 0);
 		this.incrementRef(identifier);
 

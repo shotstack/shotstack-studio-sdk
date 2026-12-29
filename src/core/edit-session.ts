@@ -283,6 +283,8 @@ export class Edit {
 	public life = new AbortController();
 	/** What the last load to bring players of its own began with */
 	private latestLoad: EditDocument | null = null;
+	/** The last load begun that hasn't failed */
+	private begunLoad: Promise<void> | null = null;
 	private lastResolved: ResolvedEdit | null = null;
 	/** The gestures with previews on their clips, the oldest first, and the edit each one last wrote to */
 	private readonly gestures = new Map<Gesture, EditDocument>();
@@ -400,7 +402,21 @@ export class Edit {
 	public async load(): Promise<void> {
 		const { signal } = this.life;
 		this.blurClip();
-		await this.initializeFromDocument("load", signal);
+		await this.beginLoad(this.initializeFromDocument("load", signal));
+	}
+
+	/** @internal Loads, unless a load has begun, which it waits for */
+	public ensureLoaded(): Promise<void> {
+		return this.begunLoad ?? this.load();
+	}
+
+	private beginLoad(load: Promise<void>): Promise<void> {
+		const before = this.begunLoad;
+		this.begunLoad = load;
+		load.catch(() => {
+			if (this.begunLoad === load) this.begunLoad = before;
+		});
+		return load;
 	}
 
 	/**
@@ -628,7 +644,7 @@ export class Edit {
 			this.clearClips();
 			this.assetGenerator.abortAll();
 
-			await this.initializeFromDocument("loadEdit", signal);
+			await this.beginLoad(this.initializeFromDocument("loadEdit", signal));
 			for (const cmd of prevHistory) cmd.dispose?.();
 		} catch (error) {
 			if (signal.aborted) throw error;
@@ -1853,6 +1869,11 @@ export class Edit {
 	protected executeCommand(command: EditCommand, document = this.document): Promise<CommandResult> {
 		this.assertWritable();
 		return this.enqueue(() => this.runCommand(command), document);
+	}
+
+	/** @internal Resolves once every change queued so far has landed and told its listeners */
+	public changesMade(): Promise<void> {
+		return this.commandQueue.enqueue(() => {});
 	}
 
 	/** Runs a change when its turn comes, unless the edit it was made for has gone by then */
