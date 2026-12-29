@@ -20,22 +20,6 @@ export type Milliseconds = number & { readonly [MillisecondsSymbol]: typeof Mill
 // ─── Conversion Functions ────────────────────────────────────────────────────
 
 /**
- * Convert seconds to milliseconds.
- * @example toMs(sec(2.5)) // 2500
- */
-export function toMs(seconds: Seconds): Milliseconds {
-	return (seconds * 1000) as Milliseconds;
-}
-
-/**
- * Convert milliseconds to seconds.
- * @example toSec(ms(2500)) // 2.5
- */
-export function toSec(milliseconds: Milliseconds): Seconds {
-	return (milliseconds / 1000) as Seconds;
-}
-
-/**
  * Create a typed Seconds value from an untyped number.
  * Use at API boundaries where we receive user input.
  * @example sec(2.5)

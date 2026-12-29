@@ -4,7 +4,7 @@
  * to prevent issues with variable vs static fonts.
  */
 
-import { resolveFontPath, parseFontFamily, isGoogleFont, getFontDisplayName } from "../src/core/fonts/font-config";
+import { resolveFontPath, parseFontFamily, getFontDisplayName } from "../src/core/fonts/font-config";
 
 describe("Font Configuration", () => {
 	describe("resolveFontPath priority order", () => {
@@ -114,23 +114,6 @@ describe("Font Configuration", () => {
 		});
 	});
 
-	describe("isGoogleFont", () => {
-		it("identifies Google Fonts by filename hash", () => {
-			// Work Sans filename hash from FontPicker
-			expect(isGoogleFont("QGYsz_wNahGAdqQ43RhPe6rol_lQ4A")).toBe(true);
-		});
-
-		it("identifies Google Fonts by display name", () => {
-			expect(isGoogleFont("Work Sans")).toBe(true);
-			expect(isGoogleFont("Inter")).toBe(true);
-		});
-
-		it("returns false for built-in only fonts", () => {
-			// MovLette is only in built-in fonts, not Google Fonts
-			expect(isGoogleFont("MovLette")).toBe(false);
-		});
-	});
-
 	describe("getFontDisplayName", () => {
 		it("resolves filename hash to display name", () => {
 			expect(getFontDisplayName("QGYsz_wNahGAdqQ43RhPe6rol_lQ4A")).toBe("Work Sans");
@@ -190,27 +173,23 @@ describe("resolveFontPath exact-match priority", () => {
 	it("exact key takes priority when weight-specific lookup fails", () => {
 		// "Clear Sans Bold" is an exact FONT_PATHS key. With weight=300,
 		// no "Clear Sans Light" entry exists, so exact match on input wins.
-		expect(resolveFontPath("Clear Sans Bold", 300))
-			.toBe("https://templates.shotstack.io/basic/asset/font/clearsans-bold.ttf");
+		expect(resolveFontPath("Clear Sans Bold", 300)).toBe("https://templates.shotstack.io/basic/asset/font/clearsans-bold.ttf");
 	});
 
 	it("weight-specific and exact match converge for matching weight", () => {
 		// weight=700 finds "Clear Sans Bold" via modifier AND "Clear Sans Bold" is an exact key
 		// Both paths arrive at the same result (weight-specific is checked first)
-		expect(resolveFontPath("Clear Sans Bold", 700))
-			.toBe("https://templates.shotstack.io/basic/asset/font/clearsans-bold.ttf");
+		expect(resolveFontPath("Clear Sans Bold", 700)).toBe("https://templates.shotstack.io/basic/asset/font/clearsans-bold.ttf");
 	});
 
 	it("preserves exact match on compound font names without weight", () => {
 		// "Clear Sans Bold" as a literal key, no weight provided
-		expect(resolveFontPath("Clear Sans Bold"))
-			.toBe("https://templates.shotstack.io/basic/asset/font/clearsans-bold.ttf");
+		expect(resolveFontPath("Clear Sans Bold")).toBe("https://templates.shotstack.io/basic/asset/font/clearsans-bold.ttf");
 	});
 
 	it("variable font base entry wins over removed weight-specific entries", () => {
 		// "Montserrat Bold" no longer has its own entry — falls through to base "Montserrat"
-		expect(resolveFontPath("Montserrat Bold", 700))
-			.toBe("https://templates.shotstack.io/basic/asset/font/Montserrat.ttf");
+		expect(resolveFontPath("Montserrat Bold", 700)).toBe("https://templates.shotstack.io/basic/asset/font/Montserrat.ttf");
 	});
 });
 

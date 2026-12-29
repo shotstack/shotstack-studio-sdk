@@ -92,80 +92,6 @@ export function generateUuid(): string {
 }
 
 /**
- * Creates a throttled version of a function that limits how often it can be called.
- * The function will be called at most once per interval, with the most recent arguments.
- *
- * Unlike debounce, throttle provides immediate feedback during continuous interaction
- * (like slider drags) while still limiting update frequency.
- *
- * @param fn - The function to throttle
- * @param intervalMs - Minimum time between calls (default: 50ms = ~20 updates/sec)
- * @returns Object with throttled function and cleanup method
- * @internal
- */
-export function createThrottle<TArgs extends unknown[]>(
-	fn: (...args: TArgs) => void,
-	intervalMs: number = 50
-): {
-	/** Call the throttled function */
-	call: (...args: TArgs) => void;
-	/** Force execution of any pending call and clear timer */
-	flush: () => void;
-	/** Clear timer without executing pending call */
-	cancel: () => void;
-} {
-	let timer: ReturnType<typeof setTimeout> | null = null;
-	let lastArgs: TArgs | null = null;
-	let lastCallTime = 0;
-
-	const call = (...args: TArgs): void => {
-		const now = Date.now();
-		const elapsed = now - lastCallTime;
-
-		lastArgs = args;
-
-		if (elapsed >= intervalMs) {
-			// Enough time has passed, call immediately
-			lastCallTime = now;
-			fn(...args);
-		} else if (!timer) {
-			// Schedule call for remaining time
-			timer = setTimeout(() => {
-				timer = null;
-				lastCallTime = Date.now();
-				if (lastArgs) {
-					fn(...lastArgs);
-					lastArgs = null;
-				}
-			}, intervalMs - elapsed);
-		}
-		// If timer exists, lastArgs is updated and will be used when timer fires
-	};
-
-	const flush = (): void => {
-		if (timer) {
-			clearTimeout(timer);
-			timer = null;
-		}
-		if (lastArgs) {
-			lastCallTime = Date.now();
-			fn(...lastArgs);
-			lastArgs = null;
-		}
-	};
-
-	const cancel = (): void => {
-		if (timer) {
-			clearTimeout(timer);
-			timer = null;
-		}
-		lastArgs = null;
-	};
-
-	return { call, flush, cancel };
-}
-
-/**
  * Resolve on the next task. A hidden page holds timers back for a second or more, but not messages.
  * @internal
  */
@@ -202,38 +128,6 @@ export function nextFrame(): Promise<void> {
 		setTimeout(finish, 32);
 		if (typeof requestAnimationFrame === "function") requestAnimationFrame(finish);
 	});
-}
-
-export interface UrlValidationResult {
-	valid: boolean;
-	error?: string;
-}
-
-/**
- * Validate that a URL is accessible before attempting to load it as an asset.
- * Uses HEAD request to check CORS and availability without downloading the full asset.
- * @internal
- */
-export async function validateAssetUrl(url: string): Promise<UrlValidationResult> {
-	// Basic URL format validation
-	try {
-		// eslint-disable-next-line no-new -- URL constructor validates format
-		new URL(url);
-	} catch {
-		return { valid: false, error: "Invalid URL format" };
-	}
-
-	// Check accessibility via HEAD request
-	try {
-		const response = await fetch(url, { method: "HEAD", mode: "cors" });
-		if (!response.ok) {
-			return { valid: false, error: `URL returned ${response.status} ${response.statusText}` };
-		}
-		return { valid: true };
-	} catch (error) {
-		const message = error instanceof Error ? error.message : "URL not accessible";
-		return { valid: false, error: message };
-	}
 }
 
 /**

@@ -5,7 +5,7 @@
 /**
  * Detect if SVG is simple (rect-only) vs complex (paths, circles, etc.)
  *
- * Simple SVGs need viewBox manipulation to maintain toolbar compatibility.
+ * Simple SVGs need viewBox manipulation when their clip is resized.
  * Complex SVGs should NOT be manipulated - the renderer handles scaling.
  * Over time we'll add circle, ellipse, line support to the viewBox scaling logic.
  *
@@ -79,28 +79,5 @@ export function updateSvgViewBox(svg: string, width: number, height: number): st
 		scale("ry", radiusScale);
 	});
 
-	return new XMLSerializer().serializeToString(doc);
-}
-
-/**
- * Update a specific attribute on the first SVG shape element.
- * Used by toolbar controls to modify fill, corner radius, etc.
- *
- * @param svg - The SVG markup string to transform
- * @param attr - The attribute name to update (e.g., "fill", "rx", "ry")
- * @param value - The new attribute value
- * @returns The modified SVG markup
- */
-export function updateSvgAttribute(svg: string, attr: string, value: string): string {
-	const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-	const shape = doc.querySelector("svg")?.querySelector("rect, circle, polygon, path, ellipse, line, polyline");
-
-	if (!shape) {
-		// Fallback: insert attribute on first shape tag
-		const shapePattern = /(<(?:rect|circle|polygon|path|ellipse|line|polyline)[^>]*)(>)/;
-		return svg.replace(shapePattern, `$1 ${attr}="${value}"$2`);
-	}
-
-	shape.setAttribute(attr, value);
 	return new XMLSerializer().serializeToString(doc);
 }

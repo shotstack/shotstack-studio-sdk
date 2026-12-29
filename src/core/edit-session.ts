@@ -42,7 +42,7 @@ import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-set
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
 import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
-import { findEligibleSourceClips, ensureClipAlias } from "@core/shared/source-clip-finder";
+import { findCaptionSource, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
 import { calculateTimelineEnd, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type ResolutionContext, type Seconds, sec, isAliasReference } from "@core/timing/types";
@@ -540,7 +540,7 @@ export class Edit {
 	 *
 	 * The SDK owns the pending, generating and failed states and writes the returned
 	 * URL back to the clip; the host owns how generation happens and what a failure
-	 * message says. Without a handler, no generate affordance is shown.
+	 * message says.
 	 */
 	public registerAssetGenerator(handler: AssetGeneratorHandler, options?: AssetGeneratorOptions): void {
 		this.assetGenerator.register(handler, options);
@@ -1463,10 +1463,9 @@ export class Edit {
 			const clip = clips[c];
 			const asset = clip.asset as { type?: string; src?: string };
 			if (asset.type === "rich-caption" && isAliasReference(asset.src)) {
-				const eligible = findEligibleSourceClips(this);
-				if (eligible.length > 0) {
-					const target = eligible[0];
-					const alias = await ensureClipAlias(this, target.trackIndex, target.clipIndex);
+				const source = findCaptionSource(this);
+				if (source) {
+					const alias = await ensureClipAlias(this, source.trackIndex, source.clipIndex);
 					await this.updateClip(trackIdx, c, { asset: { src: `alias://${alias}` } } as Record<string, unknown>);
 				}
 			}
@@ -2527,11 +2526,6 @@ export class Edit {
 		this.selectionManager.selectPlayer(player);
 	}
 
-	/** @internal */
-	public isPlayerSelected(player: Player): boolean {
-		return this.selectionManager.isPlayerSelected(player);
-	}
-
 	/** @internal The selected player even when its track is gone, which `getSelectedClipInfo` reports as no selection. */
 	public getSelectedPlayer(): Player | null {
 		return this.selectionManager.getSelectedClip();
@@ -2821,7 +2815,6 @@ export class Edit {
 
 	/**
 	 * Get the font metadata map (URL → parsed binary name and weight).
-	 * Used by the font picker to display correct custom font names.
 	 * @internal
 	 */
 	public getFontMetadata(): ReadonlyMap<string, { baseFamilyName: string; weight: number; postscriptName?: string }> {
@@ -2958,17 +2951,6 @@ export class Edit {
 		}
 
 		return clip as ResolvedClip;
-	}
-
-	/**
-	 * Get the text content from the template clip (with merge field placeholders).
-	 * @internal
-	 */
-	public getTemplateClipText(trackIdx: number, clipIdx: number): string | null {
-		const templateClip = this.getTemplateClip(trackIdx, clipIdx);
-		if (!templateClip) return null;
-		const asset = templateClip.asset as { text?: string } | undefined;
-		return asset?.text ?? null;
 	}
 
 	// ─── Luma Mask API ──────────────────────────────────────────────────────────

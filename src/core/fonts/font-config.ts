@@ -100,13 +100,6 @@ export function resolveFontPath(fontFamily: string, weight?: number): string | u
 	return undefined;
 }
 
-/**
- * Check if a font family is a Google Font
- */
-export function isGoogleFont(fontFamily: string): boolean {
-	return GOOGLE_FONTS_BY_FILENAME.has(fontFamily) || GOOGLE_FONTS_BY_NAME.has(fontFamily);
-}
-
 export function resolveGoogleFontUrl(fontFamily: string): string | undefined {
 	return (GOOGLE_FONTS_BY_FILENAME.get(fontFamily) ?? GOOGLE_FONTS_BY_NAME.get(fontFamily))?.url;
 }

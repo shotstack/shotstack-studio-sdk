@@ -15,7 +15,6 @@ import { AudioLoadParser } from "@loaders/audio-load-parser";
 import { FontLoadParser } from "@loaders/font-load-parser";
 import { SubtitleLoadParser } from "@loaders/subtitle-load-parser";
 import { injectShotstackStyles } from "@styles/inject";
-import type { Timeline } from "@timeline/index";
 import * as pixi from "pixi.js";
 
 import "pixi.js/app";
@@ -59,7 +58,6 @@ export class Canvas {
 	private viewportMask?: pixi.Graphics;
 	private container?: pixi.Container;
 	private background?: pixi.Graphics;
-	private timeline?: Timeline;
 	private alignmentGuides: AlignmentGuides | null = null;
 
 	private minZoom = 0.1;
@@ -502,11 +500,6 @@ export class Canvas {
 		};
 	}
 
-	/** @internal */
-	public registerTimeline(timeline: Timeline): void {
-		this.timeline = timeline;
-	}
-
 	/**
 	 * Get the viewport container for coordinate transforms.
 	 * Used by selection handles, export coordinator, and other components
@@ -647,7 +640,6 @@ export class Canvas {
 		const internalEvents = this.edit.getInternalEvents();
 		internalEvents.on(InternalEvent.PlayerAddedToTrack, this.onPlayerAddedToTrack);
 		internalEvents.on(InternalEvent.PlayerMovedBetweenTracks, this.onPlayerMovedBetweenTracks);
-		internalEvents.on(InternalEvent.PlayerRemovedFromTrack, this.onPlayerRemovedFromTrack);
 		internalEvents.on(InternalEvent.TrackContainerRemoved, this.onTrackContainerRemoved);
 		internalEvents.on(InternalEvent.ViewportSizeChanged, this.onViewportSizeChanged);
 		this.edit.events.on(EditEvent.PlaybackPause, this.onPlaybackPause);
@@ -668,18 +660,6 @@ export class Canvas {
 		toTrackIndex: number;
 	}): void => {
 		this.movePlayerBetweenTracks(player, fromTrackIndex, toTrackIndex);
-	};
-
-	private onPlayerRemovedFromTrack = ({ player, trackIndex }: { player: Player; trackIndex: number }): void => {
-		if (!this.viewportContainer) return;
-
-		const zIndex = 100000 - (trackIndex + 1) * TRACK_Z_INDEX_PADDING;
-		const trackContainerKey = `shotstack-track-${zIndex}`;
-		const trackContainer = this.viewportContainer.getChildByLabel(trackContainerKey, false);
-
-		if (trackContainer) {
-			trackContainer.removeChild(player.getContainer());
-		}
 	};
 
 	private onTrackContainerRemoved = ({ trackIndex }: { trackIndex: number }): void => {
@@ -742,10 +722,6 @@ export class Canvas {
 
 		this.handles?.update();
 		this.handles?.draw();
-
-		if (this.timeline) {
-			this.timeline.draw();
-		}
 	}
 
 	private configureStage(): void {
@@ -789,7 +765,6 @@ export class Canvas {
 		const internalEvents = this.edit.getInternalEvents();
 		internalEvents.off(InternalEvent.PlayerAddedToTrack, this.onPlayerAddedToTrack);
 		internalEvents.off(InternalEvent.PlayerMovedBetweenTracks, this.onPlayerMovedBetweenTracks);
-		internalEvents.off(InternalEvent.PlayerRemovedFromTrack, this.onPlayerRemovedFromTrack);
 		internalEvents.off(InternalEvent.TrackContainerRemoved, this.onTrackContainerRemoved);
 		internalEvents.off(InternalEvent.ViewportSizeChanged, this.onViewportSizeChanged);
 		this.edit.events.off(EditEvent.PlaybackPause, this.onPlaybackPause);

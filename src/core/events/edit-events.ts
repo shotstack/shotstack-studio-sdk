@@ -133,7 +133,6 @@ export const InternalEvent = {
 	// Edit → Canvas visual sync
 	PlayerAddedToTrack: "player:addedToTrack",
 	PlayerMovedBetweenTracks: "player:movedBetweenTracks",
-	PlayerRemovedFromTrack: "player:removedFromTrack",
 	PlayerLoaded: "player:loaded",
 	TrackContainerRemoved: "track:containerRemoved",
 	ViewportSizeChanged: "viewport:sizeChanged",
@@ -234,7 +233,6 @@ export type InternalEventMap = {
 		fromTrackIndex: number;
 		toTrackIndex: number;
 	};
-	[InternalEvent.PlayerRemovedFromTrack]: { player: Player; trackIndex: number };
 	[InternalEvent.PlayerLoaded]: { player: Player; trackIndex: number; clipIndex: number };
 	[InternalEvent.TrackContainerRemoved]: { trackIndex: number };
 	[InternalEvent.ViewportSizeChanged]: {
