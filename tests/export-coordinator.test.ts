@@ -88,6 +88,7 @@ function createHarness() {
 		getResolvedEdit: () => ({ timeline: { tracks: [] }, output: { format: "mp4" } }),
 		getFontUrlByFamilyAndWeight: () => null,
 		whenSettled: jest.fn(() => Promise.resolve()),
+		inTurn: <T>(run: () => Promise<T>) => run(),
 		duckLevels: { whenSettled: jest.fn(() => Promise.resolve()) },
 		getDuckLevels: () => edit.duckLevels,
 		getLoadingClipIds: jest.fn(() => [] as string[]),

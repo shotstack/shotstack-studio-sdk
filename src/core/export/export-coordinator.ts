@@ -27,7 +27,7 @@ export interface ExportBlobOptions {
 
 type Progress = (fraction: number, stage: string) => void;
 
-/** How long an export waits for in-flight asset loads before failing with phase `assets`. */
+/** How long an export waits for its turn, plugins and in-flight asset loads before failing with phase `assets`. */
 export const ASSET_SETTLE_TIMEOUT_MS = 30_000;
 
 const cancelled = (): ExportError => new ExportError("Export cancelled", "cancelled");
@@ -46,16 +46,23 @@ function untilAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
 	return Promise.race([work, aborted]).finally(() => signal?.removeEventListener("abort", onAbort));
 }
 
-// A stalled asset request can keep a load pending indefinitely, so the wait is bounded and a cancel ends it early.
-function waitForLoads(edit: Pick<Edit, "whenSettled" | "getLoadingClipIds">, signal?: AbortSignal): Promise<void> {
+// A stalled asset request can hold a picture, a plugin or a load indefinitely, so one limit bounds the waits and a cancel ends them early.
+async function waitForTurn(edit: Pick<Edit, "whenSettled" | "getLoadingClipIds">, turn: Promise<void>, signal?: AbortSignal): Promise<void> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timedOut = new Promise<never>((_, reject) => {
 		timer = setTimeout(() => {
 			const [clipId] = edit.getLoadingClipIds();
-			reject(new ExportError(`A clip's asset didn't finish loading within ${ASSET_SETTLE_TIMEOUT_MS / 1000} seconds`, "assets", { clipId }));
+			const late = clipId ? "A clip's asset didn't finish loading" : "A picture or a plugin the export waits for didn't finish";
+			reject(new ExportError(`${late} within ${ASSET_SETTLE_TIMEOUT_MS / 1000} seconds`, "assets", { clipId }));
 		}, ASSET_SETTLE_TIMEOUT_MS);
 	});
-	return untilAborted(Promise.race([edit.whenSettled(), timedOut]), signal).finally(() => clearTimeout(timer));
+	const inTime = (wait: Promise<void>): Promise<void> => untilAborted(Promise.race([wait, timedOut]), signal);
+	try {
+		await inTime(turn);
+		await inTime(edit.whenSettled());
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 // A stalled audio fetch can keep a measurement pending indefinitely. Past the timeout the mix uses the levels announced
@@ -92,7 +99,7 @@ export class ExportCoordinator {
 	}
 
 	async exportBlob(options: ExportBlobOptions = {}): Promise<Blob> {
-		return this.encode(this.edit.getOutputFps(), options);
+		return this.encode(options);
 	}
 
 	async export(filename = "shotstack-export.mp4", fps?: number): Promise<void> {
@@ -100,9 +107,7 @@ export class ExportCoordinator {
 
 		this.progressUI.create();
 		try {
-			const blob = await this.encode(fps ?? this.edit.getOutputFps(), {
-				onProgress: (fraction, stage) => this.progressUI.update(fraction * 100, 100, stage)
-			});
+			const blob = await this.encode({ onProgress: (fraction, stage) => this.progressUI.update(fraction * 100, 100, stage) }, fps);
 
 			try {
 				const url = URL.createObjectURL(blob);
@@ -121,7 +126,7 @@ export class ExportCoordinator {
 		}
 	}
 
-	private async encode(fps: number, { signal, onProgress }: ExportBlobOptions): Promise<Blob> {
+	private async encode({ signal, onProgress }: ExportBlobOptions, fps?: number): Promise<Blob> {
 		if (exporting.has(this.edit)) throw new ExportError("Export in progress", "init");
 		const throwIfAborted = (): void => {
 			if (signal?.aborted) throw cancelled();
@@ -141,12 +146,25 @@ export class ExportCoordinator {
 			if (changed) throw new ExportError("The edit or playback changed during export", "export");
 		};
 
+		let endTurn = (): void => {};
+		const ended = new Promise<void>(resolve => {
+			endTurn = resolve;
+		});
+
 		exporting.add(this.edit);
 		try {
+			report(0, "Preparing...");
+			const turn = new Promise<void>(resolve => {
+				this.edit.inTurn(() => {
+					resolve();
+					return ended;
+				});
+			});
+			await waitForTurn(this.edit, turn, signal);
+
 			stopWatching = this.edit.events.on(EditEvent.EditChanged, markChanged);
 			output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
-			const cfg = this.prepareConfig(fps);
-			report(0, "Preparing...");
+			const cfg = this.prepareConfig(fps ?? this.edit.getOutputFps());
 
 			await this.checkExportable(cfg, signal);
 			throwIfStopped();
@@ -212,14 +230,13 @@ export class ExportCoordinator {
 		} finally {
 			stopWatching();
 			exporting.delete(this.edit);
+			endTurn();
 			// Releases decoders the checks opened when the export stops before drawing a frame.
 			this.videoProcessor.restore();
 		}
 	}
 
 	private async checkExportable(cfg: ExportConfig, signal?: AbortSignal): Promise<void> {
-		await waitForLoads(this.edit, signal);
-
 		const issues = findEditIssues(this.edit, cfg.bitrate);
 		const audio = !cfg.muted && this.audioProcessor.hasAudio([this.edit.getPlayers()]);
 		const browserIssue = await untilAborted(findBrowserIssue(cfg.size, cfg.bitrate, audio), signal);
@@ -325,7 +342,7 @@ export class ExportCoordinator {
 		if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 		if (e.code === "KeyE" && (e.metaKey || e.ctrlKey) && !exporting.has(this.edit)) {
 			e.preventDefault();
-			this.export("shotstack-export.mp4", this.edit.getOutputFps()).catch(err => console.error("Export failed:", err));
+			this.export().catch(err => console.error("Export failed:", err));
 		}
 	};
 

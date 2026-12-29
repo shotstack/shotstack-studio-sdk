@@ -2,6 +2,8 @@ import { Canvas, type CanvasOptions } from "@canvas/shotstack-canvas";
 import { Timeline, type TimelineOptions } from "@timeline/index";
 
 import { Edit } from "./edit-session";
+import { type ExportBlobOptions, ExportCoordinator } from "./export/export-coordinator";
+import { ExportError } from "./export/export-utils";
 import { Controls } from "./inputs/controls";
 import type { Studio, StudioPlugin } from "./plugins";
 
@@ -36,7 +38,9 @@ export interface StudioOptions {
 }
 
 export interface OpenEditor {
-	/** The edit stays loaded, to open again or dispose. */
+	/** An MP4 of the edit as it is once files have loaded and plugins are ready. A change after that rejects it. */
+	exportBlob(options?: ExportBlobOptions): Promise<Blob>;
+	/** Clears the page at once, and resolves once an export under way has ended. The edit stays loaded, to open again or dispose. */
 	close(): Promise<void>;
 }
 
@@ -58,7 +62,10 @@ export async function openStudio(element: HTMLElement, { edit, layout, plugins =
 	signal?.throwIfAborted();
 	for (let last = editors.get(edit); last; last = editors.get(edit)) {
 		if (!last.closing.aborted) throw new Error("This edit is already open. Close that editor first.");
-		await last.closed;
+		const gaveUp = new Promise<void>(resolve => {
+			signal?.addEventListener("abort", () => resolve(), { once: true });
+		});
+		await Promise.race([last.closed, gaveUp]);
 		signal?.throwIfAborted();
 	}
 	const closing = new AbortController();
@@ -73,9 +80,11 @@ export async function openStudio(element: HTMLElement, { edit, layout, plugins =
 	element.append(root);
 	const controls = new Controls(edit);
 	const parts = new Map<"canvas" | "timeline", Mounted>();
+	let ownCanvas: Canvas | undefined;
 	const brought: { name: string; signal: AbortSignal }[] = [];
 	let installed = false;
 	let isOpen = false;
+	let exporting: Promise<unknown> = Promise.resolve();
 	let open!: () => void;
 	let refuse!: (reason: unknown) => void;
 	const opened = new Promise<void>((resolve, reject) => {
@@ -91,6 +100,12 @@ export async function openStudio(element: HTMLElement, { edit, layout, plugins =
 			console.error(`[${layout.name}]`, error);
 		}
 	};
+	const pause = (): void => {
+		if (!edit.isPlaying) return;
+		attempt(() => edit.pause());
+		// Media hears of a pause as a frame is drawn, and the canvas may draw no more
+		attempt(() => edit.update(0, Edit.SEEK_ELAPSED_MARKER));
+	};
 	const close = async (): Promise<void> => {
 		if (closing.signal.aborted) {
 			await closed;
@@ -99,15 +114,16 @@ export async function openStudio(element: HTMLElement, { edit, layout, plugins =
 		closing.abort();
 		// A name that was taken is another plugin's
 		if (installed) edit.removePlugin(layout.name);
-		if (edit.isPlaying) {
-			attempt(() => edit.pause());
-			// Media hears of a pause as a frame is drawn, and the canvas may draw no more
-			attempt(() => edit.update(0, Edit.SEEK_ELAPSED_MARKER));
-		}
+		pause();
 		controls.dispose();
 		attempt(() => parts.get("timeline")?.remove());
 		root.remove();
+		// A layout can mount it outside the root, and an export still draws with it
+		if (ownCanvas?.getFrame()) ownCanvas.application.canvas.remove();
 		await edit.changesMade();
+		await exporting;
+		// An export plays on where it interrupted playback
+		pause();
 		// An aborted one has gone, and its name may be another plugin's
 		for (const { name, signal: gone } of brought.reverse()) if (!gone.aborted) edit.removePlugin(name);
 		attempt(() => parts.get("canvas")?.remove());
@@ -162,7 +178,10 @@ export async function openStudio(element: HTMLElement, { edit, layout, plugins =
 		parts.set(name, mounted);
 		mounted.container.inert = !isOpen;
 		mounted.loading.catch(failed);
-		return mounted.remove;
+		return () => {
+			// A layout can take its canvas down as it closes, and an export still draws with it
+			if (!closing.signal.aborted) mounted.remove();
+		};
 	};
 	const install = async (plugin: StudioPlugin<unknown>): Promise<void> => {
 		const { name } = plugin;
@@ -191,7 +210,14 @@ export async function openStudio(element: HTMLElement, { edit, layout, plugins =
 				const mounting = layout.mount(root, {
 					...studio,
 					whenOpen: () => opened.catch(() => new Promise<void>(() => {})),
-					canvas: { ...studio.canvas, mount: (container, options) => mount("canvas", container, () => new Canvas(edit, options)) },
+					canvas: {
+						...studio.canvas,
+						mount: (container, options) =>
+							mount("canvas", container, () => {
+								ownCanvas = new Canvas(edit, options);
+								return ownCanvas;
+							})
+					},
 					timeline: { ...studio.timeline, mount: (container, options) => mount("timeline", container, () => new Timeline(edit, container, options)) }
 				});
 				Promise.resolve(mounting).catch(failed);
@@ -213,5 +239,15 @@ export async function openStudio(element: HTMLElement, { edit, layout, plugins =
 		await close();
 		throw error;
 	}
-	return { close };
+	return {
+		close,
+		exportBlob(options) {
+			const canvas = closing.signal.aborted ? null : edit.getCanvas();
+			if (!canvas) return Promise.reject(new ExportError("The layout shows no canvas to export from", "init"));
+			const exporter = new ExportCoordinator(edit, canvas);
+			const file = exporter.exportBlob(options).finally(() => exporter.dispose());
+			exporting = Promise.allSettled([exporting, file]);
+			return file;
+		}
+	};
 }

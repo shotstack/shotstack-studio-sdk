@@ -369,7 +369,7 @@ const exporter = new VideoExporter(edit, canvas);
 await exporter.export("my-video.mp4", 25);
 ```
 
-`exportBlob()` runs the same export without the progress overlay or the download and resolves with the MP4 `Blob`. `onProgress` receives a fraction from 0 to 1 and a stage label. Aborting the signal rejects with an `ExportError` whose `phase` is `cancelled`. The editor stays live while an export runs: changing the edit rejects the export with `phase` `export`, and so does playing, pausing or seeking once it has started drawing frames.
+`exportBlob()` runs the same export without the progress overlay or the download and resolves with the MP4 `Blob`. `onProgress` receives a fraction from 0 to 1 and a stage label. Aborting the signal rejects with an `ExportError` whose `phase` is `cancelled`. The editor stays live while an export runs. Changing the edit once its files have loaded rejects the export with `phase` `export`, and so does playing, pausing or seeking once it has started drawing frames.
 
 ```typescript
 import { ExportError } from "@shotstack/shotstack-studio";
@@ -386,7 +386,7 @@ const file = await exporter
   });
 ```
 
-Before encoding, both methods check the edit for features the browser is known to draw differently from a cloud render. If they find any, they reject with an `ExportError` whose `phase` is `unsupported` and whose `issues` list each problem as `{ code, message, clipId? }`. `clipId` is the clip's `id` as returned by `edit.getEdit({ includeIds: true })`. A clip that failed to load, or whose asset is still loading after 30 seconds, rejects with `phase` `assets` and its `clipId` in `context`. Starting an export while another export of the same edit runs rejects with `phase` `init`, and a failure while encoding rejects with `phase` `export`.
+Before encoding, both methods check the edit for features the browser is known to draw differently from a cloud render. If they find any, they reject with an `ExportError` whose `phase` is `unsupported` and whose `issues` list each problem as `{ code, message, clipId? }`. `clipId` is the clip's `id` as returned by `edit.getEdit({ includeIds: true })`. A clip that failed to load rejects with `phase` `assets` and its `clipId` in `context`, and so does an export that has waited 30 seconds for files, plugins and pictures under way, with a `clipId` only when a clip is still loading. Starting an export while another export of the same edit runs rejects with `phase` `init`, and a failure while encoding rejects with `phase` `export`.
 
 | Code            | Reason                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------ |

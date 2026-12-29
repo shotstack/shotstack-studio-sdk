@@ -264,6 +264,8 @@ export interface Studio {
 	readonly fonts: PluginFonts;
 	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
 	whenSettled(): Promise<void>;
+	/** `whenSettled()`, pictures and exports each call `wait` and hold until it ends or the plugin goes. It can change the edit, but mustn't wait for any of the three. */
+	waitFor(wait: () => Promise<unknown>): void;
 	readonly actions: PluginActions;
 	/** What plugins offer any layout to show */
 	readonly panels: {
@@ -363,6 +365,7 @@ function undoWith(signal: AbortSignal, undo: () => void): () => void {
 /** @internal */
 export class PluginHost {
 	readonly transactionHooks = new Registry<InstalledHooks>();
+	readonly waits = new Registry<() => Promise<void>>();
 	/** The plugin whose `clip.focus` highlights a clip, as its signal. The edit clears it at every focus and blur. */
 	focusOwner: AbortSignal | null = null;
 	private readonly panels = new Registry<OfferedPanel>();
@@ -422,7 +425,7 @@ export class PluginHost {
 	}
 
 	private contextFor(name: string, signal: AbortSignal): Studio {
-		const { edit, transactionHooks, panels } = this;
+		const { edit, transactionHooks, waits, panels } = this;
 		const { actions } = edit;
 		const untilGivenBack = (register: () => () => void): (() => void) => (signal.aborted ? () => {} : undoWith(signal, register()));
 		const whileInstalled = (register: () => () => void): void => {
@@ -490,6 +493,13 @@ export class PluginHost {
 				on: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.FontCapabilitiesChanged, logged<void>(listener)))
 			},
 			whenSettled: () => edit.whenSettled(),
+			waitFor: wait => {
+				// A wait can end on what the plugin hears, and it hears nothing once it has gone
+				const gone = new Promise<void>(resolve => {
+					signal.addEventListener("abort", () => resolve());
+				});
+				whileInstalled(() => waits.add(() => Promise.race([logged<void>(wait)(), gone])));
+			},
 			actions: {
 				add: (action, definition) => whileInstalled(() => actions.add(action, definition)),
 				wrap: (action, wrapper) => whileInstalled(() => actions.wrap(action, wrapper)),

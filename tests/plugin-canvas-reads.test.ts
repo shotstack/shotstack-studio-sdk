@@ -206,12 +206,7 @@ describe("thumbnails", () => {
 		await mountLater();
 		canvas.application.ticker.start();
 		const loads = [pending(), pending()];
-		jest
-			.spyOn(edit, "whenSettled")
-			.mockReturnValueOnce(loads[0].promise)
-			.mockReturnValueOnce(Promise.resolve())
-			.mockReturnValueOnce(Promise.resolve())
-			.mockReturnValueOnce(loads[1].promise);
+		jest.spyOn(edit, "whenSettled").mockReturnValueOnce(loads[0].promise).mockReturnValueOnce(loads[1].promise);
 		const thumbnail = context.canvas.thumbnail(0.5);
 		await tick();
 		const whileLoading = [canvas.application.ticker.started, drawn.length];

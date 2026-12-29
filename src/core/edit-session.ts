@@ -3097,8 +3097,9 @@ export class Edit {
 	 * partially-loaded first frame.
 	 * @internal
 	 */
-	public whenSettled(): Promise<void> {
-		return this.playerReconciler.whenSettled();
+	public async whenSettled(): Promise<void> {
+		await Promise.all(this.plugins.waits.items().map(wait => wait()));
+		await this.playerReconciler.whenSettled();
 	}
 
 	/** @internal */
@@ -3163,8 +3164,8 @@ export class Edit {
 		});
 	}
 
-	// Captures share one scene, so each waits for the last
-	private inTurn<T>(capture: () => Promise<T>): Promise<T> {
+	/** @internal Captures and exports share one scene, so each waits for the last */
+	public inTurn<T>(capture: () => Promise<T>): Promise<T> {
 		const turn = this.captures.then(capture);
 		this.captures = turn.catch(() => undefined);
 		return turn;
@@ -3181,6 +3182,7 @@ export class Edit {
 		if (!this.canvas) {
 			throw new Error("captureFrame: no Canvas is attached — Edit must be mounted to a viewport.");
 		}
+		await this.whenSettled();
 		if (options.time !== undefined) {
 			this.seek(options.time);
 			// Yield a frame so players reflect the new playhead before capture reads it.
@@ -3193,7 +3195,8 @@ export class Edit {
 		// Asset loads (rich-text/caption text engines, etc.) are started fire-and-forget by the
 		// reconciler, so wait for them before capturing — otherwise a snapshot taken right after
 		// loadEdit() can read an unloaded or stale frame.
-		await this.whenSettled();
+		// Plugins have had their wait before this, as a thumbnail holds the canvas still here.
+		await this.playerReconciler.whenSettled();
 		// Project html5 frames + drive text/caption renders into the scene for the off-playback capture.
 		const activePlayers = this.clips.filter(player => player.isActive());
 		try {
