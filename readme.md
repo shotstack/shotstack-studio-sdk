@@ -591,8 +591,10 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.trim`                                                           | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default                              |                                                                                                 |
 | `clip.stepFrame`, `clip.stepTrack`                                    | `{ clipId, direction }`, -1 for earlier or the track above                                                 |                                                                                                 |
 | `clip.duplicate`                                                      | `{ clipId }`                                                                                               |                                                                                                 |
+| `timeline.zoom`                                                       | `"in"`, `"out"`, `"fit"`, or pixels per second from 10 to 200                                              |                                                                                                 |
+| `canvas.zoom`                                                         | `"in"`, `"out"` or `"fit"`                                                                                 |                                                                                                 |
 
-`clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip.
+`clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip.
 
 `clip.menu` is yours to add, and the timeline runs it with `{ clipId, x, y }` in client pixels for the clip's menu button, which shows only while the action exists. An action has one owner, so a second `clip.menu` throws.
 
@@ -608,9 +610,13 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.focus` highlights a clip on the timeline without selecting it, and on the canvas too while a clip is selected. `clip.blur` ends the highlight, as do a load, the clip's deletion and the removal of the plugin whose `run` focused it last. A key bound to `clip.focus` leaves its highlight behind.
 
+`canvas.click` does what a click on the canvas does: it selects the clip, or clears the selection for null, then [`unstable_onCanvas`](#reading-the-canvas) hears it, and a second on the same clip within half a second is a double tap. Send it from an overlay that takes presses from the clips under it, as our handles do, and stop the press's propagation there: if the handles hear it too, one press is a double tap. The canvas's own presses don't run it, so a wrapper changes only the clicks an overlay sends.
+
+`canvas.zoom` zooms by a factor of 1.2 about the stage's centre, or fits the frame to the stage. It refuses until the canvas loads. The wheel, a pinch and the canvas's own refits don't run it, so a wrapper changes only what sends it.
+
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas zoom and the clip in focus. None of it enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, and the clip in focus. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
@@ -652,6 +658,69 @@ const diamonds: StudioPlugin = {
 - A property `clip.set` also refuses keyframes, with the same reason. So does a number the template can't animate, such as `length`.
 - `get()` returns null for an animation Studio can show but not edit, such as tweens with gaps between them or a merge field inside them.
 - One keyframe is a static value, so the first keyframe on a property waits outside the edit until a second one joins it. Changing the selection or loading an edit forgets it.
+
+### Reading the canvas
+
+Unless a call below says otherwise, it takes and gives the page's client pixels, as a pointer event's `clientX` and `clientY` do.
+
+```typescript
+const scenes: StudioPlugin = {
+  name: "acme-scenes",
+  setup({ signal, unstable_thumbnail: thumbnail, unstable_clipAt: clipAt }) {
+    const strip = document.createElement("div");
+    document.body.append(strip);
+    for (const time of [0, 5, 10]) {
+      const still = strip.appendChild(new Image());
+      thumbnail(time, { width: 160, format: "jpeg" }).then(src => (still.src = src));
+    }
+    document.addEventListener("dblclick", event => console.log(clipAt(event.clientX, event.clientY)), { signal });
+  }
+};
+```
+
+- `unstable_clipAt(x, y)` gives the clip a press at that point would land on. It is null off the canvas and where no clip shows.
+- `unstable_getClipRect(clipId)` gives the clip's box, or null while the clip draws nothing at the playhead, such as outside its time, before it loads or between a caption's words. A clip that only makes sound never has one.
+- `unstable_thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails and `captureFrame()` take turns.
+- `unstable_getClipFrame(clipId)` says where the clip sits in the edit's own pixels, the same at any zoom, with its angles in degrees. To place a Pixi container on the clip in an [overlay](#canvas-overlays), set its `position` to `x` and `y`, its `pivot` to `pivotX` and `pivotY`, its `scale` to `scaleX` and `scaleY`, its `angle` to `rotation`, and its `skew` to `skewX` and `skewY` in radians. `width` and `height` are the clip's size before its scale. It is null for a clip that only makes sound.
+- `unstable_whenSettled()` resolves once every asset has loaded and every clip whose size changed has redrawn.
+- `unstable_getFrame()` gives two boxes in the canvas container's own pixels, as `{ left, top, right, bottom }`: `frame`, the output on screen, and `stage`, the container. It is null until the canvas loads. `unstable_onFrame(listener)` runs `listener` when either moves, on a zoom, a pan or a resize.
+- `unstable_onCanvas(event, listener)` runs `listener` with `{ clipId }` as a press lands on the canvas, once the selection has changed. `"clip:click"` hears each press on a clip, and `"background:click"` a press beside them, with a null `clipId`. A touch on a resize handle is a click. A mouse press there is not, nor is any press on a rotate handle, and a [canvas tool](#canvas-tools) in use takes every press.
+- `"clip:doubleclick"` follows the second of two clicks on one clip within half a second, the first of which may have selected it. Two such taps on the timeline fire it, and so does each run of `clip.open`, which leaves the selection as it is. A plugin that binds `doubleTap` to another action silences the first two.
+
+A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: context => context })` returns the context.
+
+### Reading the timeline
+
+`unstable_getTracks()` gives each track's clips, the top track first, with `start` and `length` in seconds where the edit says `"auto"` or `"end"`. A plugin that shows play, the time or the zoom reads them from `edit` and the [editor state](#editor-state), and sends `playback.toggle`, `playhead.step` and `timeline.zoom`.
+
+```typescript
+const outline: StudioPlugin = {
+  name: "acme-outline",
+  setup({ on, signal, unstable_getTracks: getTracks }) {
+    const list = document.body.appendChild(document.createElement("ol"));
+    signal.addEventListener("abort", () => list.remove());
+    const draw = () =>
+      list.replaceChildren(
+        ...getTracks()
+          .flat()
+          .map(({ start, length }) => {
+            const item = document.createElement("li");
+            item.textContent = `${start}s for ${length}s`;
+            return item;
+          })
+      );
+    draw();
+    on("edit:changed", draw);
+  }
+};
+```
+
+Two more calls read one clip. Each gives a copy, or null for a clip that isn't in the edit.
+
+- `unstable_getResolvedClip(clipId)` gives the clip as it plays: `start` and `length` in seconds, and merge fields filled with their values. Read it to draw or measure.
+- `unstable_getTemplateClip(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
+
+`unstable_timelineClipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
 
 ## API Reference
 

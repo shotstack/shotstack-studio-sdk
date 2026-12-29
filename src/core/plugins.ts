@@ -7,7 +7,7 @@ import type { EditorState } from "./editor-state";
 import { type EditEventMap, InternalEvent } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
 import { Registry } from "./registry";
-import { type Clip, ClipSchema } from "./schemas";
+import { type Clip, ClipSchema, type ResolvedClip } from "./schemas";
 import { stripInternalProperties } from "./shared/clip-utils";
 import type { InstalledHooks, TransactionHooks } from "./transactions";
 
@@ -87,6 +87,31 @@ export interface PluginActions {
 	attempt<Payload = void>(name: string, payload?: Payload): Promise<string | undefined>;
 }
 
+/** In the canvas container's pixels */
+export type Rect = { left: number; top: number; right: number; bottom: number };
+
+/** Where a clip sits, in the edit's pixels at any zoom, with its angles in degrees */
+export interface ClipFrame {
+	/** Where the pivot lands, which is the point the clip turns and scales about */
+	x: number;
+	y: number;
+	/** The clip's own size, before its scale */
+	width: number;
+	height: number;
+	rotation: number;
+	skewX: number;
+	skewY: number;
+	scaleX: number;
+	scaleY: number;
+	/** In the clip's own pixels, from its top left */
+	pivotX: number;
+	pivotY: number;
+	/** Whether each side can be dragged on its own */
+	resizable: boolean;
+	/** Whether the clip shows at the playhead */
+	visible: boolean;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change until the returned call. */
@@ -122,6 +147,35 @@ export interface PluginContext {
 	readonly unstable_keyframes: PluginKeyframes;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	readonly unstable_beginTransaction: () => Transaction;
+	unstable_whenSettled(): Promise<void>;
+	/** In client pixels. Null while the clip draws nothing at the playhead. */
+	unstable_getClipRect(clipId: string): DOMRect | null;
+	/** Where the clip sits, a change still to be drawn included. Null for a clip that only makes sound. */
+	unstable_getClipFrame(clipId: string): ClipFrame | null;
+	/** The clip a press at a client point on the canvas would land on */
+	unstable_clipAt(x: number, y: number): string | null;
+	/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
+	unstable_timelineClipAt(x: number, y: number): string | null;
+	/** `frame` is the output on screen, and `stage` the container. Null until the canvas loads. */
+	unstable_getFrame(): { frame: Rect; stage: Rect } | null;
+	/** `listener` runs when the frame or the stage moves, as on a zoom, a pan or a resize */
+	unstable_onFrame(listener: () => void): () => void;
+	/**
+	 * Hears a press once the selection has changed, and a double-click after both its clicks. `clip.open` fires the double-click alone, on a clip
+	 * that may not be selected. `clipId` is null on the background.
+	 */
+	unstable_onCanvas(
+		event: "clip:click" | "clip:doubleclick" | "background:click",
+		listener: (payload: { clipId: string | null }) => void
+	): () => void;
+	/** Draws the edit at `time` as a data URL, with the playhead left where it is. The canvas holds its last frame meanwhile. */
+	unstable_thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
+	/** Each track's clips with start and length worked out, the top track first */
+	unstable_getTracks(): ResolvedClip[][];
+	/** With start and length worked out and placeholders filled */
+	unstable_getResolvedClip(clipId: string): ResolvedClip | null;
+	/** As `getEdit()` writes it, placeholders included */
+	unstable_getTemplateClip(clipId: string): Clip | null;
 	readonly unstable_mergeFields: PluginMergeFields;
 }
 
@@ -279,6 +333,37 @@ export class PluginHost {
 				valueAt: (clipId, path, time) => edit.keyframes.valueAt(clipId, path, time),
 				on: listener => untilGivenBack(() => edit.keyframes.on(logged<void>(listener)))
 			},
+			unstable_whenSettled: () => edit.whenSettled(),
+			unstable_getClipRect: clipId => {
+				const at = edit.getClipPositionById(clipId);
+				const box = at && edit.getClipViewportRect(at.trackIndex, at.clipIndex);
+				const canvas = edit.getCanvasElement()?.getBoundingClientRect();
+				return box && canvas ? new DOMRect(canvas.left + box.left, canvas.top + box.top, box.width, box.height) : null;
+			},
+			unstable_getClipFrame: clipId => edit.getClipFrame(clipId),
+			unstable_clipAt: (x, y) => edit.getClipIdAt(x, y),
+			unstable_timelineClipAt: (x, y) => {
+				// A dragged clip lets presses through, but what is drawn on it can still take them
+				const hit = document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
+				const found = hit && edit.zoomTargets.items().map(timeline => timeline.clipAt(hit));
+				return found?.find(clipId => clipId !== null) ?? null;
+			},
+			unstable_getFrame: () => edit.getCanvas()?.getFrame() ?? null,
+			unstable_onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
+			unstable_onCanvas: (event, listener) =>
+				untilGivenBack(() => {
+					const heard = logged(listener);
+					const internal = edit.getInternalEvents();
+					return event === "clip:doubleclick"
+						? internal.on(InternalEvent.CanvasClipDoubleClicked, ({ player }) => heard({ clipId: player.clipId }))
+						: internal.on(InternalEvent.CanvasClicked, ({ clipId }) => {
+								if (event === (clipId === null ? "background:click" : "clip:click")) heard({ clipId });
+							});
+				}),
+			unstable_thumbnail: (time, options) => edit.captureThumbnail(time, options),
+			unstable_getTracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
+			unstable_getResolvedClip: clipId => structuredClone(edit.getResolvedClipById(clipId)),
+			unstable_getTemplateClip: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
 			unstable_mergeFields: {
 				forProperty: (clipId, path) => edit.getMergeFieldForProperty(clipId, path),
 				resolve: text => edit.resolveMergeFields(text)

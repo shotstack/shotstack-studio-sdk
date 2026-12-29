@@ -859,6 +859,25 @@ describe("Edit Clip Operations", () => {
 					await edit.undo();
 					expect(state()).toEqual(before);
 				});
+
+				it.each(["clip", "matte"] as const)("stays with it when a plugin keeps the %s", async kept => {
+					edit.use({
+						name: "keeper",
+						setup: context =>
+							context.unstable_onTransaction({
+								veto: ({ clips }) => (clips.some(({ id, after }) => id === ids[kept] && !after) ? "Kept" : undefined)
+							})
+					});
+					const before = state();
+
+					expect(await edit.deleteClip(1, clipAt)).toEqual({ status: "noop", message: expect.stringContaining("Kept") });
+
+					expect(state()).toEqual(before);
+					expect(heard).toEqual([]);
+					// The last step is still the one before it
+					await edit.undo();
+					expect(edit.getEdit().timeline.tracks).toHaveLength(1);
+				});
 			});
 
 			it("a matte stays with its clip when the clip can't go", async () => {

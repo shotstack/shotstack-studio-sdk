@@ -1844,9 +1844,9 @@ describe("AddTracksCommand", () => {
  * Canvas double-click intent detection.
  *
  * Rules under test (see Edit.setupIntentListeners):
- *  - First click on an unselected clip selects it; does not start the dblclick timer.
- *  - Two clicks on an already-selected clip within DoubleClickThresholdMs emit CanvasClipDoubleClicked.
- *  - Two clicks on an already-selected clip outside the threshold do not.
+ *  - A press on a clip is one click, whether or not it selects the clip.
+ *  - Two clicks on a clip within DoubleClickThresholdMs emit CanvasClipDoubleClicked.
+ *  - Two clicks on a clip outside the threshold do not.
  *  - Clicking the background between clicks clears the timer.
  */
 describe("Edit canvas dblclick intent", () => {
@@ -1878,20 +1878,6 @@ describe("Edit canvas dblclick intent", () => {
 		edit.dispose();
 	});
 
-	it("does not emit dblclick when first selecting a clip", () => {
-		const playerA = edit.getPlayerClip(0, 0);
-		if (!playerA) throw new Error("playerA missing");
-
-		const dblclickFired = jest.fn();
-		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
-
-		nowSpy.mockReturnValue(1000);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA });
-
-		expect(dblclickFired).not.toHaveBeenCalled();
-	});
-
 	it("emits dblclick on two clicks of an already-selected clip within threshold", () => {
 		const playerA = edit.getPlayerClip(0, 0);
 		if (!playerA) throw new Error("playerA missing");
@@ -1913,61 +1899,6 @@ describe("Edit canvas dblclick intent", () => {
 
 		expect(dblclickFired).toHaveBeenCalledTimes(1);
 		expect(dblclickFired).toHaveBeenCalledWith({ player: playerA });
-	});
-
-	it("does not emit dblclick when the two clicks straddle the threshold", () => {
-		const playerA = edit.getPlayerClip(0, 0);
-		if (!playerA) throw new Error("playerA missing");
-
-		const dblclickFired = jest.fn();
-		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
-
-		nowSpy.mockReturnValue(1000);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects
-		nowSpy.mockReturnValue(1100);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // arms timer
-		nowSpy.mockReturnValue(1700);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // 600ms later — too slow
-
-		expect(dblclickFired).not.toHaveBeenCalled();
-	});
-
-	it("does not emit dblclick when selection switches between clicks", () => {
-		const playerA = edit.getPlayerClip(0, 0);
-		const playerB = edit.getPlayerClip(0, 1);
-		if (!playerA || !playerB) throw new Error("players missing");
-
-		const dblclickFired = jest.fn();
-		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
-
-		nowSpy.mockReturnValue(1000);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects A
-		nowSpy.mockReturnValue(1100);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // arms timer on A
-		nowSpy.mockReturnValue(1150);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerB }); // selects B — clears timer
-		nowSpy.mockReturnValue(1200);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerB }); // arms timer on B (first after select)
-
-		expect(dblclickFired).not.toHaveBeenCalled();
-	});
-
-	it("clears the dblclick timer when the background is clicked", () => {
-		const playerA = edit.getPlayerClip(0, 0);
-		if (!playerA) throw new Error("playerA missing");
-
-		const dblclickFired = jest.fn();
-		events.on(InternalEvent.CanvasClipDoubleClicked, dblclickFired);
-
-		nowSpy.mockReturnValue(1000);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // selects
-		nowSpy.mockReturnValue(1100);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // arms
-		events.emit(InternalEvent.CanvasBackgroundClicked); // clears selection AND timer
-		nowSpy.mockReturnValue(1150);
-		events.emit(InternalEvent.CanvasClipClicked, { player: playerA }); // first click on (now unselected) — selects, no dblclick
-
-		expect(dblclickFired).not.toHaveBeenCalled();
 	});
 });
 

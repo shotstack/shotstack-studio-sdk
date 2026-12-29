@@ -1,6 +1,6 @@
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import type { CommandResult } from "@core/commands/types";
-import type { ClipMove, Edit } from "@core/edit-session";
+import type { ClipMove, Edit, TimelineZoom } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
@@ -14,6 +14,7 @@ import type { PluginActions } from "./plugins";
 type Place = "start" | "end" | "clipStart" | "clipEnd";
 
 const FRAME = 1 / 60;
+const ZOOM_STEP = 1.2;
 
 export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
 
@@ -210,6 +211,25 @@ export function addEditActions(edit: Edit): void {
 		}
 	});
 	add<{ clipIds: readonly string[] }>("selection.set", { run: ({ clipIds }) => edit.selectClips(clipIds) });
+	add<TimelineZoom>("timeline.zoom", {
+		can: zoom => {
+			const timeline = edit.zoomTargets.items().at(-1);
+			return timeline ? timeline.can?.(zoom) : "No timeline is loaded";
+		},
+		run: zoom => edit.zoomTargets.items().at(-1)?.run(zoom)
+	});
+	add<"in" | "out" | "fit">("canvas.zoom", {
+		can: zoom => {
+			// The edit keeps a canvas that is disposed, and that has no frame
+			if (!edit.getCanvas()?.getFrame()) return "No canvas is loaded";
+			return ["in", "out", "fit"].includes(zoom) ? undefined : 'The zoom is "in", "out" or "fit"';
+		},
+		run: zoom => {
+			const canvas = edit.getCanvas();
+			if (zoom === "fit") canvas?.zoomToFit();
+			else canvas?.zoomBy(zoom === "in" ? ZOOM_STEP : 1 / ZOOM_STEP);
+		}
+	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
 	type Placing = { clipId: string; start: number; trackIndex?: number };

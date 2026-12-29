@@ -1,6 +1,6 @@
 import { runLogged } from "@core/actions";
 import { CreateTrackMoveAndDetachLumaCommand } from "@core/commands/create-track-move-and-detach-luma-command";
-import type { Edit } from "@core/edit-session";
+import type { Edit, TimelineTarget } from "@core/edit-session";
 import { type ClipLocation, EditEvent, InternalEvent } from "@core/events/edit-events";
 import { LayoutTierObserver } from "@core/layout-tier";
 import { computeAiAssetNumber, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
@@ -70,6 +70,9 @@ export class Timeline {
 	private resizeHandle: TimelineResizeHandle | null = null;
 	private layoutTier: LayoutTierObserver | null = null;
 	private unsubscribeTier: (() => void) | null = null;
+	private stopListening: (() => void) | null = null;
+	private zoomTarget: TimelineTarget | null = null;
+	private removeZoom: (() => void) | null = null;
 	private scrollerObserver: ResizeObserver | null = null;
 	private step: HistoryStep | null = null;
 	/**
@@ -121,6 +124,7 @@ export class Timeline {
 			height: 300, // placeholder, updated in load()
 			pixelsPerSecond: DEFAULT_PIXELS_PER_SECOND
 		});
+		this.tellZoom();
 
 		// Initialize media thumbnail generation (video and image)
 		this.thumbnailGenerator = new ThumbnailGenerator();
@@ -184,15 +188,43 @@ export class Timeline {
 		this.stateManager.setViewport({ width, height });
 
 		// Build component structure
+		this.zoomTarget = {
+			can: zoom => {
+				if (zoom !== "in" && zoom !== "out" && zoom !== "fit" && !Number.isFinite(zoom)) return 'The zoom is "in", "out", "fit" or pixels per second';
+				return undefined;
+			},
+			run: zoom => {
+				if (zoom === "in") return this.zoomIn();
+				if (zoom === "out") return this.zoomOut();
+				if (zoom !== "fit") return this.setZoom(zoom);
+				const viewport = this.stateManager.getViewport();
+				const taken = viewport.stationary ? 0 : viewport.origin + TIMELINE_PADDING;
+				this.setZoom((viewport.width - taken) / this.edit.totalDuration);
+				return this.scrollTo(sec(0));
+			},
+			clipAt: hit => (this.trackList?.element.contains(hit) && hit.closest<HTMLElement>(".ss-clip")?.dataset["clipId"]) || null
+		};
+		this.removeZoom = this.edit.zoomTargets.add(this.zoomTarget);
+		const stops = [this.edit.zoomTargets.on(() => this.tellZoom())];
+		this.stopListening = () => stops.forEach(stop => stop());
+
 		this.buildComponents();
 
 		// Set up event listeners for hybrid render loop
 		this.setupEventListeners();
 
 		// Initial render (data is derived from Edit on-demand)
+		this.tellZoom();
 		this.draw();
 
 		this.isLoaded = true;
+	}
+
+	/** The state has the zoom of the timeline that `timeline.zoom` runs, or while none is loaded, of the one made or zoomed last */
+	private tellZoom(): void {
+		const loaded = this.edit.zoomTargets.items();
+		if (loaded.length === 0 || loaded.at(-1) === this.zoomTarget)
+			this.edit.editorState.set({ timelineZoom: this.stateManager.getViewport().pixelsPerSecond });
 	}
 
 	/** Render/draw component to DOM (called each frame after update). @internal */
@@ -222,6 +254,8 @@ export class Timeline {
 
 	/** Clean up and unmount the timeline */
 	public dispose(): void {
+		this.stopListening?.();
+		this.stopListening = null;
 		// Stop animation loop
 		this.stopRenderLoop();
 
@@ -241,6 +275,9 @@ export class Timeline {
 
 		// Clean up custom renderers
 		this.clipRenderers.clear();
+
+		this.removeZoom?.();
+		this.removeZoom = null;
 
 		// Remove DOM
 		this.element.remove();
@@ -833,7 +870,9 @@ export class Timeline {
 	/** @internal */
 	public setZoom(pixelsPerSecond: number): void {
 		this.stateManager.setPixelsPerSecond(pixelsPerSecond);
-		this.playhead?.setPixelsPerSecond(pixelsPerSecond);
+		this.tellZoom();
+		const zoom = this.stateManager.getViewport().pixelsPerSecond;
+		this.playhead?.setPixelsPerSecond(zoom);
 		this.requestRender();
 	}
 

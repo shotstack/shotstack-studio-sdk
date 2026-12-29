@@ -7,6 +7,7 @@ import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
 import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { contentSize, isEditable, LayoutTierObserver } from "@core/layout-tier";
+import type { Rect } from "@core/plugins";
 import { sanitizeColor } from "@core/shared/color-utils";
 import { ms } from "@core/timing/types";
 import { checkWebGLSupport, WebGLUnsupportedError } from "@core/webgl-support";
@@ -93,7 +94,8 @@ export class Canvas {
 		this.onBackgroundClickBound = this.onBackgroundClick.bind(this);
 		this.onWheelBound = this.onWheel.bind(this);
 		this.selectionHandles = selectionHandles;
-		edit.setCanvas(this);
+		// One that has loaded stays the edit's until this one loads
+		if (!edit.getCanvas()?.getFrame()) edit.setCanvas(this);
 	}
 
 	public async load(): Promise<void> {
@@ -114,9 +116,8 @@ export class Canvas {
 		this.root = root;
 
 		const rect = root.getBoundingClientRect();
-		this.viewportSize =
-			rect.width > 0 && rect.height > 0 ? { width: rect.width, height: rect.height } : { width: this.edit.size.width, height: this.edit.size.height };
-		this.rootWidth = contentSize(root).width;
+		const size = rect.width > 0 && rect.height > 0 ? rect : this.edit.size;
+		this.measure(root, size);
 
 		this.registerExtensions();
 
@@ -142,7 +143,7 @@ export class Canvas {
 		this.viewportContainer.addChild(this.viewportMask);
 		this.viewportContainer.setMask({ mask: this.viewportMask });
 
-		this.alignmentGuides = new AlignmentGuides(this.viewportContainer, this.edit.size.width, this.edit.size.height);
+		this.alignmentGuides = new AlignmentGuides(this.overlayContainer, this.edit.size.width, this.edit.size.height);
 
 		this.subscribeToEditEvents();
 
@@ -167,6 +168,7 @@ export class Canvas {
 		this.edit.setCanvas(this);
 		this.setupTouchHandling(root);
 		this.watchRoot(root);
+		this.resizeViewport(size);
 		this.zoomToFit();
 		// What hears of the zoom or the first frame can dispose the canvas
 		if (application !== this.application) return;
@@ -324,6 +326,14 @@ export class Canvas {
 		if (this.resizeViewport()) this.zoomToFit();
 	}
 
+	private measure(root: HTMLElement, { width, height }: Size): boolean {
+		if (width <= 0 || height <= 0) return false;
+		this.viewportSize = { width, height };
+		// The same measure a refit compares, whichever one sized the viewport
+		this.rootWidth = contentSize(root).width;
+		return true;
+	}
+
 	private watchRoot(root: HTMLElement): void {
 		this.rootObserver?.disconnect();
 		this.rootObserver = new ResizeObserver(this.queueRefit);
@@ -362,19 +372,10 @@ export class Canvas {
 	private resizeViewport(size?: Size): boolean {
 		// Only a load that has started its renderer has one to size
 		if (!this.application.renderer) return false;
-
-		const root = document.querySelector<HTMLDivElement>(Canvas.CanvasSelector);
-		if (!root) return false;
-
-		const rect = size ?? root.getBoundingClientRect();
-		if (rect.width <= 0 || rect.height <= 0) return false;
-
-		this.viewportSize = { width: rect.width, height: rect.height };
-		// The same measure a refit compares, whichever one sized the viewport
-		this.rootWidth = contentSize(root).width;
+		if (!this.root || !this.measure(this.root, size ?? this.root.getBoundingClientRect())) return false;
 
 		// Resize Pixi renderer
-		this.application.renderer.resize(rect.width, rect.height);
+		this.application.renderer.resize(this.viewportSize.width, this.viewportSize.height);
 
 		// Redraw background
 		if (this.background) {
@@ -430,6 +431,7 @@ export class Canvas {
 		options: {
 			format?: "png" | "jpeg" | "webp";
 			quality?: number;
+			width?: number;
 		} = {}
 	): Promise<string> {
 		const container = this.getViewportContainer();
@@ -443,8 +445,12 @@ export class Canvas {
 		ticker.stop();
 		container.position.set(0, 0);
 		container.scale.set(1, 1);
+		const { width, height } = this.edit.size;
 		try {
-			return await this.extractBase64(container, new pixi.Rectangle(0, 0, this.edit.size.width, this.edit.size.height), options);
+			return await this.extractBase64(container, new pixi.Rectangle(0, 0, width, height), {
+				...options,
+				resolution: (options.width ?? width) / width
+			});
 		} finally {
 			container.position.set(posX, posY);
 			container.scale.set(scaleX, scaleY);
@@ -471,7 +477,7 @@ export class Canvas {
 	private extractBase64(
 		target: pixi.Container,
 		frame: pixi.Rectangle | undefined,
-		options: { format?: "png" | "jpeg" | "webp"; quality?: number }
+		options: { format?: "png" | "jpeg" | "webp"; quality?: number; resolution?: number }
 	): Promise<string> {
 		const requested = options.format ?? "png";
 		const pixiFormat: "png" | "jpg" | "webp" = requested === "jpeg" ? "jpg" : requested;
@@ -481,12 +487,12 @@ export class Canvas {
 			format: pixiFormat,
 			quality: options.quality ?? 0.85,
 			// Captures stay in output pixels whatever the screen's density.
-			resolution: 1
+			resolution: options.resolution ?? 1
 		});
 	}
 
 	/**
-	 * Sync overlay container after content transforms change.
+	 * Sync overlay container and frame listeners after content transforms change.
 	 * Single point of update for all position-dependent UI elements.
 	 */
 	private syncContentTransforms(): void {
@@ -498,6 +504,8 @@ export class Canvas {
 		this.overlayContainer.position.y = this.viewportContainer.position.y;
 		// Our handles are drawn to it, on the canvas loaded last
 		if (this.edit.getCanvas() === this) this.edit.editorState.set({ canvasZoom: this.currentZoom });
+		// Listeners read the frame, which only a loaded canvas has
+		if (this.canvasRoot) this.edit.getInternalEvents().emit(InternalEvent.CanvasFrameChanged);
 	}
 
 	/** @internal The edit's edges in the root's coordinates */
@@ -513,6 +521,13 @@ export class Canvas {
 			top: posY,
 			bottom: posY + scaledHeight
 		};
+	}
+
+	/** @internal */
+	public getFrame(): { frame: Rect; stage: Rect } | null {
+		if (!this.canvasRoot) return null;
+		const { width: right, height: bottom } = this.viewportSize;
+		return { frame: this.getContentBounds(), stage: { left: 0, top: 0, right, bottom } };
 	}
 
 	/**
@@ -550,6 +565,16 @@ export class Canvas {
 	 */
 	public clearAlignmentGuides(): void {
 		this.alignmentGuides?.clear();
+	}
+
+	/** @internal What a press at a client point would land on among the clips */
+	public hitTest(clientX: number, clientY: number): pixi.Container | null {
+		// A zoomed-in frame runs on past the element, out of sight
+		const { left, top, right, bottom } = this.application.canvas.getBoundingClientRect();
+		if (!this.viewportContainer || clientX < left || clientX >= right || clientY < top || clientY >= bottom) return null;
+		const point = new pixi.Point();
+		this.application.renderer.events.mapPositionToPoint(point, clientX, clientY);
+		return new pixi.EventBoundary(this.viewportContainer).hitTest(point.x, point.y);
 	}
 
 	// ─── Player Container Management ─────────────────────────────────────────────

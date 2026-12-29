@@ -213,6 +213,25 @@ describe.each([
 
 		expect(await state()).toEqual(follows);
 	});
+
+	it("is what plugins read of the clip, before and after a nudge", async () => {
+		const seen: unknown[] = [];
+		edit.use({
+			name: "acme-reader",
+			setup: ({ unstable_onTransaction, unstable_getTemplateClip }) =>
+				unstable_onTransaction({
+					veto: ({ clips }) => {
+						seen.push(
+							clips.map(({ before, after }) => [before?.clip.alias, after?.clip.alias]),
+							unstable_getTemplateClip(clipId)?.alias
+						);
+					}
+				})
+		});
+		await nudge(clipId);
+
+		expect(seen).toEqual([[["{{ AL }}", "{{ AL }}"]], "{{ AL }}"]);
+	});
 });
 
 it.each(["merge.unbind", "merge.remove"])("keeps a name and a text that read as numbers after %s", async action => {

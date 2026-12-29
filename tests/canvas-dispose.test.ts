@@ -101,7 +101,7 @@ describe("Canvas dispose", () => {
 		const canvas = await mount();
 		const list = document.querySelector("[data-shotstack-studio]")!.appendChild(document.createElement("ul"));
 		const wheel = (target: Element): boolean => target.dispatchEvent(new WheelEvent("wheel", { deltaY: 30, bubbles: true, cancelable: true }));
-		const top = (): number => canvas.getContentBounds().top;
+		const top = (): number => canvas.getFrame()!.frame.top;
 		const before = top();
 
 		expect(wheel(list)).toBe(true);
@@ -576,6 +576,47 @@ describe("Canvas dispose", () => {
 			};
 
 			expect(await from(0)).toBeGreaterThan(9);
+		});
+
+		it("has no frame, and tells of none, until it loads", async () => {
+			const canvas = new Canvas(edit);
+			const told: boolean[] = [];
+			edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, () => told.push(canvas.getFrame() !== null));
+			const fit = (): void => edit.getInternalEvents().emit(InternalEvent.ViewportNeedsZoomToFit);
+
+			const loading = load(canvas);
+			fit();
+			const starting = [canvas.getFrame(), [...told]];
+			await loading;
+			const loaded = [canvas.getFrame()?.stage, new Set(told)];
+			told.length = 0;
+			const again = load(canvas);
+			fit();
+			const reloading = [canvas.getFrame(), [...told]];
+			await again;
+
+			expect([starting, loaded, reloading]).toEqual([
+				[null, []],
+				[{ left: 0, top: 0, right: 800, bottom: 600 }, new Set([true])],
+				[null, []]
+			]);
+			expect(canvas.getFrame()).not.toBeNull();
+			canvas.dispose();
+		});
+
+		it("lets go of a guide as it loads again", async () => {
+			const canvas = new Canvas(edit, { selectionHandles: false });
+			await load(canvas);
+			const lit = (): number => canvas.overlayContainer.getLocalBounds().width;
+			canvas.showAlignmentGuide("canvas", "x", 100);
+			const before = lit();
+			root = addRoot();
+			watch(root);
+
+			await load(canvas);
+
+			expect([before, lit(), canvas.overlayContainer.children.length]).toEqual([2, 0, 1]);
+			canvas.dispose();
 		});
 
 		it("draws once however its loads overlap, and both resolve", async () => {

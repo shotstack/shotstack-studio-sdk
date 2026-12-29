@@ -70,7 +70,7 @@ import { calculateOverlap } from "@timeline/interaction/interaction-calculations
 import * as pixi from "pixi.js";
 import { z } from "zod";
 
-import { Actions } from "./actions";
+import { type Action, Actions } from "./actions";
 import { type EditKeyframes, addKeyframeActions } from "./animations/keyframe-actions";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
@@ -86,7 +86,8 @@ import type { GenerationSettingsHandler } from "./generation/generation-settings
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
-import { PluginHost, type StudioPlugin } from "./plugins";
+import { type ClipFrame, PluginHost, type StudioPlugin } from "./plugins";
+import { Registry } from "./registry";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
 import {
 	type ClipState,
@@ -110,6 +111,15 @@ export interface Transaction {
 	/** Settles every update as one history entry, or snaps back when a plugin or the schema refuses it. */
 	commit(): Promise<CommandResult>;
 	cancel(): void;
+}
+
+/** @internal */
+export type TimelineZoom = "in" | "out" | "fit" | number;
+
+/** @internal What a loaded timeline does for the UI. Run with a zoom, it zooms. */
+export interface TimelineTarget extends Action<TimelineZoom> {
+	/** The clip whose block `hit` is in, or null outside this timeline's tracks */
+	clipAt(hit: Element): string | null;
 }
 
 export interface EditOptions {
@@ -172,6 +182,9 @@ export class Edit {
 	public isPlaying: boolean;
 	private playWallAnchorMs = 0;
 	private playTimeAnchorSeconds = 0;
+	/** @internal The time the players draw while a thumbnail draws */
+	public thumbnailTime: number | null = null;
+	private captures: Promise<unknown> = Promise.resolve();
 
 	// ─── Derived State ────────────────────────────────────────────────────────
 	private get clips(): Player[] {
@@ -209,6 +222,8 @@ export class Edit {
 	public readonly plugins = new PluginHost(this);
 	/** @internal */
 	public readonly keyframes: EditKeyframes;
+	/** @internal Each loaded timeline's zoom and clip blocks. `timeline.zoom` runs the one loaded last. */
+	public readonly zoomTargets = new Registry<TimelineTarget>();
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;
@@ -3000,9 +3015,9 @@ export class Edit {
 
 	/**
 	 * The clip's on-screen rectangle in CSS pixels, relative to the top-left
-	 * of the canvas element. Returns null when the clip is not visible at the
-	 * current playhead (its container isn't drawn then) — seek to the clip's
-	 * start first. Lets an external overlay anchor UI (e.g. a coach-mark) to a
+	 * of the canvas element. Returns null when the clip draws nothing at the
+	 * current playhead, such as outside its time or before it loads, or only
+	 * makes sound. Lets an external overlay anchor UI (e.g. a coach-mark) to a
 	 * clip; the caller adds `getCanvasElement().getBoundingClientRect()` to
 	 * convert to viewport coordinates. Clips animate and move with zoom, so
 	 * recompute per animation frame.
@@ -3011,14 +3026,32 @@ export class Edit {
 	public getClipViewportRect(trackIndex: number, clipIndex: number): { left: number; top: number; width: number; height: number } | null {
 		const player = this.getPlayerClip(trackIndex, clipIndex);
 		if (!player || !player.isActive() || !this.canvas) return null;
-		const bounds = player.getContainer().getBounds();
-		const resolution = this.canvas.application.renderer?.resolution ?? 1;
-		return {
-			left: bounds.x / resolution,
-			top: bounds.y / resolution,
-			width: bounds.width / resolution,
-			height: bounds.height / resolution
-		};
+		// The stage's units are CSS pixels at any renderer resolution
+		const { x: left, y: top, width, height } = player.getContainer().getBounds();
+		return width || height ? { left, top, width, height } : null;
+	}
+
+	/** @internal Where the clip sits at the playhead, or null for a clip that only makes sound */
+	public getClipFrame(clipId: string): ClipFrame | null {
+		const player = this.getPlayerByClipId(clipId);
+		if (!player || ["audio", "text-to-speech"].includes(player.clipConfiguration.asset.type)) return null;
+		// A thumbnail holds the players at its own time while it draws
+		const { thumbnailTime } = this;
+		this.thumbnailTime = null;
+		try {
+			return player.getFrame();
+		} finally {
+			this.thumbnailTime = thumbnailTime;
+		}
+	}
+
+	/** @internal The clip on top at a client point on the canvas, or null where none shows */
+	public getClipIdAt(clientX: number, clientY: number): string | null {
+		for (let node = this.canvas?.hitTest(clientX, clientY) ?? null; node; node = node.parent) {
+			const player = this.clips.find(clip => clip.getContainer() === node);
+			if (player) return player.clipId;
+		}
+		return null;
 	}
 
 	/**
@@ -3130,7 +3163,7 @@ export class Edit {
 			quality?: number;
 		} = {}
 	): Promise<string> {
-		return this.captureStatic(options, opts => this.canvas!.captureFrame(opts));
+		return this.inTurn(() => this.captureStatic(options, opts => this.canvas!.captureFrame(opts)));
 	}
 
 	/**
@@ -3146,7 +3179,38 @@ export class Edit {
 			quality?: number;
 		} = {}
 	): Promise<string> {
-		return this.captureStatic(options, opts => this.canvas!.captureViewport(opts));
+		return this.inTurn(() => this.captureStatic(options, opts => this.canvas!.captureViewport(opts)));
+	}
+
+	/** @internal The edit at `time`, drawn with the playhead left where it is */
+	public captureThumbnail(time: number, options: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number } = {}): Promise<string> {
+		return this.inTurn(async () => {
+			const { canvas } = this;
+			if (!canvas) throw new Error("captureThumbnail: no Canvas is attached — Edit must be mounted to a viewport.");
+			// Loads wait with the canvas still drawing
+			await this.whenSettled();
+			const { ticker } = canvas.application;
+			const drawing = ticker.started;
+			// The screen keeps its last frame while the players stand at another time
+			ticker.stop();
+			this.thumbnailTime = time;
+			try {
+				return await this.drawStatic(() => canvas.captureFrame(options));
+			} finally {
+				this.thumbnailTime = null;
+				// Drawing at another time can leave its frame behind, such as a video's position, until the playhead moves
+				await this.drawStatic(async () => undefined).finally(() => {
+					if (drawing) ticker.start();
+				});
+			}
+		});
+	}
+
+	// Captures share one scene, so each waits for the last
+	private inTurn<T>(capture: () => Promise<T>): Promise<T> {
+		const turn = this.captures.then(capture);
+		this.captures = turn.catch(() => undefined);
+		return turn;
 	}
 
 	/**
@@ -3165,25 +3229,24 @@ export class Edit {
 			// Yield a frame so players reflect the new playhead before capture reads it.
 			await nextFrame();
 		}
+		return this.drawStatic(() => capture({ format: options.format, quality: options.quality }));
+	}
+
+	private async drawStatic<T>(draw: () => Promise<T>): Promise<T> {
 		// Asset loads (rich-text/caption text engines, etc.) are started fire-and-forget by the
 		// reconciler, so wait for them before capturing — otherwise a snapshot taken right after
 		// loadEdit() can read an unloaded or stale frame.
-		await this.playerReconciler.whenSettled();
+		await this.whenSettled();
 		// Project html5 frames + drive text/caption renders into the scene for the off-playback capture.
-		const activePlayers: Player[] = [];
-		for (const track of this.tracks) {
-			for (const player of track) {
-				if (player.isActive()) activePlayers.push(player);
-			}
-		}
+		const activePlayers = this.clips.filter(player => player.isActive());
 		try {
 			await Promise.all(activePlayers.map(player => player.prepareStaticRender()));
-			// Apply playhead-driven transforms + wipe mask explicitly: the per-frame tick may not run
-			// during a static capture (e.g. a hidden document), which would leave them stale.
-			for (const player of activePlayers) player.applyPlayheadState();
-			return await capture({ format: options.format, quality: options.quality });
+			// Apply playhead-driven visibility, transforms + wipe mask explicitly: the per-frame tick may not
+			// run during a static capture (e.g. a hidden document), which would leave them stale.
+			this.clips.forEach(player => player.applyPlayheadState());
+			return await draw();
 		} finally {
-			for (const player of activePlayers) player.endStaticRender();
+			activePlayers.forEach(player => player.endStaticRender());
 		}
 	}
 
@@ -3532,14 +3595,12 @@ export class Edit {
 
 	private setupIntentListeners(): void {
 		this.internalEvents.on(InternalEvent.CanvasClipClicked, data => {
-			const wasSelected = this.getSelectedClipInfo()?.player === data.player;
-
-			if (!wasSelected) {
+			if (this.getSelectedClipInfo()?.player !== data.player) {
 				this.selectPlayer(data.player);
 				this.lastClipClick = null;
-				return;
 			}
 			const { clipId } = data.player;
+			if (clipId) this.internalEvents.emit(InternalEvent.CanvasClicked, { clipId });
 
 			const now = performance.now();
 			const within = this.lastClipClick && now - this.lastClipClick.at <= Edit.DoubleClickThresholdMs;
@@ -3554,6 +3615,7 @@ export class Edit {
 		this.internalEvents.on(InternalEvent.CanvasBackgroundClicked, () => {
 			this.clearSelection();
 			this.lastClipClick = null;
+			this.internalEvents.emit(InternalEvent.CanvasClicked, { clipId: null });
 		});
 	}
 

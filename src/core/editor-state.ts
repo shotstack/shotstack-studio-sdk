@@ -8,6 +8,8 @@ export interface EditorState {
 	readonly playhead: number;
 	/** 1 draws one output pixel per CSS pixel. */
 	readonly canvasZoom: number;
+	/** Pixels per second. */
+	readonly timelineZoom: number;
 	/** The clip `clip.focus` highlights without selecting it, until `clip.blur`, a load or the clip's deletion */
 	readonly focusedClip: string | null;
 }
@@ -18,6 +20,7 @@ export class EditorStateStore {
 		selection: Object.freeze([]),
 		playhead: 0,
 		canvasZoom: 1,
+		timelineZoom: 50,
 		focusedClip: null
 	});
 	private readonly listeners = new Set<(state: EditorState) => void>();

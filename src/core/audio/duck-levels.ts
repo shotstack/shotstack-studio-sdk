@@ -21,6 +21,9 @@ function isUrl(src: string): boolean {
 	}
 }
 
+/** A dip's volume by the `alias://` reference of the clip it is under. A dip with no measurable loudness has no entry, and plays at the default level. */
+export type DuckLevels = ReadonlyMap<string, number>;
+
 /** Each ducking clip's dip levels, measured from its files' loudness the way the server render measures them. */
 export class DuckLevelService {
 	// Kept for the session's lifetime, failures included, so a file is fetched at most once.
@@ -28,7 +31,7 @@ export class DuckLevelService {
 	private readonly requested = new Set<string>();
 	private readonly batches = new Set<Promise<void>>();
 	private plans: Array<[clipId: string, measurements: DuckMeasurement[]]> = [];
-	private levels = new Map<string, ReadonlyMap<string, number>>();
+	private levels = new Map<string, DuckLevels>();
 	private levelsKey = "[]";
 	private disposed = false;
 
@@ -68,7 +71,7 @@ export class DuckLevelService {
 		this.update();
 	}
 
-	public levelsFor(clipId: string): ReadonlyMap<string, number> | undefined {
+	public levelsFor(clipId: string): DuckLevels | undefined {
 		return this.levels.get(clipId);
 	}
 

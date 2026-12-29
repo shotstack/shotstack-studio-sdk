@@ -98,6 +98,19 @@ describe("timeline pinch", () => {
 		expect(pps()).toBe(100);
 	});
 
+	it("tells the editor state its zoom, from the zoom it starts at", async () => {
+		const { edit, timeline, ruler } = await mountTimeline();
+		timeline.setZoom(150);
+		pinch(ruler, [50, 250]);
+		const zoomed = edit.editorState.get().timelineZoom;
+
+		const remounted = new Timeline(edit as never, document.createElement("div"));
+		await remounted.load();
+
+		expect([zoomed, edit.editorState.get().timelineZoom]).toEqual([200, 50]);
+		remounted.dispose();
+	});
+
 	it("holds the zoom to the timeline's limit", async () => {
 		const { timeline, ruler, pps } = await mountTimeline();
 		timeline.setZoom(150);
