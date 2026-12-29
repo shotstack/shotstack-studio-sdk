@@ -227,16 +227,20 @@ export function addEditActions(edit: Edit): void {
 		can: snap => (typeof snap?.on === "boolean" ? undefined : "Give on as true or false"),
 		run: ({ on }) => edit.editorState.set({ snapping: on })
 	});
-	add<"in" | "out" | "fit">("canvas.zoom", {
+	add<"in" | "out" | "fit" | number>("canvas.zoom", {
 		can: zoom => {
 			// The edit keeps a canvas that is disposed, and that has no frame
 			if (!edit.getCanvas()?.getFrame()) return "No canvas is loaded";
-			return ["in", "out", "fit"].includes(zoom) ? undefined : 'The zoom is "in", "out" or "fit"';
+			if (zoom !== "in" && zoom !== "out" && zoom !== "fit" && !Number.isFinite(zoom)) return 'The zoom is "in", "out", "fit" or a scale';
+			return undefined;
 		},
 		run: zoom => {
 			const canvas = edit.getCanvas();
 			if (zoom === "fit") canvas?.zoomToFit();
-			else canvas?.zoomBy(zoom === "in" ? ZOOM_STEP : 1 / ZOOM_STEP);
+			else if (typeof zoom === "number") {
+				canvas?.setZoom(zoom);
+				canvas?.centerEdit();
+			} else canvas?.zoomBy(zoom === "in" ? ZOOM_STEP : 1 / ZOOM_STEP);
 		}
 	});
 	add("edit.undo", { run: () => edit.undo() });

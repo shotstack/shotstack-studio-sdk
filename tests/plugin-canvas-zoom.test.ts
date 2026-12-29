@@ -18,7 +18,7 @@ const mount = async (): Promise<void> => {
 const zoom = () => edit.editorState.get().canvasZoom;
 const refusal = (to?: unknown) => edit.actions.can("canvas.zoom", to);
 /** The zoom after the action, or its reason where it refuses */
-const act = async (to: string) => (await edit.actions.run("canvas.zoom", to)) ?? zoom();
+const act = async (to: string | number) => (await edit.actions.run("canvas.zoom", to)) ?? zoom();
 const wrap = (wrapper: ActionWrapper<unknown>) => edit.use({ name: "acme-wrap", setup: ({ actions }) => actions.wrap("canvas.zoom", wrapper) });
 
 afterEach(() => {
@@ -35,6 +35,19 @@ describe("the canvas.zoom action", () => {
 		const acted = [await act("in"), await act("in"), await act("out"), await act("fit")];
 
 		expect(acted).toEqual([fitted * STEP, fitted * STEP * STEP, expect.closeTo(fitted * STEP), fitted]);
+	});
+
+	it("zooms to an exact scale, within the limits, with the frame in the middle", async () => {
+		await mount();
+		canvas!.setZoom(3);
+		const acted = [await act(0.5), await act(0.01), await act(9), await act(1.25)];
+		const { frame, stage } = canvas!.getFrame()!;
+
+		expect([acted, frame.left + frame.right, frame.top + frame.bottom]).toEqual([
+			[0.5, 0.1, 4, 1.25],
+			expect.closeTo(stage.left + stage.right),
+			expect.closeTo(stage.top + stage.bottom)
+		]);
 	});
 
 	it("refuses until a canvas has loaded, and once it is disposed", async () => {
@@ -54,10 +67,10 @@ describe("the canvas.zoom action", () => {
 		expect([none, unloaded, loaded, refusal("in")]).toEqual(["No canvas is loaded", "No canvas is loaded", undefined, "No canvas is loaded"]);
 	});
 
-	it.each(["closer", 2, undefined])("refuses %p, which is no zoom of ours", async to => {
+	it.each(["closer", NaN, undefined])("refuses %p, which is no zoom of ours", async to => {
 		await mount();
 
-		expect(refusal(to)).toBe('The zoom is "in", "out" or "fit"');
+		expect(refusal(to)).toBe('The zoom is "in", "out", "fit" or a scale');
 	});
 
 	it("zooms the canvas loaded last, and not one that is only made", async () => {

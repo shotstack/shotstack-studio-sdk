@@ -703,7 +703,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.duplicate`                                                      | `{ clipId }`                                                                                               |                                                                                                 |
 | `timeline.zoom`                                                       | `"in"`, `"out"`, `"fit"`, or pixels per second from 10 to 200                                              |                                                                                                 |
 | `timeline.snap`                                                       | `{ on }`                                                                                                   |                                                                                                 |
-| `canvas.zoom`                                                         | `"in"`, `"out"` or `"fit"`                                                                                 |                                                                                                 |
+| `canvas.zoom`                                                         | `"in"`, `"out"`, `"fit"`, or a scale from 0.1 to 4                                                         |                                                                                                 |
 
 `clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
@@ -723,7 +723,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `canvas.click` does what a click on the canvas does: it selects the clip, or clears the selection for null, then [`canvas.on`](#reading-the-canvas) hears it, and a second on the same clip within half a second is a double tap. Send it from an overlay that takes presses from the clips under it, as our handles do, and stop the press's propagation there: if the handles hear it too, one press is a double tap. The canvas's own presses don't run it, so a wrapper changes only the clicks an overlay sends.
 
-`canvas.zoom` zooms by a factor of 1.2 about the stage's centre, or fits the frame to the stage. It refuses until the canvas loads. The wheel, a pinch and the canvas's own refits don't run it, so a wrapper changes only what sends it.
+`canvas.zoom` zooms by a factor of 1.2 about the stage's centre, or fits the frame to the stage. A number sets the scale that `state.get().canvasZoom` reads, where 1 is the edit's own size, and puts the frame in the middle. It refuses until the canvas loads. The wheel, a pinch and the canvas's own refits don't run it, so a wrapper changes only what sends it.
 
 ### Editor state
 
