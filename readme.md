@@ -40,11 +40,12 @@ npx create-video-editor my-editor --template react --yes
 
 ## Features
 
+- A whole editor from one call, in a layout of your own
 - Template-driven editing with undo/redo command model
 - Canvas preview rendering
 - Visual timeline with drag, resize, selection, and snapping
-- Plugins that add actions, keys, canvas tools and timeline drawings
-- Browser export pipeline via `VideoExporter`
+- Plugins that add buttons, panels, keys, canvas tools and timeline drawings
+- MP4 export in the browser
 
 ## Installation
 
@@ -60,67 +61,85 @@ yarn add @shotstack/shotstack-studio
 
 ## Quick Start
 
+`openStudio` puts a video editor in an element of your page. Give it the video, as an `Edit`, and a layout. The layout is your own HTML, and it says where the canvas and the timeline go.
+
 ```typescript
-import { Edit, Canvas, Controls, Timeline } from "@shotstack/shotstack-studio";
+import { Edit, openStudio, type Layout } from "@shotstack/shotstack-studio";
 
-// 1) Load a template
-const response = await fetch("https://shotstack-assets.s3.amazonaws.com/templates/hello-world/hello.json");
-const template = await response.json();
-
-// 2) Create core components
-const edit = new Edit(template);
-const canvas = new Canvas(edit);
-
-// 3) Load canvas and edit
-await canvas.load();
-await edit.load();
-
-// 4) Wire up a button of your own
-document.querySelector("#add-title")?.addEventListener("click", () => {
-  edit.addTrack(0, {
-    clips: [
+// 1) The video
+const edit = new Edit({
+  timeline: {
+    tracks: [
       {
-        asset: {
-          type: "rich-text",
-          text: "Title",
-          font: { family: "Work Sans", size: 72, weight: 600, color: "#ffffff", opacity: 1 },
-          align: { horizontal: "center", vertical: "middle" }
-        },
-        start: edit.playbackTime,
-        length: 5,
-        width: 500,
-        height: 200
+        clips: [{ asset: { type: "image", src: "https://shotstack-assets.s3.amazonaws.com/images/woods1.jpg" }, start: 0, length: 5 }]
       }
     ]
-  });
+  },
+  output: { format: "mp4", size: { width: 1280, height: 720 } }
 });
 
-// 5) Initialize the Timeline
-const timelineContainer = document.querySelector("[data-shotstack-timeline]") as HTMLElement;
-const timeline = new Timeline(edit, timelineContainer, { resizable: true });
-await timeline.load();
+// 2) What the editor looks like
+const layout: Layout = {
+  name: "my-layout",
+  mount(root, { actions, canvas, timeline }) {
+    root.innerHTML = `
+      <div style="display: flex; flex-direction: column; height: 100%">
+        <div class="stage" style="flex: 1"></div>
+        <button>Play or pause</button>
+        <div class="tracks" style="height: 240px"></div>
+      </div>`;
+    canvas.mount(root.querySelector(".stage")!);
+    timeline.mount(root.querySelector(".tracks")!);
+    root.querySelector("button")!.addEventListener("click", () => actions.run("playback.toggle"));
+  }
+};
 
-// 6) Add keyboard controls
-const controls = new Controls(edit);
-await controls.load();
-
-// 7) Add event handlers
-edit.events.on("clip:selected", data => {
-  console.log("Clip selected:", data);
-});
+// 3) Open it
+const editor = await openStudio(document.querySelector("#editor")!, { edit, layout });
 ```
 
-The SDK draws the video and the timeline. Everything around them, such as buttons and panels, is yours.
-
-Your HTML must include both containers:
+The element needs a height:
 
 ```html
-<button id="add-title">Add title</button>
-<div data-shotstack-studio></div>
-<div data-shotstack-timeline></div>
+<body style="margin: 0">
+  <div id="editor" style="height: 100vh"></div>
+</body>
 ```
 
+The SDK draws the video and the timeline, and brings the keyboard shortcuts. Everything around them, such as buttons and panels, belongs to the layout.
+
+- The canvas and the timeline follow the size of the element they are mounted in. A canvas whose element has no height is 200 px high, and a timeline is as high as its tracks.
+- Mount the timeline in the flex or grid item itself: in a `height: 100%` box inside the item, it makes the item grow to fit every track, unless the item has `min-height: 0`.
+- `mount` receives everything a [plugin's](#plugins) `setup` does, plus `whenOpen()`, `canvas.mount()` and `timeline.mount()`. The edit may still be loading: `whenOpen()` resolves once it has loaded.
+- Call `canvas.mount()` before `mount` returns: a framework that draws its elements later leaves `openStudio` resolved with no canvas, so an export at once is refused.
+- `await editor.exportBlob()` gives you an MP4 of the edit. [Exporting](#exporting) shows its progress and how to cancel it.
+- `await editor.close()` takes the editor out of the page. The edit stays loaded, so you can open it again, in another layout too, and undo what was done before. Call `edit.dispose()` when you have finished with it.
+- `openStudio` also takes a `signal`, which closes the editor when it aborts. If the edit or the layout fails as it opens, the promise rejects and nothing is left in the page. A later failure, such as a promise from `mount` that rejects once the editor is open, is logged, and the editor stays.
+
+In React, open the editor in an effect, and abort its `signal` as the effect cleans up. An effect that runs twice, as in Strict Mode, leaves an empty page without the `signal`.
+
+```tsx
+function VideoEditor({ edit }: { edit: Edit }) {
+  const element = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    openStudio(element.current!, { edit, layout, signal: controller.signal }).catch(error => {
+      // An opening that is aborted rejects too
+      if (!controller.signal.aborted) console.error(error);
+    });
+    return () => controller.abort();
+  }, [edit]);
+
+  return <div ref={element} style={{ height: "100vh" }} />;
+}
+```
+
+[`examples/small-layout`](examples/small-layout) goes further, with panels, buttons for the selected clip and a phone's screen. To try it, clone this repository and run `npm install`, `npm run build` and `npx vite examples/small-layout`.
+
 ## Main Components
+
+`openStudio` makes the canvas, the timeline and the keyboard controls for you. Each is also a class of its own, for a page that needs only one of them.
 
 ### Edit
 
@@ -184,7 +203,7 @@ Changes run one at a time. `updateClip()` changes the clip that has that place w
 
 `loadEdit()` starts a new undo history. It keeps the one there only when the edit it loads has the same kinds of clip in the same places, and the same fonts, merge fields and soundtrack.
 
-When the editor leaves the page, dispose the timeline, controls and canvas, then call `edit.dispose()`. It stops the edit's audio and video and removes its plugins.
+When the editor leaves the page, `await editor.close()`, or dispose the timeline, controls and canvas you made yourself. Then call `edit.dispose()`. It stops the edit's audio and video and removes its plugins.
 
 Each `html5` clip pre-renders all its frames when it loads, for smooth playback. An edit that is only captured with `edit.captureFrame()` can wait until it plays instead:
 
@@ -358,24 +377,15 @@ controls.dispose();
 
 `load()` listens for key presses on `document`. Call `dispose()` when the editor is removed from the page.
 
-### VideoExporter
+### Exporting
 
-`VideoExporter` exports a timeline render from the browser runtime.
-
-```typescript
-import { VideoExporter } from "@shotstack/shotstack-studio";
-
-const exporter = new VideoExporter(edit, canvas);
-await exporter.export("my-video.mp4", 25);
-```
-
-`exportBlob()` runs the same export without the progress overlay or the download and resolves with the MP4 `Blob`. `onProgress` receives a fraction from 0 to 1 and a stage label. Aborting the signal rejects with an `ExportError` whose `phase` is `cancelled`. The editor stays live while an export runs. Changing the edit once its files have loaded rejects the export with `phase` `export`, and so does playing, pausing or seeking once it has started drawing frames.
+`editor.exportBlob()` draws an open editor's video in the browser and resolves with the MP4 as a `Blob`, for you to save or upload.
 
 ```typescript
 import { ExportError } from "@shotstack/shotstack-studio";
 
 const controller = new AbortController();
-const file = await exporter
+const file = await editor
   .exportBlob({
     signal: controller.signal,
     onProgress: (fraction, stage) => console.log(`${Math.round(fraction * 100)}% ${stage}`)
@@ -386,7 +396,20 @@ const file = await exporter
   });
 ```
 
-Before encoding, both methods check the edit for features the browser is known to draw differently from a cloud render. If they find any, they reject with an `ExportError` whose `phase` is `unsupported` and whose `issues` list each problem as `{ code, message, clipId? }`. `clipId` is the clip's `id` as returned by `edit.getEdit({ includeIds: true })`. A clip that failed to load rejects with `phase` `assets` and its `clipId` in `context`, and so does an export that has waited 30 seconds for files, plugins and pictures under way, with a `clipId` only when a clip is still loading. Starting an export while another export of the same edit runs rejects with `phase` `init`, and a failure while encoding rejects with `phase` `export`.
+`onProgress` receives a fraction from 0 to 1 and a stage label. Aborting the signal rejects with an `ExportError` whose `phase` is `cancelled`.
+
+The editor stays live while an export runs. Changing the edit once its files have loaded rejects the export with `phase` `export`, and so does playing, pausing or seeking once it has started drawing frames. Closing the editor lets the file finish: the page is cleared at once, and `close()` resolves after the file is there.
+
+For a page with a `Canvas` of its own, `VideoExporter` has the same `exportBlob()`. Its `export()` shows a progress overlay and downloads the file:
+
+```typescript
+import { VideoExporter } from "@shotstack/shotstack-studio";
+
+const exporter = new VideoExporter(edit, canvas);
+await exporter.export("my-video.mp4", 25);
+```
+
+Before encoding, an export checks the edit for features the browser is known to draw differently from a cloud render. If it finds any, it rejects with an `ExportError` whose `phase` is `unsupported` and whose `issues` list each problem as `{ code, message, clipId? }`. `clipId` is the clip's `id` as returned by `edit.getEdit({ includeIds: true })`. A clip that failed to load rejects with `phase` `assets` and its `clipId` in `context`, and so does an export that has waited 30 seconds for files, plugins and pictures under way, with a `clipId` only when a clip is still loading. Starting an export while another export of the same edit runs rejects with `phase` `init`, and so does `editor.exportBlob()` once the editor closes or when its layout shows no canvas. A failure while encoding rejects with `phase` `export`.
 
 | Code            | Reason                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -490,7 +513,7 @@ The canvas draws the selection itself, so the `--ss-selection` variables take co
 
 ## Plugins
 
-A plugin bundles what you add to the editor, so one call installs it and one call removes it.
+A plugin adds abilities to an edit, in any layout. What it registers goes when the plugin does. Clips and fonts it puts in the edit stay.
 
 ```typescript
 import type { StudioPlugin } from "@shotstack/shotstack-studio";
@@ -505,22 +528,90 @@ const stills = (src: string): StudioPlugin<{ add(): void }> => ({
   }
 });
 
-const { add } = edit.use(stills("https://example.com/still.jpg"));
-
-edit.removePlugin("acme-stills");
+const editor = await openStudio(element, { edit, layout, plugins: [stills("https://example.com/still.jpg")] });
 ```
 
-`use()` returns what `setup` returns. You can install a plugin before or after the canvas and the timeline load.
+A layout can bring plugins too, in a `plugins` list of its own. Both lists are installed before the layout mounts, and removed as the editor closes, once an export under way has ended. If both have a plugin of the same name, yours is used and the layout's is left out. The layout's is also left out when you have already installed one of that name with `edit.use()`.
+
+A layout finds a plugin by its name. `plugins.get(name)` gives what its `setup` returned. For a `setup` that returns a promise it is undefined until the promise resolves, and then gives the result. It is also undefined when the plugin isn't installed. `plugins.on(listener)` runs `listener` when a plugin is ready and when one goes.
+
+```typescript
+const layout: Layout = {
+  name: "my-layout",
+  mount(root, { plugins }) {
+    const button = root.appendChild(document.createElement("button"));
+    button.textContent = "Add a still";
+    button.addEventListener("click", () => plugins.get<{ add(): void }>("acme-stills")?.add());
+    const show = () => {
+      button.hidden = !plugins.get("acme-stills");
+    };
+    show();
+    plugins.on(show);
+  }
+};
+```
+
+`edit.use(plugin)` installs a plugin without an editor, or in one that is open, and returns what `setup` returns. It stays as editors open and close, until `edit.removePlugin(name)`.
 
 The `edit` that `setup` receives has the public `Edit` calls, with five left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. Listen with `on`, not `edit.events`, which would outlive the plugin.
 
-That list keeps a plugin's changes to ones its removal can undo. It isn't a sandbox: a plugin runs in your page with everything your own code can reach, so install only plugins you trust.
+This isn't a sandbox: a plugin runs in your page with everything your own code can reach, so install only plugins you trust.
 
 Removing a plugin, or disposing the edit, takes away its actions, its listeners and whatever it draws. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time. `on` returns a function that stops it sooner, as does every other call that listens except `actions.onTransaction`.
 
-- Names are unique per edit. `use()` throws if the name is already installed.
-- If `setup` throws, or returns a promise that rejects, everything it registered is undone and you get the error.
+`waitFor(wait)`, which `setup` also receives, holds each picture and export until the promise that `wait` returns has settled. Use it for what must be there first, such as a brand's font: `const font = edit.addFont(url)`, then `waitFor(() => font)`.
+
+- Names are unique per edit. `edit.use()` throws if the name is already installed, and `openStudio` rejects if the layout's `name` is.
+- If `setup` throws, or returns a promise that rejects, everything it registered is undone. `edit.use()` gives you the error. `openStudio` logs it with the plugin's name, and opens without the plugin.
 - An error in a listener or a drawing is logged with the plugin's name, and the editor keeps running. A drawing that throws stops.
+
+### Buttons and panels
+
+A plugin offers buttons and panels, and the layout decides where they go. Neither needs to know the other.
+
+```typescript
+const finish: StudioPlugin = {
+  name: "acme-finish",
+  setup({ actions, edit, on, panels }) {
+    actions.add<{ clipIds: string[] }>("acme-finish.fade", {
+      button: { label: "Fade in", icon: `<svg viewBox="0 0 24 24"><path d="M3 20L21 4v16z" /></svg>`, for: "clip" },
+      run({ clipIds }) {
+        // One undo step for all of them
+        const change = actions.beginTransaction();
+        for (const id of clipIds) change.update(id, { transition: { in: "fade" } });
+        return change.commit();
+      }
+    });
+    panels.add({
+      id: "background",
+      title: "Background",
+      icon: `<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" /></svg>`,
+      for: "project",
+      mount(container, { signal }) {
+        const input = container.appendChild(document.createElement("input"));
+        input.type = "color";
+        input.ariaLabel = "Background colour";
+        const show = () => {
+          input.value = edit.getTimelineBackground();
+        };
+        show();
+        input.addEventListener("change", () => edit.setTimelineBackground(input.value));
+        // An undo changes the colour too
+        signal.addEventListener("abort", on("timeline:backgroundChanged", show));
+      }
+    });
+  }
+};
+```
+
+- An [action](#actions-keys-and-gestures) with a `button` is one a layout can show, and the layout runs it. With `for: "clip"` it acts on the selected clips: `actions.run(name, { clipIds: state.get().selection })`. With `for: "project"` it takes no payload.
+- `icon` is SVG markup with a `viewBox`. The layout sets its size.
+- A panel's `mount` receives an element to fill, and `{ signal, showVideo }`. `signal` aborts when the panel closes. `showVideo()` asks the layout to close the panel where it covers the video, as on a phone.
+- A layout shows a panel with `for: "clip"` while a clip is selected. `mount` isn't told which: read `state.get().selection`, and draw again on `state.on(listener)` for the selection and `on("edit:changed", listener)` for the clip, which an undo changes too. Stop both as `signal` aborts.
+- A layout reads `actions.list()` and `panels.list()`, and draws them again when `actions.on(listener)` or `panels.on(listener)` says that one came or went. `actions.list()` holds the editor's own actions too, which have no `button`.
+- `panel.open(element, { showVideo })` draws a panel from the list, and returns a function that closes it. It closes by itself when its plugin goes.
+
+[`examples/small-layout`](examples/small-layout) has both sides: `plugin.ts` offers, and `layout.ts` shows.
 
 ### Refusing and extending changes
 
@@ -815,7 +906,7 @@ const adder: StudioPlugin = {
       }
     });
   }
-});
+};
 ```
 
 - The layer covers the row, above its clips. `--ss-timeline-pixels-per-second` holds the zoom, so place things by time with `calc(<seconds> * var(--ss-timeline-pixels-per-second) * 1px)` and they keep their place at any zoom.
@@ -896,14 +987,14 @@ const scenes: StudioPlugin = {
 
 - `canvas.clipAt(x, y)` gives the clip a press at that point would land on. It is null off the canvas and where no clip shows.
 - `canvas.clipRect(clipId)` gives the clip's box, or null while the clip draws nothing at the playhead, such as outside its time, before it loads or between a caption's words. A clip that only makes sound never has one.
-- `canvas.thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails and `captureFrame()` take turns.
+- `canvas.thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails, `captureFrame()` and exports take turns.
 - `canvas.clipFrame(clipId)` says where the clip sits in the edit's own pixels, the same at any zoom, with its angles in degrees. To place a Pixi container on the clip in an [overlay](#canvas-overlays), set its `position` to `x` and `y`, its `pivot` to `pivotX` and `pivotY`, its `scale` to `scaleX` and `scaleY`, its `angle` to `rotation`, and its `skew` to `skewX` and `skewY` in radians. `width` and `height` are the clip's size before its scale. It is null for a clip that only makes sound.
-- `whenSettled()` resolves once every asset has loaded and every clip whose size changed has redrawn.
+- `whenSettled()` resolves once every asset has loaded, every clip whose size changed has redrawn, and every plugin's `waitFor` has ended.
 - `canvas.bounds()` gives two boxes in the canvas container's own pixels, as `{ left, top, right, bottom }`: `frame`, the output on screen, and `stage`, the container. It is null until the canvas loads. `canvas.onBounds(listener)` runs `listener` when either moves, on a zoom, a pan or a resize.
 - `canvas.on(event, listener)` runs `listener` with `{ clipId }` as a press lands on the canvas, once the selection has changed. `"clip:click"` hears each press on a clip, and `"background:click"` a press beside them, with a null `clipId`. A touch on a resize handle is a click. A mouse press there is not, nor is any press on a rotate handle, and a [canvas tool](#canvas-tools) in use takes every press.
 - `"clip:doubleclick"` follows the second of two clicks on one clip within half a second, the first of which may have selected it. Two such taps on the timeline fire it, and so does each run of `clip.open`, which leaves the selection as it is. A plugin that binds `doubleTap` to another action silences the first two.
 
-A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: studio => studio })` returns it.
+A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: studio => studio })` returns the `Studio`.
 
 ### Reading the timeline
 
@@ -974,6 +1065,7 @@ const acmeGenerator: StudioPlugin = {
 - A status with `tone: "error"` says the clip can't generate. `onActivate` is what a click on the note does, such as buying credits.
 - An edit holds one generator. A second plugin's `generation.register` throws.
 - Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
+- Install a generator with `edit.use()`, not through `openStudio`'s `plugins`: closing the editor removes those, and cancels a generation someone may have paid for.
 - What the generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. A generator registered with `keepPrompt: true` runs those same models, so its `prompt`, `model` and `options` stay beside `src`.
 
 `generation` reads what the edit's generator offers and where each clip's generation stands. A generate button of your own needs little more:
