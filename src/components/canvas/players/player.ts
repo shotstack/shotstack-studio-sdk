@@ -281,6 +281,7 @@ export abstract class Player extends Entity {
 		this.getContainer().pivot.set(frame.pivotX, frame.pivotY);
 		this.getContainer().position.set(frame.x, frame.y);
 
+		this.updateFlip(frame);
 		this.contentContainer.alpha = this.getOpacity();
 		this.getContainer().angle = frame.rotation;
 		this.getContainer().skew?.set(frame.skewX * (Math.PI / 180), frame.skewY * (Math.PI / 180));
@@ -299,6 +300,13 @@ export abstract class Player extends Entity {
 		if (this.shouldDiscardFrame()) {
 			this.contentContainer.alpha = 0;
 		}
+	}
+
+	// The picture turns over inside the clip, so the clip's frame, its handles and its luma keep their sides.
+	private updateFlip({ width, height }: ClipFrame): void {
+		const { horizontal, vertical } = this.clipConfiguration.transform?.flip ?? {};
+		this.contentContainer.scale.set(horizontal ? -1 : 1, vertical ? -1 : 1);
+		this.contentContainer.position.set(horizontal ? width : 0, vertical ? height : 0);
 	}
 
 	private updateWipeMask(): void {
@@ -321,9 +329,10 @@ export abstract class Player extends Entity {
 			this.getContainer().mask = this.wipeMask;
 		}
 
-		// Update mask to create wipe effect
+		// Update mask to create wipe effect. The render reveals a clip before flipping it.
+		const revealed = size.width * maskProgress;
 		this.wipeMask.clear();
-		this.wipeMask.rect(0, 0, size.width * maskProgress, size.height);
+		this.wipeMask.rect(this.clipConfiguration.transform?.flip?.horizontal ? size.width - revealed : 0, 0, revealed, size.height);
 		this.wipeMask.fill(0xffffff);
 	}
 
@@ -382,7 +391,9 @@ export abstract class Player extends Entity {
 		}
 		const time = this.getPlaybackTime();
 		this.wipeFilter.brightness = this.wipeBrightnessBuilder.getValue(time);
-		this.wipeFilter.revealFromRight = time >= this.wipeOutStart ? this.wipeOutFromRight : this.wipeInFromRight;
+		const fromRight = time >= this.wipeOutStart ? this.wipeOutFromRight : this.wipeInFromRight;
+		// The render wipes a clip before flipping it, and this filter sweeps the flipped picture.
+		this.wipeFilter.revealFromRight = fromRight !== Boolean(this.clipConfiguration.transform?.flip?.horizontal);
 		const { width, height } = this.contentContainer.getLocalBounds();
 		const { rotation, scale } = this.getContainer();
 		this.wipeFilter.follow(rotation, width && scale.x ? (height * scale.y) / (width * scale.x) : 0);

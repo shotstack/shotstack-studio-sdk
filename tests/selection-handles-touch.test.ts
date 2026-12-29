@@ -6,7 +6,7 @@ import type { Edit } from "@core/edit-session";
 import { EditorStateStore } from "@core/editor-state";
 import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
-import { SelectionHandles } from "@canvas/selection-handles";
+import type { SelectionHandles } from "@canvas/selection-handles";
 import * as pixi from "pixi.js";
 
 import handlesOn from "./helpers/handles-on";
