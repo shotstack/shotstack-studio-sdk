@@ -154,10 +154,10 @@ describe("actions", () => {
 		);
 		edit.use(plugin("cap", actions => actions.wrap<number>("acme.count", inner => ({ ...inner, can: n => (n > 10 ? "Too many" : inner.can?.(n)) }))));
 
-		expect(await edit.actions.run("acme.count", 1)).toBe(true);
+		expect(await edit.actions.run("acme.count", 1)).toBeUndefined();
 		expect(calls).toEqual(["double", "count 2"]);
 		expect(edit.actions.can("acme.count", 11)).toBe("Too many");
-		expect(await edit.actions.run("acme.count", 11)).toBe(false);
+		expect(await edit.actions.run("acme.count", 11)).toBe("Too many");
 		expect(calls).toEqual(["double", "count 2"]);
 
 		edit.use(plugin("replace", actions => actions.wrap<number>("acme.count", () => ({ run: n => calls.push(`replaced ${n}`) }))));
@@ -165,16 +165,7 @@ describe("actions", () => {
 		expect(calls).toEqual(["double", "count 2", "double", "replaced 2"]);
 	});
 
-	it("hands our UI what a run resolved, or the reason it refused", async () => {
-		edit.use(plugin("count", actions => actions.add<number>("acme.count", { can: n => (n > 10 ? "Too many" : undefined), run: async n => n * 2 })));
-
-		expect([await edit.actions.attempt("acme.count", 2), await edit.actions.attempt("acme.count", 11)]).toEqual([
-			{ returned: 4 },
-			{ refused: "Too many" }
-		]);
-	});
-
-	it("tells a plugin why nothing changed: a refusal in the words of `can`, or what the run said", async () => {
+	it("resolves a run to why nothing changed: a refusal in the words of `can`, or what the run said", async () => {
 		let actions!: PluginActions;
 		edit.use(
 			plugin("count", own => {
@@ -191,15 +182,23 @@ describe("actions", () => {
 		);
 
 		expect([
-			await actions.attempt("acme.count", 11),
-			await actions.attempt("acme.count", 0),
-			await actions.attempt("acme.count", 1),
-			await actions.attempt("acme.count", 2),
-			await actions.attempt("clip.focus", { clipId: "none" })
+			await actions.run("acme.count", 11),
+			await actions.run("acme.count", 0),
+			await actions.run("acme.count", 1),
+			await actions.run("acme.count", 2),
+			await actions.run("clip.focus", { clipId: "none" })
 		]).toEqual(["Too many", "Nothing to count", undefined, "Nothing changed", actions.can("clip.focus", { clipId: "none" })]);
-		await expect(actions.attempt("acme.count", 3)).rejects.toThrow("Lost count");
-		expect([await actions.attempt("acme.none"), await actions.run("acme.none")]).toEqual([actions.can("acme.none"), false]);
-		expect(actions.can("acme.none")).toBe('Unknown action "acme.none"');
+		await expect(actions.run("acme.count", 3)).rejects.toThrow("Lost count");
+		expect([await actions.run("acme.none"), actions.can("acme.none")]).toEqual(Array(2).fill('Unknown action "acme.none"'));
+	});
+
+	it("resolves a run that runs another action to that one's reason", async () => {
+		edit.selectClip(0, 0);
+
+		expect([edit.actions.can("selection.delete", undefined), await edit.actions.run("selection.delete", undefined)]).toEqual([
+			undefined,
+			DELETE_DISABLED_REASON
+		]);
 	});
 
 	it("drops a paste still reading the clipboard as the edit is disposed", async () => {
@@ -292,8 +291,7 @@ describe("actions", () => {
 
 		expect(second).toHaveBeenCalledTimes(1);
 		expect(first).toHaveBeenCalledTimes(1);
-		await expect(edit.actions.run("second.run", undefined)).resolves.toBe(false);
-		expect(edit.actions.can("second.run", undefined)).toBe('Unknown action "second.run"');
+		await expect(edit.actions.run("second.run", undefined)).resolves.toBe('Unknown action "second.run"');
 	});
 
 	it("names what is wrong with a key it can't bind", () => {
@@ -435,7 +433,7 @@ describe("actions", () => {
 
 				expect([reason, ran, "extra" in structuredClone({}), edit.canUndo, edit.getEdit()]).toEqual([
 					`${path} isn't a clip property`,
-					false,
+					reason,
 					false,
 					false,
 					before

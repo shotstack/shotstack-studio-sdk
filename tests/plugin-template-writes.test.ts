@@ -48,7 +48,7 @@ afterEach(() => {
 const clips = () => edit.getEdit().timeline.tracks[0].clips;
 const written = (at = 1) => clips()[at].asset as { text?: string; prompt?: string; options?: { imageUrls: string[] } };
 const valid = () => EditSchema.safeParse(edit.getEdit()).success;
-/** False when refused, and "failed" when the run throws */
+/** "failed" when the run throws */
 const run = (action: string, payload: unknown) => context.actions.run(action, payload).catch(() => "failed");
 /** Takes back every change so far, so a refusal can be seen to add none */
 const history = async () => {
@@ -68,9 +68,9 @@ describe("clip.template", () => {
 		const [clipId] = await mount(TEXT);
 		const ran = await run("clip.template", { clipId, path: "asset.text", template: "Hi {{ NAME }}" });
 		const bound = [ran, written().text, (edit.getResolvedClipById(clipId)?.asset as { text?: string }).text];
-		if (ran === true) await edit.undo();
+		if (ran === undefined) await edit.undo();
 
-		expect([bound, written().text]).toEqual([[true, "Hi {{ NAME }}", "Hi Bo"], "Hi"]);
+		expect([bound, written().text]).toEqual([[undefined, "Hi {{ NAME }}", "Hi Bo"], "Hi"]);
 	});
 
 	it("changes one item of a list and keeps the rest", async () => {
@@ -84,7 +84,10 @@ describe("clip.template", () => {
 		const [clipId] = await mount(TEXT);
 		await run("clip.template", { clipId, path: "asset.text", template: "{{ NAME }}" });
 
-		expect([await run("clip.template", { clipId, path: "asset.text", template: "Hi {{ NAME }}" }), written().text]).toEqual([true, "Hi {{ NAME }}"]);
+		expect([await run("clip.template", { clipId, path: "asset.text", template: "Hi {{ NAME }}" }), written().text]).toEqual([
+			undefined,
+			"Hi {{ NAME }}"
+		]);
 	});
 });
 
@@ -93,22 +96,22 @@ describe("clip.timing", () => {
 		const [clipId] = await mount(TEXT);
 		const ran = await run("clip.timing", { clipId, length: "auto" });
 		const { length } = clips()[1];
-		if (ran === true) await edit.undo();
+		if (ran === undefined) await edit.undo();
 
-		expect([ran, length, clips()[1].length]).toEqual([true, "auto", 1]);
+		expect([ran, length, clips()[1].length]).toEqual([undefined, "auto", 1]);
 	});
 
 	it("takes a length of 0", async () => {
 		const [clipId] = await mount(TEXT);
 
-		expect([await run("clip.timing", { clipId, length: 0 }), clips()[1].length, valid()]).toEqual([true, 0, true]);
+		expect([await run("clip.timing", { clipId, length: 0 }), clips()[1].length, valid()]).toEqual([undefined, 0, true]);
 	});
 
 	it("sets a start and a length in one undo step", async () => {
 		const [clipId] = await mount(TEXT);
 		const ran = await run("clip.timing", { clipId, start: 4, length: "end" });
 		const { start, length } = clips()[1];
-		if (ran === true) await edit.undo();
+		if (ran === undefined) await edit.undo();
 
 		expect([start, length, clips()[1].start, clips()[1].length]).toEqual([4, "end", 2, 1]);
 	});
@@ -125,7 +128,7 @@ it("the edit passes `EditSchema` after each", async () => {
 	await edit.undo();
 	await edit.undo();
 
-	expect([ran, valid()]).toEqual([[true, true, true, true], true]);
+	expect([ran, valid()]).toEqual([[undefined, true, undefined, true], true]);
 });
 
 describe("both refuse, and change nothing,", () => {
@@ -153,7 +156,7 @@ describe("both refuse, and change nothing,", () => {
 		const given = { clipId, ...payload };
 		const said = context.actions.can(action, given);
 
-		expect([await run(action, given), edit.getEdit()]).toEqual([false, before]);
+		expect([await run(action, given), edit.getEdit()]).toEqual([said, before]);
 		expect(said).toMatch(reason);
 		// The clip and the two merge fields
 		expect(await history()).toBe(3);
@@ -177,19 +180,16 @@ describe("both refuse, and change nothing,", () => {
 			["Locked by Acme", "Locked by Acme"],
 			[text, { clipId, path: "start" }]
 		]);
-		expect([await run("clip.template", text), await run("clip.timing", { clipId, length: 5 }), edit.getEdit()]).toEqual([false, false, before]);
+		expect([await run("clip.template", text), await run("clip.timing", { clipId, length: 5 }), edit.getEdit()]).toEqual([...said, before]);
 	});
 
 	it("a merge field for the alias, as merge.bind does", async () => {
 		const [clipId] = await mount(TEXT);
 		const bind = { clipId, path: "alias", find: "NAME" };
 		const before = edit.getEdit();
+		const said = context.actions.can("clip.template", { clipId, path: "alias", template: "{{ NAME }}" });
 
-		expect([context.actions.can("merge.bind", bind), await run("merge.bind", bind), edit.getEdit()]).toEqual([
-			context.actions.can("clip.template", { clipId, path: "alias", template: "{{ NAME }}" }),
-			false,
-			before
-		]);
+		expect([context.actions.can("merge.bind", bind), await run("merge.bind", bind), edit.getEdit()]).toEqual([said, said, before]);
 	});
 
 	it("a start a merge field holds", async () => {
@@ -198,7 +198,7 @@ describe("both refuse, and change nothing,", () => {
 
 		expect([context.actions.can("clip.timing", { clipId, start: 5 }), await run("clip.timing", { clipId, start: 5 }), clips()[1].start]).toEqual([
 			"Merge field: {{ TWO }}",
-			false,
+			"Merge field: {{ TWO }}",
 			"{{ TWO }}"
 		]);
 	});
@@ -212,7 +212,7 @@ describe("both refuse, and change nothing,", () => {
 		// Every object in the tests to come would have it too
 		shared.forEach(prototype => Reflect.deleteProperty(prototype, "place"));
 
-		expect([ran, found]).toEqual([false, [undefined, undefined]]);
+		expect([ran, found]).toEqual([context.actions.can("clip.template", { clipId, path, template: "Yo" }), [undefined, undefined]]);
 	});
 });
 

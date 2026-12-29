@@ -349,13 +349,13 @@ describe("Edit Merge Fields", () => {
 			const clipId = getClipIdOrFail(edit, 0, 0);
 
 			const refused = edit.actions.can("merge.unbind", { clipId, path: "asset.src" });
-			const applied = await edit.actions.attempt("merge.bind", {
+			const applied = await edit.actions.run("merge.bind", {
 				clipId,
 				path: "asset.src",
 				find: "MEDIA_URL",
 				replace: "https://cdn.example.com/new.jpg"
 			});
-			expect([refused, applied]).toEqual(["asset.src holds no merge field", { returned: { status: "success" } }]);
+			expect([refused, applied]).toEqual(["asset.src holds no merge field", undefined]);
 		});
 
 		it("stores {{ FIELD }} template in document bindings", async () => {

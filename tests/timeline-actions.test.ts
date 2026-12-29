@@ -118,7 +118,7 @@ describe("clip.place", () => {
 		const before = timing();
 		const refusal = actions.can("clip.place", payload());
 
-		expect([refusal, await actions.run("clip.place", payload()), timing()]).toEqual([reason, false, before]);
+		expect([refusal, await actions.run("clip.place", payload()), timing()]).toEqual([reason, reason, before]);
 	});
 });
 

@@ -3,7 +3,6 @@ import type { Container } from "pixi.js";
 
 import type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import { dragClip } from "./clip-drag";
-import type { CommandResult } from "./commands/types";
 import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
@@ -90,9 +89,8 @@ export interface PluginActions {
 	/** With no action, the gesture does nothing. */
 	bindGesture(gesture: Gesture, action?: string): void;
 	can<Payload = void>(name: string, payload?: Payload): string | void;
-	run<Payload = void>(name: string, payload?: Payload): Promise<boolean>;
-	/** Runs the action, and resolves to why it changed nothing, worded for people: its refusal, as `can` gives it, or what the edit said. Undefined once it has run. */
-	attempt<Payload = void>(name: string, payload?: Payload): Promise<string | undefined>;
+	/** Resolves to why nothing changed, worded for people: a refusal, as `can` gives it, or what the edit said. Undefined once it has run. */
+	run<Payload = void>(name: string, payload?: Payload): Promise<string | undefined>;
 	onTransaction(hooks: TransactionHooks): void;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	beginTransaction(): Transaction;
@@ -464,14 +462,14 @@ export class PluginHost {
 			if (this.focusOwner === signal) edit.blurClip();
 		};
 		whileInstalled(() => endFocus);
-		const sent = async <Result>(action: string, payload: unknown, send: () => Promise<Result>): Promise<Result> => {
-			if (action !== "clip.focus") return send();
+		const run = async (action: string, payload: unknown): Promise<string | undefined> => {
+			if (action !== "clip.focus") return actions.run(action, payload);
 			// Owned as it lands: a wrapper can refuse it, or hold it while another clip takes the focus or the plugin goes
 			const off = edit.getInternalEvents().on(InternalEvent.ClipFocused, () => {
 				if (edit.editorState.get().focusedClip === (payload as { clipId?: string } | undefined)?.clipId) this.focusOwner = signal;
 			});
 			try {
-				return await send();
+				return await actions.run(action, payload);
 			} finally {
 				off();
 				if (signal.aborted) endFocus();
@@ -513,13 +511,7 @@ export class PluginHost {
 					),
 				bindGesture: (gesture, action) => whileInstalled(() => actions.bindGesture(name, gesture, action)),
 				can: (action, payload) => actions.can(action, payload),
-				run: (action, payload) => sent(action, payload, () => actions.run(action, payload)),
-				attempt: async (action, payload) => {
-					const outcome = await sent(action, payload, () => actions.attempt(action, payload));
-					if ("refused" in outcome) return outcome.refused;
-					const { status, message } = (outcome.returned ?? {}) as Partial<CommandResult>;
-					return status === "noop" ? (message ?? "Nothing changed") : undefined;
-				},
+				run,
 				onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
 				beginTransaction: () => {
 					const transaction = edit.beginTransaction();

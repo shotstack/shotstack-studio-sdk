@@ -35,7 +35,7 @@ describe("Controls keys", () => {
 		jest.spyOn(edit, "pause").mockImplementation(record("pause"));
 		jest.spyOn(edit, "stop").mockImplementation(record("stop"));
 		jest.spyOn(edit, "seek").mockImplementation(record("seek"));
-		jest.spyOn(edit.actions, "run").mockImplementation(record("run", Promise.resolve(true)) as never);
+		jest.spyOn(edit.actions, "run").mockImplementation(record("run", Promise.resolve()) as never);
 		jest.spyOn(edit, "copyClip").mockImplementation(record("copyClip"));
 		jest.spyOn(edit, "undo").mockImplementation(record("undo", Promise.resolve()) as never);
 		jest.spyOn(edit, "redo").mockImplementation(record("redo", Promise.resolve()) as never);

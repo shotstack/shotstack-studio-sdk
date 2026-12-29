@@ -260,7 +260,7 @@ describe("canvas.click", () => {
 
 		expect([context.actions.can("canvas.click", { clipId: "gone" }), await run("canvas.click", { clipId: "gone" }), heard]).toEqual([
 			"No clip with id gone",
-			false,
+			"No clip with id gone",
 			[]
 		]);
 	});
@@ -358,7 +358,7 @@ describe("clip focus", () => {
 
 		expect([context.actions.can("clip.focus", { clipId: "gone" }), await run("clip.focus", { clipId: "gone" }), fired]).toEqual([
 			"No clip with id gone",
-			false,
+			"No clip with id gone",
 			[]
 		]);
 	});

@@ -198,18 +198,13 @@ describe("clip.paste", () => {
 		addEditActions(edit);
 		return edit;
 	};
-	const nothing = { returned: { status: "noop", message: "Nothing to paste" } };
 
 	it("pastes with no Controls loaded, and says when there was nothing to", async () => {
 		const edit = load();
-		const pasted = await edit.actions.attempt("clip.paste", undefined);
+		const pasted = await edit.actions.run("clip.paste", undefined);
 		edit.hasCopiedClip.mockReturnValue(false);
 
-		expect([pasted, await edit.actions.attempt("clip.paste", undefined), edit.pasteClip.mock.calls.length]).toEqual([
-			{ returned: undefined },
-			nothing,
-			1
-		]);
+		expect([pasted, await edit.actions.run("clip.paste", undefined), edit.pasteClip.mock.calls.length]).toEqual([undefined, "Nothing to paste", 1]);
 	});
 
 	it("reads the clipboard once however often it runs meanwhile, unless the first was stopped", async () => {
@@ -244,10 +239,7 @@ describe("clip.paste", () => {
 			return "text";
 		});
 
-		expect([await edit.actions.attempt("clip.paste", { signal: stop.signal }), edit.pasteClip.mock.calls.length]).toEqual([
-			{ returned: undefined },
-			0
-		]);
+		expect([await edit.actions.run("clip.paste", { signal: stop.signal }), edit.pasteClip.mock.calls.length]).toEqual([undefined, 0]);
 	});
 });
 

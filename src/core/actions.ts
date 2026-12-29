@@ -1,3 +1,4 @@
+import type { CommandResult } from "./commands/types";
 import { Listeners } from "./listeners";
 import { Registry } from "./registry";
 
@@ -127,14 +128,15 @@ export class Actions extends Listeners {
 		}
 	}
 
-	async run(name: string, payload: unknown): Promise<boolean> {
-		return !("refused" in (await this.attempt(name, payload)));
-	}
-
-	/** What a run resolved says why an edit that passed the check changed nothing */
-	async attempt(name: string, payload: unknown): Promise<{ refused: string } | { returned: unknown }> {
+	/** Resolves to why nothing changed: a refusal, or what the run said after it passed the check */
+	async run(name: string, payload: unknown): Promise<string | undefined> {
 		const refused = this.can(name, payload);
-		return refused === undefined ? { returned: await this.resolve(name)?.run(payload) } : { refused };
+		if (refused !== undefined) return refused;
+		const result = await this.resolve(name)?.run(payload);
+		// The reason of another action it ran
+		if (typeof result === "string") return result;
+		const { status, message } = (result ?? {}) as Partial<CommandResult>;
+		return status === "noop" ? (message ?? "Nothing changed") : undefined;
 	}
 
 	/** The most specific chord held runs the first of its bindings that can run. Modifiers a chord doesn't name are ignored. */
@@ -176,10 +178,7 @@ export class Actions extends Listeners {
 	}
 }
 
-/** @internal Runs an action from one of our controls, which has no place to say what a plugin's wrapper threw. False then, as for a refusal. */
-export function runLogged(actions: Pick<Actions, "run">, name: string, payload?: unknown): Promise<boolean> {
-	return actions.run(name, payload).catch(error => {
-		console.error(`Action "${name}" failed:`, error);
-		return false;
-	});
+/** @internal Runs an action from one of our controls, which has no place to say what a plugin's wrapper threw */
+export function runLogged(actions: Pick<Actions, "run">, name: string, payload?: unknown): void {
+	actions.run(name, payload).catch(error => console.error(`Action "${name}" failed:`, error));
 }

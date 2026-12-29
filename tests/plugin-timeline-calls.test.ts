@@ -428,7 +428,7 @@ describe("timeline.snap", () => {
 		const refused = payloads.map(payload => can("timeline.snap", payload));
 		const ran = await Promise.all(payloads.map(payload => run("timeline.snap", payload)));
 
-		expect([refused, ran]).toEqual([payloads.map(() => "Give on as true or false"), payloads.map(() => false)]);
+		expect([refused, ran]).toEqual(Array(2).fill(payloads.map(() => "Give on as true or false")));
 		expect(context.state.get().snapping).toBe(true);
 	});
 

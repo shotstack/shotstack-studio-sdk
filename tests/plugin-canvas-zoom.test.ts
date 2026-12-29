@@ -18,7 +18,7 @@ const mount = async (): Promise<void> => {
 const zoom = () => edit.editorState.get().canvasZoom;
 const refusal = (to?: unknown) => edit.actions.can("canvas.zoom", to);
 /** The zoom after the action, or its reason where it refuses */
-const act = async (to: string) => refusal(to) ?? ((await edit.actions.run("canvas.zoom", to)) && zoom());
+const act = async (to: string) => (await edit.actions.run("canvas.zoom", to)) ?? zoom();
 const wrap = (wrapper: ActionWrapper<unknown>) => edit.use({ name: "acme-wrap", setup: ({ actions }) => actions.wrap("canvas.zoom", wrapper) });
 
 afterEach(() => {
