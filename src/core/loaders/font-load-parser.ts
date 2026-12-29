@@ -114,7 +114,9 @@ export class FontLoadParser implements pixi.LoaderParser<LoadedFontFace | null> 
 		}
 
 		const bindingsSource = "https://unpkg.com/wawoff2@2.0.1/build/decompress_binding.js";
-		const bindingsScript = `${await fetch(bindingsSource).then(res => res.text())}; return Module`;
+		// The file runs as code, so the browser refuses any copy but this one.
+		const integrity = "sha384-SyYOOD4ZN4/JKhvBuL3NEccOr0/4SXH20eHO+IATCKa69DExD+YA32e/bcSN8iWD";
+		const bindingsScript = `${await fetch(bindingsSource, { integrity }).then(res => res.text())}; return Module`;
 
 		this.woff2Decompressor = new Function(bindingsScript)();
 		await new Promise(resolve => {
