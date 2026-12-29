@@ -91,6 +91,9 @@ export interface PluginActions {
 	run<Payload = void>(name: string, payload?: Payload): Promise<boolean>;
 	/** Runs the action, and resolves to why it changed nothing, worded for people: its refusal, as `can` gives it, or what the edit said. Undefined once it has run. */
 	attempt<Payload = void>(name: string, payload?: Payload): Promise<string | undefined>;
+	onTransaction(hooks: TransactionHooks): void;
+	/** For the plugin's own drags. Removing the plugin cancels one still open. */
+	beginTransaction(): Transaction;
 }
 
 /** In the canvas container's pixels */
@@ -238,72 +241,72 @@ export interface PluginGeneration {
 	openSettings(clipId: string): boolean;
 	/** Runs when any of these may have changed, with the clip's id when only one clip's did. Returns a function that stops it. */
 	on(listener: (clipId?: string) => void): () => void;
+	/** One per edit. Removing the plugin cancels the generations under way, which fail. */
+	register(generator: PluginGenerator): void;
 }
 
-export interface PluginContext {
+export interface Studio {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
 	readonly signal: AbortSignal;
 	/** Until the returned call, or the plugin's removal */
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): () => void;
-	unstable_onTransaction(hooks: TransactionHooks): void;
-	readonly unstable_actions: PluginActions;
-	readonly unstable_state: PluginEditorState;
-	readonly unstable_keyframes: PluginKeyframes;
-	/** For the plugin's own drags. Removing the plugin cancels one still open. */
-	readonly unstable_beginTransaction: () => Transaction;
-	unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void;
-	/** `canvasTool.use` puts it in use as `name:id`. A tool in use takes the canvas's presses from the select tool. */
-	unstable_registerCanvasTool(tool: PluginCanvasTool): void;
-	/** Takes the timeline blocks of clips whose asset is of `type` over from ours. The renderer installed last wins. */
-	unstable_registerClipRenderer(type: string, renderer: PluginClipRenderer): void;
-	/** Draws on every clip's timeline block. Decorations stack, the plugin installed last on top, and a press on one never drags its clip. */
-	unstable_registerClipDecoration(decoration: PluginClipDecoration): void;
-	/** Draws on every track's row. Decorations stack, the plugin installed last on top, and a press on one never reaches the timeline. */
-	unstable_registerTrackDecoration(decoration: PluginTrackDecoration): void;
-	/** Heads every track with a cell in a column on the left, which holds still as the tracks scroll sideways. Headers stack in the one column, the plugin installed last on top. */
-	unstable_registerTrackHeader(header: PluginTrackHeader): void;
-	/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
-	unstable_dragClip(press: PointerEvent, clip: Clip): void;
+	readonly state: PluginEditorState;
+	readonly fonts: PluginFonts;
 	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
-	unstable_whenSettled(): Promise<void>;
-	/** In client pixels. Null while the clip draws nothing at the playhead. */
-	unstable_getClipRect(clipId: string): DOMRect | null;
-	/** Where the clip sits, a change still to be drawn included. Null for a clip that only makes sound. */
-	unstable_getClipFrame(clipId: string): ClipFrame | null;
-	/** The clip a press at a client point on the canvas would land on */
-	unstable_clipAt(x: number, y: number): string | null;
-	/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
-	unstable_timelineClipAt(x: number, y: number): string | null;
-	/** Labels the timeline's ruler, where it shows seconds. Runs for each label as the ruler is drawn, so keep it cheap. The format set last wins. */
-	unstable_setRulerFormat(format: (seconds: number, fps: number) => string): void;
-	/** Sizes and places the timeline's rows. A height set last for a type wins, and what is left out keeps its value. */
-	unstable_setTrackRows(rows: PluginTrackRows): void;
-	/** `frame` is the output on screen, and `stage` the container. Null until the canvas loads. */
-	unstable_getFrame(): { frame: Rect; stage: Rect } | null;
-	/** `listener` runs when the frame or the stage moves, as on a zoom, a pan or a resize */
-	unstable_onFrame(listener: () => void): () => void;
-	/**
-	 * Hears a press once the selection has changed, and a double-click after both its clicks. `clip.open` fires the double-click alone, on a clip
-	 * that may not be selected. `clipId` is null on the background.
-	 */
-	unstable_onCanvas(
-		event: "clip:click" | "clip:doubleclick" | "background:click",
-		listener: (payload: { clipId: string | null }) => void
-	): () => void;
-	/** Draws the edit at `time` as a data URL, with the playhead left where it is. The canvas holds its last frame meanwhile. */
-	unstable_thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
-	/** Each track's clips with start and length worked out, the top track first */
-	unstable_getTracks(): ResolvedClip[][];
-	/** With start and length worked out and placeholders filled */
-	unstable_getResolvedClip(clipId: string): ResolvedClip | null;
-	/** As `getEdit()` writes it, placeholders included */
-	unstable_getTemplateClip(clipId: string): Clip | null;
-	readonly unstable_fonts: PluginFonts;
-	readonly unstable_mergeFields: PluginMergeFields;
-	/** One per edit. Removing the plugin cancels the generations under way, which fail. */
-	unstable_registerGenerator(generator: PluginGenerator): void;
-	readonly unstable_generation: PluginGeneration;
+	whenSettled(): Promise<void>;
+	readonly actions: PluginActions;
+	readonly clips: {
+		/** Each track's clips with start and length worked out, the top track first */
+		tracks(): ResolvedClip[][];
+		/** With start and length worked out and placeholders filled */
+		resolved(clipId: string): ResolvedClip | null;
+		/** As `getEdit()` writes it, placeholders included */
+		template(clipId: string): Clip | null;
+		/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
+		drag(press: PointerEvent, clip: Clip): void;
+		readonly keyframes: PluginKeyframes;
+		readonly mergeFields: PluginMergeFields;
+	};
+	readonly canvas: {
+		addOverlay(overlay: PluginCanvasOverlay): void;
+		/** `canvasTool.use` puts it in use as `name:id`. A tool in use takes the canvas's presses from the select tool. */
+		addTool(tool: PluginCanvasTool): void;
+		/**
+		 * Hears a press once the selection has changed, and a double-click after both its clicks. `clip.open` fires the double-click alone, on a clip
+		 * that may not be selected. `clipId` is null on the background.
+		 */
+		on(event: "clip:click" | "clip:doubleclick" | "background:click", listener: (payload: { clipId: string | null }) => void): () => void;
+		/** `frame` is the output on screen, and `stage` the container. Null until the canvas loads. */
+		frame(): { frame: Rect; stage: Rect } | null;
+		/** `listener` runs when the frame or the stage moves, as on a zoom, a pan or a resize */
+		onFrame(listener: () => void): () => void;
+		/** The clip a press at a client point on the canvas would land on */
+		clipAt(x: number, y: number): string | null;
+		/** In client pixels. Null while the clip draws nothing at the playhead. */
+		clipRect(clipId: string): DOMRect | null;
+		/** Where the clip sits, a change still to be drawn included. Null for a clip that only makes sound. */
+		clipFrame(clipId: string): ClipFrame | null;
+		/** Draws the edit at `time` as a data URL, with the playhead left where it is. The canvas holds its last frame meanwhile. */
+		thumbnail(time: number, options?: { width?: number; format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<string>;
+	};
+	readonly timeline: {
+		/** Takes the timeline blocks of clips whose asset is of `type` over from ours. The renderer installed last wins. */
+		addClipRenderer(type: string, renderer: PluginClipRenderer): void;
+		/** Draws on every clip's timeline block. Decorations stack, the plugin installed last on top, and a press on one never drags its clip. */
+		addClipDecoration(decoration: PluginClipDecoration): void;
+		/** Draws on every track's row. Decorations stack, the plugin installed last on top, and a press on one never reaches the timeline. */
+		addTrackDecoration(decoration: PluginTrackDecoration): void;
+		/** Heads every track with a cell in a column on the left, which holds still as the tracks scroll sideways. Headers stack in the one column, the plugin installed last on top. */
+		addTrackHeader(header: PluginTrackHeader): void;
+		/** Labels the timeline's ruler, where it shows seconds. Runs for each label as the ruler is drawn, so keep it cheap. The format set last wins. */
+		setRulerFormat(format: (seconds: number, fps: number) => string): void;
+		/** Sizes and places the timeline's rows. A height set last for a type wins, and what is left out keeps its value. */
+		setTrackRows(rows: PluginTrackRows): void;
+		/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
+		clipAt(x: number, y: number): string | null;
+	};
+	readonly generation: PluginGeneration;
 }
 
 const GENERATION_EVENTS = [
@@ -317,7 +320,7 @@ const GENERATION_EVENTS = [
 export interface StudioPlugin<Api = void> {
 	/** Unique per edit. Prefix it with your package name. */
 	name: string;
-	setup(context: PluginContext): Api;
+	setup(studio: Studio): Api;
 }
 
 /** Undoes a plugin's change once: as the signal aborts, or before that by the call returned. A plugin can go while it makes the change. An aborted signal means that it has, and the change is undone at once. */
@@ -378,7 +381,7 @@ export class PluginHost {
 		[...this.installed.keys()].reverse().forEach(name => this.remove(name));
 	}
 
-	private contextFor(name: string, signal: AbortSignal): PluginContext {
+	private contextFor(name: string, signal: AbortSignal): Studio {
 		const { edit, transactionHooks } = this;
 		const { actions } = edit;
 		const untilGivenBack = (register: () => () => void): (() => void) => (signal.aborted ? () => {} : undoWith(signal, register()));
@@ -436,8 +439,18 @@ export class PluginHost {
 			edit: this.calls,
 			signal,
 			on: (event, listener) => untilGivenBack(() => edit.events.on(event, logged(listener))),
-			unstable_onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
-			unstable_actions: {
+			state: {
+				get: () => edit.editorState.get(),
+				on: listener => untilGivenBack(() => edit.editorState.on(logged(listener)))
+			},
+			fonts: {
+				list: () => GOOGLE_FONTS.map(font => ({ ...font })),
+				metadata: () => structuredClone(edit.getFontMetadata()),
+				supportsBold: clipId => edit.supportsBold(clipId),
+				on: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.FontCapabilitiesChanged, logged<void>(listener)))
+			},
+			whenSettled: () => edit.whenSettled(),
+			actions: {
 				add: (action, definition) => whileInstalled(() => actions.add(action, definition)),
 				wrap: (action, wrapper) => whileInstalled(() => actions.wrap(action, wrapper)),
 				bindKey: (key, ...bindings) =>
@@ -456,158 +469,153 @@ export class PluginHost {
 					if ("refused" in outcome) return outcome.refused;
 					const { status, message } = (outcome.returned ?? {}) as Partial<CommandResult>;
 					return status === "noop" ? (message ?? "Nothing changed") : undefined;
+				},
+				onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
+				beginTransaction: () => {
+					const transaction = edit.beginTransaction();
+					const cancel = undoWith(signal, () => transaction.cancel());
+					return {
+						...transaction,
+						update: (clipId, updates) => {
+							const clip = edit.getDocumentClipById(clipId);
+							// A plugin can pass on a whole clip it has read, id and all
+							const given = stripInternalProperties(updates as Clip);
+							if (clip && !ClipSchema.safeParse({ ...stripInternalProperties(clip), ...given }).success) return false;
+							return transaction.update(clipId, given);
+						},
+						commit: () => {
+							const committed = transaction.commit();
+							// A settled transaction holds the clips it began from, so the signal lets it go
+							cancel();
+							return committed;
+						},
+						cancel
+					};
 				}
 			},
-			unstable_state: {
-				get: () => edit.editorState.get(),
-				on: listener => untilGivenBack(() => edit.editorState.on(logged(listener)))
+			clips: {
+				tracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
+				resolved: clipId => structuredClone(edit.getResolvedClipById(clipId)),
+				template: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
+				drag: (press, clip) => dragClip(edit, press, clip, signal),
+				keyframes: {
+					get: (clipId, path) => edit.keyframes.get(clipId, path),
+					valueAt: (clipId, path, time) => edit.keyframes.valueAt(clipId, path, time),
+					on: listener => untilGivenBack(() => edit.keyframes.on(logged<void>(listener)))
+				},
+				mergeFields: {
+					forProperty: (clipId, path) => edit.getMergeFieldForProperty(clipId, path),
+					resolve: text => edit.resolveMergeFields(text)
+				}
 			},
-			unstable_beginTransaction: () => {
-				const transaction = edit.beginTransaction();
-				const cancel = undoWith(signal, () => transaction.cancel());
-				return {
-					...transaction,
-					update: (clipId, updates) => {
-						const clip = edit.getDocumentClipById(clipId);
-						// A plugin can pass on a whole clip it has read, id and all
-						const given = stripInternalProperties(updates as Clip);
-						if (clip && !ClipSchema.safeParse({ ...stripInternalProperties(clip), ...given }).success) return false;
-						return transaction.update(clipId, given);
-					},
-					commit: () => {
-						const committed = transaction.commit();
-						// A settled transaction holds the clips it began from, so the signal lets it go
-						cancel();
-						return committed;
-					},
-					cancel
-				};
+			canvas: {
+				addOverlay: overlay => {
+					const safe: PluginCanvasOverlay = {
+						mount: layer => attempt(() => overlay.mount?.(layer)),
+						draw: untilThrows(() => overlay.draw?.()),
+						dispose: () => attempt(() => overlay.dispose?.())
+					};
+					whileInstalled(() => edit.canvasOverlays.add(safe));
+				},
+				addTool: tool => {
+					const id = `${name}:${tool.id}`;
+					whileInstalled(() =>
+						edit.canvasTools.add({
+							id,
+							down: (point, event) => attempt(() => tool.down?.(point, event)),
+							move: (point, event) => attempt(() => tool.move?.(point, event)),
+							up: (point, event) => attempt(() => tool.up?.(point, event)),
+							cancel: () => attempt(() => tool.cancel?.())
+						})
+					);
+					whileInstalled(() => () => {
+						if (edit.editorState.get().canvasTool === id) edit.editorState.set({ canvasTool: null });
+					});
+				},
+				on: (event, listener) =>
+					untilGivenBack(() => {
+						const heard = logged(listener);
+						const internal = edit.getInternalEvents();
+						return event === "clip:doubleclick"
+							? internal.on(InternalEvent.CanvasClipDoubleClicked, ({ player }) => heard({ clipId: player.clipId }))
+							: internal.on(InternalEvent.CanvasClicked, ({ clipId }) => {
+									if (event === (clipId === null ? "background:click" : "clip:click")) heard({ clipId });
+								});
+					}),
+				frame: () => edit.getCanvas()?.getFrame() ?? null,
+				onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
+				clipAt: (x, y) => edit.getClipIdAt(x, y),
+				clipRect: clipId => {
+					const at = edit.getClipPositionById(clipId);
+					const box = at && edit.getClipViewportRect(at.trackIndex, at.clipIndex);
+					const canvas = edit.getCanvasElement()?.getBoundingClientRect();
+					return box && canvas ? new DOMRect(canvas.left + box.left, canvas.top + box.top, box.width, box.height) : null;
+				},
+				clipFrame: clipId => edit.getClipFrame(clipId),
+				thumbnail: (time, options) => edit.captureThumbnail(time, options)
 			},
-			unstable_keyframes: {
-				get: (clipId, path) => edit.keyframes.get(clipId, path),
-				valueAt: (clipId, path, time) => edit.keyframes.valueAt(clipId, path, time),
-				on: listener => untilGivenBack(() => edit.keyframes.on(logged<void>(listener)))
-			},
-			unstable_registerCanvasOverlay: overlay => {
-				const safe: PluginCanvasOverlay = {
-					mount: layer => attempt(() => overlay.mount?.(layer)),
-					draw: untilThrows(() => overlay.draw?.()),
-					dispose: () => attempt(() => overlay.dispose?.())
-				};
-				whileInstalled(() => edit.canvasOverlays.add(safe));
-			},
-			unstable_registerCanvasTool: tool => {
-				const id = `${name}:${tool.id}`;
-				whileInstalled(() =>
-					edit.canvasTools.add({
-						id,
-						down: (point, event) => attempt(() => tool.down?.(point, event)),
-						move: (point, event) => attempt(() => tool.move?.(point, event)),
-						up: (point, event) => attempt(() => tool.up?.(point, event)),
-						cancel: () => attempt(() => tool.cancel?.())
-					})
-				);
-				whileInstalled(() => () => {
-					if (edit.editorState.get().canvasTool === id) edit.editorState.set({ canvasTool: null });
-				});
-			},
-			unstable_registerClipRenderer: (type, renderer) => {
-				whileInstalled(() =>
-					edit.clipRenderers.add({
+			timeline: {
+				addClipRenderer: (type, renderer) => {
+					whileInstalled(() =>
+						edit.clipRenderers.add({
+							type,
+							render: untilThrows((clip, element) => renderer.render(clip, element)),
+							dispose: element => attempt(() => renderer.dispose?.(element)),
+							hideLabel: renderer.hideLabel === true
+						})
+					);
+				},
+				addClipDecoration: decoration => {
+					whileInstalled(() =>
+						edit.clipDecorations.add({
+							render: untilThrows((clip, layer) => decoration.render(clip, layer)),
+							dispose: layer => attempt(() => decoration.dispose?.(layer))
+						})
+					);
+				},
+				addTrackDecoration: decoration => {
+					whileInstalled(() =>
+						edit.trackDecorations.add({
+							render: untilThrows((track, layer) => decoration.render(track, layer)),
+							dispose: layer => attempt(() => decoration.dispose?.(layer))
+						})
+					);
+				},
+				addTrackHeader: header => {
+					const { width } = header;
+					// Anything else would leave the timeline an origin it can't draw from
+					if (!Number.isFinite(width) || width < 0) throw new RangeError(`Plugin "${name}" can't head the tracks at a width of ${width}`);
+					whileInstalled(() =>
+						edit.trackHeaders.add({
+							width,
+							render: untilThrows((track, cell) => header.render(track, cell)),
+							dispose: cell => attempt(() => header.dispose?.(cell))
+						})
+					);
+				},
+				setRulerFormat: format => {
+					const label = untilThrows((seconds: number, fps: number): string => {
+						const made: unknown = format(seconds, fps);
+						if (typeof made !== "string") throw new TypeError("A ruler format must return a string");
+						return made;
+					});
+					whileInstalled(() => edit.rulerFormats.add(label));
+				},
+				setTrackRows: ({ heights = {}, align }) => {
+					const guarded = Object.entries(heights).map(([type, height]) => [
 						type,
-						render: untilThrows((clip, element) => renderer.render(clip, element)),
-						dispose: element => attempt(() => renderer.dispose?.(element)),
-						hideLabel: renderer.hideLabel === true
-					})
-				);
+						typeof height === "function" ? untilThrows((track: Parameters<typeof height>[0]) => height(structuredClone(track))) : height
+					]);
+					whileInstalled(() => edit.trackRows.add({ heights: Object.fromEntries(guarded), align }));
+				},
+				clipAt: (x, y) => {
+					// A dragged clip lets presses through, but what is drawn on it can still take them
+					const hit = document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
+					const found = hit && edit.zoomTargets.items().map(timeline => timeline.clipAt(hit));
+					return found?.find(clipId => clipId !== null) ?? null;
+				}
 			},
-			unstable_registerClipDecoration: decoration => {
-				whileInstalled(() =>
-					edit.clipDecorations.add({
-						render: untilThrows((clip, layer) => decoration.render(clip, layer)),
-						dispose: layer => attempt(() => decoration.dispose?.(layer))
-					})
-				);
-			},
-			unstable_registerTrackDecoration: decoration => {
-				whileInstalled(() =>
-					edit.trackDecorations.add({
-						render: untilThrows((track, layer) => decoration.render(track, layer)),
-						dispose: layer => attempt(() => decoration.dispose?.(layer))
-					})
-				);
-			},
-			unstable_registerTrackHeader: header => {
-				const { width } = header;
-				// Anything else would leave the timeline an origin it can't draw from
-				if (!Number.isFinite(width) || width < 0) throw new RangeError(`Plugin "${name}" can't head the tracks at a width of ${width}`);
-				whileInstalled(() =>
-					edit.trackHeaders.add({
-						width,
-						render: untilThrows((track, cell) => header.render(track, cell)),
-						dispose: cell => attempt(() => header.dispose?.(cell))
-					})
-				);
-			},
-			unstable_dragClip: (press, clip) => dragClip(edit, press, clip, signal),
-			unstable_whenSettled: () => edit.whenSettled(),
-			unstable_getClipRect: clipId => {
-				const at = edit.getClipPositionById(clipId);
-				const box = at && edit.getClipViewportRect(at.trackIndex, at.clipIndex);
-				const canvas = edit.getCanvasElement()?.getBoundingClientRect();
-				return box && canvas ? new DOMRect(canvas.left + box.left, canvas.top + box.top, box.width, box.height) : null;
-			},
-			unstable_getClipFrame: clipId => edit.getClipFrame(clipId),
-			unstable_clipAt: (x, y) => edit.getClipIdAt(x, y),
-			unstable_timelineClipAt: (x, y) => {
-				// A dragged clip lets presses through, but what is drawn on it can still take them
-				const hit = document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
-				const found = hit && edit.zoomTargets.items().map(timeline => timeline.clipAt(hit));
-				return found?.find(clipId => clipId !== null) ?? null;
-			},
-			unstable_setRulerFormat: format => {
-				const label = untilThrows((seconds: number, fps: number): string => {
-					const made: unknown = format(seconds, fps);
-					if (typeof made !== "string") throw new TypeError("A ruler format must return a string");
-					return made;
-				});
-				whileInstalled(() => edit.rulerFormats.add(label));
-			},
-			unstable_setTrackRows: ({ heights = {}, align }) => {
-				const guarded = Object.entries(heights).map(([type, height]) => [
-					type,
-					typeof height === "function" ? untilThrows((track: Parameters<typeof height>[0]) => height(structuredClone(track))) : height
-				]);
-				whileInstalled(() => edit.trackRows.add({ heights: Object.fromEntries(guarded), align }));
-			},
-			unstable_getFrame: () => edit.getCanvas()?.getFrame() ?? null,
-			unstable_onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),
-			unstable_onCanvas: (event, listener) =>
-				untilGivenBack(() => {
-					const heard = logged(listener);
-					const internal = edit.getInternalEvents();
-					return event === "clip:doubleclick"
-						? internal.on(InternalEvent.CanvasClipDoubleClicked, ({ player }) => heard({ clipId: player.clipId }))
-						: internal.on(InternalEvent.CanvasClicked, ({ clipId }) => {
-								if (event === (clipId === null ? "background:click" : "clip:click")) heard({ clipId });
-							});
-				}),
-			unstable_thumbnail: (time, options) => edit.captureThumbnail(time, options),
-			unstable_getTracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
-			unstable_getResolvedClip: clipId => structuredClone(edit.getResolvedClipById(clipId)),
-			unstable_getTemplateClip: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
-			unstable_fonts: {
-				list: () => GOOGLE_FONTS.map(font => ({ ...font })),
-				metadata: () => structuredClone(edit.getFontMetadata()),
-				supportsBold: clipId => edit.supportsBold(clipId),
-				on: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.FontCapabilitiesChanged, logged<void>(listener)))
-			},
-			unstable_mergeFields: {
-				forProperty: (clipId, path) => edit.getMergeFieldForProperty(clipId, path),
-				resolve: text => edit.resolveMergeFields(text)
-			},
-			unstable_registerGenerator: generator => whileInstalled(() => edit.registerPluginGenerator(name, generator)),
-			unstable_generation: {
+			generation: {
 				hasGenerator: () => edit.hasAssetGenerator(),
 				// By hand, as a host's reactive catalogue leaves proxies here that structuredClone refuses
 				models: type =>
@@ -646,7 +654,8 @@ export class PluginHost {
 						const offs = GENERATION_EVENTS.map(event => edit.getInternalEvents().on(event, heard));
 						return () => offs.forEach(off => off());
 					});
-				}
+				},
+				register: generator => whileInstalled(() => edit.registerPluginGenerator(name, generator))
 			}
 		};
 	}

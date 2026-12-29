@@ -333,7 +333,7 @@ describe("a drag that changes a clip's timing leaves every clip as a fresh load 
 	it("as a plugin refuses it", async () => {
 		await open(...FOLLOWED);
 		const before = timing(edit);
-		edit.use({ name: "acme-lock", setup: context => context.unstable_onTransaction({ veto: () => "Locked" }) });
+		edit.use({ name: "acme-lock", setup: studio => studio.actions.onTransaction({ veto: () => "Locked" }) });
 		const gesture = previewed(edit.getClipId(0, 0)!, [{ length: 9 }]);
 
 		expect([timing(edit), await reloaded()]).toEqual([before, before]);

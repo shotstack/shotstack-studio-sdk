@@ -46,8 +46,7 @@ function watched(): Watched {
 
 const overlaid = (name: string, overlay: PluginCanvasOverlay) => ({
 	name,
-	setup: ({ unstable_registerCanvasOverlay }: { unstable_registerCanvasOverlay(overlay: PluginCanvasOverlay): void }) =>
-		unstable_registerCanvasOverlay(overlay)
+	setup: ({ canvas: { addOverlay } }: { canvas: { addOverlay(overlay: PluginCanvasOverlay): void } }) => addOverlay(overlay)
 });
 
 afterEach(() => {
@@ -84,7 +83,7 @@ describe("canvas overlays", () => {
 		const drawn: unknown[] = [];
 		const drag = edit.use({
 			name: "acme-follow",
-			setup: ({ unstable_registerCanvasOverlay: register, unstable_getResolvedClip: read, unstable_beginTransaction: begin }) => {
+			setup: ({ canvas: { addOverlay: register }, clips: { resolved: read }, actions: { beginTransaction: begin } }) => {
 				register({ mount: () => {}, draw: () => drawn.push(read(clipId)?.offset?.x) });
 				return begin();
 			}
@@ -139,8 +138,8 @@ describe("canvas overlays", () => {
 		await load(() =>
 			edit.use({
 				name: "acme-guides",
-				setup: ({ edit: calls, unstable_registerCanvasOverlay }) => {
-					unstable_registerCanvasOverlay({ mount: () => sizes.push(calls.getOutputSize()) });
+				setup: ({ edit: calls, canvas: { addOverlay } }) => {
+					addOverlay({ mount: () => sizes.push(calls.getOutputSize()) });
 					sizes[0] = calls.getOutputSize();
 				}
 			})

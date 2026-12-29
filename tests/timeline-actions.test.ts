@@ -39,7 +39,7 @@ async function mount(): Promise<void> {
 	await edit.load();
 	// A matte takes its clip's timing on load
 	await edit.updateClip(2, 1, { start: 0 });
-	({ unstable_actions: actions } = edit.use({ name: "acme-timeline", setup: context => context }));
+	({ actions } = edit.use({ name: "acme-timeline", setup: context => context }));
 }
 
 afterEach(() => edit.dispose());

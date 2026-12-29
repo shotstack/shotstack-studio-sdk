@@ -344,7 +344,7 @@ describe("a value dragged over a merge field", () => {
 		};
 		const refused = async () => {
 			const transaction = halfway();
-			edit.use({ name: "lock", setup: context => context.unstable_onTransaction({ veto: jest.fn().mockReturnValueOnce("locked") }) });
+			edit.use({ name: "lock", setup: studio => studio.actions.onTransaction({ veto: jest.fn().mockReturnValueOnce("locked") }) });
 			expect((await transaction.commit()).status).toBe("noop");
 		};
 		const backs: Case[] = [
@@ -484,7 +484,7 @@ describe("a value dragged over a merge field", () => {
 		const fadedSplit = () => {
 			const append = ({ clips }: TransactionChange) =>
 				clips.filter(({ id, after }) => id === clipId && after?.clip.opacity === 0.5).map(({ id }) => ({ id, updates: { opacity: 0.4 } }));
-			edit.use({ name: "fade", setup: context => context.unstable_onTransaction({ append }) });
+			edit.use({ name: "fade", setup: studio => studio.actions.onTransaction({ append }) });
 			return split();
 		};
 
@@ -565,7 +565,7 @@ describe("a value dragged over a merge field", () => {
 			edit.use({
 				name: "watch",
 				setup: context =>
-					context.unstable_onTransaction({
+					context.actions.onTransaction({
 						veto: seenChange => {
 							seen.push(seenChange);
 							return undefined;

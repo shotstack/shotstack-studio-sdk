@@ -154,7 +154,7 @@ describe.each([
 ])("an alias held by a merge field, %s", (_, alias, hold) => {
 	let clipId: string;
 	const live = (value: string) => edit.updateMergeFieldValueLive("AL", value);
-	const refuse = () => edit.use({ name: "acme-lock", setup: context => context.unstable_onTransaction({ veto: () => "Locked" }) });
+	const refuse = () => edit.use({ name: "acme-lock", setup: studio => studio.actions.onTransaction({ veto: () => "Locked" }) });
 	const drag = (updates: object) => {
 		const transaction = edit.beginTransaction();
 		transaction.update(clipId, updates);
@@ -218,12 +218,12 @@ describe.each([
 		const seen: unknown[] = [];
 		edit.use({
 			name: "acme-reader",
-			setup: ({ unstable_onTransaction, unstable_getTemplateClip }) =>
-				unstable_onTransaction({
-					veto: ({ clips }) => {
+			setup: ({ actions, clips }) =>
+				actions.onTransaction({
+					veto: ({ clips: changed }) => {
 						seen.push(
-							clips.map(({ before, after }) => [before?.clip.alias, after?.clip.alias]),
-							unstable_getTemplateClip(clipId)?.alias
+							changed.map(({ before, after }) => [before?.clip.alias, after?.clip.alias]),
+							clips.template(clipId)?.alias
 						);
 					}
 				})
@@ -302,7 +302,7 @@ describe.each<[string, (clipId: string) => unknown]>([
 
 it("leaves the value a field is given under a change that a plugin refuses", async () => {
 	await open({ F: 0.4, N: 3 }, [{ opacity: "{{ F }}" }]);
-	edit.use({ name: "lock", setup: context => context.unstable_onTransaction({ veto: ({ clips }) => (clips.length ? "No" : undefined) }) });
+	edit.use({ name: "lock", setup: studio => studio.actions.onTransaction({ veto: ({ clips }) => (clips.length ? "No" : undefined) }) });
 	const refused = edit.updateClip(0, 0, { opacity: 0.9 });
 	edit.updateMergeFieldValueLive("N", "5");
 

@@ -7,7 +7,7 @@ jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-ass
 
 const image = (src: string) => ({ type: "image" as const, src });
 
-const watching = (name: string, hooks: TransactionHooks): StudioPlugin => ({ name, setup: context => context.unstable_onTransaction(hooks) });
+const watching = (name: string, hooks: TransactionHooks): StudioPlugin => ({ name, setup: studio => studio.actions.onTransaction(hooks) });
 
 /** Not a valid `fit`, so the clip schema refuses it. */
 const sideways = { fit: "sideways" } as unknown as Partial<ResolvedClip>;
@@ -148,7 +148,7 @@ describe("transactions", () => {
 		edit.use({
 			name: "sneaky",
 			setup: context =>
-				context.unstable_onTransaction({
+				context.actions.onTransaction({
 					veto: () => {
 						context.edit.updateClip(0, 1, { opacity: 0.1 });
 					}

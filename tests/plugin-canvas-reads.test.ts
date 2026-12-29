@@ -4,7 +4,7 @@
 import { Player } from "@canvas/players/player";
 import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
-import type { PluginContext } from "@core/plugins";
+import type { Studio } from "@core/plugins";
 import type { Clip } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -12,7 +12,7 @@ import { frames, mountStudio } from "./helpers/studio-canvas";
 
 let edit: Edit;
 let canvas: Canvas;
-let context: PluginContext;
+let context: Studio;
 
 const SQUARE: Clip = {
 	asset: { type: "shape", shape: "rectangle", width: 100, height: 100, rectangle: { width: 100, height: 100 } },
@@ -66,10 +66,10 @@ function client(x: number, y: number): [number, number] {
 describe("canvas reads", () => {
 	it("find the clip on top at a point on screen, or none outside the frame or once the clips end", async () => {
 		await mount();
-		const found = [client(640, 360), client(480, 300), client(-40, -40)].map(([x, y]) => context.unstable_clipAt(x, y));
+		const found = [client(640, 360), client(480, 300), client(-40, -40)].map(([x, y]) => context.canvas.clipAt(x, y));
 		edit.seek(2);
 
-		expect([found, context.unstable_clipAt(...client(640, 360))]).toEqual([[edit.getClipId(0, 0), edit.getClipId(1, 0), null], null]);
+		expect([found, context.canvas.clipAt(...client(640, 360))]).toEqual([[edit.getClipId(0, 0), edit.getClipId(1, 0), null], null]);
 	});
 
 	it("find the clip under a part of it that takes presses of its own, as text being edited does", async () => {
@@ -78,7 +78,7 @@ describe("canvas reads", () => {
 		edit.getPlayerByClipId(edit.getClipId(0, 0)!)!.getContainer().addChild(part);
 		frames(canvas, 1);
 
-		expect(context.unstable_clipAt(...client(640, 360))).toBe(edit.getClipId(0, 0));
+		expect(context.canvas.clipAt(...client(640, 360))).toBe(edit.getClipId(0, 0));
 	});
 
 	it("find no clip off the canvas, where a zoomed-in frame runs on out of sight", async () => {
@@ -102,7 +102,7 @@ describe("canvas reads", () => {
 			[x, 50 + height]
 		];
 
-		expect([edges, beyond].map(points => points.map(([px, py]) => context.unstable_clipAt(px, py)))).toEqual([
+		expect([edges, beyond].map(points => points.map(([px, py]) => context.canvas.clipAt(px, py)))).toEqual([
 			Array(4).fill(edit.getClipId(1, 0)),
 			Array(4).fill(null)
 		]);
@@ -113,12 +113,12 @@ describe("canvas reads", () => {
 		const clipId = edit.getClipId(0, 0)!;
 		const box = (from: [number, number], to: [number, number]) => [...from, to[0] - from[0], to[1] - from[1]].map(Math.round);
 		const shown = [clipId, edit.getClipId(1, 0)!].map(id => {
-			const rect = context.unstable_getClipRect(id);
+			const rect = context.canvas.clipRect(id);
 			return rect && [rect.x, rect.y, rect.width, rect.height].map(Math.round);
 		});
 		edit.seek(2);
 
-		expect([shown, context.unstable_getClipRect(clipId), context.unstable_getClipRect("gone")]).toEqual([
+		expect([shown, context.canvas.clipRect(clipId), context.canvas.clipRect("gone")]).toEqual([
 			[box(client(590, 310), client(690, 410)), box(client(0, 0), client(1280, 720))],
 			null,
 			null
@@ -130,7 +130,7 @@ describe("canvas reads", () => {
 		const loading = pending();
 		jest.spyOn(edit, "whenSettled").mockReturnValueOnce(loading.promise);
 		const settled = jest.fn();
-		context.unstable_whenSettled().then(settled);
+		context.whenSettled().then(settled);
 		await tick();
 		const waited = settled.mock.calls.length;
 		loading.resolve();
@@ -162,10 +162,10 @@ describe("thumbnails", () => {
 	it("draw the edit at a time, with the playhead and the canvas left where they are", async () => {
 		await mountLater();
 		const heard: unknown[] = [];
-		context.unstable_state.on(state => heard.push(state.playhead));
+		context.state.on(state => heard.push(state.playhead));
 		context.on("playback:pause", () => heard.push("pause"));
 
-		await expect(context.unstable_thumbnail(0)).resolves.toBe("data:image/png;base64,AAAA");
+		await expect(context.canvas.thumbnail(0)).resolves.toBe("data:image/png;base64,AAAA");
 
 		expect([drawn.map(draw => draw.shown), edit.playbackTime, heard, shown(), canvas.application.ticker.started]).toEqual([
 			[[clipIds.first, clipIds.under]],
@@ -187,7 +187,7 @@ describe("thumbnails", () => {
 			steps.push(["end", this.clipId]);
 		});
 
-		await context.unstable_thumbnail(0.5);
+		await context.canvas.thumbnail(0.5);
 
 		expect([steps, canvas.application.ticker.started]).toEqual([
 			[
@@ -212,7 +212,7 @@ describe("thumbnails", () => {
 			.mockReturnValueOnce(Promise.resolve())
 			.mockReturnValueOnce(Promise.resolve())
 			.mockReturnValueOnce(loads[1].promise);
-		const thumbnail = context.unstable_thumbnail(0.5);
+		const thumbnail = context.canvas.thumbnail(0.5);
 		await tick();
 		const whileLoading = [canvas.application.ticker.started, drawn.length];
 		loads[0].resolve();
@@ -232,7 +232,7 @@ describe("thumbnails", () => {
 	it("take turns with each other and with captures, so each draws its own time", async () => {
 		await mountLater();
 
-		await Promise.all([context.unstable_thumbnail(0.5), context.unstable_thumbnail(3), edit.captureFrame(), edit.captureViewport()]);
+		await Promise.all([context.canvas.thumbnail(0.5), context.canvas.thumbnail(3), edit.captureFrame(), edit.captureViewport()]);
 
 		expect(drawn.map(draw => draw.shown)).toEqual([[clipIds.first, clipIds.under], [clipIds.later], [clipIds.later], [clipIds.later]]);
 	});
@@ -240,8 +240,8 @@ describe("thumbnails", () => {
 	it("draw at the width asked for, or the edit's own", async () => {
 		await mountLater();
 
-		await context.unstable_thumbnail(0, { width: 320 });
-		await context.unstable_thumbnail(0);
+		await context.canvas.thumbnail(0, { width: 320 });
+		await context.canvas.thumbnail(0);
 
 		expect(drawn.map(draw => draw.resolution)).toEqual([0.25, 1]);
 	});
@@ -251,10 +251,10 @@ describe("thumbnails", () => {
 		canvas.application.ticker.start();
 		jest.spyOn(canvas.application.renderer.extract, "base64").mockRejectedValueOnce(new Error("No frame"));
 
-		await expect(context.unstable_thumbnail(0)).rejects.toThrow("No frame");
+		await expect(context.canvas.thumbnail(0)).rejects.toThrow("No frame");
 		const after = [shown(), canvas.application.ticker.started];
 
-		await expect(context.unstable_thumbnail(0)).resolves.toBe("data:image/png;base64,AAAA");
+		await expect(context.canvas.thumbnail(0)).resolves.toBe("data:image/png;base64,AAAA");
 		expect(after).toEqual([[clipIds.later], true]);
 	});
 });

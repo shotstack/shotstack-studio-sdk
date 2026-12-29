@@ -23,7 +23,7 @@ describe("keyframe actions", () => {
 
 	const clip = () => edit.getEdit().timeline.tracks[0].clips[0];
 
-	const reader = () => edit.use<PluginKeyframes>({ name: "acme-reader", setup: ({ unstable_keyframes }) => unstable_keyframes });
+	const reader = () => edit.use<PluginKeyframes>({ name: "acme-reader", setup: ({ clips }) => clips.keyframes });
 
 	/** A plugin showing the times of one property's keyframes */
 	function experience(name: string, path: string) {
@@ -31,8 +31,8 @@ describe("keyframe actions", () => {
 		let actions!: PluginActions;
 		edit.use({
 			name,
-			setup: ({ unstable_keyframes: data, unstable_actions }) => {
-				actions = unstable_actions;
+			setup: ({ clips: { keyframes: data }, actions: given }) => {
+				actions = given;
 				const show = () => {
 					shown = data.get(clipId, path)?.map(({ time }) => time) ?? null;
 				};
@@ -247,7 +247,7 @@ describe("keyframe actions", () => {
 		await load();
 		edit.use({
 			name: "acme-lock",
-			setup: ({ unstable_actions: actions }) =>
+			setup: ({ actions }) =>
 				actions.wrap<{ clipId: string; path: string }>("clip.set", action => ({
 					...action,
 					can: payload => (payload.path === "opacity" ? "The template fixes opacity" : action.can?.(payload))

@@ -4,7 +4,7 @@
 import type { EditorState } from "@core/editor-state";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
-import type { PluginContext } from "@core/plugins";
+import type { Studio } from "@core/plugins";
 import * as pixi from "pixi.js";
 
 import handlesOn from "./helpers/handles-on";
@@ -29,13 +29,13 @@ describe("editor state", () => {
 
 	afterEach(() => edit.dispose());
 
-	function watch(): { state: PluginContext["unstable_state"]; heard: EditorState[] } {
+	function watch(): { state: Studio["state"]; heard: EditorState[] } {
 		const heard: EditorState[] = [];
-		let state!: PluginContext["unstable_state"];
+		let state!: Studio["state"];
 		edit.use({
 			name: "acme-watch",
 			setup: context => {
-				state = context.unstable_state;
+				state = context.state;
 				state.on(next => heard.push(next));
 			}
 		});
@@ -83,12 +83,12 @@ describe("editor state", () => {
 	});
 
 	describe("with several clips selected", () => {
-		let run: PluginContext["unstable_actions"]["run"];
+		let run: Studio["actions"]["run"];
 
 		beforeEach(() => {
 			edit.use({
 				name: "acme-select",
-				setup: ({ unstable_actions: actions }) => {
+				setup: ({ actions }) => {
 					({ run } = actions);
 				}
 			});

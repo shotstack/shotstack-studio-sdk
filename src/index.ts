@@ -23,7 +23,6 @@ export type {
 	PluginCanvasTool,
 	PluginClipDecoration,
 	PluginClipRenderer,
-	PluginContext,
 	PluginEdit,
 	PluginEditorState,
 	PluginFonts,
@@ -35,6 +34,7 @@ export type {
 	PluginTrackHeader,
 	PluginTrackRows,
 	Rect,
+	Studio,
 	StudioPlugin,
 	TrackHeight
 } from "@core/plugins";

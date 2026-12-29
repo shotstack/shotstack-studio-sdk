@@ -367,7 +367,7 @@ describe("a change that waits", () => {
 			}
 			return undefined;
 		};
-		edit.use({ name: "acme-lock", setup: context => context.unstable_onTransaction({ veto }) });
+		edit.use({ name: "acme-lock", setup: studio => studio.actions.onTransaction({ veto }) });
 		await edit.updateClip(0, 1, { opacity: 0.4 });
 
 		expect(thrown.mock.calls).toEqual([[expect.stringContaining("can't change the edit")]]);

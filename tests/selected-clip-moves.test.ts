@@ -139,7 +139,7 @@ it("drops a clip that goes from several selected, and keeps the one that leads",
 });
 
 describe("a refused change leaves the selection as it was", () => {
-	const veto = () => edit.use({ name: "acme", setup: context => context.unstable_onTransaction({ veto: () => "Kept by Acme" }) });
+	const veto = () => edit.use({ name: "acme", setup: studio => studio.actions.onTransaction({ veto: () => "Kept by Acme" }) });
 	const remove = () => edit.actions.run("clip.delete", { clipId: ids[1] });
 	const error = { error: "It has no picture", assetType: "shape" };
 	const attempt = async (change: () => Promise<unknown>): Promise<void> => {
@@ -156,7 +156,7 @@ describe("a refused change leaves the selection as it was", () => {
 
 	it.each<[string, () => unknown]>([
 		["", () => {}],
-		[" while a plugin watches", () => edit.use({ name: "acme", setup: context => context.unstable_onTransaction({}) })]
+		[" while a plugin watches", () => edit.use({ name: "acme", setup: studio => studio.actions.onTransaction({}) })]
 	])("when its going would close an alias circle%s", async (_, install) => {
 		edit.dispose();
 		// `one` plays as long as `last`, which would follow it
@@ -194,7 +194,7 @@ describe("a refused change leaves the selection as it was", () => {
 			() =>
 				edit.use({
 					name: "acme",
-					setup: ({ unstable_actions: actions }) => actions.wrap("clip.delete", action => ({ ...action, can: () => "Kept by Acme" }))
+					setup: ({ actions }) => actions.wrap("clip.delete", action => ({ ...action, can: () => "Kept by Acme" }))
 				}),
 			remove
 		]

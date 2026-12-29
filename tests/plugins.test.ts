@@ -3,7 +3,7 @@
  */
 import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
-import type { PluginCanvasOverlay, PluginContext, StudioPlugin } from "@core/plugins";
+import type { PluginCanvasOverlay, Studio, StudioPlugin } from "@core/plugins";
 import type { EditConfig } from "@schemas";
 import { Container } from "pixi.js";
 
@@ -85,7 +85,7 @@ describe("plugins", () => {
 
 	it("refuses a second plugin of the same name and keeps the first", () => {
 		const second = jest.fn();
-		edit.use({ name: "acme", setup: ({ unstable_registerCanvasOverlay }) => unstable_registerCanvasOverlay(overlay("Add title")) });
+		edit.use({ name: "acme", setup: ({ canvas }) => canvas.addOverlay(overlay("Add title")) });
 		expect(() => edit.use({ name: "acme", setup: second })).toThrow('Plugin "acme" is already installed');
 		expect(second).not.toHaveBeenCalled();
 		expect(overlays()).toEqual(["Add title"]);
@@ -95,8 +95,8 @@ describe("plugins", () => {
 		const install = async () =>
 			edit.use({
 				name: "acme",
-				setup: ({ unstable_registerCanvasOverlay }) => {
-					unstable_registerCanvasOverlay(overlay("Add title"));
+				setup: ({ canvas }) => {
+					canvas.addOverlay(overlay("Add title"));
 					return fail();
 				}
 			});
@@ -106,7 +106,7 @@ describe("plugins", () => {
 	});
 
 	describe("a change", () => {
-		let context: PluginContext;
+		let context: Studio;
 
 		beforeEach(() => {
 			edit.use({
@@ -123,18 +123,18 @@ describe("plugins", () => {
 				during ??= overlays();
 				edit.removePlugin("acme");
 			});
-			context.unstable_registerCanvasOverlay(overlay("title"));
+			context.canvas.addOverlay(overlay("title"));
 
 			expect([during, overlays()]).toEqual([["title"], []]);
 			expect(() => edit.use({ name: "acme", setup: () => {} })).not.toThrow();
 		});
 
 		it.each<[string, () => () => void]>([
-			["a frame listener", () => context.unstable_onFrame(() => {})],
+			["a frame listener", () => context.canvas.onFrame(() => {})],
 			["an event listener", () => context.on("clip:added", () => {})],
-			["a state listener", () => context.unstable_state.on(() => {})],
-			["a keyframe listener", () => context.unstable_keyframes.on(() => {})],
-			["a generation listener", () => context.unstable_generation.on(() => {})]
+			["a state listener", () => context.state.on(() => {})],
+			["a keyframe listener", () => context.clips.keyframes.on(() => {})],
+			["a generation listener", () => context.generation.on(() => {})]
 		])("given back leaves nothing for its plugin's removal to undo: %s", (_, take) => {
 			const added = jest.spyOn(context.signal, "addEventListener");
 			const removed = jest.spyOn(context.signal, "removeEventListener");
@@ -150,10 +150,10 @@ describe("plugins", () => {
 				listener => context.on(EditEvent.ClipLoadFailed, listener),
 				() => edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, {} as never)
 			],
-			["the state", listener => context.unstable_state.on(listener), () => edit.editorState.set({ canvasZoom: Math.random() })],
+			["the state", listener => context.state.on(listener), () => edit.editorState.set({ canvasZoom: Math.random() })],
 			[
 				"generation",
-				listener => context.unstable_generation.on(listener),
+				listener => context.generation.on(listener),
 				() => edit.getInternalEvents().emit(InternalEvent.GenerationStatusChanged, { clipId: "clip" })
 			]
 		])("stops hearing %s once its listener is given back, though its plugin stays", (_, listen, happens) => {
@@ -172,7 +172,7 @@ describe("plugins", () => {
 	it("leaves a reinstalled plugin alone when its first install fails late", async () => {
 		const first = edit.use({ name: "acme", setup: () => Promise.reject(bug) });
 		edit.removePlugin("acme");
-		edit.use({ name: "acme", setup: ({ unstable_registerCanvasOverlay }) => unstable_registerCanvasOverlay(overlay("Add title")) });
+		edit.use({ name: "acme", setup: ({ canvas }) => canvas.addOverlay(overlay("Add title")) });
 		await expect(first).rejects.toBe(bug);
 		expect(overlays()).toEqual(["Add title"]);
 		edit.removePlugin("acme");
@@ -183,14 +183,14 @@ describe("plugins", () => {
 		const heard = jest.fn();
 		const first = edit.use({
 			name: "acme",
-			setup: async ({ on, unstable_registerCanvasOverlay }) => {
+			setup: async ({ on, canvas }) => {
 				await Promise.resolve();
 				on("playback:play", heard);
-				unstable_registerCanvasOverlay(overlay("Old title"));
+				canvas.addOverlay(overlay("Old title"));
 			}
 		});
 		edit.removePlugin("acme");
-		edit.use({ name: "acme", setup: ({ unstable_registerCanvasOverlay }) => unstable_registerCanvasOverlay(overlay("New title")) });
+		edit.use({ name: "acme", setup: ({ canvas }) => canvas.addOverlay(overlay("New title")) });
 		await first;
 		edit.play();
 		expect(heard).not.toHaveBeenCalled();

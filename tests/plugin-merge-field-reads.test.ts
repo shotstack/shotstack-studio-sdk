@@ -1,5 +1,5 @@
 import { Edit } from "@core/edit-session";
-import type { PluginContext } from "@core/plugins";
+import type { Studio } from "@core/plugins";
 import { getNestedValue } from "@core/shared/utils";
 import type { Clip } from "@schemas";
 
@@ -7,7 +7,7 @@ jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-ass
 
 describe("merge field reads", () => {
 	let edit: Edit;
-	let context: PluginContext;
+	let context: Studio;
 	let clipId: string;
 
 	beforeEach(async () => {
@@ -41,7 +41,7 @@ describe("merge field reads", () => {
 	});
 	afterEach(() => edit.dispose());
 
-	const forProperty = (path: string, id = clipId) => context.unstable_mergeFields.forProperty(id, path);
+	const forProperty = (path: string, id = clipId) => context.clips.mergeFields.forProperty(id, path);
 
 	it("name the field a property holds, the first where a text holds several", () => {
 		expect([forProperty("opacity"), forProperty("asset.src")]).toEqual(["FADE", "HOST"]);
@@ -57,12 +57,12 @@ describe("merge field reads", () => {
 	it("say a property dragged off its field holds none, as `getEdit()` writes it, until an undo gives it back", async () => {
 		const read = () => [forProperty("opacity"), getNestedValue(edit.getEdit().timeline.tracks[0].clips[0], "opacity")];
 		const held = read();
-		const drag = context.unstable_beginTransaction();
+		const drag = context.actions.beginTransaction();
 		drag.update(clipId, { opacity: 0.9 });
 		const dragging = read();
 		drag.cancel();
 		const cancelled = read();
-		const again = context.unstable_beginTransaction();
+		const again = context.actions.beginTransaction();
 		again.update(clipId, { opacity: 0.9 });
 		await again.commit();
 		const dropped = read();
@@ -78,6 +78,6 @@ describe("merge field reads", () => {
 	});
 
 	it("fill a text's placeholders, and leave one no field answers", () => {
-		expect(context.unstable_mergeFields.resolve("{{ NAME }} at {{FADE}}, {{ NOBODY }}")).toBe("bo at 0.5, {{ NOBODY }}");
+		expect(context.clips.mergeFields.resolve("{{ NAME }} at {{FADE}}, {{ NOBODY }}")).toBe("bo at 0.5, {{ NOBODY }}");
 	});
 });

@@ -11,7 +11,7 @@ let seen: Array<[number, number[]]>;
 
 const plugin = (name: string, decoration: PluginTrackDecoration): StudioPlugin => ({
 	name,
-	setup: ({ unstable_registerTrackDecoration }) => unstable_registerTrackDecoration(decoration)
+	setup: ({ timeline }) => timeline.addTrackDecoration(decoration)
 });
 
 /** Puts a button after each track's last clip, as a design-first editor's add button */

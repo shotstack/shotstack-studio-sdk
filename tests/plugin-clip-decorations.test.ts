@@ -11,7 +11,7 @@ let log: string[];
 
 const plugin = (name: string, decoration: PluginClipDecoration): StudioPlugin => ({
 	name,
-	setup: ({ unstable_registerClipDecoration }) => unstable_registerClipDecoration(decoration)
+	setup: ({ timeline }) => timeline.addClipDecoration(decoration)
 });
 
 /** A button named for its plugin on each clip. Its dispose leaves the button, so only the core can take it away. */

@@ -93,7 +93,7 @@ const changes: [string, RegExp, (edit: Edit) => Promise<unknown>, string[]?][] =
 
 describe.each([
 	["with no plugins", () => {}],
-	["while a plugin watches transactions", (edit: Edit) => edit.use({ name: "watcher", setup: context => context.unstable_onTransaction({}) })]
+	["while a plugin watches transactions", (edit: Edit) => edit.use({ name: "watcher", setup: studio => studio.actions.onTransaction({}) })]
 ])("an alias the edit refuses, %s", (_, install) => {
 	it.each(changes)("leaves the edit as it was: %s", async (_name, reason, change, told = []) => {
 		const edit = new Edit(edits(TRACK));
@@ -144,7 +144,7 @@ it.each(["auto", "end"])("takes a length of %s between clips an alias links", as
 
 describe.each([
 	["", () => {}],
-	[" while a plugin watches", (edit: Edit) => edit.use({ name: "watcher", setup: context => context.unstable_onTransaction({}) })]
+	[" while a plugin watches", (edit: Edit) => edit.use({ name: "watcher", setup: studio => studio.actions.onTransaction({}) })]
 ])("a preview the edit refuses%s", (_, install) => {
 	it.each(["auto", "alias://nope"])("snaps back from a start of %s, and the gesture goes on", async start => {
 		const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -305,7 +305,7 @@ it.each(["do", "undo", "redo"] as const)("leaves a matte with its clip when the 
 it("leaves the edit as it was when a change a plugin refuses can't be undone", async () => {
 	const edit = new Edit(edits([clip(0), clip(1)]));
 	await edit.load();
-	edit.use({ name: "keeper", setup: context => context.unstable_onTransaction({ veto: () => "Kept" }) });
+	edit.use({ name: "keeper", setup: studio => studio.actions.onTransaction({ veto: () => "Kept" }) });
 	const command = new DeleteClipCommand(0, 1);
 	jest.spyOn(command, "undo").mockImplementationOnce(fail);
 	const before = edit.getEdit({ includeIds: true });
@@ -334,7 +334,7 @@ it.each<[string, (edit: Edit) => Promise<unknown>]>([
 	let updates: Partial<ResolvedClip> | null = { start: "alias://nope" } as unknown as Partial<ResolvedClip>;
 	edit.use({
 		name: "adder",
-		setup: context => context.unstable_onTransaction({ append: () => (updates ? [{ id: edit.getClipId(0, 0)!, updates }] : []) })
+		setup: studio => studio.actions.onTransaction({ append: () => (updates ? [{ id: edit.getClipId(0, 0)!, updates }] : []) })
 	});
 	const before = edit.getEdit({ includeIds: true });
 
@@ -351,7 +351,7 @@ it.each<[string, (edit: Edit) => Promise<unknown>]>([
 it("tells of a drag a plugin refuses, committed behind a change the edit refuses", async () => {
 	const edit = new Edit(edits([clip(0), clip(1)]));
 	await edit.load();
-	edit.use({ name: "watcher", setup: context => context.unstable_onTransaction({ veto: ({ phase }) => (phase === "commit" ? "no" : undefined) }) });
+	edit.use({ name: "watcher", setup: studio => studio.actions.onTransaction({ veto: ({ phase }) => (phase === "commit" ? "no" : undefined) }) });
 	const sources: string[] = [];
 	edit.events.on(EditEvent.EditChanged, ({ source }) => sources.push(source));
 
@@ -374,7 +374,7 @@ it("keeps a clip's merge fields when a plugin adds an update to it that can't be
 	const updates = { scale: [new Proxy({ from: 1, to: 2 }, {})] } as unknown as Partial<ResolvedClip>;
 	edit.use({
 		name: "adder",
-		setup: context => context.unstable_onTransaction({ append: () => [{ id: edit.getClipId(0, 0)!, updates }] })
+		setup: studio => studio.actions.onTransaction({ append: () => [{ id: edit.getClipId(0, 0)!, updates }] })
 	});
 
 	await expect(edit.updateClip(0, 1, { opacity: 0.4 })).rejects.toThrow("could not be cloned");
@@ -431,7 +431,7 @@ describe("an edit loaded while a command waits on media", () => {
 		const edit = new Edit({ ...edits([clip(0), clip(1), image]), merge: [{ find: "OLD", replace: "1" }] });
 		jest.spyOn(edit.assetLoader, "load").mockResolvedValue(null);
 		await edit.load();
-		if (hooks) edit.use({ name: "watcher", setup: context => context.unstable_onTransaction(hooks(edit)) });
+		if (hooks) edit.use({ name: "watcher", setup: studio => studio.actions.onTransaction(hooks(edit)) });
 		let measured = (): void => {};
 		const measure = jest.spyOn(TimingManager.prototype, "measureAutoLength");
 		for (let call = 1; call < waits; call += 1) measure.mockResolvedValueOnce(sec(3));
@@ -548,7 +548,7 @@ describe("an edit loaded while a command waits on media", () => {
 		const edit = new Edit(withFont(old, "https://example.com/old.ttf"));
 		jest.spyOn(edit.assetLoader, "load").mockResolvedValue(null);
 		await edit.load();
-		edit.use({ name: "watcher", setup: context => context.unstable_onTransaction(veto()) });
+		edit.use({ name: "watcher", setup: studio => studio.actions.onTransaction(veto()) });
 
 		const refused = nudge(edit);
 		await Array.from({ length: ticks }).reduce<Promise<void>>(waited => waited.then(() => {}), Promise.resolve());
@@ -604,7 +604,7 @@ describe("an edit loaded while a command waits on media", () => {
 		async ({ clips, steps }) => {
 			const edit = new Edit(edits(FOUR));
 			await edit.load();
-			edit.use({ name: "adder", setup: context => context.unstable_onTransaction(add(edit)) });
+			edit.use({ name: "adder", setup: studio => studio.actions.onTransaction(add(edit)) });
 			const remove = new DeleteClipCommand(0, 0);
 			const deleted = edit.executeEditCommand(
 				new CompositeCommand([remove, ...Array.from({ length: steps - 1 }, () => new DeleteClipCommand(0, 0))])
@@ -625,7 +625,7 @@ describe("an edit loaded while a command waits on media", () => {
 		edit.use({
 			name: "adder",
 			setup: context =>
-				context.unstable_onTransaction({
+				context.actions.onTransaction({
 					append: () => {
 						// The load's own changes come here too
 						if (loading) return [];

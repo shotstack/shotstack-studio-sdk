@@ -4,7 +4,7 @@
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { GenerationStatusProvider } from "@core/generation/generation-status";
-import type { PluginContext, PluginGenerator } from "@core/plugins";
+import type { Studio, PluginGenerator } from "@core/plugins";
 import type { Clip } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -47,12 +47,12 @@ const template = (...tracks: Clip[][]) => ({
 });
 
 let edit: Edit;
-let context: PluginContext;
+let context: Studio;
 let ids: string[];
 let finish: (result: { url: string }) => void;
 let refuse: (error: Error) => void;
 
-const calls = () => context.unstable_generation;
+const calls = () => context.generation;
 const tick = () =>
 	new Promise(resolve => {
 		setTimeout(resolve);
@@ -100,8 +100,7 @@ const names = (type: string) =>
 const registerWithSettings = (onSettings: PluginGenerator["onSettings"]) =>
 	edit.use({
 		name: "acme-generator",
-		setup: ({ unstable_registerGenerator }) =>
-			unstable_registerGenerator({ generate: async () => ({ url: HARBOUR }), catalogue: catalogue(), onSettings })
+		setup: ({ generation }) => generation.register({ generate: async () => ({ url: HARBOUR }), catalogue: catalogue(), onSettings })
 	});
 
 /** What each run of a listener is given, and what it reads of that clip */
@@ -286,7 +285,7 @@ describe("a plugin's generation calls", () => {
 		register();
 		edit.generateClip(ids[0]);
 		edit.selectClip(0, 0);
-		context.unstable_onTransaction({
+		context.actions.onTransaction({
 			veto: () => {
 				read.push(["veto", calls().clipState(ids[0])]);
 				return undefined;
@@ -305,11 +304,11 @@ describe("a plugin's generation calls", () => {
 		const heard: unknown[] = [];
 		edit.use({
 			name: "acme-generator",
-			setup: ({ on, signal, unstable_registerGenerator, unstable_generation }) => {
-				unstable_registerGenerator({ generate: () => new Promise(() => {}), onSettings: () => {} });
+			setup: ({ on, signal, generation }) => {
+				generation.register({ generate: () => new Promise(() => {}), onSettings: () => {} });
 				on(EditEvent.ClipGenerationStarted, () => heard.push(["on started", signal.aborted]));
 				on(EditEvent.ClipGenerationFailed, () => heard.push(["on failed", signal.aborted]));
-				unstable_generation.on(() => heard.push(["unstable_generation.on", signal.aborted]));
+				generation.on(() => heard.push(["generation.on", signal.aborted]));
 			}
 		});
 		edit.generateClip(ids[0]);
@@ -317,7 +316,7 @@ describe("a plugin's generation calls", () => {
 
 		expect(heard).toEqual([
 			["on started", false],
-			["unstable_generation.on", false]
+			["generation.on", false]
 		]);
 	});
 
@@ -335,7 +334,7 @@ describe("a plugin's generation calls", () => {
 
 	it("on stops by its own call and with its plugin, and a listener that throws stops no other", () => {
 		const error = jest.spyOn(console, "error").mockImplementation(() => {});
-		const late = context.unstable_generation;
+		const late = context.generation;
 		calls().on(() => {
 			throw new Error("boom");
 		});

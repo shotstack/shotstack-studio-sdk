@@ -111,7 +111,7 @@ describe("SelectionHandles settling a gesture", () => {
 		harness = await selectOnEdit();
 		harness.edit.use({
 			name: "lock",
-			setup: context => context.unstable_onTransaction({ veto: change => (change.phase === "commit" ? "locked" : undefined) })
+			setup: studio => studio.actions.onTransaction({ veto: change => (change.phase === "commit" ? "locked" : undefined) })
 		});
 		const before = harness.edit.getEdit();
 		const entries = harness.history();

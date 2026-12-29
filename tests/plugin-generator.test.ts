@@ -3,7 +3,7 @@
  */
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
-import type { PluginContext, PluginGenerator } from "@core/plugins";
+import type { Studio, PluginGenerator } from "@core/plugins";
 import type { Clip } from "@schemas";
 
 // A generated image's pending overlay builds a filter that probes WebGL; any property or call on this context returns it
@@ -31,7 +31,7 @@ async function load(asset: object = { type: "image", prompt: "A harbour at dusk"
 /** A plugin whose generator never finishes unless `generator` says otherwise */
 const provider = (name: string, generator: Partial<PluginGenerator> = {}) => ({
 	name,
-	setup: (context: PluginContext) => context.unstable_registerGenerator({ generate: () => new Promise(() => {}), ...generator })
+	setup: (studio: Studio) => studio.generation.register({ generate: () => new Promise(() => {}), ...generator })
 });
 
 const tick = () =>
@@ -53,7 +53,7 @@ describe("a plugin's generator", () => {
 		const onSettings = jest.fn();
 		const generator = provider("acme-generator", { catalogue: CATALOGUE, status: () => ({ text: "3 credits" }), onSettings });
 		edit.use(generator);
-		const { unstable_generation: generation } = edit.use({ name: "acme-bar", setup: given => given });
+		const { generation } = edit.use({ name: "acme-bar", setup: given => given });
 		edit.selectClip(0, 0);
 		await tick();
 

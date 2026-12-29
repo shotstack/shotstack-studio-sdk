@@ -30,7 +30,7 @@ const load = async (...tracks: Clip[][]): Promise<void> => {
 const id = (index: number, track = 0): string => edit.getClipId(track, index)!;
 const clips = (track = 0): Clip[] => edit.getEdit().timeline.tracks[track]!.clips;
 const watch = (hooks: TransactionHooks): void => {
-	edit.use({ name: "lock", setup: context => context.unstable_onTransaction(hooks) });
+	edit.use({ name: "lock", setup: studio => studio.actions.onTransaction(hooks) });
 };
 const settled = (): Promise<void> =>
 	new Promise(resolve => {

@@ -11,7 +11,7 @@ import handlesOn from "./helpers/handles-on";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
-const plugin = (name: string, setup: (actions: PluginActions) => void): StudioPlugin => ({ name, setup: context => setup(context.unstable_actions) });
+const plugin = (name: string, setup: (actions: PluginActions) => void): StudioPlugin => ({ name, setup: studio => setup(studio.actions) });
 
 // A move runs through the command queue
 const settle = () =>

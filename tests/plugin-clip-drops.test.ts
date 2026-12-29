@@ -25,7 +25,7 @@ async function mount(clip: Clip = square(3)): Promise<void> {
 	({ edit, canvas } = await mountStudio(made =>
 		made.use({
 			name: "acme-gallery",
-			setup: ({ unstable_dragClip: dragClip }) => {
+			setup: ({ clips: { drag: dragClip } }) => {
 				item = document.createElement("div");
 				item.id = "acme-item";
 				item.addEventListener("pointerdown", event => dragClip(event, clip));

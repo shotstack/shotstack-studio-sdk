@@ -29,7 +29,7 @@ function recording(id = "pen"): PluginCanvasTool {
 async function mount(tool: PluginCanvasTool = recording(), also?: (made: Edit) => void): Promise<void> {
 	calls = [];
 	({ edit, canvas } = await mountStudio(made => {
-		made.use({ name: "acme-pen", setup: ({ unstable_registerCanvasTool }) => unstable_registerCanvasTool(tool) });
+		made.use({ name: "acme-pen", setup: ({ canvas: { addTool } }) => addTool(tool) });
 		also?.(made);
 	}));
 	// jsdom lays nothing out: the canvas element shows its drawing buffer at one CSS pixel per pixel

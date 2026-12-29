@@ -3,7 +3,7 @@
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
-import type { PluginContext } from "@core/plugins";
+import type { Studio } from "@core/plugins";
 import type { Clip } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -11,7 +11,7 @@ import { mountStudio } from "./helpers/studio-canvas";
 
 let edit: Edit;
 let canvas: Canvas;
-let context: PluginContext;
+let context: Studio;
 
 const SHAPE: Clip["asset"] = { type: "shape", shape: "rectangle", rectangle: { width: 100, height: 100 } };
 
@@ -40,11 +40,11 @@ describe("clip reads", () => {
 		await mount();
 		await edit.addClip(0, { asset: SHAPE, start: "auto", length: 3 });
 		await edit.addTrack(0, { clips: [{ asset: SHAPE, start: 1, length: "end" }] });
-		const tracks = context.unstable_getTracks();
+		const tracks = context.clips.tracks();
 		const timing = tracks.map(track => track.map(({ id, start, length }) => [id, start, length]));
 		(tracks[0][0] as { start: number }).start = 99;
 
-		expect([timing, context.unstable_getTracks()[0][0].start]).toEqual([
+		expect([timing, context.clips.tracks()[0][0].start]).toEqual([
 			[
 				[[edit.getClipId(0, 0), 1, 4]],
 				[
@@ -59,7 +59,7 @@ describe("clip reads", () => {
 	it("give copies of a clip that can't change the edit, and null once it is gone", async () => {
 		await mount();
 		const clipId = edit.getClipId(0, 0)!;
-		const read = (id: string) => [context.unstable_getResolvedClip(id), context.unstable_getTemplateClip(id)];
+		const read = (id: string) => [context.clips.resolved(id), context.clips.template(id)];
 		const box = (clip: Clip | null) => (clip?.asset as { rectangle: { width: number } }).rectangle;
 		read(clipId).forEach(clip => {
 			Object.assign(clip!, { start: 99 });
@@ -81,9 +81,9 @@ describe("clip reads", () => {
 		await edit.addTrack(0, { clips: [{ asset: { type: "text", text: "Hi" }, start: "auto", length: "end" }] });
 		await edit.updateClipTemplate(0, 0, "asset.text", "Yo {{ NAME }}");
 		const clipId = edit.getClipId(0, 0)!;
-		const template = context.unstable_getTemplateClip(clipId);
+		const template = context.clips.template(clipId);
 
-		expect([template, (template?.asset as { text?: string })?.text, context.unstable_getResolvedClip(clipId)]).toEqual([
+		expect([template, (template?.asset as { text?: string })?.text, context.clips.resolved(clipId)]).toEqual([
 			edit.getEdit().timeline.tracks[0].clips[0],
 			"Yo {{ NAME }}",
 			expect.objectContaining({ id: clipId, start: 0, length: 2, asset: expect.objectContaining({ text: "Yo World" }) })
@@ -95,7 +95,7 @@ describe("clip reads", () => {
 		await edit.actions.run("merge.set", { find: "NAME", replace: "World" });
 		await edit.addTrack(0, { clips: [{ asset: { type: "text", text: "Hi" }, start: 0, length: 1 }] });
 		await edit.updateClipTemplate(0, 0, "asset.text", "Yo {{ NAME }}");
-		const template = context.unstable_getTemplateClip(edit.getClipId(0, 0)!)!;
+		const template = context.clips.template(edit.getClipId(0, 0)!)!;
 		await context.edit.addClip(0, { ...template, start: 1 });
 		const { clips } = edit.getEdit().timeline.tracks[0];
 

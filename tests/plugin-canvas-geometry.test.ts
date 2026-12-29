@@ -6,7 +6,7 @@ import type { Player } from "@canvas/players/player";
 import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit, Transaction } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
-import type { ClipFrame, PluginContext } from "@core/plugins";
+import type { ClipFrame, Studio } from "@core/plugins";
 import type { Clip } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -47,7 +47,7 @@ jest.mock("@shotstack/shotstack-canvas", () => ({
 
 let edit: Edit;
 let canvas: Canvas;
-let context: PluginContext;
+let context: Studio;
 
 const shape = (width: number, height: number): Clip["asset"] => ({ type: "shape", shape: "rectangle", width, height, rectangle: { width, height } });
 const SQUARE: Clip = { asset: shape(100, 100), start: 0, length: 2, fit: "none" };
@@ -111,7 +111,7 @@ function guides(root: pixi.Container = canvas.application.stage): Box | null {
 		return [...(styles.some(style => style?.color === GUIDE_COLOUR) ? [node] : []), ...node.children.flatMap(drawn)];
 	};
 	const [found] = drawn(root);
-	const frame = context.unstable_getFrame()?.frame;
+	const frame = context.canvas.frame()?.frame;
 	if (!found || !frame) return null;
 	const { left, top, right, bottom } = found.getBounds();
 	return [left - frame.left, top - frame.top, right - frame.left, bottom - frame.top].map(round) as Box;
@@ -152,7 +152,7 @@ describe("clip frames", () => {
 		await mount();
 		const id = await add({ asset: shape(200, 100), offset: { x: 0.2, y: 0 }, scale: 1.5, transform: { rotate: { angle: 30 } } });
 
-		expect(rounded(context.unstable_getClipFrame(id))).toEqual({
+		expect(rounded(context.canvas.clipFrame(id))).toEqual({
 			x: 896,
 			y: 360,
 			width: 200,
@@ -177,7 +177,7 @@ describe("clip frames", () => {
 		const seen = [0.5, 2].map(zoom => {
 			canvas.setZoom(zoom);
 			frames(canvas, 1);
-			const frame = context.unstable_getClipFrame(id);
+			const frame = context.canvas.clipFrame(id);
 			const placed = canvas.overlayContainer.addChild(new pixi.Container());
 			if (frame) {
 				placed.position.set(frame.x, frame.y);
@@ -200,16 +200,16 @@ describe("clip frames", () => {
 	it("take in a change before the canvas draws it", async () => {
 		await mount();
 		const id = await add();
-		context.unstable_beginTransaction().update(id, { offset: { x: 0.25, y: 0 } });
+		context.actions.beginTransaction().update(id, { offset: { x: 0.25, y: 0 } });
 
-		expect(context.unstable_getClipFrame(id)?.x).toBe(960);
+		expect(context.canvas.clipFrame(id)?.x).toBe(960);
 	});
 
 	it("say where a clip away from the playhead will sit, and that it doesn't show", async () => {
 		await mount();
 		const id = await add({ start: 1, length: 1, offset: { x: 0.25, y: 0 } });
 
-		expect(context.unstable_getClipFrame(id)).toMatchObject({ x: 960, y: 360, visible: false });
+		expect(context.canvas.clipFrame(id)).toMatchObject({ x: 960, y: 360, visible: false });
 	});
 
 	it("keep to the playhead while a thumbnail draws another time", async () => {
@@ -217,10 +217,10 @@ describe("clip frames", () => {
 		const id = await add({ length: 1 });
 		const during: Array<[boolean, boolean | undefined]> = [];
 		jest.spyOn(canvas.application.renderer.extract, "base64").mockImplementation(async () => {
-			during.push([player(id).isActive(), context.unstable_getClipFrame(id)?.visible]);
+			during.push([player(id).isActive(), context.canvas.clipFrame(id)?.visible]);
 			return "data:,";
 		});
-		await context.unstable_thumbnail(1.5);
+		await context.canvas.thumbnail(1.5);
 
 		expect(during).toEqual([[false, true]]);
 	});
@@ -278,7 +278,7 @@ describe("our selection handles", () => {
 		drag([660, 370], [820, 470], pointerType);
 		pointer("pointerup", 820, 470, pointerType);
 
-		expect([context.unstable_state.get().selection, offset(id)]).toEqual([[id], { x: 0.125, y: expect.closeTo(-100 / 720) }]);
+		expect([context.state.get().selection, offset(id)]).toEqual([[id], { x: 0.125, y: expect.closeTo(-100 / 720) }]);
 	});
 
 	it("take a press on the part a skew pushes out of the clip's box", async () => {
@@ -340,7 +340,7 @@ describe("a clip drawn at its own size", () => {
 	it("draws again once each change to its size settles, undo and redo included", async () => {
 		await mount();
 		const id = await add(svg);
-		const resize = context.unstable_beginTransaction();
+		const resize = context.actions.beginTransaction();
 		resize.update(id, { width: 400 });
 		resize.update(id, { width: 500 });
 		await settle();
@@ -471,7 +471,7 @@ describe("a clip drawn at its own size", () => {
 	])("goes back to its size when a resize that another change drew %s", async (_, end) => {
 		await mount();
 		const id = await add(svg);
-		const held = context.unstable_beginTransaction();
+		const held = context.actions.beginTransaction();
 		held.update(id, { width: 600 });
 		await edit.addTrack(0, { clips: [SQUARE] });
 		await settle(30);
@@ -492,7 +492,7 @@ describe("a clip drawn at its own size", () => {
 		await edit.addTrack(0, { clips: [{ ...SQUARE, asset: { type: "svg", src: SVG }, width: 50, height: 50 }] });
 		await settle();
 		let rounds = 0;
-		context.unstable_onTransaction({
+		context.actions.onTransaction({
 			// Each append gives the load time to finish before the refusal
 			append: () => {
 				finishLoad();

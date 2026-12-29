@@ -3,7 +3,7 @@
  */
 import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
-import type { PluginContext } from "@core/plugins";
+import type { Studio } from "@core/plugins";
 import { EditSchema, type Clip } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -19,7 +19,7 @@ const IMAGE = { type: "image", prompt: "Yo", model: "acme", options: { imageUrls
 
 let edit: Edit;
 let canvas: Canvas;
-let context: PluginContext;
+let context: Studio;
 
 /** The studio's shape, then these clips after it, a second each */
 async function mount(...assets: Clip["asset"][]): Promise<string[]> {
@@ -33,8 +33,8 @@ async function mount(...assets: Clip["asset"][]): Promise<string[]> {
 			}
 		})
 	));
-	await context.unstable_actions.run("merge.set", { find: "NAME", replace: "Bo" });
-	await context.unstable_actions.run("merge.set", { find: "TWO", replace: "2" });
+	await context.actions.run("merge.set", { find: "NAME", replace: "Bo" });
+	await context.actions.run("merge.set", { find: "TWO", replace: "2" });
 	await assets.reduce((last, asset, at) => last.then(() => edit.addClip(0, { asset, start: 2 + at, length: 1 })), Promise.resolve<unknown>(null));
 	return assets.map((_, at) => edit.getClipId(0, at + 1)!);
 }
@@ -49,7 +49,7 @@ const clips = () => edit.getEdit().timeline.tracks[0].clips;
 const written = (at = 1) => clips()[at].asset as { text?: string; prompt?: string; options?: { imageUrls: string[] } };
 const valid = () => EditSchema.safeParse(edit.getEdit()).success;
 /** False when refused, and "failed" when the run throws */
-const run = (action: string, payload: unknown) => context.unstable_actions.run(action, payload).catch(() => "failed");
+const run = (action: string, payload: unknown) => context.actions.run(action, payload).catch(() => "failed");
 /** Takes back every change so far, so a refusal can be seen to add none */
 const history = async () => {
 	let steps = 0;
@@ -151,7 +151,7 @@ describe("both refuse, and change nothing,", () => {
 		const [clipId] = await mount(TEXT);
 		const before = edit.getEdit();
 		const given = { clipId, ...payload };
-		const said = context.unstable_actions.can(action, given);
+		const said = context.actions.can(action, given);
 
 		expect([await run(action, given), edit.getEdit()]).toEqual([false, before]);
 		expect(said).toMatch(reason);
@@ -162,7 +162,7 @@ describe("both refuse, and change nothing,", () => {
 	it("a property another plugin locks, which sees the text it would take", async () => {
 		const [clipId] = await mount(TEXT);
 		const asked: unknown[] = [];
-		context.unstable_actions.wrap<{ clipId: string; path: string }>("clip.set", action => ({
+		context.actions.wrap<{ clipId: string; path: string }>("clip.set", action => ({
 			...action,
 			can: payload => {
 				asked.push(payload);
@@ -171,7 +171,7 @@ describe("both refuse, and change nothing,", () => {
 		}));
 		const before = edit.getEdit();
 		const text = { clipId, path: "asset.text", template: "Yo" };
-		const said = [context.unstable_actions.can("clip.template", text), context.unstable_actions.can("clip.timing", { clipId, start: 5 })];
+		const said = [context.actions.can("clip.template", text), context.actions.can("clip.timing", { clipId, start: 5 })];
 
 		expect([said, asked]).toEqual([
 			["Locked by Acme", "Locked by Acme"],
@@ -185,8 +185,8 @@ describe("both refuse, and change nothing,", () => {
 		const bind = { clipId, path: "alias", find: "NAME" };
 		const before = edit.getEdit();
 
-		expect([context.unstable_actions.can("merge.bind", bind), await run("merge.bind", bind), edit.getEdit()]).toEqual([
-			context.unstable_actions.can("clip.template", { clipId, path: "alias", template: "{{ NAME }}" }),
+		expect([context.actions.can("merge.bind", bind), await run("merge.bind", bind), edit.getEdit()]).toEqual([
+			context.actions.can("clip.template", { clipId, path: "alias", template: "{{ NAME }}" }),
 			false,
 			before
 		]);
@@ -196,11 +196,11 @@ describe("both refuse, and change nothing,", () => {
 		const [clipId] = await mount(TEXT);
 		await run("merge.bind", { clipId, path: "start", find: "TWO" });
 
-		expect([
-			context.unstable_actions.can("clip.timing", { clipId, start: 5 }),
-			await run("clip.timing", { clipId, start: 5 }),
-			clips()[1].start
-		]).toEqual(["Merge field: {{ TWO }}", false, "{{ TWO }}"]);
+		expect([context.actions.can("clip.timing", { clipId, start: 5 }), await run("clip.timing", { clipId, start: 5 }), clips()[1].start]).toEqual([
+			"Merge field: {{ TWO }}",
+			false,
+			"{{ TWO }}"
+		]);
 	});
 
 	it.each(["asset.__proto__.place", "__proto__.place", "asset.constructor.prototype.place"])("a path the clip has no place for: %s", async path => {

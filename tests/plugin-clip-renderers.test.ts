@@ -21,7 +21,7 @@ const ours: ClipRenderer = {
 
 const plugin = (name: string, type: string, renderer: PluginClipRenderer): StudioPlugin => ({
 	name,
-	setup: ({ unstable_registerClipRenderer }) => unstable_registerClipRenderer(type, renderer)
+	setup: ({ timeline: { addClipRenderer } }) => addClipRenderer(type, renderer)
 });
 
 const drawing = (name: string, type = "shape") =>

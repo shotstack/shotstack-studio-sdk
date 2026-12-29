@@ -409,7 +409,7 @@ Merge fields are template placeholders, typically in the form `{{ FIELD_NAME }}`
 }
 ```
 
-Plugins read and change the fields with the `merge` [actions](#actions-keys-and-gestures) and `unstable_mergeFields`.
+Plugins read and change the fields with the `merge` [actions](#actions-keys-and-gestures) and `clips.mergeFields`.
 
 You can also subscribe to merge field events when integrations update merge data:
 
@@ -506,11 +506,11 @@ edit.removePlugin("acme-stills");
 
 `use()` returns what `setup` returns. You can install a plugin before or after the canvas and the timeline load.
 
-The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin, so a plugin registers one with [`unstable_registerGenerator`](#generating-assets). Listen with `on`, not `edit.events`, for the same reason.
+The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin, so a plugin registers one with [`generation.register`](#generating-assets). Listen with `on`, not `edit.events`, for the same reason.
 
 That list keeps a plugin's changes to ones its removal can undo. It isn't a sandbox: a plugin runs in your page with everything your own code can reach, so install only plugins you trust.
 
-Removing a plugin, or disposing the edit, takes away its actions, its listeners and whatever it draws. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time. `on` returns a function that stops it sooner, as does every other call that listens except `unstable_onTransaction`.
+Removing a plugin, or disposing the edit, takes away its actions, its listeners and whatever it draws. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time. `on` returns a function that stops it sooner, as does every other call that listens except `actions.onTransaction`.
 
 - Names are unique per edit. `use()` throws if the name is already installed.
 - If `setup` throws, or returns a promise that rejects, everything it registered is undone and you get the error.
@@ -518,13 +518,13 @@ Removing a plugin, or disposing the edit, takes away its actions, its listeners 
 
 ### Refusing and extending changes
 
-`unstable_onTransaction` sees each change before it settles. The name may change before the call is stable.
+`actions.onTransaction` sees each change before it settles.
 
 ```typescript
 const fadeIn: StudioPlugin = {
   name: "acme-fade-in",
-  setup({ unstable_onTransaction }) {
-    unstable_onTransaction({
+  setup(studio) {
+    studio.actions.onTransaction({
       veto: ({ clips }) => (clips.some(({ after }) => after?.clip.length === 0) ? "Clips need a length" : undefined),
       append: ({ clips }) => clips.filter(({ before, after }) => !before && after).map(({ id }) => ({ id, updates: { transition: { in: "fade" } } }))
     });
@@ -540,21 +540,21 @@ const fadeIn: StudioPlugin = {
 - Hooks don't see undo and redo.
 - While any plugin watches, events wait for the commit. A refused change sends none. A drag refused as it ends sends one `edit:changed`, as its previews were on screen.
 
-`unstable_beginTransaction()` writes a plugin's own drag as one undo step. `update` shows each step as it arrives, and returns false when a plugin or the clip schema refuses it, which leaves the clip as it was. `commit` settles the steps as one change, and `cancel` puts the clips back. A change made meanwhile is a change of its own, and neither it nor its undo step holds what the transaction shows. Removing the plugin cancels a transaction it left open.
+`actions.beginTransaction()` writes a plugin's own drag as one undo step. `update` shows each step as it arrives, and returns false when a plugin or the clip schema refuses it, which leaves the clip as it was. `commit` settles the steps as one change, and `cancel` puts the clips back. A change made meanwhile is a change of its own, and neither it nor its undo step holds what the transaction shows. Removing the plugin cancels a transaction it left open.
 
 ### Actions, keys and gestures
 
-An action is something a user can do, with a name. Keys, gestures and plugins run actions by name, so a plugin can change what any of them does. These calls may change before they are stable.
+An action is something a user can do, with a name. Keys, gestures and plugins run actions by name, so a plugin can change what any of them does.
 
 ```typescript
 const skip: StudioPlugin = {
   name: "acme-skip",
-  setup({ edit, unstable_actions: actions }) {
-    actions.add<number>("acme.skip", {
-      can: seconds => (edit.playbackTime + seconds > edit.totalDuration ? "Past the end" : undefined),
-      run: seconds => edit.seek(edit.playbackTime + seconds)
+  setup(studio) {
+    studio.actions.add<number>("acme.skip", {
+      can: seconds => (studio.edit.playbackTime + seconds > studio.edit.totalDuration ? "Past the end" : undefined),
+      run: seconds => studio.edit.seek(studio.edit.playbackTime + seconds)
     });
-    actions.bindKey("Shift+Period", { action: "acme.skip", payload: 5 });
+    studio.actions.bindKey("Shift+Period", { action: "acme.skip", payload: 5 });
   }
 };
 ```
@@ -614,7 +614,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. `merge.bind` puts a field's placeholder on a clip's property, and refuses `alias` and a field whose value the property can't take. Given `replace`, it adds the field with that value in the same step, and refuses a field the edit has. `merge.unbind` puts back the value the property shows, and drops the field once no clip uses it. Each is one undo step.
 
-`unstable_mergeFields.forProperty(clipId, path)` names the field a property holds, or the first field where a text holds several. It is null where `getEdit()` writes no placeholder, as for a property dragged off its field. `unstable_mergeFields.resolve(text)` puts each field's value in place of its placeholder, and leaves a placeholder no field answers as written.
+`clips.mergeFields.forProperty(clipId, path)` names the field a property holds, or the first field where a text holds several. It is null where `getEdit()` writes no placeholder, as for a property dragged off its field. `clips.mergeFields.resolve(text)` puts each field's value in place of its placeholder, and leaves a placeholder no field answers as written.
 
 `clip.set` refuses a property a merge field holds, so a bound property stays locked until `merge.unbind` takes its field off. Ask `can("clip.set", { clipId, path })` with no `value` to see whether a control of yours should be locked, and why.
 
@@ -624,19 +624,19 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.focus` highlights a clip on the timeline without selecting it, and on the canvas too while a clip is selected. `clip.blur` ends the highlight, as do a load, the clip's deletion and the removal of the plugin whose `run` focused it last. A key bound to `clip.focus` leaves its highlight behind.
 
-`canvas.click` does what a click on the canvas does: it selects the clip, or clears the selection for null, then [`unstable_onCanvas`](#reading-the-canvas) hears it, and a second on the same clip within half a second is a double tap. Send it from an overlay that takes presses from the clips under it, as our handles do, and stop the press's propagation there: if the handles hear it too, one press is a double tap. The canvas's own presses don't run it, so a wrapper changes only the clicks an overlay sends.
+`canvas.click` does what a click on the canvas does: it selects the clip, or clears the selection for null, then [`canvas.on`](#reading-the-canvas) hears it, and a second on the same clip within half a second is a double tap. Send it from an overlay that takes presses from the clips under it, as our handles do, and stop the press's propagation there: if the handles hear it too, one press is a double tap. The canvas's own presses don't run it, so a wrapper changes only the clicks an overlay sends.
 
 `canvas.zoom` zooms by a factor of 1.2 about the stage's centre, or fits the frame to the stage. It refuses until the canvas loads. The wheel, a pinch and the canvas's own refits don't run it, so a wrapper changes only what sends it.
 
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the clip in focus, the canvas tool in use and whether the timeline snaps. None of it enters the edit or its history.
+`state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the clip in focus, the canvas tool in use and whether the timeline snaps. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
   name: "acme-follow",
-  setup({ unstable_state: state }) {
-    state.on(({ selection, playhead }) => console.log(selection, playhead));
+  setup(studio) {
+    studio.state.on(({ selection, playhead }) => console.log(selection, playhead));
   }
 };
 ```
@@ -649,19 +649,19 @@ const follow: StudioPlugin = {
 
 ### Keyframes
 
-Every edit keyframes any number a clip can animate, named by its path: `opacity`, `scale`, `offset.x`, `transform.rotate.angle`, `asset.volume` or `filters.0.value`. Keyframes stay in the clip's own fields as tweens, so a render matches the preview. `unstable_keyframes` reads them and the `keyframe` actions change them, so plugins that show or edit keyframes see each other's changes.
+Every edit keyframes any number a clip can animate, named by its path: `opacity`, `scale`, `offset.x`, `transform.rotate.angle`, `asset.volume` or `filters.0.value`. Keyframes stay in the clip's own fields as tweens, so a render matches the preview. `clips.keyframes` reads them and the `keyframe` actions change them, so plugins that show or edit keyframes see each other's changes.
 
 ```typescript
 const diamonds: StudioPlugin = {
   name: "acme-diamonds",
-  setup({ unstable_keyframes: keyframes, unstable_state: state }) {
+  setup(studio) {
     const draw = () => {
-      const clipId = state.get().selection.at(-1);
-      const times = clipId ? (keyframes.get(clipId, "opacity") ?? []).map(({ time }) => time) : [];
+      const clipId = studio.state.get().selection.at(-1);
+      const times = clipId ? (studio.clips.keyframes.get(clipId, "opacity") ?? []).map(({ time }) => time) : [];
       // Draw a diamond at each time
     };
-    keyframes.on(draw);
-    state.on(draw);
+    studio.clips.keyframes.on(draw);
+    studio.state.on(draw);
   }
 };
 ```
@@ -676,55 +676,55 @@ const diamonds: StudioPlugin = {
 
 ### Canvas overlays
 
-`unstable_registerCanvasOverlay` gives a plugin its own layer on the canvas, above the frame. The layer is a PixiJS container in the edit's pixels, so a drawing keeps its place in the frame as the canvas zooms and pans. Frame captures leave it out.
+`canvas.addOverlay` gives a plugin its own layer on the canvas, above the frame. The layer is a PixiJS container in the edit's pixels, so a drawing keeps its place in the frame as the canvas zooms and pans. Frame captures leave it out.
 
 ```typescript
 import { Graphics } from "pixi.js";
 
 const thirds: StudioPlugin = {
   name: "acme-thirds",
-  setup({ edit, unstable_registerCanvasOverlay: registerCanvasOverlay, unstable_state: state }) {
+  setup(studio) {
     const lines = new Graphics();
-    registerCanvasOverlay({
+    studio.canvas.addOverlay({
       mount(layer) {
         layer.addChild(lines);
       },
       draw() {
-        const { width, height } = edit.getOutputSize();
+        const { width, height } = studio.edit.getOutputSize();
         lines.clear();
         for (const third of [1, 2]) {
           lines.moveTo((width * third) / 3, 0).lineTo((width * third) / 3, height);
           lines.moveTo(0, (height * third) / 3).lineTo(width, (height * third) / 3);
         }
         // One screen pixel wide at any zoom
-        lines.stroke({ width: 1 / state.get().canvasZoom, color: 0xffffff });
+        lines.stroke({ width: 1 / studio.state.get().canvasZoom, color: 0xffffff });
       }
     });
   }
 };
 ```
 
-- `draw` runs each frame, so keep it cheap. `unstable_getResolvedClip(clipId)` read there gives a value as it is dragged, and as a cancelled drag puts it back.
+- `draw` runs each frame, so keep it cheap. `clips.resolved(clipId)` read there gives a value as it is dragged, and as a cancelled drag puts it back.
 - A canvas created later mounts the overlay again.
 
 ### Canvas tools
 
-`unstable_registerCanvasTool` adds a tool that takes presses on the canvas. The `canvasTool.use` action puts it in use as `name:id`, and `{ id: null }` gives our select tool back.
+`canvas.addTool` adds a tool that takes presses on the canvas. The `canvasTool.use` action puts it in use as `name:id`, and `{ id: null }` gives our select tool back.
 
 ```typescript
 const stamp = (src: string): StudioPlugin => ({
   name: "acme-stamp",
-  setup({ edit, unstable_registerCanvasTool: registerCanvasTool, unstable_actions: actions }) {
-    registerCanvasTool({
+  setup(studio) {
+    studio.canvas.addTool({
       id: "stamp",
       up(point) {
-        const { width, height } = edit.getOutputSize();
+        const { width, height } = studio.edit.getOutputSize();
         // Offsets run from the centre, as fractions of the output, with y up
         const offset = { x: point.x / width - 0.5, y: 0.5 - point.y / height };
-        edit.addTrack(0, { clips: [{ asset: { type: "image", src }, start: edit.playbackTime, length: 3, offset }] });
+        studio.edit.addTrack(0, { clips: [{ asset: { type: "image", src }, start: studio.edit.playbackTime, length: 3, offset }] });
       }
     });
-    actions.bindKey("KeyS", { action: "canvasTool.use", payload: { id: "acme-stamp:stamp" } });
+    studio.actions.bindKey("KeyS", { action: "canvasTool.use", payload: { id: "acme-stamp:stamp" } });
   }
 });
 ```
@@ -737,13 +737,13 @@ const stamp = (src: string): StudioPlugin => ({
 
 ### Clip renderers
 
-`unstable_registerClipRenderer(type, renderer)` takes the timeline's blocks for clips of one asset type over from ours. If two plugins draw the same type, the one installed last wins.
+`timeline.addClipRenderer(type, renderer)` takes the timeline's blocks for clips of one asset type over from ours. If two plugins draw the same type, the one installed last wins.
 
 ```typescript
 const swatches: StudioPlugin = {
   name: "acme-swatches",
-  setup({ unstable_registerClipRenderer: registerClipRenderer }) {
-    registerClipRenderer("text", {
+  setup(studio) {
+    studio.timeline.addClipRenderer("text", {
       render(clip, element) {
         if (clip.asset.type !== "text") return;
         // A text clip's block takes the text's colour
@@ -764,13 +764,13 @@ const swatches: StudioPlugin = {
 
 ### Clip decorations
 
-`unstable_registerClipDecoration` draws on every clip's block, over whichever renderer drew it. Decorations from several plugins stack.
+`timeline.addClipDecoration` draws on every clip's block, over whichever renderer drew it. Decorations from several plugins stack.
 
 ```typescript
 const beats = (every: number): StudioPlugin => ({
   name: "acme-beats",
-  setup({ unstable_registerClipDecoration: registerClipDecoration }) {
-    registerClipDecoration({
+  setup(studio) {
+    studio.timeline.addClipDecoration({
       render(clip, layer) {
         if (clip.asset.type !== "audio") return;
         const ticks: HTMLElement[] = [];
@@ -793,13 +793,13 @@ const beats = (every: number): StudioPlugin => ({
 
 ### Track decorations
 
-`unstable_registerTrackDecoration` draws on every track's row, with the track's clips to hand.
+`timeline.addTrackDecoration` draws on every track's row, with the track's clips to hand.
 
 ```typescript
 const adder: StudioPlugin = {
   name: "acme-adder",
-  setup({ unstable_registerTrackDecoration: registerTrackDecoration }) {
-    registerTrackDecoration({
+  setup(studio) {
+    studio.timeline.addTrackDecoration({
       render(track, layer) {
         const end = Math.max(0, ...track.clips.map(clip => clip.start + clip.length));
         const add = document.createElement("button");
@@ -818,13 +818,13 @@ const adder: StudioPlugin = {
 
 ### Track headers
 
-`unstable_registerTrackHeader` heads every track with a cell, in a column on the left that holds still while the tracks scroll sideways. The ruler, the clips and the playhead move over to make room.
+`timeline.addTrackHeader` heads every track with a cell, in a column on the left that holds still while the tracks scroll sideways. The ruler, the clips and the playhead move over to make room.
 
 ```typescript
 const names: StudioPlugin = {
   name: "acme-names",
-  setup({ unstable_registerTrackHeader: registerTrackHeader }) {
-    registerTrackHeader({
+  setup(studio) {
+    studio.timeline.addTrackHeader({
       width: 96,
       render({ index, clips }, cell) {
         const label = cell.firstElementChild ?? cell.appendChild(document.createElement("span"));
@@ -844,18 +844,20 @@ const names: StudioPlugin = {
 
 ### Track rows
 
-`unstable_setTrackRows({ heights, align })` sizes the timeline's rows. `heights` maps an asset type, or `default`, to pixels, or to a function of the track's clips. `align: "center"` stacks a few tracks in the middle of the timeline. What you leave out keeps its value, and rows stay at least 52 px tall on a touch screen. Removing the plugin puts the rows back.
+`timeline.setTrackRows({ heights, align })` sizes the timeline's rows. `heights` maps an asset type, or `default`, to pixels, or to a function of the track's clips. `align: "center"` stacks a few tracks in the middle of the timeline. What you leave out keeps its value, and rows stay at least 52 px tall on a touch screen. Removing the plugin puts the rows back.
 
 ### Dragging clips in
 
-`unstable_dragClip` drags a clip in from your own UI, such as a panel's photos.
+`clips.drag` drags a clip in from your own UI, such as a panel's photos.
 
 ```typescript
 const gallery = (photo: HTMLImageElement): StudioPlugin => ({
   name: "acme-gallery",
-  setup({ signal, unstable_dragClip: dragClip }) {
+  setup(studio) {
     photo.style.touchAction = "none";
-    photo.addEventListener("pointerdown", event => dragClip(event, { asset: { type: "image", src: photo.src }, start: 0, length: 3 }), { signal });
+    photo.addEventListener("pointerdown", event => studio.clips.drag(event, { asset: { type: "image", src: photo.src }, start: 0, length: 3 }), {
+      signal: studio.signal
+    });
   }
 });
 ```
@@ -874,42 +876,43 @@ Unless a call below says otherwise, it takes and gives the page's client pixels,
 ```typescript
 const scenes: StudioPlugin = {
   name: "acme-scenes",
-  setup({ signal, unstable_thumbnail: thumbnail, unstable_clipAt: clipAt }) {
+  setup(studio) {
     const strip = document.createElement("div");
     document.body.append(strip);
     for (const time of [0, 5, 10]) {
       const still = strip.appendChild(new Image());
-      thumbnail(time, { width: 160, format: "jpeg" }).then(src => (still.src = src));
+      studio.canvas.thumbnail(time, { width: 160, format: "jpeg" }).then(src => (still.src = src));
     }
-    document.addEventListener("dblclick", event => console.log(clipAt(event.clientX, event.clientY)), { signal });
+    document.addEventListener("dblclick", event => console.log(studio.canvas.clipAt(event.clientX, event.clientY)), { signal: studio.signal });
   }
 };
 ```
 
-- `unstable_clipAt(x, y)` gives the clip a press at that point would land on. It is null off the canvas and where no clip shows.
-- `unstable_getClipRect(clipId)` gives the clip's box, or null while the clip draws nothing at the playhead, such as outside its time, before it loads or between a caption's words. A clip that only makes sound never has one.
-- `unstable_thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails and `captureFrame()` take turns.
-- `unstable_getClipFrame(clipId)` says where the clip sits in the edit's own pixels, the same at any zoom, with its angles in degrees. To place a Pixi container on the clip in an [overlay](#canvas-overlays), set its `position` to `x` and `y`, its `pivot` to `pivotX` and `pivotY`, its `scale` to `scaleX` and `scaleY`, its `angle` to `rotation`, and its `skew` to `skewX` and `skewY` in radians. `width` and `height` are the clip's size before its scale. It is null for a clip that only makes sound.
-- `unstable_whenSettled()` resolves once every asset has loaded and every clip whose size changed has redrawn.
-- `unstable_getFrame()` gives two boxes in the canvas container's own pixels, as `{ left, top, right, bottom }`: `frame`, the output on screen, and `stage`, the container. It is null until the canvas loads. `unstable_onFrame(listener)` runs `listener` when either moves, on a zoom, a pan or a resize.
-- `unstable_onCanvas(event, listener)` runs `listener` with `{ clipId }` as a press lands on the canvas, once the selection has changed. `"clip:click"` hears each press on a clip, and `"background:click"` a press beside them, with a null `clipId`. A touch on a resize handle is a click. A mouse press there is not, nor is any press on a rotate handle, and a [canvas tool](#canvas-tools) in use takes every press.
+- `canvas.clipAt(x, y)` gives the clip a press at that point would land on. It is null off the canvas and where no clip shows.
+- `canvas.clipRect(clipId)` gives the clip's box, or null while the clip draws nothing at the playhead, such as outside its time, before it loads or between a caption's words. A clip that only makes sound never has one.
+- `canvas.thumbnail(time)` draws the edit at `time` without moving the playhead. The canvas holds its last frame while one draws, which stalls playback for that moment. Thumbnails and `captureFrame()` take turns.
+- `canvas.clipFrame(clipId)` says where the clip sits in the edit's own pixels, the same at any zoom, with its angles in degrees. To place a Pixi container on the clip in an [overlay](#canvas-overlays), set its `position` to `x` and `y`, its `pivot` to `pivotX` and `pivotY`, its `scale` to `scaleX` and `scaleY`, its `angle` to `rotation`, and its `skew` to `skewX` and `skewY` in radians. `width` and `height` are the clip's size before its scale. It is null for a clip that only makes sound.
+- `whenSettled()` resolves once every asset has loaded and every clip whose size changed has redrawn.
+- `canvas.frame()` gives two boxes in the canvas container's own pixels, as `{ left, top, right, bottom }`: `frame`, the output on screen, and `stage`, the container. It is null until the canvas loads. `canvas.onFrame(listener)` runs `listener` when either moves, on a zoom, a pan or a resize.
+- `canvas.on(event, listener)` runs `listener` with `{ clipId }` as a press lands on the canvas, once the selection has changed. `"clip:click"` hears each press on a clip, and `"background:click"` a press beside them, with a null `clipId`. A touch on a resize handle is a click. A mouse press there is not, nor is any press on a rotate handle, and a [canvas tool](#canvas-tools) in use takes every press.
 - `"clip:doubleclick"` follows the second of two clicks on one clip within half a second, the first of which may have selected it. Two such taps on the timeline fire it, and so does each run of `clip.open`, which leaves the selection as it is. A plugin that binds `doubleTap` to another action silences the first two.
 
-A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: context => context })` returns the context.
+A host reaches these calls through a plugin of its own: `edit.use({ name: "acme-host", setup: studio => studio })` returns it.
 
 ### Reading the timeline
 
-`unstable_getTracks()` gives each track's clips, the top track first, with `start` and `length` in seconds where the edit says `"auto"` or `"end"`. A plugin that shows play, the time or the zoom reads them from `edit` and the [editor state](#editor-state), and sends `playback.toggle`, `playhead.step` and `timeline.zoom`.
+`clips.tracks()` gives each track's clips, the top track first, with `start` and `length` in seconds where the edit says `"auto"` or `"end"`. A plugin that shows play, the time or the zoom reads them from `edit` and the [editor state](#editor-state), and sends `playback.toggle`, `playhead.step` and `timeline.zoom`.
 
 ```typescript
 const outline: StudioPlugin = {
   name: "acme-outline",
-  setup({ on, signal, unstable_getTracks: getTracks }) {
+  setup(studio) {
     const list = document.body.appendChild(document.createElement("ol"));
-    signal.addEventListener("abort", () => list.remove());
+    studio.signal.addEventListener("abort", () => list.remove());
     const draw = () =>
       list.replaceChildren(
-        ...getTracks()
+        ...studio.clips
+          .tracks()
           .flat()
           .map(({ start, length }) => {
             const item = document.createElement("li");
@@ -918,23 +921,23 @@ const outline: StudioPlugin = {
           })
       );
     draw();
-    on("edit:changed", draw);
+    studio.on("edit:changed", draw);
   }
 };
 ```
 
 Two more calls read one clip. Each gives a copy, or null for a clip that isn't in the edit.
 
-- `unstable_getResolvedClip(clipId)` gives the clip as it plays: `start` and `length` in seconds, and merge fields filled with their values. Read it to draw or measure.
-- `unstable_getTemplateClip(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
+- `clips.resolved(clipId)` gives the clip as it plays: `start` and `length` in seconds, and merge fields filled with their values. Read it to draw or measure.
+- `clips.template(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
 
-`unstable_timelineClipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
+`timeline.clipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
 
-`unstable_setRulerFormat(format)` labels the timeline's ruler from `format(seconds, fps)`, such as ``(seconds, fps) => `${Math.round(seconds * fps)}f` `` for frames, until the plugin goes. The format set last wins. It runs once for each label when the zoom, the length, the frame rate or the format changes, up to 1,801 times for a ten-minute edit at full zoom, so keep it cheap. Labels are text, at least 75 pixels apart. A format that throws or returns anything but a string is logged once and dropped, and the ruler goes back to the format before it. The time shown during a drag stays in seconds.
+`timeline.setRulerFormat(format)` labels the timeline's ruler from `format(seconds, fps)`, such as ``(seconds, fps) => `${Math.round(seconds * fps)}f` `` for frames, until the plugin goes. The format set last wins. It runs once for each label when the zoom, the length, the frame rate or the format changes, up to 1,801 times for a ten-minute edit at full zoom, so keep it cheap. Labels are text, at least 75 pixels apart. A format that throws or returns anything but a string is logged once and dropped, and the ruler goes back to the format before it. The time shown during a drag stays in seconds.
 
 ### Fonts
 
-`edit.addFont(src)` adds a font to the edit, and `unstable_fonts` reads what the editor knows of them.
+`edit.addFont(src)` adds a font to the edit, and `fonts` reads what the editor knows of them.
 
 - `list()` gives Google's fonts, the most used first, each with its `displayName`, `category` and `url`. To use one, call `edit.addFont(url)` and set the clip's `asset.font.family` to its `filename`, the name a render looks it up by.
 - `metadata()` gives each font's family name and weight by its URL. It holds the fonts of every edit loaded so far, so read it by the URLs in `getEdit()`. A font added since the load isn't there.
@@ -945,13 +948,13 @@ The `font.prune` action takes the Google fonts no clip uses out of the edit, and
 
 ### Generating assets
 
-`unstable_registerGenerator` gives the edit its generator, as `registerAssetGenerator` does, with two more parts for whichever plugin draws the generate button. `status` writes a note for it, such as the selected clip's price, and `onSettings` opens your own settings for the model's options.
+`generation.register` gives the edit its generator, as `registerAssetGenerator` does, with two more parts for whichever plugin draws the generate button. `status` writes a note for it, such as the selected clip's price, and `onSettings` opens your own settings for the model's options.
 
 ```typescript
 const acmeGenerator: StudioPlugin = {
   name: "acme-generator",
-  async setup({ unstable_registerGenerator: registerGenerator }) {
-    registerGenerator({
+  async setup(studio) {
+    studio.generation.register({
       catalogue: await acme.models(),
       generate: async ({ asset, signal }) => ({ url: await acme.generate(asset, { signal }) }),
       status: async ({ model, options, length, signal }) => ({ text: `${await acme.price(model, options, length, { signal })} credits` }),
@@ -963,32 +966,32 @@ const acmeGenerator: StudioPlugin = {
 
 - `status` hears the selected clip's prompt, model, options and length. Its `signal` aborts when they change.
 - A status with `tone: "error"` says the clip can't generate. `onActivate` is what a click on the note does, such as buying credits.
-- An edit holds one generator. A second plugin's `unstable_registerGenerator` throws, and so does `registerAssetGenerator` while a plugin's generator is in place.
+- An edit holds one generator. A second plugin's `generation.register` throws, and so does `registerAssetGenerator` while a plugin's generator is in place.
 - Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
 - What a plugin's generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. `registerAssetGenerator` keeps the prompt beside `src`.
 
-`unstable_generation` reads what the edit's generator offers and where each clip's generation stands, whichever way the generator was registered. A generate button of your own needs little more:
+`generation` reads what the edit's generator offers and where each clip's generation stands, whichever way the generator was registered. A generate button of your own needs little more:
 
 ```typescript
 const generateButton: StudioPlugin = {
   name: "acme-generate-button",
-  setup({ edit, signal, unstable_state: state, unstable_generation: generation }) {
+  setup(studio) {
     const button = document.body.appendChild(document.createElement("button"));
-    const selected = () => state.get().selection.at(-1);
+    const selected = () => studio.state.get().selection.at(-1);
     const draw = () => {
       const clipId = selected();
-      const generating = clipId !== undefined && generation.clipState(clipId)?.status === "generating";
+      const generating = clipId !== undefined && studio.generation.clipState(clipId)?.status === "generating";
       button.textContent = generating ? "Generating…" : "Generate";
-      button.disabled = !clipId || generating || !generation.hasGenerator();
+      button.disabled = !clipId || generating || !studio.generation.hasGenerator();
     };
     button.addEventListener("click", () => {
       const clipId = selected();
-      if (clipId) edit.generateClip(clipId).catch(console.warn);
+      if (clipId) studio.edit.generateClip(clipId).catch(console.warn);
     });
     draw();
-    state.on(draw);
-    generation.on(draw);
-    signal.addEventListener("abort", () => button.remove());
+    studio.state.on(draw);
+    studio.generation.on(draw);
+    studio.signal.addEventListener("abort", () => button.remove());
   }
 };
 ```

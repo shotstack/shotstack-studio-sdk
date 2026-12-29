@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
-import type { PluginContext, StudioPlugin } from "@core/plugins";
+import type { Studio, StudioPlugin } from "@core/plugins";
 import { AssetLoader } from "@loaders/asset-loader";
 import type { Clip } from "@schemas";
 import { Timeline } from "@timeline/timeline";
@@ -15,7 +15,7 @@ type Tier = "compact" | "desktop";
 let tier: Tier;
 let edit: Edit;
 let timeline: Timeline;
-let context: PluginContext;
+let context: Studio;
 let made: { dispose(): void }[];
 /** What the browser finds at any point, the topmost first */
 let under: Element[];
@@ -84,15 +84,15 @@ function pointer(target: EventTarget, type: string, x = 0, y = 0): void {
 	target.dispatchEvent(event);
 }
 
-describe("unstable_timelineClipAt", () => {
+describe("timeline.clipAt", () => {
 	const at = (...found: Element[]) => {
 		under = found;
-		return context.unstable_timelineClipAt(40, 20);
+		return context.timeline.clipAt(40, 20);
 	};
 	/** A plugin's button in a layer over each clip, or over each track */
 	const layers: StudioPlugin = {
 		name: "acme-layers",
-		setup: ({ unstable_registerClipDecoration: onClips, unstable_registerTrackDecoration: onTracks }) => {
+		setup: ({ timeline: { addClipDecoration: onClips, addTrackDecoration: onTracks } }) => {
 			const render = (_: unknown, layer: HTMLElement) => layer.replaceChildren(document.createElement("button"));
 			onClips({ render });
 			onTracks({ render });
@@ -161,7 +161,7 @@ describe("clip.menu", () => {
 	/** Adds a plugin's menu, and gives what it is asked to open */
 	const addMenu = (): unknown[] => {
 		const asked: unknown[] = [];
-		context.unstable_actions.add("clip.menu", { run: payload => asked.push(payload) });
+		context.actions.add("clip.menu", { run: payload => asked.push(payload) });
 		return asked;
 	};
 
@@ -216,10 +216,10 @@ describe("clip.menu", () => {
 	});
 });
 
-describe("unstable_setRulerFormat", () => {
+describe("timeline.setRulerFormat", () => {
 	const labels = (on = timeline) => [...on.element.querySelectorAll(".ss-ruler-marker-label")].map(label => label.textContent);
 	const format = (name: string, make: (seconds: number, fps: number) => unknown): void =>
-		edit.use({ name, setup: given => given.unstable_setRulerFormat(make as () => string) });
+		edit.use({ name, setup: given => given.timeline.setRulerFormat(make as () => string) });
 	const frames = (seconds: number, fps: number) => `${seconds * fps}f`;
 
 	it("the ruler labels with a plugin's format, and in seconds again once it goes", async () => {
@@ -268,8 +268,8 @@ describe("unstable_setRulerFormat", () => {
 		const calls = jest.fn((seconds: number) => (seconds < 4 ? "fine" : bad()));
 		format("acme-broken", calls);
 		const seen = labels();
-		context.unstable_actions.run("timeline.zoom", 100);
-		context.unstable_actions.run("timeline.zoom", 50);
+		context.actions.run("timeline.zoom", 100);
+		context.actions.run("timeline.zoom", 50);
 		edit.removePlugin("acme-broken");
 		format("acme-frames", frames);
 		format("acme-broken", calls);
@@ -301,7 +301,7 @@ describe("unstable_setRulerFormat", () => {
 		edit.selectClip(0, 0);
 		timeline.draw();
 		const idle = calls.mock.calls.length;
-		context.unstable_actions.run("timeline.zoom", 100);
+		context.actions.run("timeline.zoom", 100);
 		asked.push(calls.mock.calls.length === labels().length);
 
 		expect([asked, idle]).toEqual([[true, true], 0]);
@@ -326,7 +326,7 @@ describe("unstable_setRulerFormat", () => {
 		const [marker] = timeline.element.querySelectorAll(".ss-ruler-marker");
 		const heard = jest.fn();
 		context.on("edit:changed", heard);
-		const drag = context.unstable_beginTransaction();
+		const drag = context.actions.beginTransaction();
 		[0.1, 0.2, 0.3].forEach(x => drag.update(id(0, 0), { offset: { x } }));
 		await drag.commit();
 
@@ -352,7 +352,7 @@ describe("unstable_setRulerFormat", () => {
 
 describe("timeline.snap", () => {
 	const snap = (on: boolean): void => {
-		context.unstable_actions.run("timeline.snap", { on }).catch(() => {});
+		context.actions.run("timeline.snap", { on }).catch(() => {});
 	};
 	const lines = () => [...timeline.element.querySelectorAll<HTMLElement>(".ss-snap-line")].filter(line => line.style.display !== "none").length;
 	const timing = (index: number) => {
@@ -423,23 +423,23 @@ describe("timeline.snap", () => {
 
 	it("refuses anything but on or off, and stays as it is", async () => {
 		await mount([[image(0)]]);
-		const { can, run } = context.unstable_actions;
+		const { can, run } = context.actions;
 		const payloads = [undefined, {}, { on: "no" }];
 		const refused = payloads.map(payload => can("timeline.snap", payload));
 		const ran = await Promise.all(payloads.map(payload => run("timeline.snap", payload)));
 
 		expect([refused, ran]).toEqual([payloads.map(() => "Give on as true or false"), payloads.map(() => false)]);
-		expect(context.unstable_state.get().snapping).toBe(true);
+		expect(context.state.get().snapping).toBe(true);
 	});
 
 	it("is on until turned off, stays off across a load, and is never in the edit or its history", async () => {
 		await mount([[image(0)]]);
 		const before = [edit.getEdit(), edit.canUndo];
-		const { snapping: first } = context.unstable_state.get();
+		const { snapping: first } = context.state.get();
 		snap(false);
 		const after = [edit.getEdit(), edit.canUndo];
 		await edit.loadEdit({ ...edit.getEdit(), timeline: { tracks: [{ clips: [image(1)] }] } });
-		const kept = context.unstable_state.get().snapping;
+		const kept = context.state.get().snapping;
 		const other = await newEdit([[image(0)]]);
 
 		expect([first, after, kept, other.editorState.get().snapping]).toEqual([true, before, false, true]);

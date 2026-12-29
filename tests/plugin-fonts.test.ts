@@ -4,7 +4,7 @@
 import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import { GOOGLE_FONTS, GOOGLE_FONTS_BY_NAME } from "@core/fonts/google-fonts";
-import type { PluginContext } from "@core/plugins";
+import type { Studio } from "@core/plugins";
 import type { Clip, RichTextAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -40,7 +40,7 @@ const PLAIN = "https://cdn.example/Plain.ttf";
 
 let edit: Edit;
 let canvas: Canvas;
-let context: PluginContext;
+let context: Studio;
 let missing: Set<string>;
 
 const text = (family?: string): Clip => ({
@@ -122,24 +122,24 @@ describe("adding a font", () => {
 describe("font reads", () => {
 	it("list the Google fonts, as copies, and one put in an edit names itself there", async () => {
 		await mount([], text());
-		const font = context.unstable_fonts.list().find(({ displayName }) => displayName === "Lato")!;
+		const font = context.fonts.list().find(({ displayName }) => displayName === "Lato")!;
 		await context.edit.addFont(font.url);
 		await edit.updateClip(0, 0, { asset: { font: { family: font.filename } } as RichTextAsset });
 		await tick();
-		const read = [fontsOf(), familyOf(), context.unstable_fonts.supportsBold(edit.getClipId(0, 0)!)];
+		const read = [fontsOf(), familyOf(), context.fonts.supportsBold(edit.getClipId(0, 0)!)];
 		font.displayName = "Changed";
 
 		expect(read).toEqual([[UNUSED.url], UNUSED.filename, UNUSED.isVariable]);
-		expect(context.unstable_fonts.list().map(({ displayName }) => displayName)).toEqual(GOOGLE_FONTS.map(({ displayName }) => displayName));
+		expect(context.fonts.list().map(({ displayName }) => displayName)).toEqual(GOOGLE_FONTS.map(({ displayName }) => displayName));
 	});
 
 	it("give each font's name and weight by its URL, as a copy", async () => {
 		await mount([BRAND, PLAIN], text());
-		const metadata = context.unstable_fonts.metadata();
+		const metadata = context.fonts.metadata();
 		const read = structuredClone([...metadata]);
 		metadata.get(PLAIN)!.baseFamilyName = "Changed";
 
-		expect([read, context.unstable_fonts.metadata().get(PLAIN)]).toEqual([
+		expect([read, context.fonts.metadata().get(PLAIN)]).toEqual([
 			[
 				[BRAND, { baseFamilyName: "BrandVariable", weight: 400, italic: false }],
 				[PLAIN, { baseFamilyName: "Plain", weight: 400, italic: false }]
@@ -152,7 +152,7 @@ describe("font reads", () => {
 		await mount([BRAND, PLAIN], text("BrandVariable"), text("Plain"), text(), { asset: { type: "text", text: "Hi" }, start: 0, length: 1 });
 		const ids = [0, 1, 2, 3].map(track => edit.getClipId(track, 0)!);
 
-		expect([...ids, "gone"].map(id => context.unstable_fonts.supportsBold(id))).toEqual([true, false, null, null, null]);
+		expect([...ids, "gone"].map(id => context.fonts.supportsBold(id))).toEqual([true, false, null, null, null]);
 	});
 
 	it("follow a clip to the font it changes to, and to none", async () => {
@@ -160,11 +160,11 @@ describe("font reads", () => {
 		const clipId = edit.getClipId(0, 0)!;
 		await edit.updateClipById(clipId, { asset: { font: { family: "Plain" } } as RichTextAsset });
 		await tick();
-		const plain = context.unstable_fonts.supportsBold(clipId);
+		const plain = context.fonts.supportsBold(clipId);
 		await edit.updateClipById(clipId, { asset: { font: { family: "Nobody's" } } as RichTextAsset });
 		await tick();
 
-		expect([plain, context.unstable_fonts.supportsBold(clipId)]).toEqual([false, null]);
+		expect([plain, context.fonts.supportsBold(clipId)]).toEqual([false, null]);
 	});
 });
 
@@ -172,9 +172,7 @@ describe("hearing font changes", () => {
 	it("runs once a clip's font is first checked, then after each change to a rich text clip, a font named or not", async () => {
 		await mount([BRAND], text());
 		const heard = jest.fn();
-		context.unstable_fonts.on(() =>
-			heard(...edit.getEdit().timeline.tracks.map((_, track) => context.unstable_fonts.supportsBold(edit.getClipId(track, 0)!)))
-		);
+		context.fonts.on(() => heard(...edit.getEdit().timeline.tracks.map((_, track) => context.fonts.supportsBold(edit.getClipId(track, 0)!))));
 		await edit.addTrack(1, { clips: [text("BrandVariable")] });
 		await tick();
 		const first = heard.mock.calls.splice(0);
@@ -190,13 +188,13 @@ describe("hearing font changes", () => {
 	it("stops on request, and when the plugin goes", async () => {
 		await mount([], text());
 		const [stopped, kept, late] = [jest.fn(), jest.fn(), jest.fn()];
-		context.unstable_fonts.on(stopped)();
-		context.unstable_fonts.on(kept);
+		context.fonts.on(stopped)();
+		context.fonts.on(kept);
 		await edit.updateClip(0, 0, { asset: { text: "Yo" } as RichTextAsset });
 		await tick();
 		const before = kept.mock.calls.length;
 		edit.removePlugin("acme-fonts");
-		context.unstable_fonts.on(late);
+		context.fonts.on(late);
 		await edit.updateClip(0, 0, { asset: { text: "Hey" } as RichTextAsset });
 		await tick();
 
@@ -208,7 +206,7 @@ describe("hearing font changes", () => {
 describe("font.prune", () => {
 	it("drops the Google fonts no clip uses and keeps custom ones, with nothing to undo", async () => {
 		await mount([LISTED.url, UNUSED.url, BRAND], text(LISTED.filename));
-		await context.unstable_actions.run("font.prune", undefined);
+		await context.actions.run("font.prune", undefined);
 
 		expect([fontsOf(), edit.canUndo]).toEqual([[LISTED.url, BRAND], false]);
 	});

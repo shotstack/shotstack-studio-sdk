@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { Edit } from "@core/edit-session";
-import type { PluginContext, PluginTrackHeader, PluginTrackRows, StudioPlugin } from "@core/plugins";
+import type { Studio, PluginTrackHeader, PluginTrackRows, StudioPlugin } from "@core/plugins";
 import { sec } from "@core/timing/types";
 import { AssetLoader } from "@loaders/asset-loader";
 import type { Clip } from "@schemas";
@@ -24,7 +24,7 @@ const TOP = 100;
 
 let edit: Edit;
 let timeline: Timeline;
-let context: PluginContext;
+let context: Studio;
 let tier: Tier;
 /** The timeline's, where a test sets it apart from its tier's */
 let narrow: number | null;
@@ -146,7 +146,10 @@ const settle = () =>
 		setTimeout(resolve);
 	});
 
-const laying = (name: string, layout: PluginTrackRows): StudioPlugin => ({ name, setup: ({ unstable_setTrackRows: setRows }) => setRows(layout) });
+const laying = (name: string, layout: PluginTrackRows): StudioPlugin => ({
+	name,
+	setup: ({ timeline: { setTrackRows: setRows } }) => setRows(layout)
+});
 
 function pointer(target: EventTarget, type: string, x = 0, y = 0, pointerType = "mouse"): void {
 	const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1 });
@@ -176,7 +179,7 @@ async function dragClip<Seen>(from: [number, number], time: number, y: number, d
 /** Drops a clip from a plugin's own element */
 async function dropIn(clip: Clip, x: number, y: number): Promise<number[]> {
 	const item = document.body.appendChild(document.createElement("div"));
-	item.addEventListener("pointerdown", press => context.unstable_dragClip(press, clip));
+	item.addEventListener("pointerdown", press => context.clips.drag(press, clip));
 	pointer(item, "pointerdown");
 	pointer(document, "pointermove", x, y);
 	const lit = rowElements().flatMap((row, at) => (row.classList.contains("drop-target") ? [at] : []));
@@ -186,8 +189,7 @@ async function dropIn(clip: Clip, x: number, y: number): Promise<number[]> {
 }
 
 /** Each track's clips, as type@start */
-const tracks = () =>
-	context.unstable_getTracks().map(clips => clips.map(({ asset, start }) => `${asset.type}@${Math.round(start * 100) / 100}`).join(" "));
+const tracks = () => context.clips.tracks().map(clips => clips.map(({ asset, start }) => `${asset.type}@${Math.round(start * 100) / 100}`).join(" "));
 
 const resizeRow = (row: number, by: number, during?: () => unknown): unknown => {
 	const handle = rowElements()[row].querySelector(".ss-track-resize-handle")!;
@@ -443,7 +445,7 @@ describe("track headers", () => {
 	/** Names each track in a field, as an editor with track names does */
 	const heading = (name: string, header: Partial<PluginTrackHeader> = {}): StudioPlugin => ({
 		name,
-		setup: ({ unstable_registerTrackHeader: registerTrackHeader }) =>
+		setup: ({ timeline: { addTrackHeader: registerTrackHeader } }) =>
 			registerTrackHeader({
 				width: 120,
 				render(track, cell) {
@@ -513,7 +515,7 @@ describe("track headers", () => {
 	it("keeps the padding on the right, and the rows as wide as what shows beside the column", async () => {
 		await mount([[image(0)]]);
 		edit.use(heading("acme-names"));
-		await context.unstable_actions.run("timeline.zoom", 10);
+		await context.actions.run("timeline.zoom", 10);
 
 		expect(px(".ss-tracks-content", "width")).toBe(1160);
 		expect(declared(".ss-tracks-content")["margin-right"]).toBe("calc(var(--ss-timeline-padding) - var(--ss-track-headers-width, 0px))");
@@ -580,7 +582,7 @@ describe("track headers", () => {
 			})
 		);
 
-		expect(ids).toEqual(context.unstable_getTracks().map(clips => clips.map(({ id }) => id)));
+		expect(ids).toEqual(context.clips.tracks().map(clips => clips.map(({ id }) => id)));
 	});
 
 	it("disposes each cell once when the timeline goes", async () => {
@@ -647,7 +649,7 @@ describe("track headers", () => {
 	])("the edit fits beside the column on %s", async (on, zoom) => {
 		await mount([[image(0), image(8)]], on);
 		edit.use(heading("acme-names"));
-		await context.unstable_actions.run("timeline.zoom", "fit");
+		await context.actions.run("timeline.zoom", "fit");
 
 		expect(edit.editorState.get().timelineZoom).toBeCloseTo(zoom);
 	});
@@ -750,10 +752,10 @@ describe("track headers", () => {
 		await mount([[image(0)]]);
 		edit.use(heading("acme-names"));
 		document.elementsFromPoint = () => [backs()[0], clipElement(0, 0)];
-		const covered = context.unstable_timelineClipAt(LEFT + 60, yIn(0));
+		const covered = context.timeline.clipAt(LEFT + 60, yIn(0));
 		document.elementsFromPoint = () => [clipElement(0, 0)];
 
-		expect([covered, context.unstable_timelineClipAt(xAt(1), yIn(0))]).toEqual([null, edit.getClipId(0, 0)]);
+		expect([covered, context.timeline.clipAt(xAt(1), yIn(0))]).toEqual([null, edit.getClipId(0, 0)]);
 	});
 
 	it("a clip dropped on the column starts at the first time that shows", async () => {

@@ -717,7 +717,7 @@ describe("Edit Clip Operations", () => {
 
 			const completed: string[] = [];
 			refusedEdit.getInternalEvents().on(EditEvent.ClipGenerationCompleted, ({ clipId }) => completed.push(clipId));
-			refusedEdit.use({ name: "lock", setup: context => context.unstable_onTransaction({ veto: () => "The edit is locked" }) });
+			refusedEdit.use({ name: "lock", setup: studio => studio.actions.onTransaction({ veto: () => "The edit is locked" }) });
 
 			await refusedEdit.generateClip(clip.id);
 
@@ -864,7 +864,7 @@ describe("Edit Clip Operations", () => {
 					edit.use({
 						name: "keeper",
 						setup: context =>
-							context.unstable_onTransaction({
+							context.actions.onTransaction({
 								veto: ({ clips }) => (clips.some(({ id, after }) => id === ids[kept] && !after) ? "Kept" : undefined)
 							})
 					});
@@ -935,7 +935,7 @@ describe("Edit Clip Operations", () => {
 					edit.use({
 						name: "acme",
 						setup: context =>
-							context.unstable_onTransaction({
+							context.actions.onTransaction({
 								veto: () => {
 									deletes.push(edit.deleteClip(0, 1).catch(String));
 								}
@@ -995,7 +995,7 @@ describe("Edit Clip Operations", () => {
 				await edit.addTrack(1, { clips: [createImageClip(0, 2), createVideoClip(2, 2), luma(0, 4)] });
 				const [, clip, matte] = clipIds(1);
 				edit.setLumaContentRelationship(matte, clip);
-				edit.use({ name: "keeper", setup: context => context.unstable_onTransaction(hooks(clip)) });
+				edit.use({ name: "keeper", setup: studio => studio.actions.onTransaction(hooks(clip)) });
 
 				await edit.updateClip(1, 2, { asset: { type: "image", src: "https://example.com/image.jpg" } }).catch(() => {});
 
@@ -2012,7 +2012,7 @@ describe("Edit Clip Operations", () => {
 			["the copied clip", () => edit.copyClip(0, 0)]
 		])("says why a plugin refused %s", async (_, copy) => {
 			copy();
-			edit.use({ name: "acme", setup: context => context.unstable_onTransaction({ veto: () => "Locked by Acme" }) });
+			edit.use({ name: "acme", setup: studio => studio.actions.onTransaction({ veto: () => "Locked by Acme" }) });
 
 			expect(await pasteFromClipboard(edit, () => false)).toEqual({ status: "noop", message: 'Refused by plugin "acme": Locked by Acme' });
 		});

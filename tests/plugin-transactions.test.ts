@@ -10,7 +10,7 @@ describe("a plugin's transaction", () => {
 	const output = { size: { width: 1920, height: 1080 }, format: "mp4" as const, fps: 30 as const };
 	const clips = () => edit.getEdit({ includeIds: true }).timeline.tracks[0].clips;
 	const opacity = () => edit.getEdit().timeline.tracks[0].clips[0].opacity;
-	const begin = () => edit.use<() => Transaction>({ name: "acme-drag", setup: ({ unstable_beginTransaction }) => unstable_beginTransaction })();
+	const begin = () => edit.use<() => Transaction>({ name: "acme-drag", setup: ({ actions }) => actions.beginTransaction })();
 
 	beforeEach(async () => {
 		edit = new Edit({ timeline: { tracks: [{ clips: [clipAt(0), clipAt(2)] }] }, output });
@@ -40,7 +40,7 @@ describe("a plugin's transaction", () => {
 	});
 
 	it("changes nothing once its plugin has gone", () => {
-		const later = edit.use<() => Transaction>({ name: "acme-drag", setup: ({ unstable_beginTransaction }) => unstable_beginTransaction });
+		const later = edit.use<() => Transaction>({ name: "acme-drag", setup: ({ actions }) => actions.beginTransaction });
 		edit.removePlugin("acme-drag");
 
 		expect([later().update(clipId, { opacity: 0.4 }), opacity()]).toEqual([false, undefined]);

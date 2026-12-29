@@ -4,7 +4,7 @@
 import { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
-import type { PluginContext } from "@core/plugins";
+import type { Studio } from "@core/plugins";
 import type { Clip } from "@schemas";
 import { TimelineStateManager } from "@timeline/timeline-state";
 import * as pixi from "pixi.js";
@@ -26,15 +26,15 @@ const SQUARE: Clip = {
 
 let edit: Edit;
 let canvas: Canvas;
-let context: PluginContext;
+let context: Studio;
 /** The id of the clip the studio opens with, which fills the frame */
 let clipId: string;
 /** The canvas container, which jsdom doesn't lay out */
 let root = { width: 1180, height: 820 };
 
-const install = (name: string): PluginContext => edit.use({ name, setup: given => given });
-const run = (action: string, payload?: unknown) => context.unstable_actions.run(action, payload);
-const focused = () => context.unstable_state.get().focusedClip;
+const install = (name: string): Studio => edit.use({ name, setup: given => given });
+const run = (action: string, payload?: unknown) => context.actions.run(action, payload);
+const focused = () => context.state.get().focusedClip;
 
 async function mount(): Promise<void> {
 	({ edit, canvas } = await mountStudio(() => {
@@ -120,14 +120,14 @@ const pressBackground = (pointerType?: string) => press(640, -60, pointerType);
 /** What `given` hears from here on, with the selection as each listener reads it */
 function hear(given = context): unknown[][] {
 	const heard: unknown[][] = [];
-	EVENTS.forEach(event => given.unstable_onCanvas(event, payload => heard.push([event, payload.clipId, [...given.unstable_state.get().selection]])));
+	EVENTS.forEach(event => given.canvas.on(event, payload => heard.push([event, payload.clipId, [...given.state.get().selection]])));
 	return heard;
 }
 
 describe("canvas presses", () => {
 	it("hears a double-click with the clip's id", () => {
 		const heard: unknown[] = [];
-		context.unstable_onCanvas("clip:doubleclick", payload => heard.push(payload));
+		context.canvas.on("clip:doubleclick", payload => heard.push(payload));
 		select();
 
 		pressClip();
@@ -138,7 +138,7 @@ describe("canvas presses", () => {
 
 	it("hears a background click", () => {
 		const heard: unknown[] = [];
-		context.unstable_onCanvas("background:click", payload => heard.push(payload));
+		context.canvas.on("background:click", payload => heard.push(payload));
 
 		pressBackground();
 
@@ -173,7 +173,7 @@ describe("canvas presses", () => {
 		const heard = hear();
 		await run("clip.open", { clipId });
 		const opened = heard.splice(0);
-		context.unstable_actions.bindGesture("doubleTap", "playback.pause");
+		context.actions.bindGesture("doubleTap", "playback.pause");
 		select();
 
 		pressClip();
@@ -192,19 +192,19 @@ describe("canvas presses", () => {
 		const logged = jest.spyOn(console, "error").mockImplementation(() => {});
 		const boom = new Error("boom");
 		const heard: string[] = [];
-		context.unstable_onCanvas("clip:click", () => {
+		context.canvas.on("clip:click", () => {
 			throw boom;
 		});
-		const stop = context.unstable_onCanvas("clip:click", () => heard.push("stopped"));
-		install("acme-removed").unstable_onCanvas("clip:click", () => heard.push("removed"));
-		context.unstable_onCanvas("clip:click", () => heard.push("kept"));
+		const stop = context.canvas.on("clip:click", () => heard.push("stopped"));
+		install("acme-removed").canvas.on("clip:click", () => heard.push("removed"));
+		context.canvas.on("clip:click", () => heard.push("kept"));
 
 		pressClip();
 		stop();
 		edit.removePlugin("acme-removed");
 		pressClip();
 		edit.removePlugin("acme-input");
-		context.unstable_onCanvas("clip:click", () => heard.push("late"));
+		context.canvas.on("clip:click", () => heard.push("late"));
 		pressClip();
 
 		expect([heard, logged.mock.calls]).toEqual([
@@ -258,7 +258,7 @@ describe("canvas.click", () => {
 	it("refuses a clip that is gone", async () => {
 		const heard = hear();
 
-		expect([context.unstable_actions.can("canvas.click", { clipId: "gone" }), await run("canvas.click", { clipId: "gone" }), heard]).toEqual([
+		expect([context.actions.can("canvas.click", { clipId: "gone" }), await run("canvas.click", { clipId: "gone" }), heard]).toEqual([
 			"No clip with id gone",
 			false,
 			[]
@@ -267,7 +267,7 @@ describe("canvas.click", () => {
 
 	it("carries the presses our handles take, and none of the canvas's own", () => {
 		const sent: unknown[] = [];
-		context.unstable_actions.wrap<{ clipId: string | null }>("canvas.click", click => ({
+		context.actions.wrap<{ clipId: string | null }>("canvas.click", click => ({
 			...click,
 			run: payload => {
 				sent.push(payload);
@@ -288,7 +288,7 @@ describe("canvas.click", () => {
 it("our handles log what a plugin throws around a press", async () => {
 	const error = jest.spyOn(console, "error").mockImplementation(() => {});
 	select();
-	context.unstable_actions.wrap("canvas.click", click => ({
+	context.actions.wrap("canvas.click", click => ({
 		...click,
 		run: () => {
 			throw new Error("Broken wrapper");
@@ -305,7 +305,7 @@ describe("an overlay above our handles that sends its presses on", () => {
 		["stops them there", true, ["clip:click"]],
 		["lets them on to the handles", false, ["clip:click", "clip:click", "clip:doubleclick"]]
 	])("%s", (_, stops, expected) => {
-		context.unstable_registerCanvasOverlay({
+		context.canvas.addOverlay({
 			mount(layer) {
 				const cover = new pixi.Container({ eventMode: "static", hitArea: new pixi.Rectangle(0, 0, 1280, 720) });
 				cover.on("pointerdown", event => {
@@ -356,7 +356,7 @@ describe("clip focus", () => {
 	it("refuses a clip that is gone", async () => {
 		const fired = events();
 
-		expect([context.unstable_actions.can("clip.focus", { clipId: "gone" }), await run("clip.focus", { clipId: "gone" }), fired]).toEqual([
+		expect([context.actions.can("clip.focus", { clipId: "gone" }), await run("clip.focus", { clipId: "gone" }), fired]).toEqual([
 			"No clip with id gone",
 			false,
 			[]
@@ -421,8 +421,8 @@ describe("clip focus", () => {
 	it("ends with the plugin that focused the clip, and outlives any other", async () => {
 		const [first, second] = ["acme-first", "acme-second"].map(install);
 		const added = await add();
-		await first.unstable_actions.run("clip.focus", { clipId });
-		await second.unstable_actions.run("clip.focus", { clipId: added });
+		await first.actions.run("clip.focus", { clipId });
+		await second.actions.run("clip.focus", { clipId: added });
 
 		edit.removePlugin("acme-first");
 		const kept = focused();
@@ -431,7 +431,7 @@ describe("clip focus", () => {
 		expect([kept, focused()]).toEqual([added, null]);
 	});
 
-	type Actions = PluginContext["unstable_actions"];
+	type Actions = Studio["actions"];
 	const goes = "goes with the plugin that focused the clip";
 	const stays = "stays as its focuser goes";
 
@@ -448,7 +448,7 @@ describe("clip focus", () => {
 			}
 		]
 	])("%s and since %s", async (outcome, _, then) => {
-		const [first, second] = ["acme-first", "acme-second"].map(name => install(name).unstable_actions);
+		const [first, second] = ["acme-first", "acme-second"].map(name => install(name).actions);
 		await first.run("clip.focus", { clipId });
 		await then(first, second);
 
@@ -459,8 +459,8 @@ describe("clip focus", () => {
 
 	it("stays as a plugin goes whose own focus on the clip was refused", async () => {
 		edit.focusClip(0, 0);
-		context.unstable_actions.wrap("clip.focus", focus => ({ ...focus, can: () => "Not now" }));
-		await install("acme-refused").unstable_actions.run("clip.focus", { clipId });
+		context.actions.wrap("clip.focus", focus => ({ ...focus, can: () => "Not now" }));
+		await install("acme-refused").actions.run("clip.focus", { clipId });
 
 		edit.removePlugin("acme-refused");
 
@@ -473,7 +473,7 @@ describe("clip focus", () => {
 		const held = new Promise<void>(resolve => {
 			release = resolve;
 		});
-		context.unstable_actions.wrap<{ clipId: string }>("clip.focus", focus => ({
+		context.actions.wrap<{ clipId: string }>("clip.focus", focus => ({
 			...focus,
 			run: async payload => {
 				await held;
@@ -486,7 +486,7 @@ describe("clip focus", () => {
 	it("stays on a clip the host focused while a plugin's own focus waited", async () => {
 		const added = await add();
 		hold();
-		install("acme-held").unstable_actions.run("clip.focus", { clipId });
+		install("acme-held").actions.run("clip.focus", { clipId });
 		edit.focusClip(0, 0);
 
 		edit.removePlugin("acme-held");
@@ -495,7 +495,7 @@ describe("clip focus", () => {
 	});
 
 	it("ends once, as the plugin blurs it, and not again as the plugin goes", async () => {
-		const { run: runFirst } = install("acme-first").unstable_actions;
+		const { run: runFirst } = install("acme-first").actions;
 		await runFirst("clip.focus", { clipId });
 		const fired = events();
 
@@ -506,14 +506,14 @@ describe("clip focus", () => {
 	});
 
 	it("ends at once when the plugin that asked is gone by the time it lands", async () => {
-		const late = install("acme-late").unstable_actions;
+		const late = install("acme-late").actions;
 		edit.removePlugin("acme-late");
 		await late.run("clip.focus", { clipId });
 		const after = focused();
 
 		const release = hold();
 		const fired = events();
-		const asked = install("acme-held").unstable_actions.run("clip.focus", { clipId });
+		const asked = install("acme-held").actions.run("clip.focus", { clipId });
 		edit.removePlugin("acme-held");
 		release();
 		await asked;
