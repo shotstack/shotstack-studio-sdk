@@ -450,10 +450,10 @@ export abstract class Player extends Entity {
 			// Their frame is the content as pixi draws it: its bounds inside any mask, at the container's scale without the
 			// scaling the render applies after it filters. A clip scaled to nothing draws nothing, so its frame is left empty.
 			const bounds = this.contentContainer.getLocalBounds();
-			const drawn = this.getContainer().scale;
+			const { scale: drawn, rotation } = this.getContainer();
 			const afterFilter = clipScale * upscale || 1;
 			const frame = { width: (bounds.width * drawn.x) / afterFilter, height: (bounds.height * drawn.y) / afterFilter };
-			this.clipFilters.forEach(({ update }) => update(time, frameScale, frame));
+			this.clipFilters.forEach(({ update }) => update(time, frameScale, frame, rotation));
 		}
 		// pixi's Gaussian approximates the render's three box-blur passes.
 		if (this.zoomBlurFilter) this.zoomBlurFilter.strength = this.zoomBlurRadius * scale;

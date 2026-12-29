@@ -11,6 +11,7 @@ import { RgbSplitFilter, rgbSplitSource } from "@canvas/players/rgb-split-filter
 import { ShapePlayer } from "@canvas/players/shape-player";
 import { SharpenFilter, sharpenPixel } from "@canvas/players/sharpen-filter";
 import { SvgPlayer } from "@canvas/players/svg-player";
+import { VignetteFilter, vignetteShade } from "@canvas/players/vignette-filter";
 import { Player, PlayerType } from "@canvas/players/player";
 import type { Edit } from "@core/edit-session";
 import { sec } from "@core/timing/types";
@@ -253,7 +254,7 @@ describe("Player clip filters", () => {
 
 		const built = (entry: Entries[number], time = 0, scale = 1) => {
 			const [clipFilter] = buildClipFilters([entry]);
-			clipFilter.update(time, scale, { width: 1920, height: 1080 });
+			clipFilter.update(time, scale, { width: 1920, height: 1080 }, 0);
 			return clipFilter.filter;
 		};
 
@@ -265,9 +266,9 @@ describe("Player clip filters", () => {
 
 		it("follows a hue tween between frames", () => {
 			const [hue] = buildClipFilters([{ type: "hue", value: [{ from: 0, to: 480, start: 0, length: 1, interpolation: "linear" }] }]);
-			hue.update(0.25, 1, { width: 1920, height: 1080 });
+			hue.update(0.25, 1, { width: 1920, height: 1080 }, 0);
 			expect(uniformsIn(hue.filter)["uDegrees"]).toBeCloseTo(120);
-			hue.update(1, 1, { width: 1920, height: 1080 });
+			hue.update(1, 1, { width: 1920, height: 1080 }, 0);
 			expect(uniformsIn(hue.filter)["uDegrees"]).toBeCloseTo(480);
 		});
 
@@ -300,6 +301,12 @@ describe("Player clip filters", () => {
 			expect(uniformsIn(filter)).toMatchObject({ uX: 0.1, uY: -1 });
 		});
 
+		it("darkens the edges by the entry's value", () => {
+			const filter = built({ type: "vignette", value: 1.5 });
+			expect(filter).toBeInstanceOf(VignetteFilter);
+			expect(uniformsIn(filter)).toMatchObject({ uValue: 1 });
+		});
+
 		it("blurs each axis by its radius, at the preset's strength per 10 and the clip's scale", () => {
 			const blur = built({ type: "blur", x: 20, y: 0 }, 0, 0.5) as unknown as { strengthX: number; strengthY: number; repeatEdgePixels: boolean };
 			expect(blur.strengthX).toBeCloseTo(4.69);
@@ -316,7 +323,8 @@ describe("Player clip filters", () => {
 				{ type: "blur", x: 0, y: 0 },
 				{ type: "sharpen", value: 0, radius: 5 },
 				{ type: "pixelate", value: 0 },
-				{ type: "rgbSplit" }
+				{ type: "rgbSplit" },
+				{ type: "vignette" }
 			];
 			expect(buildClipFilters(neutral)).toEqual([]);
 		});
@@ -354,12 +362,13 @@ describe("Player clip filters", () => {
 
 		afterEach(() => jest.restoreAllMocks());
 
-		it("measures pixelate, split and sharpen against the clip's frame wherever it sits", async () => {
+		it("measures pixelate, split, sharpen and vignette against the clip's frame wherever it sits", async () => {
 			const player = await loaded("image", {
 				filters: [
 					{ type: "pixelate", value: 0.5 },
 					{ type: "rgbSplit", x: 0.1 },
-					{ type: "sharpen", value: 4 }
+					{ type: "sharpen", value: 4 },
+					{ type: "vignette", value: 0.5 }
 				]
 			});
 			const before = framesOf(player);
@@ -372,10 +381,16 @@ describe("Player clip filters", () => {
 			expect(before).toEqual([
 				[1920, 1080],
 				[1920, 1080],
+				[1920, 1080],
 				[1920, 1080]
 			]);
 			expect(framesOf(player)).toEqual(before);
 			expect(filtersOf(player).every(filter => (filter as unknown as { clipToViewport: boolean }).clipToViewport === false)).toBe(true);
+		});
+
+		it("turns a vignette with its clip", async () => {
+			const player = await loaded("image", { transform: { rotate: { angle: 90 } }, filters: [{ type: "vignette", value: 0.5 }] });
+			expect(uniformsIn(filtersOf(player)[0])).toMatchObject({ uAngle: expect.closeTo(Math.PI / 2), uFrameWidth: 1920, uFrameHeight: 1080 });
 		});
 
 		it.each([
@@ -586,6 +601,19 @@ describe("Player clip filters", () => {
 			expect(pixelateBlocks(640, 0.935)).toBe(1);
 			expect(pixelateBlocks(640, 0.8)).toBe(2);
 			expect(pixelateBlocks(640, 0.5)).toBe(20);
+		});
+
+		// The render's smoke test reads the same bytes off white at these points of a 640 × 360 frame.
+		it("shades a vignette as an oval as wide and as tall as the frame", () => {
+			const shades = [
+				[320.5 / 640, 180.5 / 360],
+				[600.5 / 640, 180.5 / 360],
+				[320.5 / 640, 340.5 / 360],
+				[4.5 / 640, 4.5 / 360]
+			].map(([x, y]) => Math.round(vignetteShade(x, y, 0.5) * 255));
+			expect(shades).toEqual([255, 194, 190, 89]);
+			expect(vignetteShade(0, 0, 1)).toBe(0);
+			expect(vignetteShade(0, 0, 0)).toBe(1);
 		});
 
 		it("wraps a split at the frame's edge, a whole frame showing no split", () => {
