@@ -24,7 +24,6 @@ export class Controls {
 		};
 		document.addEventListener("focusin", this.handleFocusIn);
 		document.addEventListener("keydown", this.handleKeyDown);
-		document.addEventListener("keyup", this.handleKeyUp);
 	}
 
 	public dispose(): void {
@@ -32,7 +31,6 @@ export class Controls {
 		this.stopPastes = null;
 		document.removeEventListener("focusin", this.handleFocusIn);
 		document.removeEventListener("keydown", this.handleKeyDown);
-		document.removeEventListener("keyup", this.handleKeyUp);
 	}
 
 	// Read as the focus lands, as a clicked button shows its focus too once a key goes down
@@ -64,19 +62,5 @@ export class Controls {
 
 	private handleKeyDown = (event: KeyboardEvent): void => {
 		if (!this.shouldIgnoreKeyboardEvent(event)) this.edit.actions.handleKey(event);
-	};
-
-	private handleKeyUp = (event: KeyboardEvent): void => {
-		if (this.shouldIgnoreKeyboardEvent(event)) {
-			return;
-		}
-
-		switch (event.code) {
-			case "KeyI":
-				console.log(this.edit.getEdit());
-				break;
-			default:
-				break;
-		}
 	};
 }
