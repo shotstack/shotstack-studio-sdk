@@ -3,6 +3,8 @@ import { EditEvent } from "@core/events/edit-events";
 
 import type { Clip } from "@schemas";
 
+import installGenerator from "./helpers/install-generator";
+
 // A prompt-bearing clip has no src, so PlayerFactory routes it to a pending
 // placeholder player. Constructing one for real still needs pixi.js mocked —
 // see edit-clip-operations.test.ts for the fuller player-mock pattern.
@@ -125,7 +127,7 @@ describe("generation through the public API", () => {
 		const seen: string[] = [];
 		edit.events.on(EditEvent.ClipGenerationStarted, () => seen.push("started"));
 		edit.events.on(EditEvent.ClipGenerationCompleted, () => seen.push("completed"));
-		edit.registerAssetGenerator(async () => ({ url: "https://cdn.example.com/harbour.mp3" }));
+		installGenerator(edit, async () => ({ url: "https://cdn.example.com/harbour.mp3" }));
 
 		await edit.generateClip(clipIdOf(edit));
 
@@ -149,7 +151,7 @@ describe("generation through the public API", () => {
 		});
 		await edit.load();
 		const last = (edit.getEdit({ includeIds: true }).timeline.tracks[0]?.clips[1] as Clip & { id: string }).id;
-		edit.registerAssetGenerator(async () => ({ url: "https://cdn.example.com/gulls.mp3" }));
+		installGenerator(edit, async () => ({ url: "https://cdn.example.com/gulls.mp3" }));
 
 		await edit.generateClip(last);
 
@@ -161,7 +163,7 @@ describe("generation through the public API", () => {
 		const edit = await editWithPromptClip();
 		const failures: Array<{ clipId: string; error: string }> = [];
 		edit.events.on(EditEvent.ClipGenerationFailed, payload => failures.push(payload));
-		edit.registerAssetGenerator(async () => {
+		installGenerator(edit, async () => {
 			throw new Error("provider refused the prompt");
 		});
 
@@ -180,7 +182,7 @@ describe("generation through the public API", () => {
 		const options = { compositionPlan: { sections: [{ name: "Introduction", durationMs: 5000 }] } };
 		await edit.updateClipById(clipId, { asset: { ...originalAsset, model: "music", options } } as Partial<Clip>);
 		let requested: Record<string, unknown> | undefined;
-		edit.registerAssetGenerator(async ({ asset }) => {
+		installGenerator(edit, async ({ asset }) => {
 			requested = asset;
 			throw new Error("Recorded without generating");
 		});

@@ -3,6 +3,8 @@ import type { StudioPlugin } from "@core/plugins";
 import type { TransactionChange, TransactionHooks } from "@core/transactions";
 import type { ResolvedClip } from "@schemas";
 
+import installGenerator from "./helpers/install-generator";
+
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 const image = (src: string) => ({ type: "image" as const, src });
@@ -691,7 +693,8 @@ describe("transactions", () => {
 			});
 			await made.load();
 			clipId = made.getClipId(0, 0)!;
-			made.registerAssetGenerator(
+			installGenerator(
+				made,
 				({ signal }) =>
 					new Promise(finish => {
 						request = { signal, finish };

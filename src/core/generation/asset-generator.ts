@@ -24,11 +24,6 @@ export interface AssetGenerationRequest {
 /** Resolves with the URL of the generated asset. */
 export type AssetGeneratorHandler = (request: AssetGenerationRequest) => Promise<{ url: string }>;
 
-export interface AssetGeneratorOptions {
-	/** Model catalogue with each entry's option schema included. Entries without one are ignored. */
-	catalogue?: GenerationModelCatalogueResponse;
-}
-
 export interface ClipGenerationState {
 	status: "generating" | "failed";
 	/** Failure message: the host's when generation failed, the SDK's when the result could not be applied. */
@@ -60,7 +55,7 @@ export class AssetGenerator {
 
 	constructor(private readonly deps: AssetGeneratorDeps) {}
 
-	public register(handler: AssetGeneratorHandler, options?: AssetGeneratorOptions): void {
+	public register(handler: AssetGeneratorHandler, options?: { catalogue?: GenerationModelCatalogueResponse }): void {
 		this.handler = handler;
 		this.models = options?.catalogue === undefined ? undefined : readGenerationModels(options.catalogue);
 	}

@@ -127,7 +127,6 @@ const CONTRACT = {
 			className: "Edit",
 			tokens: [
 				"load(): Promise<void>;",
-				"registerAssetGenerator(handler: AssetGeneratorHandler, options?: AssetGeneratorOptions): void;",
 				"generateClip(clipId: string): Promise<void>;",
 				"getPendingCaptures(): PendingCaptures;",
 				"splitClip(trackIdx: number, clipIdx: number, time?: number): Promise<CommandResult>;",

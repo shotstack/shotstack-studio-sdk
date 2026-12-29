@@ -252,29 +252,35 @@ A failed capture's `fallback` is `"static-placeholder"` when the clip shows a pl
 ### Generating assets from prompts
 
 An image, video or audio asset can carry a `prompt`. Rendering generates from the prompt;
-`src`, when present, is the editor preview. Register a generator, then call
-`generateClip` from your own button:
+`src`, when present, is the editor preview. A [plugin](#plugins) registers your AI provider
+as the edit's generator, then you call `generateClip` from your own button:
 
 ```typescript
-edit.registerAssetGenerator(async ({ clipId, asset, signal }) => {
-  const url = await myBackend.generate(asset, { signal });
-  return { url };
-});
+const myGenerator: StudioPlugin = {
+  name: "my-generator",
+  setup(studio) {
+    studio.generation.register({
+      generate: async ({ asset, signal }) => ({ url: await myBackend.generate(asset, { signal }) })
+    });
+  }
+};
 
+edit.use(myGenerator);
 await edit.generateClip(clipId);
 ```
 
-A plugin can register the generator instead, with a price and settings of its own: see
-[Generating assets](#generating-assets) under Plugins.
+The returned file replaces the clip's `prompt`, `model` and `options`; register with
+`keepPrompt: true` to keep them beside `src`, which suits a generator that runs Shotstack's
+own models. [Generating assets](#generating-assets) under Plugins covers prices and settings.
 
 Track progress with the events
 `"clip:generationStarted"`, `"clip:generationCompleted"` and `"clip:generationFailed"`.
 
-Pass a model catalogue as the registration's `catalogue` option and plugins can list its
+Pass a model catalogue as `catalogue` and plugins can list its
 models and options. Entries must include their option schema; those without one are ignored. The
 [Edit API](https://shotstack.io/docs/api/#shotstack-edit) returns this shape from
-`GET /models?expand=options`. The SDK stores a snapshot; fetching and refreshing it remain
-the host's responsibility.
+`GET /models?expand=options`. The SDK stores a snapshot; fetching it is up to you. For a newer
+one, remove the plugin and install it again, which cancels the generations under way.
 
 The SDK writes the returned URL to the clip, so the change is undoable and autosaves
 like any other edit. It tracks whether a clip is generating or has failed, and shows
@@ -506,7 +512,7 @@ edit.removePlugin("acme-stills");
 
 `use()` returns what `setup` returns. You can install a plugin before or after the canvas and the timeline load.
 
-The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin, so a plugin registers one with [`generation.register`](#generating-assets). Listen with `on`, not `edit.events`, for the same reason.
+The `edit` that `setup` receives has the public `Edit` calls, with five left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. Listen with `on`, not `edit.events`, which would outlive the plugin.
 
 That list keeps a plugin's changes to ones its removal can undo. It isn't a sandbox: a plugin runs in your page with everything your own code can reach, so install only plugins you trust.
 
@@ -948,7 +954,7 @@ The `font.prune` action takes the Google fonts no clip uses out of the edit, and
 
 ### Generating assets
 
-`generation.register` gives the edit its generator, as `registerAssetGenerator` does, with two more parts for whichever plugin draws the generate button. `status` writes a note for it, such as the selected clip's price, and `onSettings` opens your own settings for the model's options.
+`generation.register` gives the edit its generator. It takes two more parts for whichever plugin draws the generate button. `status` writes a note for it, such as the selected clip's price, and `onSettings` opens your own settings for the model's options.
 
 ```typescript
 const acmeGenerator: StudioPlugin = {
@@ -966,11 +972,11 @@ const acmeGenerator: StudioPlugin = {
 
 - `status` hears the selected clip's prompt, model, options and length. Its `signal` aborts when they change.
 - A status with `tone: "error"` says the clip can't generate. `onActivate` is what a click on the note does, such as buying credits.
-- An edit holds one generator. A second plugin's `generation.register` throws, and so does `registerAssetGenerator` while a plugin's generator is in place.
+- An edit holds one generator. A second plugin's `generation.register` throws.
 - Removing the plugin cancels the generations under way. They fail with "Generation was cancelled".
-- What a plugin's generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. `registerAssetGenerator` keeps the prompt beside `src`.
+- What the generator returns becomes the clip's plain asset: the `src`, without `prompt`, `model` or `options`, and a `text-to-image`, `image-to-video` or `text-to-speech` clip becomes an image, video or audio clip. A render generates any prompt again with Shotstack's models, so a prompt left beside your file would replace it. A generator registered with `keepPrompt: true` runs those same models, so its `prompt`, `model` and `options` stay beside `src`.
 
-`generation` reads what the edit's generator offers and where each clip's generation stands, whichever way the generator was registered. A generate button of your own needs little more:
+`generation` reads what the edit's generator offers and where each clip's generation stands. A generate button of your own needs little more:
 
 ```typescript
 const generateButton: StudioPlugin = {

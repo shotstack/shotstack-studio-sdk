@@ -225,14 +225,17 @@ export interface PluginMergeFields {
 
 export interface PluginGenerator {
 	generate: AssetGeneratorHandler;
+	/** Each entry needs its option schema: those without one are ignored */
 	catalogue?: GenerationModelCatalogueResponse;
+	/** True for a generator that runs Shotstack's own models: the prompt, model and options then stay in the edit beside the file */
+	keepPrompt?: boolean;
 	/** A note on the selected clip, such as its price */
 	status?: GenerationStatusProvider;
 	/** Runs when something calls `openSettings` for a clip */
 	onSettings?: (request: { clipId: string; model: string }) => void;
 }
 
-/** What the edit's generator offers, and where each clip's generation stands */
+/** Registers the edit's generator, reads what it offers and where each clip's generation stands */
 export interface PluginGeneration {
 	hasGenerator(): boolean;
 	/** `type` is `"image"`, `"video"` or `"audio"`. Undefined while the generator has no catalogue. Leaves out a model that needs an option Studio can't show, until something registers settings for it. */

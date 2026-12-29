@@ -8,6 +8,8 @@ import type { Studio, PluginGenerator } from "@core/plugins";
 import type { Clip } from "@schemas";
 import * as pixi from "pixi.js";
 
+import installGenerator from "./helpers/install-generator";
+
 // A generated image's pending overlay builds a filter that probes WebGL; any property or call on this context returns it
 const gl: unknown = new Proxy(() => gl, { get: (_target, key) => (key === "then" ? undefined : gl), apply: () => gl });
 Object.assign(HTMLCanvasElement.prototype, { getContext: () => gl });
@@ -82,13 +84,14 @@ afterEach(() => {
 
 /** A generator that waits for `finish` or `refuse` */
 const register = (given?: Catalogue) =>
-	edit.registerAssetGenerator(
+	installGenerator(
+		edit,
 		() =>
 			new Promise((resolve, reject) => {
 				finish = resolve;
 				refuse = reject;
 			}),
-		{ catalogue: given }
+		given
 	);
 
 const names = (type: string) =>
@@ -342,7 +345,7 @@ describe("a plugin's generation calls", () => {
 		const second = listen();
 		register();
 		first.stop();
-		register();
+		edit.removePlugin("test-generator");
 		edit.removePlugin("acme-reader");
 		const third = listen(late);
 		register();

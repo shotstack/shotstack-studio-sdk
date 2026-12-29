@@ -7,6 +7,8 @@ import * as pixi from "pixi.js";
 import handlesOn from "./helpers/handles-on";
 import selectOnEdit from "./helpers/selection-handles-edit";
 
+import installGenerator from "./helpers/install-generator";
+
 describe("SelectionHandles mounted while a clip is selected", () => {
 	it.each([
 		["after a remount", false],
@@ -48,7 +50,7 @@ it.each([
 		asset: { type: "image", prompt: "Hi" },
 		offset: undefined
 	});
-	edit.registerAssetGenerator(async () => ({ url: "https://example.com/a.png" }));
+	installGenerator(edit, async () => ({ url: "https://example.com/a.png" }));
 	const clipId = edit.getClipId(0, 0)!;
 	const told = jest.fn();
 	edit.events.on("clip:selected", told);

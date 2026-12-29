@@ -8,6 +8,8 @@ import { sec } from "@core/timing/types";
 import type { Clip, EditConfig } from "@schemas";
 import * as pixi from "pixi.js";
 
+import installGenerator from "./helpers/install-generator";
+
 // The shape player nests its shape in a Graphics, which pixi reports as deprecated.
 pixi.deprecation.quiet = true;
 
@@ -444,7 +446,7 @@ describe("a change for an edit that has gone by its turn", () => {
 	it("keeps what was generated for a clip that the next edit has too", async () => {
 		const prompted = (opacity: number): EditConfig => config([clip(0, { asset: { type: "image", prompt: "a hat" }, opacity })]);
 		await load(prompted(1).timeline.tracks[0]!.clips);
-		edit.registerAssetGenerator(async () => ({ url: "https://example.com/hat.jpg" }));
+		installGenerator(edit, async () => ({ url: "https://example.com/hat.jpg" }));
 		const release = hold();
 		const generated = edit.generateClip(id(0));
 		await settled();

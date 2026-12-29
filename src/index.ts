@@ -11,7 +11,7 @@ export { WebGLUnsupportedError } from "@core/webgl-support";
 
 export type { CanvasOptions } from "@canvas/shotstack-canvas";
 export type { TimelineOptions } from "@timeline/index";
-export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptions, ClipGenerationState } from "@core/generation/asset-generator";
+export type { AssetGenerationRequest, AssetGeneratorHandler, ClipGenerationState } from "@core/generation/asset-generator";
 export type { GenerationStatus } from "@core/generation/generation-status";
 export type { GenerationModelDefinition } from "@core/generation/model-catalogue";
 export type { EditConfig } from "@core/schemas";

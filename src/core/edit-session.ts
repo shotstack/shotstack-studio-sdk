@@ -84,7 +84,7 @@ import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, typ
 import { addEditActions, changeAt } from "./edit-actions";
 import { EditDocument, holdsBinding } from "./edit-document";
 import { type EditorState, EditorStateStore } from "./editor-state";
-import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
+import { AssetGenerator, type ClipGenerationState } from "./generation/asset-generator";
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
@@ -217,8 +217,8 @@ export class Edit {
 	private lumaMaskController: LumaMaskController;
 	private playerReconciler: PlayerReconciler;
 	private assetGenerator: AssetGenerator;
-	/** The plugin whose generator is registered */
-	private generatorPlugin?: string;
+	/** The registered generator's plugin, and whether its results keep the prompt */
+	private generator?: { plugin: string; keepPrompt: boolean };
 	private duckLevels: DuckLevelService;
 	/** @internal */
 	public generationSettings?: PluginGenerator["onSettings"];
@@ -712,26 +712,10 @@ export class Edit {
 		return clip ? structuredClone(clip) : null;
 	}
 
-	/**
-	 * Register the handler that turns a prompt-bearing clip into a generated asset.
-	 *
-	 * The SDK owns the pending, generating and failed states and writes the returned
-	 * URL back to the clip; the host owns how generation happens and what a failure
-	 * message says.
-	 */
-	public registerAssetGenerator(handler: AssetGeneratorHandler, options?: AssetGeneratorOptions): void {
-		if (this.generatorPlugin) throw new Error(`registerAssetGenerator() cannot replace the generator of plugin "${this.generatorPlugin}"`);
-		this.assetGenerator.register(handler, options);
-		this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
-	}
-
 	/** @internal */
-	public registerPluginGenerator(plugin: string, { generate, catalogue, status, onSettings }: PluginGenerator): () => void {
-		if (this.assetGenerator.hasHandler()) {
-			const holder = this.generatorPlugin ? `plugin "${this.generatorPlugin}" has one` : "the edit has one from registerAssetGenerator()";
-			throw new Error(`Plugin "${plugin}" cannot register a generator: ${holder}`);
-		}
-		this.generatorPlugin = plugin;
+	public registerPluginGenerator(plugin: string, { generate, catalogue, status, onSettings, keepPrompt = false }: PluginGenerator): () => void {
+		if (this.generator) throw new Error(`Plugin "${plugin}" cannot register a generator: plugin "${this.generator.plugin}" has one`);
+		this.generator = { plugin, keepPrompt };
 		this.assetGenerator.register(generate, { catalogue });
 		this.generationSettings = onSettings;
 		const unregisterStatus = status && this.registerGenerationStatus(status);
@@ -739,7 +723,7 @@ export class Edit {
 		return () => {
 			unregisterStatus?.();
 			this.generationSettings = undefined;
-			this.generatorPlugin = undefined;
+			this.generator = undefined;
 			this.assetGenerator.unregister("Generation was cancelled");
 			this.internalEvents.emit(InternalEvent.AssetGeneratorChanged);
 		};
@@ -781,26 +765,25 @@ export class Edit {
 		return this.assetGenerator.generate(clipId);
 	}
 
-	private async applyGeneratedSrc(clipId: string, url: string): Promise<void> {
+	private async applyGeneratedSrc(clipId: string, url: string, keep = this.generator?.keepPrompt): Promise<void> {
 		if (!this.document.getClipById(clipId)) return;
 		const result = await this.changeClip(clipId, ({ clip, trackIndex, clipIndex }) => {
 			const initialConfig = structuredClone(clip) as ResolvedClip;
 			const migration = migrateLegacyGeneratedAsset(initialConfig.asset, url);
 			const asset = migration?.asset ?? { ...initialConfig.asset, src: url };
-			// Rendering generates a prompt again, with Shotstack's models only, so a plugin's result drops what generated it
-			const plain = this.generatorPlugin !== undefined;
+			// Rendering generates a prompt again, with Shotstack's models only, so the result of another provider drops what generated it
 			const { prompt, model, options, ...file } = asset as Record<string, unknown>;
-			const finalConfig = { ...initialConfig, asset: plain ? file : asset } as ResolvedClip;
+			const finalConfig = { ...initialConfig, asset: keep ? asset : file } as ResolvedClip;
 			ResolvedClipSchema.parse(finalConfig);
 			return new SetUpdatedClipCommand(initialConfig, finalConfig, {
 				trackIndex,
 				clipIndex,
-				bindingPathMoves: plain ? undefined : migration?.bindingPathMoves
+				bindingPathMoves: keep ? migration?.bindingPathMoves : undefined
 			});
 		});
 		if (result.status === "success") return;
 		// A load that keeps the clip keeps its generation going, and one that doesn't has ended it
-		if (result.message === OVERTAKEN && this.assetGenerator.getState(clipId)) await this.applyGeneratedSrc(clipId, url);
+		if (result.message === OVERTAKEN && this.assetGenerator.getState(clipId)) await this.applyGeneratedSrc(clipId, url, keep);
 		else throw new Error(result.message ?? "Could not apply the generated asset");
 	}
 

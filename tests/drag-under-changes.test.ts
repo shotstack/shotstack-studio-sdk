@@ -9,6 +9,8 @@ import { TimingManager } from "@core/timing-manager";
 import type { Clip, EditConfig } from "@schemas";
 import * as pixi from "pixi.js";
 
+import installGenerator from "./helpers/install-generator";
+
 // The shape player nests its shape in a Graphics, which pixi reports as deprecated.
 pixi.deprecation.quiet = true;
 
@@ -478,7 +480,7 @@ describe('an "auto" length measured under a drag of the start', () => {
 		[
 			"a generation that lands",
 			() => {
-				edit.registerAssetGenerator(async () => ({ url: "https://example.com/hat.jpg" }));
+				installGenerator(edit, async () => ({ url: "https://example.com/hat.jpg" }));
 				return edit.generateClip(id(0));
 			},
 			{ length: "auto" }

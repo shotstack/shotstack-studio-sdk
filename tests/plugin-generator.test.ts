@@ -64,15 +64,36 @@ describe("a plugin's generator", () => {
 		]);
 	});
 
-	it.each([
-		["a prompt", { type: "image", prompt: "A harbour at dusk", model: "fast", options: { seed: 4 } }, { type: "image", src: HARBOUR }],
-		["a generative type", { type: "text-to-speech", text: "Hello", voice: "Joanna" }, { type: "audio", src: HARBOUR }]
-	])("writes what it generates over %s as a plain asset, leaving out what generated it", async (_, asset, written) => {
-		await load(asset);
+	it("replaces the prompt with the file", async () => {
+		await load({ type: "image", prompt: "A harbour at dusk", model: "fast", options: { seed: 4 } });
+		const before = edit.getEdit();
+		edit.use(provider("acme-generator", { generate: async () => ({ url: HARBOUR }) }));
+		await edit.generateClip(clipId);
+		const after = edit.getEdit().timeline.tracks[0].clips[0].asset;
+		await edit.undo();
+
+		expect(after).toEqual({ type: "image", src: HARBOUR });
+		expect(edit.getEdit()).toEqual(before);
+	});
+
+	it("keeps the prompt beside the file when asked, and undoes both in one step", async () => {
+		await load();
+		const before = edit.getEdit();
+		edit.use(provider("acme-generator", { generate: async () => ({ url: HARBOUR }), keepPrompt: true }));
+		await edit.generateClip(clipId);
+		const after = edit.getEdit().timeline.tracks[0].clips[0].asset;
+		await edit.undo();
+
+		expect(after).toEqual({ type: "image", prompt: "A harbour at dusk", model: "fast", src: HARBOUR });
+		expect(edit.getEdit()).toEqual(before);
+	});
+
+	it("turns a generative type into a plain asset", async () => {
+		await load({ type: "text-to-speech", text: "Hello", voice: "Joanna" });
 		edit.use(provider("acme-generator", { generate: async () => ({ url: HARBOUR }) }));
 		await edit.generateClip(clipId);
 
-		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual(written);
+		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual({ type: "audio", src: HARBOUR });
 	});
 
 	it("leaves out a merge field the prompt was bound to", async () => {
@@ -137,23 +158,10 @@ describe("a plugin's generator", () => {
 		await load();
 		edit.use(provider("acme-generator"));
 		const second = () => edit.use(provider("other-generator"));
-		const replace = () => edit.registerAssetGenerator(async () => ({ url: "unused" }));
 
 		expect(second).toThrow('Plugin "other-generator" cannot register a generator: plugin "acme-generator" has one');
-		expect(replace).toThrow('registerAssetGenerator() cannot replace the generator of plugin "acme-generator"');
 		edit.removePlugin("acme-generator");
 		expect(second).not.toThrow();
-		edit.removePlugin("other-generator");
-		expect(replace).not.toThrow();
-	});
-
-	it("waits for the one registerAssetGenerator gave", async () => {
-		await load();
-		edit.registerAssetGenerator(async () => ({ url: "unused" }));
-
-		expect(() => edit.use(provider("acme-generator"))).toThrow(
-			'Plugin "acme-generator" cannot register a generator: the edit has one from registerAssetGenerator()'
-		);
 	});
 
 	it("fails nothing when the edit is disposed", async () => {
@@ -166,34 +174,5 @@ describe("a plugin's generator", () => {
 		edit.dispose();
 
 		expect(failed).not.toHaveBeenCalled();
-	});
-});
-
-describe("registerAssetGenerator", () => {
-	it("keeps the prompt beside what it generates", async () => {
-		await load();
-		edit.registerAssetGenerator(async () => ({ url: HARBOUR }));
-		await edit.generateClip(clipId);
-
-		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual({ type: "image", prompt: "A harbour at dusk", model: "fast", src: HARBOUR });
-	});
-
-	// Hosts register again whenever their catalogue changes
-	it("replaces its own generator and lets a generation under way finish", async () => {
-		await load();
-		let finish!: (result: { url: string }) => void;
-		edit.registerAssetGenerator(
-			() =>
-				new Promise(resolve => {
-					finish = resolve;
-				})
-		);
-		const generation = edit.generateClip(clipId);
-		await tick();
-		edit.registerAssetGenerator(async () => ({ url: "unused" }));
-		finish({ url: "https://cdn.example.com/first.png" });
-		await generation;
-
-		expect(srcOf(clipId)).toBe("https://cdn.example.com/first.png");
 	});
 });

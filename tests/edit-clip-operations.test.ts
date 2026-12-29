@@ -21,6 +21,8 @@ import type { TransactionHooks } from "@core/transactions";
 
 import lumaOf from "./helpers/luma-of";
 
+import installGenerator from "./helpers/install-generator";
+
 // Stub the DOM-dependent svg-clipboard helpers — sanitisation is unit-tested
 // in svg-clipboard.test.ts. Here we verify addSvgClip's orchestration: clip
 // shape, fit default, dispatch through insertClipWithOverlapPolicy.
@@ -630,7 +632,7 @@ describe("Edit Clip Operations", () => {
 			});
 			await mergedEdit.load();
 			const clip = mergedEdit.getEdit({ includeIds: true }).timeline.tracks[0]?.clips[0] as Clip & { id: string };
-			mergedEdit.registerAssetGenerator(async () => ({ url: "https://cdn.example.com/speech.mp3" }));
+			installGenerator(mergedEdit, async () => ({ url: "https://cdn.example.com/speech.mp3" }));
 
 			await mergedEdit.generateClip(clip.id);
 			expect(mergedEdit.getEdit().timeline.tracks[0]?.clips[0]?.asset).toMatchObject({
@@ -663,7 +665,7 @@ describe("Edit Clip Operations", () => {
 			});
 			await mergedEdit.load();
 			const clip = mergedEdit.getEdit({ includeIds: true }).timeline.tracks[0]?.clips[0] as Clip & { id: string };
-			mergedEdit.registerAssetGenerator(async () => ({ url: "https://cdn.example.com/speech.mp3" }));
+			installGenerator(mergedEdit, async () => ({ url: "https://cdn.example.com/speech.mp3" }));
 
 			await mergedEdit.generateClip(clip.id);
 
@@ -690,7 +692,7 @@ describe("Edit Clip Operations", () => {
 			});
 			await mergedEdit.load();
 			const clip = mergedEdit.getEdit({ includeIds: true }).timeline.tracks[0]?.clips[0] as Clip & { id: string };
-			mergedEdit.registerAssetGenerator(async () => ({ url: "https://cdn.example.com/out.mp4" }));
+			installGenerator(mergedEdit, async () => ({ url: "https://cdn.example.com/out.mp4" }));
 
 			await mergedEdit.generateClip(clip.id);
 
@@ -713,7 +715,7 @@ describe("Edit Clip Operations", () => {
 			} as never);
 			await refusedEdit.load();
 			const clip = refusedEdit.getEdit({ includeIds: true }).timeline.tracks[0]?.clips[0] as Clip & { id: string };
-			refusedEdit.registerAssetGenerator(async () => ({ url: "https://cdn.example.com/out.png" }));
+			installGenerator(refusedEdit, async () => ({ url: "https://cdn.example.com/out.png" }));
 
 			const completed: string[] = [];
 			refusedEdit.getInternalEvents().on(EditEvent.ClipGenerationCompleted, ({ clipId }) => completed.push(clipId));
@@ -729,7 +731,8 @@ describe("Edit Clip Operations", () => {
 		it("aborts in-flight generation when the clip is deleted by position", async () => {
 			await edit.addClip(0, { asset: { type: "image", prompt: "a red apple" }, start: 0, length: 5 } as never);
 			let aborted = false;
-			edit.registerAssetGenerator(
+			installGenerator(
+				edit,
 				({ signal }) =>
 					new Promise((_resolve, reject) => {
 						signal.addEventListener("abort", () => {
@@ -1019,16 +1022,14 @@ describe("Edit Clip Operations", () => {
 			const changed = jest.fn();
 			edit.getInternalEvents().on(InternalEvent.AssetGeneratorChanged, changed);
 
-			edit.registerAssetGenerator(async () => ({ url: "https://cdn.example.com/out.png" }), {
-				catalogue: {
-					models: [
-						{
-							model: "flux-schnell",
-							type: "image",
-							options: { type: "object", properties: {}, additionalProperties: false }
-						}
-					]
-				}
+			installGenerator(edit, async () => ({ url: "https://cdn.example.com/out.png" }), {
+				models: [
+					{
+						model: "flux-schnell",
+						type: "image",
+						options: { type: "object", properties: {}, additionalProperties: false }
+					}
+				]
 			});
 
 			expect(changed).toHaveBeenCalledTimes(1);
@@ -1042,7 +1043,8 @@ describe("Edit Clip Operations", () => {
 		/** Registers a handler that only ever settles by being aborted. */
 		function blockingGenerator(target: Edit) {
 			const seen = { aborted: false };
-			target.registerAssetGenerator(
+			installGenerator(
+				target,
 				({ signal }) =>
 					new Promise((_resolve, reject) => {
 						signal.addEventListener("abort", () => {
@@ -1134,7 +1136,7 @@ describe("Edit Clip Operations", () => {
 			await templated.load();
 
 			let received: string | undefined;
-			templated.registerAssetGenerator(async ({ asset }) => {
+			installGenerator(templated, async ({ asset }) => {
 				received = (asset as { prompt?: string }).prompt;
 				return { url: "https://cdn/out.png" };
 			});
@@ -2447,7 +2449,7 @@ describe("Edit Clip Operations", () => {
 				return { text: "estimated" };
 			});
 			let generatedOptions: unknown;
-			e.registerAssetGenerator(async ({ asset }) => {
+			installGenerator(e, async ({ asset }) => {
 				generatedOptions = asset["options"];
 				return { url: "https://cdn/out.png" };
 			});
