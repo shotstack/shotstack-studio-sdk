@@ -31,7 +31,7 @@ export interface Layout {
 export interface OpenStudioOptions {
 	edit: Edit;
 	layout: Layout;
-	/** Installed until the editor closes. One that fails to set up is logged, and the editor opens without it. */
+	/** Installed until the editor closes, which cancels a generation under way, so a generator goes in `edit.use()`. One that fails to set up is logged, and the editor opens without it. */
 	plugins?: readonly StudioPlugin<unknown>[];
 	/** Closes the editor, or gives up opening it */
 	signal?: AbortSignal;

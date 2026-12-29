@@ -89,7 +89,6 @@ const CONTRACT = {
 		"export { tweenSchema as KeyframeSchema }",
 		"export { tweenSchema as TweenSchema }",
 		"export declare type Track =",
-		"export declare type Clip =",
 		"export declare type Output =",
 		"export declare type Asset =",
 		"export declare type MergeField =",
