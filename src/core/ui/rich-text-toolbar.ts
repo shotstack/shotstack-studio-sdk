@@ -1,7 +1,7 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge";
-import { deepMerge } from "@core/shared/utils";
+import { deepMerge, escapeHtml } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import type { ResolvedClip, RichTextAsset } from "@schemas";
 import { injectShotstackStyles } from "@styles/inject";
@@ -1279,9 +1279,9 @@ export class RichTextToolbar extends BaseToolbar {
 			.map(
 				(f: MergeField, i: number) => `
 			<div class="ss-autocomplete-item${i === this.selectedAutocompleteIndex ? " selected" : ""}"
-				 data-var-name="${f.name}">
-				<span class="ss-autocomplete-var">{{ ${f.name} }}</span>
-				${f.defaultValue ? `<span class="ss-autocomplete-preview">${f.defaultValue}</span>` : ""}
+				 data-var-name="${escapeHtml(f.name)}">
+				<span class="ss-autocomplete-var">{{ ${escapeHtml(f.name)} }}</span>
+				${f.defaultValue ? `<span class="ss-autocomplete-preview">${escapeHtml(f.defaultValue)}</span>` : ""}
 			</div>
 		`
 			)

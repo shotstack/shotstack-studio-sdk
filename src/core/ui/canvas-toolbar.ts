@@ -1,7 +1,7 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { MergeField } from "@core/merge";
-import { validateAssetUrl } from "@core/shared/utils";
+import { escapeHtml, validateAssetUrl } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import { injectShotstackStyles } from "@styles/inject";
 import { MoreMenu, type MoreMenuItem, type MoreMenuPlacement } from "@timeline/components/action-bar/more-menu";
@@ -848,17 +848,18 @@ export class CanvasToolbar {
 		this.variablesEmpty.style.display = "none";
 		this.variablesList.style.display = "block";
 		this.variablesList.innerHTML = fields
-			.map(
-				(f: MergeField) => `
-			<div class="ss-variable-item" data-var-name="${f.name}">
+			.map((f: MergeField) => {
+				const name = escapeHtml(f.name);
+				return `
+			<div class="ss-variable-item" data-var-name="${name}">
 				<div class="ss-variable-item-header">
-					<span class="ss-variable-name">{{ ${f.name} }}</span>
-					<button class="ss-variable-delete" data-delete-var="${f.name}">×</button>
+					<span class="ss-variable-name">{{ ${name} }}</span>
+					<button class="ss-variable-delete" data-delete-var="${name}">×</button>
 				</div>
-				<input class="ss-variable-value" value="${f.defaultValue}" placeholder="Default value" data-var-input="${f.name}" />
+				<input class="ss-variable-value" value="${escapeHtml(f.defaultValue)}" placeholder="Default value" data-var-input="${name}" />
 			</div>
-		`
-			)
+		`;
+			})
 			.join("");
 
 		// Add event listeners for value changes and delete buttons
