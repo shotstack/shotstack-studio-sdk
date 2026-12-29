@@ -86,6 +86,21 @@ describe("AssetLoader", () => {
 			expect(jest.getTimerCount()).toBe(0);
 		});
 
+		it("keeps a shared image until both the timed-out and successful clips release it", async () => {
+			jest.useFakeTimers();
+			const loader = new AssetLoader();
+			const url = "https://example.com/slow.png";
+			pixiMock.Assets.load.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({});
+
+			const first = loader.load(url, { src: url });
+			await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS);
+			await expect(first).resolves.toBeNull();
+			await expect(loader.load(url, { src: url })).resolves.toEqual({});
+
+			expect(loader.decrementRef(url)).toBe(false);
+			expect(loader.decrementRef(url)).toBe(true);
+		});
+
 		it("returns a healthy image and clears its deadline", async () => {
 			jest.useFakeTimers();
 			const loader = new AssetLoader();

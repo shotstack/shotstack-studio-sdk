@@ -41,7 +41,7 @@ export class AssetLoader {
 	}
 
 	constructor() {
-		pixi.Assets.setPreferences({ crossOrigin: "anonymous" });
+		pixi.Assets.setPreferences({ crossOrigin: "anonymous", preferWorkers: false });
 	}
 
 	/**
@@ -94,8 +94,7 @@ export class AssetLoader {
 		} catch (error) {
 			console.warn(`[AssetLoader.load] Failed to load "${identifier}":`, error);
 			this.updateAssetLoadMetadata(identifier, "failed", 1);
-			if (timedOut) this.decrementRef(identifier);
-			else await this.cleanupFailedLoad(identifier);
+			if (!timedOut) await this.cleanupFailedLoad(identifier);
 			return null;
 		} finally {
 			clearTimeout(deadline);

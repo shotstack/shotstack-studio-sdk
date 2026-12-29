@@ -72,15 +72,13 @@ export class TimingManager {
 		const player = clipId ? this.edit.getPlayerByClipId(clipId) : null;
 		if (src !== undefined && !this.mediaDurations.has(src)) {
 			const loadKey = asset.type === "video" && clipId ? `${clipId}:${toLoadUrl(src)}` : src;
-			if (player && this.edit.assetLoader.loadTracker.registry?.[loadKey]?.status === "failed") {
-				return autoLength(asset, this.mediaDurations);
-			}
-			const duration = await probeMediaDuration(src);
+			const loadFailed = player && this.edit.assetLoader.loadTracker.registry?.[loadKey]?.status === "failed";
+			const duration = await probeMediaDuration(src, loadFailed ? 1000 : undefined);
 			const indices = player && this.edit.findClipIndices(player);
 			if (typeof duration === "number" && !Number.isNaN(duration) && (!player || indices)) {
 				this.mediaDurations.set(src, duration);
 			}
-			if (duration === "timeout" && player && indices) {
+			if (duration === "timeout" && !loadFailed && player && indices) {
 				const error = `Media duration probe timed out for '${src}'.`;
 				player.loadError = error;
 				this.edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, { ...indices, error, assetType: asset.type });

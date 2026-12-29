@@ -57,7 +57,7 @@ export function autoLength(asset: Asset, durations?: ReadonlyMap<string, number>
 // ─── Legacy Resolution Functions ──────────────────────────────────────────────
 // These still access tracks directly. Prefer resolveTimingIntent with explicit context.
 
-export function probeMediaDuration(src: string): Promise<number | null | "timeout"> {
+export function probeMediaDuration(src: string, deadlineMs = MEDIA_LOAD_DEADLINE_MS): Promise<number | null | "timeout"> {
 	return new Promise(resolve => {
 		const video = document.createElement("video");
 		let deadline: ReturnType<typeof setTimeout>;
@@ -71,7 +71,7 @@ export function probeMediaDuration(src: string): Promise<number | null | "timeou
 			}
 			resolve(duration);
 		};
-		deadline = setTimeout(() => finish("timeout"), MEDIA_LOAD_DEADLINE_MS);
+		deadline = setTimeout(() => finish("timeout"), deadlineMs);
 		video.preload = "metadata";
 		video.crossOrigin = "anonymous";
 		video.onloadedmetadata = () => finish(video.duration);
