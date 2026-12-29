@@ -1,6 +1,6 @@
 import type { Player } from "@canvas/players/player";
 import { Edit } from "@core/edit-session";
-import { SelectionHandles } from "@core/ui/selection-handles";
+import { SelectionHandles } from "@canvas/selection-handles";
 import * as pixi from "pixi.js";
 
 // earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.

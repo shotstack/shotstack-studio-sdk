@@ -3,7 +3,7 @@
  */
 
 import { Timeline } from "../src/components/timeline/timeline";
-import { LayoutTierObserver } from "../src/core/ui/layout-tier";
+import { LayoutTierObserver } from "../src/core/layout-tier";
 
 describe("LayoutTierObserver", () => {
 	let coarse: boolean;

@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-import { SelectionHandles } from "@core/ui/selection-handles";
+import { SelectionHandles } from "@canvas/selection-handles";
 import * as pixi from "pixi.js";
 
 import selectOnEdit from "./helpers/selection-handles-edit";

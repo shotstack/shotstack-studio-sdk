@@ -1,8 +1,8 @@
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import { isEditable } from "@core/layout-tier";
 import type { ResolvedClip } from "@schemas";
 
-import { isEditable } from "./layout-tier";
 import { makeToolbarDraggable, type ToolbarDragHandle } from "./toolbar-drag";
 
 /** Default top offset for CSS-centered top toolbars */

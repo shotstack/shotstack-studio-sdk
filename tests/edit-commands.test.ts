@@ -1983,7 +1983,7 @@ describe("Edit canvas dblclick intent", () => {
 describe("SelectionHandles fall-through dismiss", () => {
 	// Import lazily so the pixi.js mock is in effect before SelectionHandles' module load.
 	// eslint-disable-next-line @typescript-eslint/no-require-imports -- jest pixi mock setup
-	const { SelectionHandles } = require("@core/ui/selection-handles") as typeof import("@core/ui/selection-handles");
+	const { SelectionHandles } = require("@canvas/selection-handles") as typeof import("@canvas/selection-handles");
 	// eslint-disable-next-line @typescript-eslint/no-require-imports
 	const { Pointer } = require("@inputs/pointer") as typeof import("@inputs/pointer");
 

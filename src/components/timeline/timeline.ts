@@ -1,10 +1,10 @@
 import { CreateTrackMoveAndDetachLumaCommand } from "@core/commands/create-track-move-and-detach-luma-command";
 import type { Edit } from "@core/edit-session";
 import { type ClipLocation, EditEvent, InternalEvent } from "@core/events/edit-events";
+import { type LayoutTier, LayoutTierObserver } from "@core/layout-tier";
 import { computeAiAssetNumber, type ResolvedClipWithId } from "@core/shared/ai-asset-utils";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
-import { type LayoutTier, LayoutTierObserver } from "@core/ui/layout-tier";
 import { injectShotstackStyles } from "@styles/inject";
 import { DEFAULT_PIXELS_PER_SECOND, TIMELINE_PADDING, type ClipRenderer, type ClipInfo } from "@timeline/timeline.types";
 

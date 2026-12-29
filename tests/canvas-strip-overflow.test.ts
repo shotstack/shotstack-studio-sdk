@@ -15,7 +15,7 @@ jest.mock("../src/core/edit-session", () => ({}));
 
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { CanvasToolbar } from "../src/core/ui/canvas-toolbar";
-import { LayoutTierObserver } from "../src/core/ui/layout-tier";
+import { LayoutTierObserver } from "../src/core/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
 
 const POINTER = "(pointer: coarse)";

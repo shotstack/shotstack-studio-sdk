@@ -5,7 +5,7 @@
 import type { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
-import { SelectionHandles } from "@core/ui/selection-handles";
+import { SelectionHandles } from "@canvas/selection-handles";
 
 // earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
 jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));

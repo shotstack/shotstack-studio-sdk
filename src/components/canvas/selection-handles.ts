@@ -33,13 +33,12 @@ import {
 } from "@core/interaction/snap-system";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { updateSvgViewBox, isSimpleRectSvg } from "@core/shared/svg-utils";
+import type { CanvasOverlayRegistration } from "@core/ui/ui-controller";
 import { Pointer } from "@inputs/pointer";
 import type { Size, Vector } from "@layouts/geometry";
 import { absoluteToRelative } from "@layouts/position-builder";
 import type { ResolvedClip, SvgAsset } from "@schemas";
 import * as pixi from "pixi.js";
-
-import type { CanvasOverlayRegistration } from "./ui-controller";
 
 type ScaleDirection = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
 type EdgeDirection = "left" | "right" | "top" | "bottom";

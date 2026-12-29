@@ -1,6 +1,6 @@
 import { AudioPlayer } from "@canvas/players/audio-player";
 import { Edit } from "@core/edit-session";
-import { SelectionHandles } from "@core/ui/selection-handles";
+import { SelectionHandles } from "@canvas/selection-handles";
 import * as pixi from "pixi.js";
 
 // Jest cannot load the ESM triangulator. The overlay test never renders a mesh.

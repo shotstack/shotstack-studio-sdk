@@ -17,7 +17,7 @@ import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { EventEmitter } from "../src/core/events/event-emitter";
 import { GOOGLE_FONTS } from "../src/core/fonts/google-fonts";
 import { DELETE_DISABLED_REASON } from "../src/core/ui/base-toolbar";
-import { LayoutTierObserver } from "../src/core/ui/layout-tier";
+import { LayoutTierObserver } from "../src/core/layout-tier";
 import { UIController } from "../src/core/ui/ui-controller";
 
 const POINTER = "(pointer: coarse)";
