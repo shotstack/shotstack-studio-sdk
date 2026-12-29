@@ -172,6 +172,14 @@ const previewOver = (current: unknown, start: unknown, preview: unknown): unknow
 	return Object.fromEntries(values.filter(([, value]) => value !== undefined));
 };
 
+/** The clip with the updates merged in at every depth. Where an asset of another type can't hold what the old one left, it's the asset as given. */
+const withUpdates = (clip: ResolvedClip, updates: Partial<Clip>): ResolvedClip => {
+	// Cast to ResolvedClip - the timing resolver handles "auto"/"end" at runtime
+	const merged = deepMerge(structuredClone(clip), updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
+	const retyped = merged.asset?.type !== clip.asset?.type;
+	return retyped && !ResolvedClipSchema.safeParse(merged).success ? ({ ...merged, asset: updates.asset } as ResolvedClip) : merged;
+};
+
 // ─── Edit Session Class ───────────────────────────────────────────────────────
 
 export class Edit {
@@ -1781,18 +1789,24 @@ export class Edit {
 	}
 
 	private applyClipUpdate(clipId: string | null, given: Partial<Clip>, missing?: string): Promise<CommandResult> {
-		// The caller can go on to change its object
-		const updates = structuredClone(deepMerge({}, given as Record<string, unknown>)) as Partial<Clip>;
-		return this.changeClip(clipId, found => this.planUpdate(found, { updates }), missing);
+		// Thrown at the call, as a transaction hook awaits nothing
+		this.assertWritable();
+		const update = async () => {
+			// The caller can go on to change its object
+			const updates = structuredClone(deepMerge({}, given as Record<string, unknown>)) as Partial<Clip>;
+			return this.changeClip(clipId, found => this.planUpdate(found, { updates }), missing);
+		};
+		return update();
 	}
 
+	/** `written` is for a clip whose updates are in the document but not in its player */
 	private planUpdate(
 		{ clip, trackIndex, clipIndex }: ClipLookupResult,
-		{ updates, bindings }: { updates: Partial<Clip>; bindings?: Record<string, MergeFieldBinding | null> }
-	): EditCommand {
+		{ updates, bindings, written }: { updates: Partial<Clip>; bindings?: Record<string, MergeFieldBinding | null>; written?: boolean }
+	): EditCommand | string {
 		const initialConfig = structuredClone(clip) as ResolvedClip;
-		// Cast to ResolvedClip - the timing resolver handles "auto"/"end" at runtime
-		const mergedConfig = deepMerge(structuredClone(initialConfig), updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
+		const mergedConfig = withUpdates(initialConfig, updates);
+		if (!bindings && !written && same(initialConfig, mergedConfig)) return "Nothing changed";
 
 		// Validate the merged clip before applying
 		ResolvedClipSchema.parse(mergedConfig);
@@ -2285,7 +2299,7 @@ export class Edit {
 			if (!found) throw new Error(`Plugin "${plugin}" appended an update to clip "${update.id}", which isn't in the edit`);
 			const current = this.withoutPreviews(() => structuredClone(this.document.getClipById(update.id)!.clip)) as ResolvedClip;
 			// Copied here, as an update that can't be has to throw before its step is listed
-			const next = structuredClone(deepMerge(structuredClone(current), update.updates as Partial<ResolvedClip>)) as ResolvedClip;
+			const next = structuredClone(withUpdates(current, update.updates));
 			const step = new SetUpdatedClipCommand(current, next, { trackIndex: found.trackIndex, clipIndex: found.clipIndex });
 			if (!same(current, next)) {
 				// Listed first, as the resolver can refuse what it has written
@@ -2495,9 +2509,9 @@ export class Edit {
 
 				// Only update if clip changed
 				if (current() && JSON.stringify(oldClip) !== JSON.stringify(newClip)) {
-					// Cast since newClip may have "auto"/"end" strings; updateClip handles resolution
-					// eslint-disable-next-line no-await-in-loop
-					await this.updateClip(trackIdx, clipIdx, newClip as unknown as Partial<ResolvedClip>);
+					const clipId = this.document.getClipId(trackIdx, clipIdx);
+					// eslint-disable-next-line no-await-in-loop -- each clip resolves against the ones before it
+					await this.changeClip(clipId, found => this.planUpdate(found, { updates: newClip, written: true }));
 				}
 			}
 		}

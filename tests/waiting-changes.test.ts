@@ -345,7 +345,7 @@ describe("a change that waits", () => {
 	it("fails at the call for a value no clip takes, and at its turn for one the clip can't take by then", async () => {
 		await load([clip(0), clip(1)]);
 		const release = hold();
-		expect(() => edit.updateClip(0, 0, { opacity: "no" } as never)).toThrow();
+		await expect(edit.updateClip(0, 0, { opacity: "no" } as never)).rejects.toThrow();
 		await expect(edit.moveClipById(id(0), 0, "auto" as never)).rejects.toThrow(/smart-clip start/);
 
 		edit.updateClip(0, 1, { start: "auto" } as never);

@@ -1182,6 +1182,41 @@ describe("Edit Clip Operations", () => {
 			);
 		});
 
+		it("gives a clip an asset of another type, without what only the old type holds", async () => {
+			const video = { type: "video", src: "https://example.com/beach.mp4", trim: 2 } as const;
+			await edit.addClip(0, { ...createVideoClip(5, 2), asset: video });
+			const id = edit.getClipId(0, 2)!;
+			const words = { type: "text", text: "Hello" } as const;
+
+			expect(await edit.updateClipById(id, { asset: words })).toEqual({ status: "success" });
+			expect(edit.getClipById(id)?.asset).toEqual(words);
+
+			await edit.undo();
+			expect(edit.getClipById(id)?.asset).toEqual(video);
+			await edit.updateClipById(id, { asset: { type: "luma" } } as object);
+			expect(edit.getClipById(id)?.asset).toEqual({ ...video, type: "luma" });
+		});
+
+		it("says so when nothing changed, and adds no undo step", async () => {
+			const id = edit.getClipId(0, 1)!;
+			await edit.updateClipById(id, { opacity: 0.5 });
+
+			expect(await edit.updateClipById(id, { opacity: 0.5, transition: undefined })).toEqual({ status: "noop", message: "Nothing changed" });
+
+			await edit.undo();
+			expect(edit.getClipById(id)?.opacity).toBeUndefined();
+		});
+
+		it("rejects a value the clip can't take, and leaves the clip as it was", async () => {
+			const id = edit.getClipId(0, 1)!;
+			const failed = jest.fn();
+
+			await edit.updateClipById(id, { opacity: "loud" } as object).catch(failed);
+
+			expect(failed).toHaveBeenCalledTimes(1);
+			expect(edit.getClipById(id)?.opacity).toBeUndefined();
+		});
+
 		it("is undoable - restores original config on undo", async () => {
 			edit.updateClip(0, 1, {
 				asset: { type: "text", text: "Changed" }
