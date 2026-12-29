@@ -5,6 +5,7 @@ import type { Player } from "@canvas/players/player";
 import { SelectionHandles } from "@canvas/selection-handles";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
+import { runLogged } from "@core/actions";
 import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { contentSize, isEditable, LayoutTierObserver } from "@core/layout-tier";
@@ -89,6 +90,7 @@ export class Canvas {
 	private readonly overlayLayers = new Map<PluginCanvasOverlay, pixi.Container>();
 	private stopOverlays: (() => void) | null = null;
 	private tools: CanvasTools | null = null;
+	private stopDrops: (() => void) | null = null;
 	private readonly selectionHandles: boolean;
 	private handles: SelectionHandles | null = null;
 
@@ -191,6 +193,11 @@ export class Canvas {
 		// So can an overlay as it mounts
 		if (application !== this.application) return;
 		this.tools = new CanvasTools(this.edit, this.application, this.viewportContainer);
+		this.stopDrops = this.edit.dropTargets.add({
+			element: this.application.canvas,
+			// On top of what plays at the playhead
+			drop: clip => runLogged(this.edit.actions, "clip.add", { clip, trackIndex: 0, start: this.edit.playbackTime })
+		});
 	}
 
 	private readonly handlesOverlay: PluginCanvasOverlay = {
@@ -868,6 +875,7 @@ export class Canvas {
 		this.canvasRoot?.removeEventListener("wheel", this.onWheelBound, { capture: true });
 		this.canvasRoot?.removeEventListener("pointerdown", this.onPanPointerDown);
 		this.tools?.dispose();
+		this.stopDrops?.();
 		this.tools = null;
 		this.layoutTier?.dispose();
 		this.layoutTier = undefined;

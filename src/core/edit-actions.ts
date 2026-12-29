@@ -6,7 +6,7 @@ import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { deepMerge, getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
-import { ResolvedClipSchema, type Clip } from "@schemas";
+import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
 import type { PluginActions } from "./plugins";
@@ -240,6 +240,10 @@ export function addEditActions(edit: Edit): void {
 	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
+	add<{ clip: Clip; trackIndex?: number; start?: number }>("clip.add", {
+		can: ({ clip }) => (ClipSchema.safeParse(clip).success ? undefined : "Not a clip"),
+		run: ({ clip, trackIndex, start }) => edit.addClipFromJson(clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
+	});
 	type Placing = { clipId: string; start: number; trackIndex?: number };
 	const place = ({ start, trackIndex }: Placing, from: number): ClipMove => ({ kind: "place", start, trackIndex: trackIndex ?? from });
 	add<Placing>("clip.place", {

@@ -53,6 +53,7 @@ export class Timeline {
 	// Custom renderers
 	private clipRenderers = new Map<string, ClipRenderer>();
 	private stopRegistries: (() => void)[] = [];
+	private stopDrops: (() => void) | null = null;
 
 	// Media thumbnail generation (video and image)
 	private thumbnailGenerator: ThumbnailGenerator;
@@ -827,6 +828,17 @@ export class Timeline {
 			onRequestRender: () => this.requestRender()
 		});
 		this.interactionController.mount();
+		const controller = this.interactionController;
+		const tracks = this.trackList.element;
+		this.stopDrops = this.edit.dropTargets.add({
+			element: tracks,
+			hover: (x, y) => {
+				const at = String(controller.dropPoint(x, y).trackIndex);
+				tracks.querySelectorAll<HTMLElement>(".ss-track").forEach(track => track.classList.toggle("drop-target", track.dataset["trackIndex"] === at));
+			},
+			leave: () => tracks.querySelectorAll(".ss-track.drop-target").forEach(track => track.classList.remove("drop-target")),
+			drop: (clip, x, y) => runLogged(this.edit.actions, "clip.add", { clip, ...controller.dropPoint(x, y) })
+		});
 
 		this.pinch = new TimelinePinch(this.element, {
 			scroller: this.trackList.element,
@@ -850,6 +862,7 @@ export class Timeline {
 		});
 		this.pinch.mount();
 
+		tracks.addEventListener("contextmenu", this.onContextMenu);
 		this.stopActions = this.edit.actions.on(this.markClipMenu);
 		this.markClipMenu();
 
@@ -873,6 +886,18 @@ export class Timeline {
 		this.element.toggleAttribute("data-ss-clip-menu", this.edit.actions.has("clip.menu"));
 	};
 
+	private readonly onContextMenu = (e: MouseEvent): void => {
+		// The headers' column is the plugins', and a field there wants the browser's own menu
+		if ((e.target as Element).closest(".ss-track-headers, .ss-track-headers-back")) return;
+		// Android fires contextmenu on a touch long press, mid-gesture. A pen's barrel button is a right click.
+		if ((e as Partial<PointerEvent>).pointerType === "touch") {
+			e.preventDefault();
+			return;
+		}
+		const clipId = (e.target as Element).closest<HTMLElement>(".ss-clip")?.dataset["clipId"];
+		if (this.openClipMenu(clipId, e.clientX, e.clientY)) e.preventDefault();
+	};
+
 	/** False with no plugin to draw one, which leaves a right click to the browser */
 	private openClipMenu(clipId: string | null | undefined, x: number, y: number): boolean {
 		if (!clipId || !this.edit.actions.has("clip.menu")) return false;
@@ -892,6 +917,7 @@ export class Timeline {
 		this.resizeHandle = null;
 
 		this.interactionController?.dispose();
+		this.stopDrops?.();
 		this.interactionController = null;
 
 		this.pinch?.dispose();

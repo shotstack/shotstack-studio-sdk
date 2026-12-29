@@ -32,6 +32,7 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 	let canvas: Canvas | null = null;
 	return {
 		canvasOverlays: new Registry(),
+		dropTargets: new Registry(),
 		editorState: new EditorStateStore(),
 		setCanvas: (made: Canvas) => {
 			canvas = made;
@@ -518,10 +519,13 @@ describe("Canvas dispose", () => {
 		/** What a canvas adds to the page, a root, the edit and the graphics card */
 		const held = (of = root) => {
 			const { events } = edit.getInternalEvents() as unknown as { events: object };
+			const registries = [edit.canvasOverlays, edit.dropTargets] as unknown as { listeners: Set<unknown> }[];
 			return {
 				markup: of.outerHTML,
 				listeners: [of, document, window].map(target => listening.get(target)!.size),
 				events: sizes(events),
+				registries: sizes(registries.map(({ listeners }) => listeners)),
+				drops: edit.dropTargets.items().length,
 				canvas: edit.getCanvas() !== null,
 				renderers: apps.filter(({ renderer }) => renderer).length
 			};

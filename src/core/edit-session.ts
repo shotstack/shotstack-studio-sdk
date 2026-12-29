@@ -73,6 +73,7 @@ import { z } from "zod";
 
 import { type Action, Actions } from "./actions";
 import { type EditKeyframes, addKeyframeActions } from "./animations/keyframe-actions";
+import type { DropTarget } from "./clip-drag";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
@@ -246,6 +247,8 @@ export class Edit {
 	public readonly trackDecorations = new Registry<Required<PluginTrackDecoration>>();
 	/** @internal */
 	public readonly trackHeaders = new Registry<Required<PluginTrackHeader>>();
+	/** @internal */
+	public readonly dropTargets = new Registry<DropTarget>();
 	/** @internal A ruler takes the one added last, or the one before where that gives undefined */
 	public readonly rulerFormats = new Registry<RulerFormat>();
 	/** @internal */

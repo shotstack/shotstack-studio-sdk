@@ -384,6 +384,63 @@ describe("a clip with merge fields", () => {
 	];
 
 	it.each<[string, () => unknown]>([
+		["added", () => edit.addClip(0, HI)],
+		["added by an action", () => edit.actions.run("clip.add", { clip: HI, trackIndex: 0, start: 6 })],
+		["added with a track", () => edit.addTrack(1, { clips: [HI] })],
+		["added with several tracks", () => edit.addTracksFromJson([{ clips: [HI] }])],
+		["added again by a redo", async () => [await edit.addClip(0, HI), await edit.undo(), await edit.redo()]],
+		["added with a track again by a redo", async () => [await edit.addTrack(1, { clips: [HI] }), await edit.undo(), await edit.redo()]],
+		["brought back by an undo", async () => [await edit.addClip(0, HI), await edit.deleteClip(0, 1), await edit.undo()]],
+		["brought back with its track", async () => [await edit.addTrack(1, { clips: [HI] }), await edit.deleteTrack(1), await edit.undo()]],
+		[
+			"given them by a gesture",
+			async () => {
+				await edit.addClip(0, { ...HI, ...OTHER, asset: asking("Yo") } as Clip);
+				const gesture = edit.beginTransaction();
+				gesture.update(edit.getClipId(0, 1)!, { asset: HI.asset, opacity: HI.opacity } as object);
+				await gesture.commit();
+			}
+		],
+		[
+			"given them by an update",
+			async () => [await edit.addClip(0, { ...HI, ...OTHER, asset: asking("Yo") } as Clip), await edit.updateClip(0, 1, HI as object)]
+		],
+		[
+			"loaded by a load that only changes clips",
+			async () => {
+				await edit.addClip(0, HI);
+				const next = edit.getEdit();
+				Object.assign(next.timeline.tracks[0]!.clips[0]!, OTHER);
+				await edit.loadEdit(next);
+			}
+		]
+	])("%s keeps them through a nudge and follows them", async (_, act) => {
+		await open(FIELDS, [{}]);
+		await act();
+		await settle();
+		const seen = [state()];
+		const { id: clipId } = edit
+			.getResolvedEdit()
+			.timeline.tracks.flatMap(({ clips }) => clips)
+			.find(({ asset }) => "prompt" in asset)!;
+		await nudge(clipId);
+		seen.push(state());
+		await set("NAME", "Cy");
+		seen.push(state());
+		await edit.undo();
+		await edit.undo();
+		seen.push(state());
+		await edit.redo();
+		await edit.redo();
+		edit.updateMergeFieldValueLive("OPACITY", "0.2");
+		seen.push(state());
+		await nudge(clipId);
+		seen.push(state());
+
+		expect(seen).toEqual([holds("Bo", 0.5), holds("Bo", 0.5), holds("Cy", 0.5), holds("Bo", 0.5), holds("Cy", 0.2), holds("Cy", 0.2)]);
+	});
+
+	it.each<[string, () => unknown]>([
 		["its delete", () => edit.deleteClip(0, 1)],
 		["a nudge", () => nudge(edit.getClipId(0, 1)!)],
 		["an update to another field", () => edit.updateClip(0, 1, { asset: asking("Yo {{ OPACITY }}"), opacity: 0.1 } as object)]

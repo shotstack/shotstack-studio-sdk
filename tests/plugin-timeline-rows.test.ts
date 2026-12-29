@@ -173,6 +173,18 @@ async function dragClip<Seen>(from: [number, number], time: number, y: number, d
 	return seen;
 }
 
+/** Drops a clip from a plugin's own element */
+async function dropIn(clip: Clip, x: number, y: number): Promise<number[]> {
+	const item = document.body.appendChild(document.createElement("div"));
+	item.addEventListener("pointerdown", press => context.unstable_dragClip(press, clip));
+	pointer(item, "pointerdown");
+	pointer(document, "pointermove", x, y);
+	const lit = rowElements().flatMap((row, at) => (row.classList.contains("drop-target") ? [at] : []));
+	pointer(document, "pointerup", x, y);
+	await settle();
+	return lit;
+}
+
 /** Each track's clips, as type@start */
 const tracks = () =>
 	context.unstable_getTracks().map(clips => clips.map(({ asset, start }) => `${asset.type}@${Math.round(start * 100) / 100}`).join(" "));
@@ -199,6 +211,22 @@ const declared = (selector: string): Record<string, string> => {
 };
 
 describe("track heights", () => {
+	it("rows take the heights, and a drop lands on the row under the pointer", async () => {
+		await mount([[image(0), image(2)], [shape(0)], [image(0)]]);
+		edit.use(laying("acme-tall", { heights: { image: 100, shape: 60 } }));
+		const laid = heights();
+		const ghost = await dragClip([0, 1], 4, yIn(2), () => px(".ss-drag-ghost", "height"));
+		const dragged = tracks();
+		await dropIn(shape(0), xAt(6), yIn(1));
+
+		expect([laid, ghost, dragged, tracks()]).toEqual([
+			[100, 60, 100],
+			92,
+			["image@0", "shape@0", "image@0 image@4"],
+			["image@0", "shape@0 shape@6", "image@0 image@4"]
+		]);
+	});
+
 	it("each type takes the height set last, and a value that is no number keeps the one before", async () => {
 		await mount([[image(0)], [shape(0)], [speech(0)]]);
 		const ours = heights();
@@ -246,6 +274,39 @@ describe("track heights", () => {
 		]);
 	});
 
+	it("a function sizes each row by its clips and index, and a drop lands on the row under the pointer", async () => {
+		await mount([[image(0)], [image(0), image(2)], [shape(0)]]);
+		const byTrack = jest.fn(({ index, clips }: { index: number; clips: readonly unknown[] }) => (clips.length > 1 ? 100 + index : 30));
+		edit.use(laying("acme-scenes", { heights: { image: byTrack, shape: () => undefined }, align: "center" }));
+		const laid = [rows(), byTrack.mock.calls.length];
+		await dragClip([1, 1], 4, yIn(0));
+		const dragged = [tracks(), heights()];
+		await edit.addTrack(0, { clips: [shape(0)] });
+		await dropIn(shape(0), xAt(6), yIn(1));
+
+		expect([laid, dragged, tracks(), rows()]).toEqual([
+			[
+				[
+					{ top: 66, height: 30 },
+					{ top: 96, height: 101 },
+					{ top: 197, height: 36 }
+				],
+				2
+			],
+			[
+				["image@0 image@4", "image@0", "shape@0"],
+				[100, 30, 36]
+			],
+			["shape@0", "image@0 image@4 shape@6", "image@0", "shape@0"],
+			[
+				{ top: 48, height: 36 },
+				{ top: 84, height: 101 },
+				{ top: 185, height: 30 },
+				{ top: 215, height: 36 }
+			]
+		]);
+	});
+
 	it.each<[Tier, number[]]>([
 		["desktop", [20, 102, 36, 48]],
 		["compact", [52, 102, 52, 56]]
@@ -284,6 +345,28 @@ describe("track heights", () => {
 describe("track alignment", () => {
 	const centred = laying("acme-centred", { align: "center" });
 
+	it("centred rows keep drop targets under the pointer", async () => {
+		await mount([[image(0), image(2)], [shape(0)]]);
+		edit.use(centred);
+		const laid = rows();
+		const found = timeline.findClipAtPosition(xAt(1), yIn(1));
+		const ghost = await dragClip([0, 1], 4, yIn(1), () => px(".ss-drag-ghost", "top"));
+		const dragged = tracks();
+		const lit = await dropIn(shape(0), xAt(8), yIn(1));
+
+		expect([laid, found?.trackIndex, ghost, dragged, lit, tracks()]).toEqual([
+			[
+				{ top: 96, height: 72 },
+				{ top: 168, height: 36 }
+			],
+			1,
+			RULER + 168 + 4,
+			["image@0", "shape@0 image@4"],
+			[1],
+			["image@0", "shape@0 image@4 shape@8"]
+		]);
+	});
+
 	it("lays the rows out under the same offset, without room to scroll", () => {
 		expect(declared(".ss-tracks-content")).toMatchObject({
 			"box-sizing": "content-box",
@@ -301,6 +384,17 @@ describe("track alignment", () => {
 		const seen = await dragClip([0, 1], 4, TOP + y, () => px(".ss-drop-zone", "top"));
 
 		expect([seen, tracks()]).toEqual([RULER + line - 2, made]);
+	});
+
+	it.each<[string, number, number[], string[]]>([
+		["above the first row joins the top track", 20, [0], ["image@0 shape@4", "shape@0"]],
+		["below the last row gets a track of its own", 280, [], ["image@0", "shape@0", "shape@4"]]
+	])("a clip dropped in %s", async (_, y, highlighted, made) => {
+		await mount([[image(0)], [shape(0)]]);
+		edit.use(centred);
+		const lit = await dropIn(shape(0), xAt(4), TOP + y);
+
+		expect([lit, tracks()]).toEqual([highlighted, made]);
 	});
 
 	it("rows follow the timeline's height, and start at its top once they are taller", async () => {
@@ -593,6 +687,30 @@ describe("track headers", () => {
 		expect([selected(), edit.playbackTime]).toEqual([[0, 1], 1]);
 	});
 
+	it("a right click or a long press in the column is the browser's", async () => {
+		await mount([[image(0)]]);
+		edit.use(heading("acme-names"));
+		edit.actions.add("clip.menu", { run: () => {} });
+		const run = jest.spyOn(edit.actions, "run");
+		/** Whether the timeline holds the browser's menu back, by a mouse and by a touch, and what it opens */
+		const ask = (target: Element) => {
+			run.mockClear();
+			const held = ["mouse", "touch"].map(pointerType => {
+				const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+				Object.defineProperty(event, "pointerType", { value: pointerType });
+				target.dispatchEvent(event);
+				return event.defaultPrevented;
+			});
+			return [held, run.mock.calls.map(([name]) => name)];
+		};
+
+		expect([part(".ss-track-header input"), backs()[0], clipElement(0, 0)].map(ask)).toEqual([
+			[[false, false], []],
+			[[false, false], []],
+			[[true, true], ["clip.menu"]]
+		]);
+	});
+
 	it("draws over all that scrolls under it", () => {
 		const layers = [".ss-playhead", ".ss-feedback-layer", ".ss-clip-error-badge", ".ss-track-headers", ".ss-timeline-divider"];
 		const z = (selector: string) => Number(declared(selector)["z-index"]);
@@ -636,5 +754,15 @@ describe("track headers", () => {
 		document.elementsFromPoint = () => [clipElement(0, 0)];
 
 		expect([covered, context.unstable_timelineClipAt(xAt(1), yIn(0))]).toEqual([null, edit.getClipId(0, 0)]);
+	});
+
+	it("a clip dropped on the column starts at the first time that shows", async () => {
+		await mount([[image(0)]]);
+		edit.use(heading("acme-names"));
+		scroller().scrollLeft = 416;
+		await dropIn(shape(0), LEFT + 10, yIn(0));
+
+		// 416 px along, 16 of them the gap beside the column
+		expect(tracks()).toEqual(["image@0 shape@8"]);
 	});
 });

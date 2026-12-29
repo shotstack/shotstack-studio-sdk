@@ -144,12 +144,67 @@ describe("unstable_timelineClipAt", () => {
 });
 
 describe("clip.menu", () => {
+	/** Whether it holds the browser's own menu back */
+	const rightClick = (clipId: string, { on = timeline, pointerType = "mouse" } = {}): boolean => {
+		const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 20 });
+		Object.defineProperty(event, "pointerType", { value: pointerType });
+		block(clipId, on).dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	const pressButton = (clipId: string, on = timeline): void => {
+		const trigger = block(clipId, on).querySelector<HTMLElement>(".ss-clip-menu-trigger")!;
+		trigger.getBoundingClientRect = () => ({ left: 90, bottom: 16 }) as DOMRect;
+		trigger.click();
+	};
+	/** The stylesheet hides each clip's button without the mark */
+	const marked = (on = timeline) => on.element.hasAttribute("data-ss-clip-menu");
 	/** Adds a plugin's menu, and gives what it is asked to open */
 	const addMenu = (): unknown[] => {
 		const asked: unknown[] = [];
 		context.unstable_actions.add("clip.menu", { run: payload => asked.push(payload) });
 		return asked;
 	};
+
+	it("gets a clip's button and a right click, from either of two timelines", async () => {
+		await mount([[image(0), image(2)]]);
+		const second = await newTimeline();
+		const [first, last] = [id(0, 0), id(0, 1)];
+		const asked = addMenu();
+		const held = [rightClick(first), rightClick(last, { on: second })];
+		pressButton(first);
+		pressButton(last, second);
+
+		expect([held, marked(), marked(second), asked]).toEqual([
+			[true, true],
+			true,
+			true,
+			[
+				{ clipId: first, x: 40, y: 20 },
+				{ clipId: last, x: 40, y: 20 },
+				{ clipId: first, x: 90, y: 16 },
+				{ clipId: last, x: 90, y: 16 }
+			]
+		]);
+	});
+
+	it("a clip has its button once a menu is added, and until then a right click is the browser's", async () => {
+		await mount([[image(0)]]);
+		const before = [rightClick(id(0, 0)), marked()];
+		addMenu();
+
+		expect([before, rightClick(id(0, 0)), marked()]).toEqual([[false, false], true, true]);
+	});
+
+	it("a long press opens nothing, the browser's menu included, and a pen's button opens a plugin's", async () => {
+		await mount([[image(0)]]);
+		const asked = addMenu();
+		const press = (pointerType: string) => [rightClick(id(0, 0), { pointerType }), asked.length];
+
+		expect([press("touch"), press("pen")]).toEqual([
+			[true, 0],
+			[true, 1]
+		]);
+	});
 
 	it("a right click between clips is the browser's", async () => {
 		await mount([[image(0)]]);

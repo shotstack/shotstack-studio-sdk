@@ -588,6 +588,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.focus`, `clip.blur`                                             | `{ clipId }` to focus                                                                                      |                                                                                                 |
 | `canvas.click`                                                        | `{ clipId }`, null for the background                                                                      |                                                                                                 |
 | `canvasTool.use`                                                      | `{ id }`, null for the select tool                                                                         |                                                                                                 |
+| `clip.add`                                                            | `{ clip, trackIndex?, start? }`, start in seconds                                                          |                                                                                                 |
 | `clip.place`                                                          | `{ clipId, start, trackIndex? }`, start in seconds                                                         |                                                                                                 |
 | `clip.split`                                                          | `{ clipId, time? }`, the playhead by default                                                               |                                                                                                 |
 | `clip.trim`                                                           | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default                              |                                                                                                 |
@@ -599,7 +600,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
-`clip.menu` is yours to add, and the timeline runs it with `{ clipId, x, y }` in client pixels for the clip's menu button, which shows only while the action exists. An action has one owner, so a second `clip.menu` throws.
+`clip.menu` is yours to add, and the timeline runs it with `{ clipId, x, y }` in client pixels for a right click on a clip and for the clip's menu button, which shows only while the action exists. An action has one owner, so a second `clip.menu` throws.
 
 `merge.set` adds a merge field or changes its value, and refuses a value that a property using the field can't take. `merge.remove` takes a field out of the edit's `merge`, and the clips that used it keep the value they showed. `merge.bind` puts a field's placeholder on a clip's property, and refuses `alias` and a field whose value the property can't take. Given `replace`, it adds the field with that value in the same step, and refuses a field the edit has. `merge.unbind` puts back the value the property shows, and drops the field once no clip uses it. Each is one undo step.
 
@@ -834,6 +835,27 @@ const names: StudioPlugin = {
 ### Track rows
 
 `unstable_setTrackRows({ heights, align })` sizes the timeline's rows. `heights` maps an asset type, or `default`, to pixels, or to a function of the track's clips. `align: "center"` stacks a few tracks in the middle of the timeline. What you leave out keeps its value, and rows stay at least 52 px tall on a touch screen. Removing the plugin puts the rows back.
+
+### Dragging clips in
+
+`unstable_dragClip` drags a clip in from your own UI, such as a panel's photos.
+
+```typescript
+const gallery = (photo: HTMLImageElement): StudioPlugin => ({
+  name: "acme-gallery",
+  setup({ signal, unstable_dragClip: dragClip }) {
+    photo.style.touchAction = "none";
+    photo.addEventListener("pointerdown", event => dragClip(event, { asset: { type: "image", src: photo.src }, start: 0, length: 3 }), { signal });
+  }
+});
+```
+
+- The clip is one from the edit's JSON, typed as `EditConfig["timeline"]["tracks"][number]["clips"][number]`.
+- Call it from the item's own `pointerdown` listener. A copy of the item, marked `data-shotstack-drag`, follows the pointer.
+- The drag starts once the press moves 8 px, so a click on the item stays a click. Only the main button drags.
+- Dropped on a timeline track, the clip starts at the time under the pointer. Above the first track it joins that track, and below the last it gets a track of its own. On a [track's header](#track-headers) it starts at the first time that shows. Dropped on the canvas, it starts at the playhead on the top track.
+- Each drop runs `clip.add`, which puts a clip that would overlap another on a new top track.
+- A browser takes a touch that moves as a scroll. Give the item `touch-action: none` to drag it on a touch screen.
 
 ### Reading the canvas
 

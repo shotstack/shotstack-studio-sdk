@@ -2,6 +2,7 @@ import type { Tween } from "@schemas";
 import type { Container } from "pixi.js";
 
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
+import { dragClip } from "./clip-drag";
 import type { CommandResult } from "./commands/types";
 import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
@@ -222,6 +223,8 @@ export interface PluginContext {
 	unstable_registerTrackDecoration(decoration: PluginTrackDecoration): void;
 	/** Heads every track with a cell in a column on the left, which holds still as the tracks scroll sideways. Headers stack in the one column, the plugin installed last on top. */
 	unstable_registerTrackHeader(header: PluginTrackHeader): void;
+	/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
+	unstable_dragClip(press: PointerEvent, clip: Clip): void;
 	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip draws nothing at the playhead. */
@@ -492,6 +495,7 @@ export class PluginHost {
 					})
 				);
 			},
+			unstable_dragClip: (press, clip) => dragClip(edit, press, clip, signal),
 			unstable_whenSettled: () => edit.whenSettled(),
 			unstable_getClipRect: clipId => {
 				const at = edit.getClipPositionById(clipId);
