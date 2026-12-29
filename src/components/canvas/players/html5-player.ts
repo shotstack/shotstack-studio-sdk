@@ -20,18 +20,13 @@ import * as pixi from "pixi.js";
 import { passSegments } from "./bake-order";
 import { BakeQueue } from "./bake-queue";
 import { computeHtml5CacheKey, html5CacheGet, html5CachePut } from "./html5-cache";
+import { Html5Page } from "./html5-page";
 import { createCaptureLoadingGraphic, createPlaceholderGraphic } from "./placeholder-graphic";
 
-const IFRAME_OFFSCREEN_X = -10000;
-const IFRAME_LOAD_TIMEOUT_MS = 10_000;
 const DECODED_FRAME_LIMIT = 30;
 // How stale a held frame may be when it's chosen: 233 ms at 30 fps.
 const HELD_FRAME_LIMIT = 7;
 
-type HarnessWindow = Window & {
-	["__shotstackSeek"]?: (ms: number) => void;
-};
-const SEEK_KEY = "__shotstackSeek" as const;
 // A frame's work varies by machine and by whether the frame is held, so the loop yields by time.
 const CAPTURE_SLICE_MS = 12;
 // A frame in flight holds its canvas until toBlob takes its pixels.
@@ -69,38 +64,6 @@ function foreignObjectSvg(width: number, height: number, styles: string, body: s
 	);
 }
 
-function forceLayout(el: HTMLElement): void {
-	el.getBoundingClientRect();
-}
-
-function createOffscreenIframe(width: number, height: number): HTMLIFrameElement {
-	const iframe = document.createElement("iframe");
-	iframe.setAttribute("aria-hidden", "true");
-	iframe.style.cssText =
-		`position:absolute;left:${IFRAME_OFFSCREEN_X}px;top:0;width:${width}px;height:${height}px;` +
-		`border:0;margin:0;padding:0;pointer-events:none;background:transparent`;
-	return iframe;
-}
-
-function waitForIframeLoad(iframe: HTMLIFrameElement, timeoutMs: number = IFRAME_LOAD_TIMEOUT_MS, awaitNextLoad: boolean = false): Promise<void> {
-	return new Promise((resolve, reject) => {
-		if (!awaitNextLoad && iframe.contentDocument?.readyState === "complete") {
-			resolve();
-			return;
-		}
-		let timer: number = 0;
-		const onLoad = (): void => {
-			window.clearTimeout(timer);
-			resolve();
-		};
-		timer = window.setTimeout(() => {
-			iframe.removeEventListener("load", onLoad);
-			reject(new Error(`iframe load timed out after ${timeoutMs}ms — user JS may have hung`));
-		}, timeoutMs);
-		iframe.addEventListener("load", onLoad, { once: true });
-	});
-}
-
 async function foreignObjectSvgToWebp(svg: string, width: number, height: number, scale: number = 1): Promise<Uint8Array> {
 	const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 	const img = new Image();
@@ -136,7 +99,7 @@ export function bakeScaleFor(onScreenScale: number): number {
 }
 
 /**
- * Drives whether stills or the captured frame[] fill the clip's canvas layer. The iframe stays off-screen.
+ * Drives whether stills or the captured frame[] fill the clip's canvas layer. The page itself is never shown.
  *
  *   editing   — stills of the playhead's frame. Default for new content.
  *   capturing — stills while frames bake, with a loading placeholder until the first one arrives.
@@ -155,7 +118,7 @@ export class Html5Player extends Player {
 	// Bakes waiting for room in the window, woken whenever any bake's frame lands.
 	private static readonly roomWaiters: Array<() => void> = [];
 
-	private iframe: HTMLIFrameElement | null = null;
+	private page: Html5Page | null = null;
 	private renderedWidth: number = 0;
 	private renderedHeight: number = 0;
 	private capturedFrames: Blob[] | null = null;
@@ -183,11 +146,10 @@ export class Html5Player extends Player {
 	private captureFramesDone: number = 0;
 	private captureFramesTotal: number = 0;
 	private disposed: boolean = false;
-	private seekErrorReported: boolean = false;
 	private mounting: Promise<void> | null = null;
 	private lastReloadId: number = 0;
 	private stillChain: Promise<unknown> = Promise.resolve();
-	private stillIframe: HTMLIFrameElement | null = null;
+	private stillPage: Html5Page | null = null;
 	private stillHash: string | null = null;
 	private stillTime: number = 0;
 	private stillBlob: Blob | null = null;
@@ -210,10 +172,6 @@ export class Html5Player extends Player {
 
 	private get asset(): Html5Asset {
 		return this.clipConfiguration.asset as Html5Asset;
-	}
-
-	private get harnessWindow(): HarnessWindow | null {
-		return (this.iframe?.contentWindow ?? null) as HarnessWindow | null;
 	}
 
 	// A bake holds a fixed number of frames at a fixed rate, so both belong in its key.
@@ -245,21 +203,8 @@ export class Html5Player extends Player {
 		return Math.max(Math.hypot(a, b), Math.hypot(c, d)) * stretch * (this.edit.getCanvas()?.application.renderer.resolution ?? 1);
 	}
 
-	private getIframeMountElement(): HTMLElement {
+	private getPageMountElement(): HTMLElement {
 		return this.edit.getCanvas()?.getRootElement() ?? document.body;
-	}
-
-	private seekHarness(seconds: number, win: HarnessWindow | null = this.harnessWindow): void {
-		const seek = win?.[SEEK_KEY];
-		if (typeof seek !== "function") return;
-		try {
-			seek.call(win, seconds * 1000);
-		} catch (err) {
-			if (!this.seekErrorReported) {
-				this.seekErrorReported = true;
-				console.warn("[Html5Player] __shotstackSeek threw (further errors suppressed):", err);
-			}
-		}
 	}
 
 	private emitCaptureFailed(error: unknown, fallback: string): void {
@@ -329,7 +274,7 @@ export class Html5Player extends Player {
 				this.createFallbackGraphic();
 				return;
 			}
-			await this.mountIframe(validation.data);
+			await this.mountPage(validation.data);
 			this.removeFallbackGraphic();
 			this.configureKeyframes();
 			// An edit that pre-renders on play leaves the bake to update(), which starts it once the edit plays.
@@ -343,14 +288,13 @@ export class Html5Player extends Player {
 	}
 
 	// Captured frames are SVG images, which can't load remote files, so ingest files are inlined as data URIs.
-	// Callers await this only when the asset has ingest URLs, so other assets compose without yielding.
 	// Every frame decodes its inlined images again, so a scaled bake inlines images sized for its scale.
 	private async composeWithIngestFiles(asset: Html5Asset, scale: number = 1): Promise<string> {
 		const longestEdge = html5ClipLongestEdge(this.clipConfiguration, this.edit.getResolvedEdit()?.output);
 		return composeHtml5IframeSrcdoc(await inlineHtml5IngestAssets(asset, longestEdge * scale));
 	}
 
-	private async mountIframe(asset: Html5Asset): Promise<void> {
+	private async mountPage(asset: Html5Asset): Promise<void> {
 		const width = this.clipConfiguration.width || this.edit.size.width;
 		const height = this.clipConfiguration.height || this.edit.size.height;
 		this.renderedWidth = width;
@@ -358,19 +302,16 @@ export class Html5Player extends Player {
 		this.captureFps = this.edit.getOutputFps();
 		this.contentHash = await this.hashAsset();
 
-		const iframe = createOffscreenIframe(width, height);
-		iframe.srcdoc = findHtml5IngestUrls(asset).length > 0 ? await this.composeWithIngestFiles(asset) : composeHtml5IframeSrcdoc(asset);
-		// Ingest fetches can outlast the player, and dispose only removes an iframe it can see.
+		const srcdoc = await this.composePage(asset);
+		// Ingest fetches can outlast the player, and dispose only removes a page it can see.
 		if (this.disposed) return;
-		this.getIframeMountElement().appendChild(iframe);
-		await waitForIframeLoad(iframe);
-
-		this.iframe = iframe;
+		this.page = new Html5Page(width, height, this.getPageMountElement());
+		this.page.open(srcdoc);
 		this.transitionToEditing();
 	}
 
 	private async transitionToPlayback(): Promise<void> {
-		if (!this.capturedFrames || this.capturedFrames.length === 0 || !this.iframe) return;
+		if (!this.capturedFrames || this.capturedFrames.length === 0 || !this.page) return;
 		// The playhead's own frame replaces the still, so the switch doesn't jump.
 		const idx = Math.min(Math.max(0, Math.floor(this.getPlaybackTime() * this.captureFps)), this.capturedFrames.length - 1);
 		const texture = await this.getDecodedFrame(idx);
@@ -497,7 +438,8 @@ export class Html5Player extends Player {
 
 	// A re-bake passes the scale it was started for, so a later, smaller sample can't bake softer frames.
 	private async runCapture(minScale: number = 0, turn: () => Promise<void> = async () => {}): Promise<Blob[] | null> {
-		if (!this.iframe || !this.iframe.contentDocument || !this.iframe.contentWindow) return null;
+		const { page } = this;
+		if (!page) return null;
 
 		const { contentHash } = this;
 		if (!contentHash) return null;
@@ -511,10 +453,10 @@ export class Html5Player extends Player {
 		if (stale()) return null;
 		const cacheKey = `${contentHash}@${scale}`;
 
-		// An earlier capture may have seeked this iframe, and a seeked animation can leave state
+		// An earlier capture may have seeked this page, and a seeked animation can leave state
 		// a fresh page lacks (GSAP writes start values inline once a tween has
 		// rendered). The backend captures from a fresh page, so capture does too.
-		if (!(await this.loadFreshPage(this.iframe, stale, scale))) return null;
+		if (!(await this.loadFreshPage(page, stale, scale))) return null;
 
 		const { frameCount } = computeHtml5FrameCount({
 			clipLengthSeconds: this.getLength(),
@@ -586,10 +528,10 @@ export class Html5Player extends Player {
 			// Other bakes draw during their turns, so the window is read again once this one has its turn back.
 			if (issued < frameCount && hasRoom()) {
 				const idx = order[issued];
-				if (freshPageAt.has(issued) && !(await this.loadFreshPage(this.iframe, stale, scale))) return null;
-				this.seekHarness(idx / fps);
-				forceLayout(this.iframe.contentDocument.body);
-				const { styles, body } = this.serialiseIframe(W, H);
+				if (freshPageAt.has(issued) && !(await this.loadFreshPage(page, stale, scale))) return null;
+				const frame = await page.draw(idx / fps);
+				if (!frame || stale()) return null;
+				const { styles, body } = frame;
 				if (styles !== recentStyles) {
 					recent.clear();
 					recentStyles = styles;
@@ -673,65 +615,18 @@ export class Html5Player extends Player {
 		return true;
 	}
 
-	private async loadFreshPage(iframe: HTMLIFrameElement, stale: () => boolean, scale: number = 1): Promise<boolean> {
-		const srcdoc =
-			findHtml5IngestUrls(this.asset).length > 0 ? await this.composeWithIngestFiles(this.asset, scale) : composeHtml5IframeSrcdoc(this.asset);
-		if (stale()) return false;
-		iframe.srcdoc = srcdoc; // eslint-disable-line no-param-reassign -- reloading the iframe it is given is this helper's job
-		await waitForIframeLoad(iframe, undefined, true);
-		if (stale() || !iframe.contentDocument) return false;
+	private async composePage(asset: Html5Asset, scale?: number): Promise<string> {
+		return findHtml5IngestUrls(asset).length > 0 ? this.composeWithIngestFiles(asset, scale) : composeHtml5IframeSrcdoc(asset);
+	}
 
-		try {
-			await iframe.contentDocument.fonts.ready;
-		} catch {
-			/* older browsers — proceed */
-		}
+	private async loadFreshPage(page: Html5Page, stale: () => boolean, scale: number = 1): Promise<boolean> {
+		const srcdoc = await this.composePage(this.asset, scale);
+		if (stale()) return false;
+		await page.load(srcdoc);
+		if (stale()) return false;
+		await page.fontsReady();
 		await nextFrame();
 		return !stale();
-	}
-
-	private captureIframeAsForeignObjectSvg(width: number, height: number, iframe: HTMLIFrameElement | null = this.iframe): string {
-		const { styles, body } = this.serialiseIframe(width, height, iframe);
-		return foreignObjectSvg(width, height, styles, body);
-	}
-
-	// The styles carry the page's inlined fonts and images, hundreds of KB that rarely change between frames, so a
-	// bake compares them apart from the body.
-	private serialiseIframe(width: number, height: number, iframe: HTMLIFrameElement | null = this.iframe): { styles: string; body: string } {
-		if (!iframe?.contentDocument) throw new Error("iframe not ready");
-		const doc = iframe.contentDocument;
-		const serializer = new XMLSerializer();
-		const styles = Array.from(doc.querySelectorAll("style"))
-			.map(el => serializer.serializeToString(el))
-			.join("");
-		const bodyClone = doc.body.cloneNode(true) as HTMLElement;
-		// Scripts never run in an SVG image, and their source can hold characters XML forbids, which fail the frame.
-		bodyClone.querySelectorAll("script").forEach(script => script.remove());
-		// A cloned canvas has no pixels. Painting them as its own background keeps every style that targets the canvas.
-		// An SVG image runs without scripting, so it lays a canvas out as fallback content: an inline box with no
-		// size of its own. Pinning display and the used size inline restores the layout of the live canvas.
-		const sourceCanvases = doc.body.querySelectorAll("canvas");
-		const clonedCanvases = bodyClone.querySelectorAll("canvas");
-		for (let i = 0; i < clonedCanvases.length; i += 1) {
-			const { style } = clonedCanvases[i];
-			const used = doc.defaultView?.getComputedStyle(sourceCanvases[i]);
-			if (used) {
-				style.display = used.display === "inline" ? "inline-block" : used.display;
-				style.width = used.width;
-				style.height = used.height;
-			}
-			try {
-				style.backgroundImage = `url("${sourceCanvases[i].toDataURL()}")`;
-				style.backgroundSize = "100% 100%";
-				style.backgroundOrigin = "content-box";
-				style.backgroundRepeat = "no-repeat";
-			} catch {
-				// a tainted canvas can't be read, so it stays blank
-			}
-		}
-		const existingStyle = bodyClone.getAttribute("style") ?? "";
-		bodyClone.setAttribute("style", `width:${width}px;height:${height}px;margin:0;overflow:hidden;${existingStyle}`);
-		return { styles, body: serializer.serializeToString(bodyClone) };
 	}
 
 	private async getDecodedFrame(idx: number): Promise<pixi.Texture | null> {
@@ -784,7 +679,7 @@ export class Html5Player extends Player {
 	public override async prepareStaticRender({ strict = false }: { strict?: boolean } = {}): Promise<void> {
 		try {
 			if (this.disposed) return;
-			if (!this.iframe || this.mode === "failed") {
+			if (!this.page || this.mode === "failed") {
 				if (strict) throw new Error("The HTML5 clip didn't load");
 				return;
 			}
@@ -874,31 +769,26 @@ export class Html5Player extends Player {
 		// A capture usually asks for the frame the live still has just taken.
 		if (this.stillBlob && this.stillHash === cacheKey && this.stillTime === seconds) return this.stillBlob;
 		this.stillBlob = null;
-		if (!this.stillIframe) {
-			this.stillIframe = createOffscreenIframe(this.renderedWidth, this.renderedHeight);
-			this.getIframeMountElement().appendChild(this.stillIframe);
-		}
-		const iframe = this.stillIframe;
+		this.stillPage ??= new Html5Page(this.renderedWidth, this.renderedHeight, this.getPageMountElement());
+		const page = this.stillPage;
 		if (this.stillHash !== cacheKey || seconds < this.stillTime) {
 			this.stillHash = null;
-			if (!(await this.loadFreshPage(iframe, stale))) return null;
+			if (!(await this.loadFreshPage(page, stale))) return null;
 			this.stillHash = cacheKey;
 		}
-		const doc = iframe.contentDocument;
-		if (!doc) return null;
 		this.stillTime = seconds;
-		this.seekHarness(seconds, iframe.contentWindow);
-		forceLayout(doc.body);
+		const frame = await page.draw(seconds);
+		if (!frame || stale()) return null;
 		const W = this.renderedWidth;
 		const H = this.renderedHeight;
-		const frame = await foreignObjectSvgToWebp(this.captureIframeAsForeignObjectSvg(W, H, iframe), W, H);
-		this.stillBlob = new Blob([frame as BlobPart], { type: "image/webp" });
+		const bytes = await foreignObjectSvgToWebp(foreignObjectSvg(W, H, frame.styles, frame.body), W, H);
+		this.stillBlob = new Blob([bytes as BlobPart], { type: "image/webp" });
 		return this.stillBlob;
 	}
 
 	private dropStillPage(): void {
-		this.stillIframe?.remove();
-		this.stillIframe = null;
+		this.stillPage?.remove();
+		this.stillPage = null;
 		this.stillHash = null;
 		this.stillBlob = null;
 	}
@@ -921,7 +811,7 @@ export class Html5Player extends Player {
 	public override setResolvedTiming(timing: ResolvedTiming): void {
 		const previousLength = this.getLength();
 		super.setResolvedTiming(timing);
-		if (timing.length === previousLength || !(this.iframe || this.mounting)) return;
+		if (timing.length === previousLength || !(this.page || this.mounting)) return;
 		this.reloadAsset().catch(err => console.warn("[Html5Player] re-bake after a length change failed:", err));
 	}
 
@@ -932,8 +822,8 @@ export class Html5Player extends Player {
 			return;
 		}
 		if (this.disposed) return;
-		if (!this.iframe) {
-			// A failed mount leaves no iframe to reload, so the changed asset gets a fresh mount.
+		if (!this.page) {
+			// A failed mount leaves no page to reload, so the changed asset gets a fresh mount.
 			this.loadError = null;
 			await this.trackMount(this.mountAsset());
 			return;
@@ -949,15 +839,12 @@ export class Html5Player extends Player {
 		this.disposeCapturedFrames();
 		this.captureInFlight = null;
 		this.hasTriggeredCapture = false;
-		this.seekErrorReported = false;
 		try {
-			const srcdoc =
-				findHtml5IngestUrls(this.asset).length > 0 ? await this.composeWithIngestFiles(this.asset) : composeHtml5IframeSrcdoc(this.asset);
+			const srcdoc = await this.composePage(this.asset);
 			if (this.disposed || this.contentHash !== newHash) return;
 			// A capture that started while the files loaded writes this page itself; writing it here would reload the page mid-capture.
 			if (this.captureInFlight) return;
-			this.iframe.srcdoc = srcdoc;
-			await waitForIframeLoad(this.iframe, undefined, true);
+			await this.page.load(srcdoc);
 			if (this.disposed || this.contentHash !== newHash) return;
 			if (this.edit.getHtml5Prerender() === "on-load") this.beginCapture();
 		} catch (err) {
@@ -1025,7 +912,7 @@ export class Html5Player extends Player {
 		if (this.mode === "playback") {
 			this.driveSpriteTextureSwap();
 			this.rebakeIfShownLarger();
-		} else if (this.iframe && this.mode !== "failed" && this.isActive()) {
+		} else if (this.page && this.mode !== "failed" && this.isActive()) {
 			if (this.loadingSetProgress && this.captureFramesTotal > 0) {
 				this.loadingSetProgress(this.captureFramesDone / this.captureFramesTotal);
 			}
@@ -1034,7 +921,7 @@ export class Html5Player extends Player {
 	}
 
 	private beginCapture(): void {
-		if (this.disposed || !this.iframe) return;
+		if (this.disposed || !this.page) return;
 		if (this.mode === "capturing" || this.mode === "playback") return;
 		if (this.captureInFlight) return;
 		const hashAtStart = this.contentHash;
@@ -1088,7 +975,7 @@ export class Html5Player extends Player {
 
 	private triggerCaptureIfNeeded(): void {
 		if (this.hasTriggeredCapture) return;
-		if (!this.iframe || !this.edit.isPlaying) return;
+		if (!this.page || !this.edit.isPlaying) return;
 		if (this.mode !== "editing" && this.mode !== "stale") return;
 		this.hasTriggeredCapture = true;
 		this.beginCapture();
@@ -1226,8 +1113,8 @@ export class Html5Player extends Player {
 		this.disposed = true;
 		this.removeFallbackGraphic();
 		super.dispose();
-		this.iframe?.remove();
-		this.iframe = null;
+		this.page?.remove();
+		this.page = null;
 		this.playbackSprite?.destroy();
 		this.playbackSprite = null;
 		this.staticSprite?.destroy();
