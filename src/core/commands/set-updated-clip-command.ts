@@ -40,10 +40,6 @@ export class SetUpdatedClipCommand implements EditCommand {
 		this.bindingPathMoves = options?.bindingPathMoves ?? {};
 	}
 
-	private withDocumentLength(config: Clip, current: Clip | null): Clip {
-		return current && this.initialClipConfig?.length === this.finalClipConfig?.length ? { ...config, length: current.length } : config;
-	}
-
 	async execute(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("SetUpdatedClipCommand.execute: context is required");
 
@@ -88,7 +84,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 		// Replace all clip properties with the final configuration.
 		const configToApply = this.storedFinalConfig ?? this.finalClipConfig;
 		if (configToApply) {
-			doc.replaceClipProperties(trackIndex, clipIndex, this.withDocumentLength(configToApply, docClip));
+			doc.replaceClipProperties(trackIndex, clipIndex, configToApply as unknown as Partial<Clip>);
 		}
 
 		// Reconciler handles player updates
@@ -161,7 +157,7 @@ export class SetUpdatedClipCommand implements EditCommand {
 		const currentDocClip = structuredClone(context.getDocumentClip(trackIndex, clipIndex));
 
 		// Replace all clip properties with the initial configuration.
-		doc.replaceClipProperties(trackIndex, clipIndex, this.withDocumentLength(configToRestore, currentDocClip));
+		doc.replaceClipProperties(trackIndex, clipIndex, configToRestore as unknown as Partial<Clip>);
 
 		// Reconciler handles player updates
 		context.resolve();

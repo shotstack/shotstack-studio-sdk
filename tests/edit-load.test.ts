@@ -196,8 +196,6 @@ const createMockPlayer = (edit: Edit, config: ResolvedClip, type: PlayerType) =>
 		getEnd: () => resolvedTiming.start + resolvedTiming.length,
 		getSize: () => ({ width: 1920, height: 1080 }),
 		getSourceDuration: () => null,
-		getStartTrim: (delta: number) => ({ delta, trim: delta }),
-		calculateMoveOffset: () => ({ x: 0.1, y: 0 }),
 		// Read timing intent from document (matches real Player behavior)
 		getTimingIntent: () => {
 			const clipId = mockPlayer["clipId"] as string | null;
@@ -219,7 +217,6 @@ const createMockPlayer = (edit: Edit, config: ResolvedClip, type: PlayerType) =>
 		getResolvedTiming: () => ({ ...resolvedTiming }),
 		setResolvedTiming: jest.fn((timing: { start: number; length: number }) => {
 			resolvedTiming = { ...timing };
-			Object.assign(config, timing);
 		}),
 		load: jest.fn().mockResolvedValue(undefined),
 		draw: jest.fn(),
@@ -1444,190 +1441,36 @@ describe("loading clips with auto length", () => {
 		jest.useRealTimers();
 	});
 
-	const pair = (video: TestClip["length"] = "auto", luma: TestClip["length"] = "auto") =>
-		createMinimalEdit([
-			{
-				clips: [
-					{ asset: { type: "video", src }, start: 0, length: video },
-					{ asset: { type: "luma", src: `${src}/mask` }, start: 0, length: luma }
-				]
-			}
-		]);
-
-	function mockProbes(...results: (number | "404" | "stall")[]) {
-		results.forEach(result => {
+	it.each([
+		["both stall", null, null, "mask.mp4", "auto"],
+		["both fail", 0, 0, "mask.mp4", "auto"],
+		["only the video fails", 0, 3, "mask.mp4", "auto"],
+		["only the mask fails", 3, 0, "mask.mp4", "auto"],
+		["both measure three seconds", 3, 3, "mask.mp4", 3],
+		["the mask is an image", 3, 0, "mask.png", 3]
+	] as const)("saves the mask length when %s", async (_, video, mask, file, expected) => {
+		[video, mask].forEach(duration => {
 			createElement.mockImplementationOnce(() => {
-				const element = { ...media };
-				if (typeof result === "number") {
-					element.duration = result;
-					setTimeout(() => element.onloadedmetadata?.());
-				} else if (result === "404") setTimeout(() => element.onerror?.());
+				const element = { ...media, duration: duration ?? 0 };
+				if (duration === 0) setTimeout(() => element.onerror?.());
+				else if (duration !== null) setTimeout(() => element.onloadedmetadata?.());
 				return element;
 			});
 		});
-	}
-
-	async function openPair(config: EditConfig | Edit) {
-		const edit = config instanceof Edit ? config : new Edit(config);
+		const edit = new Edit(
+			createMinimalEdit([
+				{
+					clips: [
+						{ asset: { type: "video", src }, start: 0, length: "auto" },
+						{ asset: { type: "luma", src: `${src}/${file}` }, start: 0, length: "auto" }
+					]
+				}
+			])
+		);
 		const loading = edit.load();
 		await jest.runAllTimersAsync();
 		await loading;
-		return edit;
-	}
-
-	it.each([
-		["both stall", pair(), ["stall", "stall"], [3, 3], ["auto", "auto"]],
-		["both return 404", pair(), ["404", "404"], [3, 3], ["auto", "auto"]],
-		["only the mask fails", pair(), [3, "404"], [3, 3], ["auto", "auto"]],
-		["only the video fails", pair(), ["404", 3], [3, 3], ["auto", "auto"]],
-		["both load", pair(), [10, 10], [10, 10], ["auto", 10]],
-		["both measure three seconds", pair(), [3, 3], [3, 3], ["auto", 3]],
-		["the video has a fixed length", pair(3), [3], [3, 3], [3, 3]],
-		["the mask has a fixed length", pair("auto", 3.01), ["404"], [3, 3.01], ["auto", 3.01]],
-		["the video loads under a fixed mask", pair("auto", 3.01), [3], [3, 3.01], ["auto", 3.01]],
-		["both lengths are fixed", pair(10, 4), [], [10, 4], [10, 4]]
-	] as const)("saves the right mask length when %s", async (_, config, results, preview, saved) => {
-		mockProbes(...results);
-		const edit = await openPair(config);
-		expect(edit.getTracks()[0].map(clip => clip.getLength())).toEqual(preview);
-		expect(edit.getEdit().timeline.tracks[0].clips.map(clip => clip.length)).toEqual(saved);
-		edit.dispose();
-	});
-
-	it("retries the same edit without saving a failed measurement", async () => {
-		mockProbes("404", "404");
-		const edit = await openPair(pair());
-		mockProbes("404", "404", 10, 10);
-		await openPair(edit);
-		expect(edit.getEdit().timeline.tracks[0].clips[1].length).toBe("auto");
-		await openPair(edit);
-		expect(edit.getEdit().timeline.tracks[0].clips[1].length).toBe(10);
-		edit.dispose();
-	});
-
-	it("keeps an unmeasured mask automatic through moves, trims, undo and reopening", async () => {
-		mockProbes("404", "404");
-		const edit = await openPair(pair());
-		const mask = () => edit.getEdit().timeline.tracks[0].clips.find(clip => clip.asset?.type === "luma")!;
-		await edit.moveClipWithMatte(0, 0, { kind: "nudge", direction: 1 });
-		expect(mask().start).toBeGreaterThan(0);
-		expect(mask().length).toBe("auto");
-		await edit.undo();
-		await edit.trimClipToPlayhead(0, 0, "end", 2);
-		expect(edit.getEdit().timeline.tracks[0].clips[0].length).toBe(2);
-		expect(mask().length).toBe("auto");
-		await edit.undo();
-		expect(mask().length).toBe("auto");
-
-		mockProbes(10, 10);
-		const reopened = await openPair(edit.getEdit());
-		expect(reopened.getEdit().timeline.tracks[0].clips[1].length).toBe(10);
-		reopened.dispose();
-		edit.dispose();
-	});
-
-	it.each(["player", "probe"])("matches a mask once both durations arrive from the %s", async source => {
-		mockProbes("404", "404");
-		const edit = await openPair(pair());
-		const measure = async (clipIndex: number) => {
-			const player = edit.getClipAt(0, clipIndex)!;
-			if (source === "player") {
-				jest.spyOn(player, "getSourceDuration").mockReturnValue(10);
-				edit.getInternalEvents().emit(InternalEvent.PlayerLoaded, { player, trackIndex: 0, clipIndex });
-			} else {
-				mockProbes(10);
-				const retry = edit.resolveClipAutoLength(player);
-				await jest.runAllTimersAsync();
-				await retry;
-			}
-		};
-		const updated = jest.fn();
-		edit.events.on("timeline:updated", updated);
-		await measure(0);
-		expect(edit.getEdit().timeline.tracks[0].clips[1].length).toBe("auto");
-		await measure(1);
-		expect(edit.getEdit().timeline.tracks[0].clips[1].length).toBe(10);
-		expect(updated).toHaveBeenCalledTimes(2);
-		edit.dispose();
-	});
-
-	it("uses the current position and rounded length when a moved mask finishes probing", async () => {
-		mockProbes("404");
-		const edit = await openPair(pair(10));
-		const mask = edit.getClipAt(0, 1)!;
-		mockProbes(10.01);
-		const retry = edit.resolveClipAutoLength(mask);
-		await edit.moveClipWithMatte(0, 0, { kind: "nudge", direction: 1 });
-		await jest.runAllTimersAsync();
-		await retry;
-
-		const [video, luma] = edit.getEdit().timeline.tracks[0].clips;
-		expect(video.start).toBeGreaterThan(0);
-		expect(luma).toMatchObject({ start: video.start, length: 10 });
-		expect(mask.getResolvedTiming()).toEqual({ start: video.start, length: 10 });
-		edit.dispose();
-	});
-
-	it.each([0, 1])("keeps the remaining duration automatic when trimming the start of unmeasured clip %i", async index => {
-		mockProbes("404", "404");
-		const edit = await openPair(pair());
-		await edit.trimClipToPlayhead(0, index, "start", 1);
-		const save = edit.getEdit();
-		expect(save.timeline.tracks[0].clips.map(clip => clip.length)).toEqual(["auto", "auto"]);
-		expect(save.timeline.tracks[0].clips.find(clip => clip.asset?.type === "luma")).toMatchObject({ start: 1, asset: { trim: 1 } });
-		mockProbes(10, 10);
-		const reopened = await openPair(save);
-		expect(
-			reopened
-				.getTracks()[0]
-				.find(clip => clip.playerType === PlayerType.Luma)
-				?.getLength()
-		).toBe(9);
-		reopened.dispose();
-		edit.dispose();
-	});
-
-	it("keeps automatic timing through a canvas move and its history", async () => {
-		mockProbes("404", "404");
-		const edit = await openPair(pair());
-		const lengths = () => edit.getEdit().timeline.tracks[0].clips.map(clip => clip.length);
-		edit.selectClip(0, 1);
-		edit.moveSelectedClip(1, 0);
-		await jest.runAllTimersAsync();
-		expect(lengths()).toEqual(["auto", "auto"]);
-		await edit.undo();
-		expect(lengths()).toEqual(["auto", "auto"]);
-
-		const initial = structuredClone(edit.getResolvedClip(0, 0)!);
-		const offset = { x: 0.2, y: 0 };
-		edit.updateClipInDocument(initial.id, { offset });
-		edit.commitClipUpdate(initial.id, initial, { ...initial, offset });
-		await edit.undo();
-		expect(lengths()).toEqual(["auto", "auto"]);
-		await edit.redo();
-		expect(lengths()).toEqual(["auto", "auto"]);
-		edit.dispose();
-	});
-
-	it("keeps unmeasured lengths when attaching a mask and undoing", async () => {
-		const { AttachLumaCommand } = await import("@core/commands/attach-luma-command");
-		const config = pair();
-		config.timeline.tracks[0].clips[1].asset = { type: "video", src: `${src}/mask.mp4` };
-		mockProbes("404", "404");
-		const edit = await openPair(config);
-		await edit.executeEditCommand(new AttachLumaCommand(0, 1, 0, 0));
-		expect(edit.getEdit().timeline.tracks[0].clips[1]).toMatchObject({ asset: { type: "luma" }, length: "auto" });
-		await edit.undo();
-		expect(edit.getEdit().timeline.tracks[0].clips[1]).toMatchObject({ asset: { type: "video" }, length: "auto" });
-		edit.dispose();
-	});
-
-	it("keeps the unmeasured remainder of a split mask automatic", async () => {
-		mockProbes("404");
-		const edit = await openPair(pair(10));
-		await edit.splitClip(0, 0, 1);
-		const masks = edit.getEdit().timeline.tracks[0].clips.filter(clip => clip.asset?.type === "luma");
-		expect(masks.map(clip => clip.length)).toEqual([1, "auto"]);
+		expect(edit.getEdit().timeline.tracks[0].clips.map(clip => clip.length)).toEqual(["auto", expected]);
 		edit.dispose();
 	});
 

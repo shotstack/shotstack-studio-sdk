@@ -19,7 +19,7 @@ export class ResizeClipCommand implements EditCommand {
 	constructor(
 		private trackIndex: number,
 		private clipIndex: number,
-		private newLength: Seconds | "auto",
+		private newLength: Seconds,
 		private newTrim?: number
 	) {}
 

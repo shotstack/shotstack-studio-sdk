@@ -1,7 +1,6 @@
 import type { Player } from "@canvas/players/player";
 import { EditEvent } from "@core/events/edit-events";
 import { stripInternalProperties } from "@core/shared/clip-utils";
-import { mediaSrc } from "@core/timing/resolver";
 import type { Seconds } from "@core/timing/types";
 
 import { MoveClipCommand } from "./move-clip-command";
@@ -53,9 +52,7 @@ export class TrimClipStartCommand implements EditCommand {
 				const from = this.indicesOf(context, player);
 				await this.run(context, new MoveClipCommand(from.trackIndex, from.clipIndex, from.trackIndex, this.newStart));
 				const at = this.indicesOf(context, player);
-				const unmeasured =
-					player.getTimingIntent().length === "auto" && mediaSrc(player.clipConfiguration.asset) !== undefined && !context.hasKnownLength(player);
-				await this.run(context, new ResizeClipCommand(at.trackIndex, at.clipIndex, unmeasured ? "auto" : this.newLength, this.targets[i].trim));
+				await this.run(context, new ResizeClipCommand(at.trackIndex, at.clipIndex, this.newLength, this.targets[i].trim));
 			}
 		} catch (executeError) {
 			try {

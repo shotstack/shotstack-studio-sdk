@@ -1,6 +1,6 @@
 import { EditEvent } from "@core/events/edit-events";
 import { stripInternalProperties } from "@core/shared/clip-utils";
-import type { TimingIntent } from "@core/timing/types";
+import { type Seconds } from "@core/timing/types";
 
 import { TransformClipAssetCommand } from "./transform-clip-asset-command";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
@@ -17,7 +17,8 @@ export class AttachLumaCommand implements EditCommand {
 	// Store state for undo
 	private lumaClipId: string | null = null;
 	private contentClipId: string | null = null;
-	private originalTiming: TimingIntent | null = null;
+	private originalLumaStart: Seconds | null = null;
+	private originalLumaLength: Seconds | null = null;
 
 	constructor(
 		private readonly lumaTrackIndex: number,
@@ -42,7 +43,8 @@ export class AttachLumaCommand implements EditCommand {
 
 		// Store for undo
 		this.contentClipId = contentPlayer.clipId;
-		this.originalTiming = lumaPlayerBefore.getTimingIntent();
+		this.originalLumaStart = lumaPlayerBefore.getStart();
+		this.originalLumaLength = lumaPlayerBefore.getLength();
 
 		// Capture document clip BEFORE mutations (for event emission)
 		const previousDocClip = structuredClone(context.getDocumentClip(this.lumaTrackIndex, this.lumaClipIndex));
@@ -63,7 +65,22 @@ export class AttachLumaCommand implements EditCommand {
 			throw new Error("Failed to capture clip IDs for luma attachment");
 		}
 		const edit = context.getEditSession();
-		edit.setLumaContentRelationship(this.lumaClipId, this.contentClipId, true);
+		edit.setLumaContentRelationship(this.lumaClipId, this.contentClipId);
+
+		// 5. Sync timing: luma matches content
+		lumaPlayerAfter.setResolvedTiming({
+			start: contentPlayer.getStart(),
+			length: contentPlayer.getLength()
+		});
+		lumaPlayerAfter.reconfigureAfterRestore();
+
+		// 6. Update document
+		context.documentUpdateClip(this.lumaTrackIndex, this.lumaClipIndex, {
+			start: contentPlayer.getStart(),
+			length: contentPlayer.getLength()
+		});
+
+		// 7. Resolve to reconcile players and emit event
 		context.resolve();
 
 		// Emit ClipUpdated event for the luma clip (it changed from image/video → luma + synced timing)
@@ -102,7 +119,21 @@ export class AttachLumaCommand implements EditCommand {
 		}
 
 		// 2. Restore original timing
-		if (this.originalTiming) context.documentUpdateClip(this.lumaTrackIndex, this.lumaClipIndex, this.originalTiming);
+		if (this.originalLumaStart !== null && this.originalLumaLength !== null) {
+			const lumaPlayer = context.getClipAt(this.lumaTrackIndex, this.lumaClipIndex);
+			if (lumaPlayer) {
+				lumaPlayer.setResolvedTiming({
+					start: this.originalLumaStart,
+					length: this.originalLumaLength
+				});
+				lumaPlayer.reconfigureAfterRestore();
+			}
+
+			context.documentUpdateClip(this.lumaTrackIndex, this.lumaClipIndex, {
+				start: this.originalLumaStart,
+				length: this.originalLumaLength
+			});
+		}
 
 		// 3. Undo transformation (luma → original type)
 		this.transformCommand.undo(context);
@@ -135,6 +166,7 @@ export class AttachLumaCommand implements EditCommand {
 		this.transformCommand.dispose?.();
 		this.lumaClipId = null;
 		this.contentClipId = null;
-		this.originalTiming = null;
+		this.originalLumaStart = null;
+		this.originalLumaLength = null;
 	}
 }

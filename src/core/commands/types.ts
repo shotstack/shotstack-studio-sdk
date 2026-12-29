@@ -69,7 +69,6 @@ export type CommandContext = {
 	getEditState(): EditType;
 	propagateTimingChanges(trackIndex: number, startFromClipIndex: number): void;
 	resolveClipAutoLength(clip: Player): Promise<void>;
-	hasKnownLength(clip: Player): boolean;
 	// Merge field context
 	getMergeFields(): MergeFieldService;
 
@@ -152,7 +151,7 @@ export type CommandContext = {
 
 	/** Get reference to EditSession for managing state */
 	getEditSession(): {
-		setLumaContentRelationship(lumaClipId: string, contentClipId: string, syncTiming?: boolean): void;
+		setLumaContentRelationship(lumaClipId: string, contentClipId: string): void;
 		clearLumaContentRelationship(lumaClipId: string): void;
 		getLumaContentRelationship(lumaClipId: string): string | undefined;
 		getLumasForClip(clip: Player): Player[];

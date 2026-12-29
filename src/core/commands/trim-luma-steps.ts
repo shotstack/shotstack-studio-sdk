@@ -22,13 +22,12 @@ export function trimLumaSteps(context: CommandContext, clip: Player, newStart: S
 			const at = context.findClipIndices(luma);
 			if (!at) return [];
 			const atStart = Math.abs(luma.getStart() - clip.getStart()) < frame;
-			const atEnd = Math.abs(luma.getEnd() - clip.getEnd()) < frame && context.hasKnownLength(clip) && context.hasKnownLength(luma);
+			const atEnd = Math.abs(luma.getEnd() - clip.getEnd()) < frame;
 			const move = (start: Seconds) => new UpdateClipTimingCommand(at.trackIndex, at.clipIndex, { start });
 
-			const trimAuto = startShift !== 0 && luma.getTimingIntent().length === "auto" && !context.hasKnownLength(luma);
-			if (atStart && (atEnd || trimAuto)) {
+			if (atStart && atEnd) {
 				const trim = startShift === 0 ? undefined : luma.getStartTrim(startShift)?.trim;
-				const resize = new ResizeClipCommand(at.trackIndex, at.clipIndex, trimAuto ? "auto" : newLength, trim);
+				const resize = new ResizeClipCommand(at.trackIndex, at.clipIndex, newLength, trim);
 				return startShift === 0 ? [resize] : [move(newStart), resize];
 			}
 			if (atStart && startShift !== 0) return [move(newStart)];
