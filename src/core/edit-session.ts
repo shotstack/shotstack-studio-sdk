@@ -46,6 +46,7 @@ import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-set
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
 import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
+import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import { findCaptionSource, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, getNestedValue, isObject, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
@@ -3551,6 +3552,16 @@ export class Edit {
 	 */
 	public async normalizeLumaAttachments(): Promise<void> {
 		const frame = 1 / this.getOutputFps() - TIME_EPSILON;
+		const unmeasured = (clip: Player): boolean => {
+			const { asset } = clip.clipConfiguration;
+			const src = mediaSrc(asset);
+			return (
+				clip.getTimingIntent().length === "auto" &&
+				src !== undefined &&
+				(asset.type !== "luma" || inferAssetTypeFromUrl(src) === "video") &&
+				!this.timingManager.mediaDurations.has(src)
+			);
+		};
 		const timings: LumaTiming[] = [];
 
 		for (let trackIdx = 0; trackIdx < this.tracks.length; trackIdx += 1) {
@@ -3570,7 +3581,8 @@ export class Edit {
 						const coversClip =
 							Math.abs(player.getStart() - contentPlayer.getStart()) < frame && Math.abs(player.getEnd() - contentPlayer.getEnd()) < frame;
 						const { clipId } = player;
-						if (clipId && coversClip) timings.push({ clipId, updates: { start: contentPlayer.getStart(), length: contentPlayer.getLength() } });
+						if (clipId && coversClip && !unmeasured(player) && !unmeasured(contentPlayer))
+							timings.push({ clipId, updates: { start: contentPlayer.getStart(), length: contentPlayer.getLength() } });
 					}
 				}
 			}

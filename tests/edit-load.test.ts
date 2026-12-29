@@ -1439,6 +1439,39 @@ describe("loading clips with auto length", () => {
 		jest.useRealTimers();
 	});
 
+	it.each([
+		["both stall", null, null, "mask.mp4", "auto"],
+		["both fail", 0, 0, "mask.mp4", "auto"],
+		["only the video fails", 0, 3, "mask.mp4", "auto"],
+		["only the mask fails", 3, 0, "mask.mp4", "auto"],
+		["both measure three seconds", 3, 3, "mask.mp4", 3],
+		["the mask is an image", 3, 0, "mask.png", 3]
+	] as const)("saves the mask length when %s", async (_, video, mask, file, expected) => {
+		[video, mask].forEach(duration => {
+			createElement.mockImplementationOnce(() => {
+				const element = { ...media, duration: duration ?? 0 };
+				if (duration === 0) setTimeout(() => element.onerror?.());
+				else if (duration !== null) setTimeout(() => element.onloadedmetadata?.());
+				return element;
+			});
+		});
+		const edit = new Edit(
+			createMinimalEdit([
+				{
+					clips: [
+						{ asset: { type: "video", src }, start: 0, length: "auto" },
+						{ asset: { type: "luma", src: `${src}/${file}` }, start: 0, length: "auto" }
+					]
+				}
+			])
+		);
+		const loading = edit.load();
+		await jest.runAllTimersAsync();
+		await loading;
+		expect(edit.getEdit().timeline.tracks[0].clips.map(clip => clip.length)).toEqual(["auto", expected]);
+		edit.dispose();
+	});
+
 	it.each(["video", "audio", "luma"])("opens the edit when the %s duration probe stalls", async type => {
 		const edit = makeEdit(type);
 		const failed = jest.fn();
