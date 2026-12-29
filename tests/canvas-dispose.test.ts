@@ -6,11 +6,13 @@
  * context underneath it is a stand-in, because jsdom has none.
  */
 
+import type { Player } from "@canvas/players/player";
 import { Canvas } from "@canvas/shotstack-canvas";
 import { Edit } from "@core/edit-session";
 import { EditorStateStore } from "@core/editor-state";
 import { InternalEvent } from "@core/events/edit-events";
 import { Registry } from "@core/registry";
+import { sec } from "@core/timing/types";
 import * as pixi from "pixi.js";
 
 import { resetStyleInjection } from "../src/styles/inject";
@@ -21,10 +23,10 @@ import dispatchPointer from "./helpers/pointer-event";
 pixi.deprecation.quiet = true;
 
 /** A clip on its own blend mode, so each one draws as a separate batch. */
-const makeClip = (index: number): { getContainer: () => pixi.Container } => {
+const makeClip = (index: number): Pick<Player, "getContainer" | "getStart"> => {
 	const sprite = new pixi.Sprite(pixi.Texture.WHITE);
 	sprite.blendMode = index % 2 ? "add" : "normal";
-	return { getContainer: () => sprite };
+	return { getContainer: () => sprite, getStart: () => sec(index) };
 };
 
 const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}): Edit => {

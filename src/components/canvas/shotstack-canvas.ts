@@ -645,11 +645,17 @@ export class Canvas {
 		let trackContainer = this.viewportContainer.getChildByLabel(trackContainerKey, false);
 
 		if (!trackContainer) {
-			trackContainer = new pixi.Container({ label: trackContainerKey, zIndex });
+			trackContainer = new pixi.Container({ label: trackContainerKey, zIndex, onRender: () => this.stackTrack(trackIndex) });
 			this.viewportContainer.addChild(trackContainer);
 		}
 
 		trackContainer.addChild(player.getContainer());
+	}
+
+	/** Of a track's clips, the render draws the later start on top, and of those that start together, the last in the list */
+	private stackTrack(trackIndex: number): void {
+		const stack = [...(this.edit.getTracks()[trackIndex] ?? [])].sort((a, b) => a.getStart() - b.getStart());
+		for (let place = 0; place < stack.length; place += 1) stack[place].getContainer().zIndex = place;
 	}
 
 	/**
@@ -659,29 +665,7 @@ export class Canvas {
 	public movePlayerBetweenTracks(player: Player, fromTrackIdx: number, toTrackIdx: number): void {
 		if (!this.viewportContainer || fromTrackIdx === toTrackIdx) return;
 
-		const fromZIndex = 100000 - (fromTrackIdx + 1) * TRACK_Z_INDEX_PADDING;
-		const toZIndex = 100000 - (toTrackIdx + 1) * TRACK_Z_INDEX_PADDING;
-
-		const fromTrackContainerKey = `shotstack-track-${fromZIndex}`;
-		const toTrackContainerKey = `shotstack-track-${toZIndex}`;
-
-		const fromTrackContainer = this.viewportContainer.getChildByLabel(fromTrackContainerKey, false);
-		let toTrackContainer = this.viewportContainer.getChildByLabel(toTrackContainerKey, false);
-
-		// Create new track container if it doesn't exist
-		if (!toTrackContainer) {
-			toTrackContainer = new pixi.Container({ label: toTrackContainerKey, zIndex: toZIndex });
-			this.viewportContainer.addChild(toTrackContainer);
-		}
-
-		// Move player container
-		if (fromTrackContainer) {
-			fromTrackContainer.removeChild(player.getContainer());
-		}
-		toTrackContainer.addChild(player.getContainer());
-
-		// Force re-sort
-		this.viewportContainer.sortDirty = true;
+		this.addPlayerToTrack(player, toTrackIdx);
 	}
 
 	/**

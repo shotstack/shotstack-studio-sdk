@@ -271,7 +271,6 @@ export abstract class Player extends Entity {
 	 */
 	public applyPlayheadState(): void {
 		this.getContainer().visible = this.isActive();
-		this.getContainer().zIndex = 100000 - this.layer * 100;
 		if (!this.isActive()) {
 			return;
 		}
