@@ -4,7 +4,7 @@
  */
 
 import type { Player } from "@canvas/players/player";
-import { toLoadUrl } from "@core/shared/utils";
+import { MEDIA_LOAD_DEADLINE_MS, toLoadUrl } from "@core/shared/utils";
 import type { Asset } from "@schemas";
 
 import { type ResolutionContext, type ResolvedTiming, type Seconds, type TimingIntent, isAliasReference, sec } from "./types";
@@ -57,13 +57,25 @@ export function autoLength(asset: Asset, durations?: ReadonlyMap<string, number>
 // ─── Legacy Resolution Functions ──────────────────────────────────────────────
 // These still access tracks directly. Prefer resolveTimingIntent with explicit context.
 
-export function probeMediaDuration(src: string): Promise<number | null> {
+export function probeMediaDuration(src: string, deadlineMs = MEDIA_LOAD_DEADLINE_MS): Promise<number | null | "timeout"> {
 	return new Promise(resolve => {
 		const video = document.createElement("video");
+		let deadline: ReturnType<typeof setTimeout>;
+		const finish = (duration: number | null | "timeout"): void => {
+			clearTimeout(deadline);
+			video.onloadedmetadata = null;
+			video.onerror = null;
+			if (duration === "timeout") {
+				video.removeAttribute("src");
+				video.load();
+			}
+			resolve(duration);
+		};
+		deadline = setTimeout(() => finish("timeout"), deadlineMs);
 		video.preload = "metadata";
 		video.crossOrigin = "anonymous";
-		video.onloadedmetadata = (): void => resolve(video.duration);
-		video.onerror = (): void => resolve(null);
+		video.onloadedmetadata = () => finish(video.duration);
+		video.onerror = () => finish(null);
 		video.src = toLoadUrl(src);
 	});
 }

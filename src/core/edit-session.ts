@@ -273,7 +273,9 @@ export class Edit {
 	 * Initialize runtime from the document.
 	 */
 	private async initializeFromDocument(source: string = "load"): Promise<void> {
-		const rawEdit = this.document.toJSON();
+		const { document, tracks } = this;
+		const isCurrent = () => document === this.document && tracks === this.tracks;
+		const rawEdit = document.toJSON();
 
 		// 1. Load merge fields into service
 		const serializedMergeFields = rawEdit.merge ?? [];
@@ -288,6 +290,7 @@ export class Edit {
 
 		// 4. Load fonts
 		await Promise.all((parsedEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
+		if (!isCurrent()) return;
 
 		// 5. Resolve the document
 		const resolvedEdit = this.getResolvedEdit();
@@ -297,18 +300,29 @@ export class Edit {
 
 		// 7. Create players
 		this.timingManager.loading = true;
-		await this.playerReconciler.reconcileInitial(resolvedEdit);
-		this.timingManager.loading = false;
+		const checks = this.assetLoader.deferredCorsChecks?.slice() ?? [];
+		this.assetLoader.deferredCorsChecks = checks;
+		try {
+			await this.playerReconciler.reconcileInitial(resolvedEdit);
+			if (!isCurrent()) return;
 
-		// 8. Set up clip bindings for merge field tracking
-		for (const [clipId, bindings] of bindingsPerClip) {
-			if (bindings.size > 0) {
-				this.document.setClipBindingsForClip(clipId, bindings);
+			// 8. Set up clip bindings for merge field tracking
+			for (const [clipId, bindings] of bindingsPerClip) {
+				if (bindings.size > 0) {
+					this.document.setClipBindingsForClip(clipId, bindings);
+				}
+			}
+
+			// 9. Resolve async timing (auto-length for videos, etc.)
+			await this.timingManager.resolveAllTiming();
+		} finally {
+			if (this.assetLoader.deferredCorsChecks === checks) {
+				this.assetLoader.deferredCorsChecks = null;
+				for (const check of checks) check();
 			}
 		}
-
-		// 9. Resolve async timing (auto-length for videos, etc.)
-		await this.timingManager.resolveAllTiming();
+		if (!isCurrent()) return;
+		this.timingManager.loading = false;
 
 		// 9.5 Pair each luma with its content once lengths are measured, since pairing goes by time overlap
 		this.normalizeLumaAttachments();
@@ -323,6 +337,7 @@ export class Edit {
 		// 11. Load soundtrack if present
 		if (parsedEdit.timeline.soundtrack) {
 			await this.loadSoundtrack(parsedEdit.timeline.soundtrack);
+			if (!isCurrent()) return;
 		}
 
 		this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
@@ -441,7 +456,7 @@ export class Edit {
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
 
-		if (this.tracks.length > 0 && !this.hasStructuralChanges(edit)) {
+		if (this.tracks.length > 0 && !this.timingManager.loading && !this.hasStructuralChanges(edit)) {
 			this.lastResolved = null;
 
 			// Clone so preserveClipIdsForGranularUpdate doesn't mutate the caller's object
@@ -2436,7 +2451,13 @@ export class Edit {
 	 * @internal Used by PlayerReconciler and commands
 	 */
 	public createPlayerFromAssetType(clipConfiguration: ResolvedClip): Player {
-		return PlayerFactory.create(this, clipConfiguration);
+		const player = PlayerFactory.create(this, clipConfiguration);
+		const load = player.load.bind(player);
+		player.load = () =>
+			load().catch(error => {
+				if (this.findClipIndices(player)) throw error;
+			});
+		return player;
 	}
 
 	private async addPlayer(trackIdx: number, clipToAdd: Player): Promise<void> {

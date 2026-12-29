@@ -28,10 +28,12 @@
 import { DuckLevelService } from "@core/audio/duck-levels";
 import { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
+import { MEDIA_LOAD_DEADLINE_MS } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import { PlayerType } from "@canvas/players/player";
 import type { EventEmitter } from "@core/events/event-emitter";
 import type { ResolvedClip, EditConfig } from "@schemas";
+import { Assets } from "pixi.js";
 
 // Mock pixi-filters
 jest.mock("pixi-filters", () => ({
@@ -104,7 +106,7 @@ jest.mock("pixi.js", () => {
 			destroy: jest.fn()
 		})),
 		Texture: { from: jest.fn() },
-		Assets: { load: jest.fn().mockResolvedValue({}), unload: jest.fn(), cache: { has: jest.fn().mockReturnValue(false) } },
+		Assets: { setPreferences: jest.fn(), load: jest.fn().mockResolvedValue({}), unload: jest.fn(), cache: { has: jest.fn().mockReturnValue(false) } },
 		ColorMatrixFilter: jest.fn(() => ({ negative: jest.fn() })),
 		Rectangle: jest.fn()
 	};
@@ -117,7 +119,7 @@ const mockAssetLoader = {
 	getProgress: jest.fn().mockReturnValue(100),
 	incrementRef: jest.fn(),
 	decrementRef: jest.fn().mockReturnValue(true),
-	loadTracker: { on: jest.fn(), off: jest.fn() }
+	loadTracker: { on: jest.fn(), off: jest.fn(), registry: {} }
 };
 
 jest.mock("@loaders/asset-loader", () => ({
@@ -193,6 +195,7 @@ const createMockPlayer = (edit: Edit, config: ResolvedClip, type: PlayerType) =>
 		getLength: () => resolvedTiming.length,
 		getEnd: () => resolvedTiming.start + resolvedTiming.length,
 		getSize: () => ({ width: 1920, height: 1080 }),
+		getSourceDuration: () => null,
 		// Read timing intent from document (matches real Player behavior)
 		getTimingIntent: () => {
 			const clipId = mockPlayer["clipId"] as string | null;
@@ -1403,6 +1406,350 @@ describe("Edit loadEdit()", () => {
 			);
 			expect(edit.getClipError(0, 0)).toEqual({ error: "Invalid image source 'bad.jpg'.", assetType: "image" });
 		});
+	});
+});
+
+describe("loading clips with auto length", () => {
+	const src = "https://example.com/clip";
+	const media = {
+		duration: 8,
+		onloadedmetadata: null as (() => void) | null,
+		onerror: null as (() => void) | null,
+		removeAttribute: jest.fn(),
+		load: jest.fn()
+	};
+	const createElement = jest.fn(() => media);
+	const makeEdit = (type: string) => new Edit(createMinimalEdit([{ clips: [MINIMAL_CLIP, { asset: { type, src }, start: 0, length: "auto" }] }]));
+	const autoAudioClips = (count: number) =>
+		Array.from({ length: count }, (_, index): TestClip => ({
+			asset: { type: "audio", src: `${src}/${index}` },
+			start: "auto",
+			length: "auto"
+		}));
+
+	beforeEach(() => {
+		jest.useFakeTimers();
+		createElement.mockClear();
+		media.removeAttribute.mockClear();
+		media.onloadedmetadata = null;
+		media.onerror = null;
+		Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement } });
+	});
+
+	afterEach(() => {
+		Reflect.deleteProperty(globalThis, "document");
+		jest.useRealTimers();
+	});
+
+	it.each(["video", "audio", "luma"])("opens the edit when the %s duration probe stalls", async type => {
+		const edit = makeEdit(type);
+		const failed = jest.fn();
+		edit.getInternalEvents().on("clip:loadFailed", failed);
+		const opened = jest.fn();
+		const loading = edit.load().then(opened);
+		await jest.advanceTimersByTimeAsync(0);
+		expect(createElement).toHaveBeenCalledWith("video");
+		expect(opened).not.toHaveBeenCalled();
+
+		await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS);
+
+		expect(opened).toHaveBeenCalledTimes(1);
+		await loading;
+		expect(failed).toHaveBeenCalledTimes(1);
+		expect(failed).toHaveBeenCalledWith(expect.objectContaining({ trackIndex: 0, clipIndex: 1, assetType: type }));
+		expect(edit.getClipAt(0, 1)?.getLength()).toBe(3);
+		expect(edit.getTracks()[0]).toHaveLength(2);
+		expect(edit.getEdit().timeline.tracks[0].clips[1].length).toBe("auto");
+		expect(media.onloadedmetadata).toBeNull();
+		expect(media.onerror).toBeNull();
+		media.onloadedmetadata?.();
+		expect(edit.getClipAt(0, 1)?.getLength()).toBe(3);
+		expect(jest.getTimerCount()).toBe(0);
+		edit.dispose();
+	});
+
+	it.each(["video", "audio", "luma"])("keeps the delayed duration when the %s preview loader fails", async type => {
+		const edit = makeEdit(type);
+		const key = type === "video" ? `${edit.getClipId(0, 1)}:${src}?x-cors=1` : src;
+		edit.assetLoader.loadTracker.registry[key] = { status: "failed", progress: 1 };
+		try {
+			const loading = edit.load();
+			await jest.advanceTimersByTimeAsync(1500);
+			media.onloadedmetadata?.();
+			await loading;
+			expect(edit.getClipAt(0, 1)?.getLength()).toBe(8);
+			expect(edit.getEdit().timeline.tracks[0].clips[1].length).toBe("auto");
+			expect(jest.getTimerCount()).toBe(0);
+		} finally {
+			delete edit.assetLoader.loadTracker.registry[key];
+			edit.dispose();
+		}
+	});
+
+	it("reports a failed preview immediately but waits for auto length before checking CORS", async () => {
+		const { AssetLoader } = jest.requireActual<typeof import("@loaders/asset-loader")>("@loaders/asset-loader");
+		const edit = makeEdit("audio");
+		edit.assetLoader = new AssetLoader();
+		jest.mocked(Assets.load).mockRejectedValueOnce(new Error("Preview failed"));
+		(AudioPlayer as unknown as jest.Mock).mockImplementationOnce((instance: Edit, config: ResolvedClip) => {
+			const player = createMockPlayer(instance, config, PlayerType.Audio);
+			player["load"] = async () => {
+				if (!(await instance.assetLoader.load(src, { src, parser: "audio" }))) throw new Error("Could not load audio");
+			};
+			return player;
+		});
+		const failed = jest.fn();
+		edit.events.on("clip:loadFailed", failed);
+		const fetch = jest.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Blocked")).mockResolvedValue(new Response());
+		try {
+			const loading = edit.load();
+			await jest.advanceTimersByTimeAsync(1000);
+			expect(media.onloadedmetadata).toBeInstanceOf(Function);
+			expect(failed).toHaveBeenCalledTimes(1);
+			expect(fetch).not.toHaveBeenCalled();
+			media.onloadedmetadata?.();
+			await loading;
+			await jest.advanceTimersByTimeAsync(0);
+			expect(edit.getClipAt(0, 1)?.getLength()).toBe(8);
+			expect(edit.assetLoader.loadTracker.registry[src].error).toBe(`CORS may be blocking '${src}'.`);
+			expect(failed).toHaveBeenCalledTimes(1);
+		} finally {
+			fetch.mockRestore();
+			edit.dispose();
+		}
+	});
+
+	it("bounds the probe after a loader failure without reporting a second failure", async () => {
+		const edit = makeEdit("audio");
+		edit.assetLoader.loadTracker.registry[src] = { status: "failed", progress: 1 };
+		const failed = jest.fn();
+		edit.events.on("clip:loadFailed", failed);
+		try {
+			const loading = edit.load();
+			await jest.advanceTimersByTimeAsync(4999);
+			expect(media.removeAttribute).not.toHaveBeenCalled();
+			await jest.advanceTimersByTimeAsync(1);
+			expect(media.removeAttribute).toHaveBeenCalledWith("src");
+			await loading;
+			expect(edit.getClipAt(0, 1)?.getLength()).toBe(3);
+			expect(failed).not.toHaveBeenCalled();
+		} finally {
+			delete edit.assetLoader.loadTracker.registry[src];
+			edit.dispose();
+		}
+	});
+
+	it.each(["distinct", "shared"])("opens after one probe deadline for four failed audio clips with %s sources", async sources => {
+		const audioSources = Array.from({ length: 4 }, (_, index) => (sources === "shared" ? src : `${src}/${index}`));
+		const clips = audioSources.map<TestClip>(audioSrc => ({
+			asset: { type: "audio", src: audioSrc },
+			start: "auto",
+			length: "auto"
+		}));
+		const edit = new Edit(createMinimalEdit([{ clips }]));
+		audioSources.forEach(audioSrc => {
+			edit.assetLoader.loadTracker.registry[audioSrc] = { status: "failed", progress: 1 };
+			(AudioPlayer as unknown as jest.Mock).mockImplementationOnce((instance: Edit, config: ResolvedClip) => {
+				const player = createMockPlayer(instance, config, PlayerType.Audio);
+				player["load"] = jest.fn().mockRejectedValue(new Error("Could not load audio"));
+				return player;
+			});
+		});
+		const failed = jest.fn();
+		edit.events.on("clip:loadFailed", failed);
+		const opened = jest.fn();
+		try {
+			const loading = edit.load().then(opened);
+			await jest.advanceTimersByTimeAsync(4999);
+			expect(opened).not.toHaveBeenCalled();
+			await jest.advanceTimersByTimeAsync(1);
+			expect(opened).toHaveBeenCalledTimes(1);
+			await loading;
+			expect(edit.getTracks()[0].map(clip => clip.getLength())).toEqual([3, 3, 3, 3]);
+			expect(failed.mock.calls.map(([event]) => event.clipIndex)).toEqual([0, 1, 2, 3]);
+			expect(media.removeAttribute).toHaveBeenCalledTimes(4);
+			expect(jest.getTimerCount()).toBe(0);
+		} finally {
+			audioSources.forEach(audioSrc => {
+				delete edit.assetLoader.loadTracker.registry[audioSrc];
+			});
+			edit.dispose();
+		}
+	});
+
+	it("measures nine auto lengths with at most four open probes", async () => {
+		const edit = new Edit(createMinimalEdit([{ clips: autoAudioClips(9) }]));
+		let open = 0;
+		let peak = 0;
+		createElement.mockImplementation(() => {
+			const probe = { ...media, duration: 7 + createElement.mock.calls.length };
+			open += 1;
+			peak = Math.max(peak, open);
+			setTimeout(() => {
+				open -= 1;
+				probe.onloadedmetadata?.();
+			}, 100);
+			return probe;
+		});
+
+		try {
+			const loading = edit.load();
+			await jest.runAllTimersAsync();
+			await loading;
+			expect(peak).toBe(4);
+			expect(edit.getTracks()[0].map(clip => clip.getLength())).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16]);
+		} finally {
+			createElement.mockImplementation(() => media);
+			edit.dispose();
+		}
+	});
+
+	it.each(["replace", "dispose"])("starts no further auto length probes after %s", async action => {
+		const edit = new Edit(createMinimalEdit([{ clips: autoAudioClips(5) }]));
+		const loading = edit.load();
+		await jest.advanceTimersByTimeAsync(0);
+		expect(createElement).toHaveBeenCalled();
+
+		if (action === "replace") await edit.loadEdit(createMinimalEdit());
+		else edit.dispose();
+
+		await jest.runAllTimersAsync();
+		await loading;
+		expect(createElement).toHaveBeenCalledTimes(4);
+		if (action === "replace") edit.dispose();
+	});
+
+	it("uses the measured duration when resolving mixed auto, end, and fixed timing", async () => {
+		const edit = new Edit(
+			createMinimalEdit([
+				{
+					clips: [
+						{ asset: { type: "audio", src, trim: 1 }, start: 2, length: "auto" },
+						{ ...MINIMAL_CLIP, start: "auto", length: 2 },
+						{ ...MINIMAL_CLIP, start: 4, length: "auto" }
+					]
+				},
+				{ clips: [{ ...MINIMAL_CLIP, start: 1, length: "end" }] }
+			])
+		);
+		const loading = edit.load();
+		await jest.advanceTimersByTimeAsync(0);
+		media.onloadedmetadata?.();
+		await loading;
+		expect(edit.getTracks().map(track => track.map(clip => clip.getResolvedTiming()))).toEqual([
+			[
+				{ start: 2, length: 7 },
+				{ start: 9, length: 2 },
+				{ start: 4, length: 3 }
+			],
+			[{ start: 1, length: 10 }]
+		]);
+		edit.dispose();
+	});
+
+	it.each(["replace", "dispose", "remove"])("ignores a stalled luma failure after %s", async action => {
+		const config = createMinimalEdit([{ clips: [MINIMAL_CLIP, { asset: { type: "luma", src }, start: 0, length: 1 }] }]);
+		if (action !== "remove") config.timeline.soundtrack = { src: "https://example.com/sound.mp3" };
+		(LumaPlayer as unknown as jest.Mock).mockImplementationOnce((instance: Edit, clip: ResolvedClip) => ({
+			...createMockPlayer(instance, clip, PlayerType.Luma),
+			load: () =>
+				new Promise((_, reject) => {
+					setTimeout(() => reject(new Error("Invalid luma source")), MEDIA_LOAD_DEADLINE_MS);
+				})
+		}));
+		const edit = new Edit(config);
+		const loading = edit.load();
+		await jest.advanceTimersByTimeAsync(0);
+		if (action === "replace") await edit.loadEdit(createMinimalEdit());
+		if (action === "dispose") edit.dispose();
+		if (action === "remove") await edit.deleteClip(0, 1);
+		const late = jest.fn();
+		edit.events.on("clip:loadFailed", late);
+		if (action !== "remove") {
+			edit.events.on("edit:changed", late);
+			edit.events.on("timeline:updated", late);
+		}
+
+		await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS);
+		await loading;
+		expect(
+			edit
+				.getTracks()
+				.flat()
+				.map(player => player.playerType)
+		).toEqual(action === "dispose" ? [] : [PlayerType.Image]);
+		expect(late).not.toHaveBeenCalled();
+	});
+
+	it("leaves a replacement with the same clip types alone while old probes settle", async () => {
+		const clips: TestClip[] = [
+			{ asset: { type: "video", src }, start: 0, length: "auto" },
+			{ asset: { type: "video", src: `${src}/second` }, start: "auto", length: "auto" }
+		];
+		const edit = new Edit(createMinimalEdit([{ clips }]));
+		const loading = edit.load();
+		await jest.advanceTimersByTimeAsync(0);
+		await edit.loadEdit(createMinimalEdit([{ clips: clips.map(clip => ({ ...clip, length: 6 })) }]));
+		const late = jest.fn();
+		edit.events.on("clip:loadFailed", late);
+		edit.events.on("edit:changed", late);
+		edit.events.on("timeline:updated", late);
+		await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS);
+		await loading;
+		expect(late).not.toHaveBeenCalled();
+		expect(edit.getTracks()[0].map(clip => clip.getResolvedTiming())).toEqual([
+			{ start: 0, length: 6 },
+			{ start: 6, length: 6 }
+		]);
+		expect(jest.getTimerCount()).toBe(0);
+		edit.dispose();
+	});
+
+	it("does not report a removed clip when its duration probe times out", async () => {
+		const edit = makeEdit("video");
+		const failed = jest.fn();
+		edit.events.on("clip:loadFailed", failed);
+		const loading = edit.load();
+		await jest.advanceTimersByTimeAsync(0);
+		await edit.deleteClip(0, 1);
+		await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS);
+		await loading;
+		expect(failed).not.toHaveBeenCalled();
+		expect(edit.getTracks()[0]).toHaveLength(1);
+	});
+
+	it("uses the duration from a healthy file and clears its deadline", async () => {
+		const edit = makeEdit("video");
+		const loading = edit.load();
+		await jest.advanceTimersByTimeAsync(0);
+		media.onloadedmetadata?.();
+		await loading;
+		expect(edit.getClipAt(0, 1)?.getLength()).toBe(8);
+		expect(media.onloadedmetadata).toBeNull();
+		expect(media.onerror).toBeNull();
+		expect(jest.getTimerCount()).toBe(0);
+		edit.dispose();
+	});
+
+	it("ignores a duration returned after the edit is disposed", async () => {
+		const edit = makeEdit("video");
+		const failed = jest.fn();
+		edit.getInternalEvents().on("clip:loadFailed", failed);
+		const loading = edit.load();
+		await jest.advanceTimersByTimeAsync(0);
+		const clip = edit.getClipAt(0, 1);
+		const setTiming = jest.mocked(clip?.setResolvedTiming);
+		setTiming?.mockClear();
+		edit.dispose();
+		edit.events.on("edit:changed", failed);
+		edit.events.on("timeline:updated", failed);
+
+		media.onloadedmetadata?.();
+		await loading;
+
+		expect(setTiming).not.toHaveBeenCalled();
+		expect(failed).not.toHaveBeenCalled();
+		expect(jest.getTimerCount()).toBe(0);
 	});
 });
 
