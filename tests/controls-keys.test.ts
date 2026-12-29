@@ -126,6 +126,20 @@ describe("Controls keys", () => {
 		expect([calls, event.defaultPrevented]).toEqual([expected, prevented]);
 	});
 
+	it("leaves Space to a button reached with the keyboard, and plays from one clicked", () => {
+		const [reached, clicked] = [true, false].map(focusVisible => {
+			const button = document.body.appendChild(document.createElement("button"));
+			// jsdom can't tell a click from a key
+			button.matches = () => focusVisible;
+			button.focus();
+			const event = press("Space", {}, button);
+			button.remove();
+			return event.defaultPrevented;
+		});
+
+		expect([reached, clicked, calls]).toEqual([false, true, [["play"]]]);
+	});
+
 	it("leaves keys typed into a field alone", () => {
 		const field = document.body.appendChild(document.createElement("input"));
 

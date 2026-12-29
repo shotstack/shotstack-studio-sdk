@@ -3,6 +3,8 @@ import { Edit } from "@core/edit-session";
 export class Controls {
 	private edit: Edit;
 	private stopPastes: (() => void) | null = null;
+	// The button a person moved to with the keyboard, which Space presses
+	private reached: EventTarget | null = null;
 
 	constructor(edit: Edit) {
 		this.edit = edit;
@@ -20,6 +22,7 @@ export class Controls {
 			unwrap();
 			loaded.abort();
 		};
+		document.addEventListener("focusin", this.handleFocusIn);
 		document.addEventListener("keydown", this.handleKeyDown);
 		document.addEventListener("keyup", this.handleKeyUp);
 	}
@@ -27,12 +30,22 @@ export class Controls {
 	public dispose(): void {
 		this.stopPastes?.();
 		this.stopPastes = null;
+		document.removeEventListener("focusin", this.handleFocusIn);
 		document.removeEventListener("keydown", this.handleKeyDown);
 		document.removeEventListener("keyup", this.handleKeyUp);
 	}
 
+	// Read as the focus lands, as a clicked button shows its focus too once a key goes down
+	private handleFocusIn = ({ target }: FocusEvent): void => {
+		this.reached = (target as Element).matches(":is(button, a, select, summary, [role=button]):focus-visible") ? target : null;
+	};
+
 	private shouldIgnoreKeyboardEvent(event: KeyboardEvent): boolean {
 		const target = event.target as HTMLElement;
+
+		if (event.code === "Space" && target === this.reached) {
+			return true;
+		}
 
 		if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
 			return true;
