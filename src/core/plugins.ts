@@ -1,7 +1,11 @@
-import type { Edit } from "./edit-session";
+import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
+import { Registry } from "./registry";
+import { type Clip, ClipSchema } from "./schemas";
+import { stripInternalProperties } from "./shared/clip-utils";
+import type { InstalledHooks, TransactionHooks } from "./transactions";
 
 // A new public Edit method reaches plugins only once it is listed here.
 const EDIT_CALLS = [
@@ -78,7 +82,10 @@ export interface PluginContext {
 	readonly signal: AbortSignal;
 	/** Until the returned call, or the plugin's removal */
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): () => void;
+	unstable_onTransaction(hooks: TransactionHooks): void;
 	readonly unstable_state: PluginEditorState;
+	/** For the plugin's own drags. Removing the plugin cancels one still open. */
+	readonly unstable_beginTransaction: () => Transaction;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -103,6 +110,7 @@ function undoWith(signal: AbortSignal, undo: () => void): () => void {
 
 /** @internal */
 export class PluginHost {
+	readonly transactionHooks = new Registry<InstalledHooks>();
 	/** The plugin whose `clip.focus` highlights a clip, as its signal. The edit clears it at every focus and blur. */
 	focusOwner: AbortSignal | null = null;
 	private readonly installed = new Map<string, AbortController>();
@@ -145,8 +153,11 @@ export class PluginHost {
 	}
 
 	private contextFor(name: string, signal: AbortSignal): PluginContext {
-		const { edit } = this;
+		const { edit, transactionHooks } = this;
 		const untilGivenBack = (register: () => () => void): (() => void) => (signal.aborted ? () => {} : undoWith(signal, register()));
+		const whileInstalled = (register: () => () => void): void => {
+			untilGivenBack(register);
+		};
 		const logged =
 			<Payload>(handler: (payload: Payload) => unknown) =>
 			async (payload: Payload): Promise<void> => {
@@ -161,9 +172,31 @@ export class PluginHost {
 			edit: this.calls,
 			signal,
 			on: (event, listener) => untilGivenBack(() => edit.events.on(event, logged(listener))),
+			unstable_onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
 			unstable_state: {
 				get: () => edit.editorState.get(),
 				on: listener => untilGivenBack(() => edit.editorState.on(logged(listener)))
+			},
+			unstable_beginTransaction: () => {
+				const transaction = edit.beginTransaction();
+				const cancel = undoWith(signal, () => transaction.cancel());
+				return {
+					...transaction,
+					update: (clipId, updates) => {
+						const clip = edit.getDocumentClipById(clipId);
+						// A plugin can pass on a whole clip it has read, id and all
+						const given = stripInternalProperties(updates as Clip);
+						if (clip && !ClipSchema.safeParse({ ...stripInternalProperties(clip), ...given }).success) return false;
+						return transaction.update(clipId, given);
+					},
+					commit: () => {
+						const committed = transaction.commit();
+						// A settled transaction holds the clips it began from, so the signal lets it go
+						cancel();
+						return committed;
+					},
+					cancel
+				};
 			}
 		};
 	}

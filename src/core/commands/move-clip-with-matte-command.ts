@@ -31,7 +31,8 @@ export class MoveClipWithMatteCommand implements EditCommand {
 		const clip = context.getPlayerByClipId(this.clipId);
 		const mattes = this.matteIds.map(id => context.getPlayerByClipId(id));
 		if (!clip || mattes.some(matte => !matte)) return CommandNoop("Clips not found");
-		const offsets = mattes.map(matte => (matte ?? clip).getStart() - clip.getStart());
+		// A drag can be previewing one of them elsewhere
+		const offsets = context.withoutPreviews(() => mattes.map(matte => (matte ?? clip).getStart() - clip.getStart()));
 
 		this.dispose();
 		const moved = await this.run(context, () => this.move);
@@ -60,14 +61,17 @@ export class MoveClipWithMatteCommand implements EditCommand {
 	async undo(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("MoveClipWithMatteCommand.undo: context is required");
 
-		for (const step of [...this.steps].reverse()) await step.undo?.(withoutSelects(context));
+		for (const step of [...this.steps].reverse()) await context.withoutPreviews(() => step.undo?.(withoutSelects(context)));
 		this.selectClip(context);
 		return CommandSuccess();
 	}
 
 	private async run(context: CommandContext, plan: () => EditCommand): Promise<CommandResult> {
-		const step = plan();
-		const result = await step.execute(withoutSelects(context));
+		const { step, running } = context.withoutPreviews(() => {
+			const planned = plan();
+			return { step: planned, running: planned.execute(withoutSelects(context)) };
+		});
+		const result = await running;
 		if (result.status === "success") this.steps.push(step);
 		return result;
 	}

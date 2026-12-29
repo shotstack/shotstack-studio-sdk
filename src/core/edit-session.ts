@@ -43,9 +43,10 @@ import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-set
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
 import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asset-utils";
+import { stripInternalProperties } from "@core/shared/clip-utils";
 import { findCaptionSource, ensureClipAlias } from "@core/shared/source-clip-finder";
-import { deepMerge, generateUuid, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
-import { calculateTimelineEnd, resolveAutoStart } from "@core/timing/resolver";
+import { deepMerge, generateUuid, isObject, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
+import { autoLength, calculateTimelineEnd, mediaSrc, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
 import type { Size } from "@layouts/geometry";
@@ -82,10 +83,29 @@ import type { GenerationAssetType, GenerationModelDefinition } from "./generatio
 import { PlayerReconciler } from "./player-reconciler";
 import { PluginHost, type StudioPlugin } from "./plugins";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
+import {
+	type ClipState,
+	type ClipUpdate,
+	type EditState,
+	type InstalledHooks,
+	appendsOf,
+	changeSince,
+	readState,
+	same,
+	vetoOf
+} from "./transactions";
 import { InvalidAssetUrlError, extractClipUrls, extractTrackUrls } from "./url-validation";
 
 /** Internal type for clips with hydrated IDs during edit updates */
 type ClipWithId = Clip & { id?: string };
+
+export interface Transaction {
+	/** Applies the updates as a preview. False when a plugin refuses them, leaving the clip as it was. */
+	update(clipId: string, updates: Partial<Clip>): boolean;
+	/** Settles every update as one history entry, or snaps back when a plugin or the schema refuses it. */
+	commit(): Promise<CommandResult>;
+	cancel(): void;
+}
 
 export interface EditOptions {
 	html5Prerender?: "on-load" | "on-play";
@@ -108,11 +128,29 @@ export interface ClipMove {
 	direction: -1 | 1;
 }
 
+/** What a gesture shows on its clips before it commits */
+interface Gesture {
+	/** Takes the previews off */
+	lift(): void;
+	/** Puts them back over what the clips have by then. Says whether one is gone, as the edit can't have it any more. */
+	putBack(): boolean;
+}
+
+/** The value as it is, with what a preview changed since `start` */
+const previewOver = (current: unknown, start: unknown, preview: unknown): unknown => {
+	if (same(start, preview)) return current;
+	const [now = {}, was = {}] = [current, start];
+	if (!isObject(now) || !isObject(was) || !isObject(preview)) return preview;
+	const values = Object.keys({ ...now, ...was, ...preview }).map(key => [key, previewOver(now[key], was[key], preview[key])]);
+	return Object.fromEntries(values.filter(([, value]) => value !== undefined));
+};
+
 // ─── Edit Session Class ───────────────────────────────────────────────────────
 
 export class Edit {
 	// ─── Constants ────────────────────────────────────────────────────────────
 	private static readonly MAX_HISTORY_SIZE = 100;
+	private static readonly MAX_APPEND_ROUNDS = 8;
 	/** @internal */
 	public static readonly SEEK_ELAPSED_MARKER = 101 as Milliseconds;
 
@@ -165,6 +203,7 @@ export class Edit {
 	/** @internal */
 	public readonly plugins = new PluginHost(this);
 	private heldEvents: Array<() => void> | null = null;
+	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;
 	private selectionManager!: SelectionManager;
 	/** @internal */
@@ -190,6 +229,9 @@ export class Edit {
 	/** What the last load to bring players of its own began with */
 	private latestLoad: EditDocument | null = null;
 	private lastResolved: ResolvedEdit | null = null;
+	/** The gestures with previews on their clips, the oldest first, and the edit each one last wrote to */
+	private readonly gestures = new Map<Gesture, EditDocument>();
+	private previewsLifted = false;
 
 	/**
 	 * Clip removal reaches the generator the way it reaches the reconciler: from resolved state,
@@ -736,6 +778,7 @@ export class Edit {
 	 * the timeline always keeps at least one clip.
 	 */
 	public deleteClipById(clipId: string): Promise<CommandResult> {
+		this.assertWritable();
 		return this.enqueue(() => {
 			const found = this.document.getClipById(clipId);
 			return found ? this.deleteWithMatte(found.trackIndex, found.clipIndex) : this.noClip(`No clip with id ${clipId}`);
@@ -749,6 +792,7 @@ export class Edit {
 	 * (with a `message`) when no clip matches `clipId`.
 	 */
 	public moveClipById(clipId: string, toTrackIndex: number, newStart?: Seconds): Promise<CommandResult> {
+		this.assertWritable();
 		// Async, so that a start refused at the call rejects too
 		const move = async (): Promise<CommandResult> =>
 			this.changeClip(clipId, ({ clip, trackIndex, clipIndex }) => {
@@ -1246,6 +1290,7 @@ export class Edit {
 	 * deletion was refused — the timeline always keeps at least one clip.
 	 */
 	public async deleteClip(trackIdx: number, clipIdx: number): Promise<CommandResult> {
+		this.assertWritable();
 		return this.enqueue(() => this.deleteWithMatte(trackIdx, clipIdx));
 	}
 
@@ -1555,6 +1600,7 @@ export class Edit {
 	 * `message`) when the history is empty or the command cannot be undone.
 	 */
 	public undo(): Promise<CommandResult> {
+		this.assertWritable();
 		return this.enqueue(async () => {
 			if (this.commandIndex < 0) return CommandNoop("Nothing to undo");
 			const command = this.commandHistory[this.commandIndex];
@@ -1580,6 +1626,7 @@ export class Edit {
 	 * a `message`) when there is nothing to redo.
 	 */
 	public redo(): Promise<CommandResult> {
+		this.assertWritable();
 		return this.enqueue(async () => {
 			if (this.commandIndex >= this.commandHistory.length - 1) return CommandNoop("Nothing to redo");
 			const nextIndex = this.commandIndex + 1;
@@ -1800,12 +1847,34 @@ export class Edit {
 
 	/** @internal */
 	protected executeCommand(command: EditCommand, document = this.document): Promise<CommandResult> {
+		this.assertWritable();
 		return this.enqueue(() => this.runCommand(command), document);
 	}
 
 	/** Runs a change when its turn comes, unless the edit it was made for has gone by then */
-	private enqueue(change: () => CommandResult | Promise<CommandResult>, document = this.document): Promise<CommandResult> {
-		return this.commandQueue.enqueue(() => (this.document === document ? change() : CommandNoop(OVERTAKEN)));
+	private enqueue(change: () => CommandResult | Promise<CommandResult>, document = this.document, own?: Gesture): Promise<CommandResult> {
+		return this.commandQueue.enqueue(() => (this.document === document ? this.withoutPreviews(change, own) : CommandNoop(OVERTAKEN)));
+	}
+
+	/**
+	 * Runs a change on the clips as they are without what gestures preview, so that its undo steps hold none of it.
+	 * What the change does after waiting needs this again. `own` is the gesture that the change commits.
+	 */
+	private withoutPreviews<T>(change: () => T, own?: Gesture): T {
+		const inThisEdit = (): Gesture[] => [...this.gestures.keys()].filter(gesture => this.gestures.get(gesture) === this.document);
+		const lifted = inThisEdit();
+		if (this.previewsLifted || lifted.every(gesture => gesture === own)) return change();
+		this.previewsLifted = true;
+		// The newer one began on top of the older one's preview
+		[...lifted].reverse().forEach(gesture => gesture.lift());
+		try {
+			return change();
+		} finally {
+			const gone = inThisEdit().filter(gesture => gesture.putBack());
+			this.previewsLifted = false;
+			this.updateTotalDuration();
+			if (gone.length) this.onceKept(() => this.emitEditChanged("rollback:setUpdatedClip"));
+		}
 	}
 
 	/**
@@ -1817,9 +1886,12 @@ export class Edit {
 		plan: (found: ClipLookupResult) => EditCommand | string,
 		missing = `No clip with id ${clipId}`
 	): Promise<CommandResult> {
+		this.assertWritable();
 		const find = () => (clipId === null ? null : this.document.getClipById(clipId));
-		const found = find();
-		if (found) plan(found);
+		this.withoutPreviews(() => {
+			const found = find();
+			if (found) plan(found);
+		});
 		return this.enqueue(() => {
 			const current = find();
 			if (!current) return this.noClip(missing);
@@ -1834,37 +1906,223 @@ export class Edit {
 	}
 
 	/**
-	 * Runs a command from inside the command queue. One that fails leaves the edit as it was. The events of a
-	 * command in several steps wait for the last step. Otherwise they go out as the command emits them, which
-	 * callers that don't await rely on.
+	 * Clip updates previewed as they arrive and settled as one change, for gestures and sliders.
+	 * @internal
+	 */
+	public beginTransaction(): Transaction {
+		const initial = new Map<string, ClipState>();
+		const written = new Map<string, Set<string>>();
+		let open = true;
+		/** The clips without the previews and with them, while they are off */
+		let lifted: [starts: ReadonlyMap<string, ClipState>, previews: ReadonlyMap<string, ClipState>] | null = null;
+		const now = () => readState(this.document, new Set(initial.keys())).clips;
+		// Other clips follow this one's timing, and a start that is a word can close a circle with them
+		const show = (clipId: string): void => {
+			const keys = written.get(clipId);
+			const retimed = keys?.has("start") || keys?.has("length") || (keys?.has("asset") && this.document.getClipById(clipId)?.clip.length === "auto");
+			// A load makes the players itself, and waits for them
+			if (retimed && this.getPlayerByClipId(clipId)) this.resolve();
+			else this.resolveClip(clipId);
+		};
+		/** Writes the clip, and says whether the edit resolves with it */
+		const restore = (state: ClipState, clipId: string): boolean => {
+			const found = this.document.getClipById(clipId);
+			if (!found) return true;
+			this.document.replaceClipProperties(found.trackIndex, found.clipIndex, structuredClone(state.clip));
+			try {
+				show(clipId);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		// A generation can land on a clip mid-gesture, so cancel and undo put back only the keys the gesture wrote
+		const startStates = (): Map<string, ClipState> => {
+			const states = new Map<string, ClipState>();
+			initial.forEach((start, clipId) => {
+				const found = this.document.getClipById(clipId);
+				if (!found) return;
+				const clip: Record<string, unknown> = stripInternalProperties(found.clip);
+				const was: Record<string, unknown> = start.clip;
+				written.get(clipId)?.forEach(key => {
+					if (key in was) clip[key] = structuredClone(was[key]);
+					else delete clip[key];
+				});
+				states.set(clipId, { track: start.track, clip: clip as Clip });
+			});
+			return states;
+		};
+		const gesture: Gesture = {
+			lift: () => {
+				lifted = [startStates(), now()];
+				lifted[0].forEach(restore);
+			},
+			putBack: () => {
+				const [starts, previews] = lifted ?? [];
+				lifted = null;
+				if (!starts || !previews) return false;
+				let gone = false;
+				now().forEach((state, clipId) => {
+					initial.set(clipId, state);
+					const [start, preview] = [starts.get(clipId), previews.get(clipId)];
+					if (!start || !preview) return;
+					const over = { ...state, clip: previewOver(state.clip, start.clip, preview.clip) as Clip };
+					// The change can take away a clip that the preview follows by alias, and the preview goes with it.
+					// An edit that fails without the preview too is for the change to put back.
+					if (restore(over, clipId)) return;
+					if (restore(state, clipId)) gone = true;
+					else restore(over, clipId);
+				});
+				return gone;
+			}
+		};
+
+		return {
+			update: (clipId, updates) => {
+				this.assertWritable();
+				const hooks = this.plugins.transactionHooks.items();
+				if (!open || !this.document.getClipById(clipId)) return false;
+				// A load since the last step has brought clips of its own
+				if (this.gestures.get(gesture) !== this.document) [initial, written].forEach(of => of.clear());
+				this.gestures.set(gesture, this.document);
+				// A listener can call this while a change has the previews off, and they go off again for the rest of it
+				gesture.putBack();
+				const previous = readState(this.document, new Set([clipId])).clips.get(clipId)!;
+				if (!initial.has(clipId)) {
+					initial.set(clipId, previous);
+				}
+				const keys = written.get(clipId) ?? new Set<string>();
+				written.set(clipId, keys);
+				Object.keys(updates).forEach(key => keys.add(key));
+				const found = this.document.getClipById(clipId);
+				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, updates);
+				let refused = false;
+				try {
+					show(clipId);
+					if (hooks.length > 0) {
+						const state = readState(this.document, new Set(initial.keys()));
+						refused = Boolean(this.inHook(() => vetoOf(hooks, changeSince({ ...state, clips: startStates() }, state, "preview"))));
+					}
+				} catch (error) {
+					refused = true;
+					// UI input handlers call this, so what the edit can't resolve or a plugin throws refuses the preview and goes no further
+					console.warn("Snapped back a change the edit refused:", error);
+				}
+				if (refused) restore(previous, clipId);
+				if (this.previewsLifted) gesture.lift();
+				return !refused;
+			},
+			commit: () => {
+				this.assertWritable();
+				if (!open) return Promise.resolve(CommandNoop("The transaction has ended"));
+				open = false;
+				const document = this.gestures.get(gesture) ?? this.document;
+				// Views showed the previews, and no other event tells them the clips went back
+				const snappedBack = (): void => {
+					if (this.document === document) this.emitEditChanged("rollback:setUpdatedClip");
+				};
+				const turn = async (): Promise<CommandResult> => {
+					this.gestures.delete(gesture);
+					const gone = gesture.putBack();
+					const states = startStates();
+					const finals = now();
+					const steps = [...states].flatMap(([clipId, was]) => {
+						const final = finals.get(clipId)?.clip;
+						const found = this.document.getClipById(clipId);
+						if (!final || !found || same(was.clip, final)) return [];
+						const { trackIndex, clipIndex } = found;
+						return [new SetUpdatedClipCommand(was.clip as ResolvedClip, final as ResolvedClip, { trackIndex, clipIndex })];
+					});
+					if (steps.length === 0) {
+						if (gone) {
+							// The previews of the others are back by then
+							await Promise.resolve();
+							snappedBack();
+						}
+						return CommandNoop("Nothing changed");
+					}
+					const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), {
+						applied: states
+					});
+					if (result.status !== "success") snappedBack();
+					return result;
+				};
+				const committed = this.enqueue(turn, document, gesture).catch((error: unknown) => {
+					console.warn("Snapped back a change the edit refused:", error);
+					snappedBack();
+					return CommandNoop(error instanceof Error ? error.message : String(error));
+				});
+				// Its turn never comes in an edit that has gone
+				committed.finally(() => this.gestures.delete(gesture));
+				return committed;
+			},
+			cancel: () => {
+				if (!open) return;
+				open = false;
+				this.withoutPreviews(() => this.gestures.delete(gesture));
+			}
+		};
+	}
+
+	/**
+	 * Runs a command as one transaction, from inside the command queue. Plugins may refuse it or append
+	 * to it, and every clip a gesture or plugin wrote must pass the API's clip schema. While plugins watch
+	 * transactions, its events wait for the commit, and those of a command in several steps for the last step.
+	 * Otherwise they go out as the command emits them, which callers that don't await rely on.
+	 * `applied` holds the clips' states before a transaction whose updates are already in the document.
 	 * Without `history`, undo leaves the change alone and the caller sends any edit:changed.
 	 */
-	private async runCommand(command: EditCommand, { history = true }: { history?: boolean } = {}): Promise<CommandResult> {
-		const events: Array<() => void> | null = command.stepped ? [] : null;
+	private async runCommand(
+		command: EditCommand,
+		{ applied, history = true }: { applied?: ReadonlyMap<string, ClipState>; history?: boolean } = {}
+	): Promise<CommandResult> {
+		const hooks = this.plugins.transactionHooks.items();
+		let before: EditState | null = null;
+		if (hooks.length > 0) {
+			const now = readState(this.document);
+			before = applied ? { ...now, clips: new Map([...now.clips, ...applied]) } : now;
+		}
+		const events: Array<() => void> | null = before || command.stepped ? [] : null;
 		const execute = () => command.execute(this.createCommandContext());
 		const { document } = this;
 		const overtaken = (): boolean => this.document !== document;
 		const kept = document.clone();
 		const mattes = new Map(this.lumaContentRelations);
 		const held = this.editorState.get();
-		let result: CommandResult;
+		let result = CommandSuccess();
 		try {
-			result = await (events ? this.holdingEvents(events, execute) : execute());
+			if (!applied) result = await (events ? this.holdingEvents(events, execute) : execute());
 		} catch (error) {
 			if (overtaken()) return CommandNoop(OVERTAKEN);
 			this.restore(kept, held, mattes);
 			throw error;
 		}
-		// The change was to an edit that is gone, and its events and history would land in the one loaded over it
+		// The change was to an edit that is gone, and its hooks, events and history would land in the one loaded over it
 		if (overtaken()) return CommandNoop(OVERTAKEN);
 		if (result.status !== "success") {
 			events?.forEach(emit => emit());
 			return result;
 		}
 
-		if (history) this.pushCommandToHistory(command);
+		const appended: EditCommand[] = [];
+		let refusal: string | null = null;
+		try {
+			applied?.forEach((_, clipId) => this.assertClip(clipId));
+			if (before && events) refusal = await this.holdingEvents(events, () => this.runHooks(hooks, before, appended));
+			// The events of a drag's commit go out once the previews of the others are back
+			else if (this.previewsLifted) await Promise.resolve();
+		} catch (error) {
+			if (!overtaken()) await this.rollBack(command, appended, before, mattes, kept, held);
+			if (overtaken()) return CommandNoop(OVERTAKEN);
+			throw error;
+		}
+		if (refusal && !overtaken()) await this.rollBack(command, appended, before, mattes, kept, held);
+		if (overtaken()) return CommandNoop(OVERTAKEN);
+		if (refusal) return CommandNoop(refusal);
+
+		if (history) this.pushCommandToHistory(appended.length > 0 ? new CompositeCommand([command, ...appended]) : command);
 		events?.forEach(emit => emit());
-		if (history) this.emitEditChanged(command.name);
+		if (history) this.emitEditChanged(applied ? `commit:${command.name}` : command.name);
 		return result;
 	}
 
@@ -1900,8 +2158,10 @@ export class Edit {
 	 * Into the same document, as one of its own would pass for another edit.
 	 */
 	private restore(kept: EditDocument, held: EditorState, mattes: Map<string, string>): void {
-		Object.assign(this.document, kept);
-		this.resolve();
+		this.withoutPreviews(() => {
+			Object.assign(this.document, kept);
+			this.resolve();
+		});
 		this.lumaContentRelations = mattes;
 		this.selectionManager.followEdit(held);
 	}
@@ -1919,6 +2179,103 @@ export class Edit {
 		} finally {
 			this.heldEvents = null;
 		}
+	}
+
+	/** Refusals first, then appends until no plugin changes anything more. Returns the refusal, if any. */
+	private async runHooks(hooks: readonly InstalledHooks[], before: EditState, appended: EditCommand[]): Promise<string | null> {
+		for (let round = 0; ; round += 1) {
+			const change = this.withoutPreviews(() => changeSince(before, readState(this.document), "commit"));
+			const refusal = this.inHook(() => vetoOf(hooks, change));
+			if (refusal) return refusal;
+			const plugins = await this.applyAppends(
+				this.inHook(() => appendsOf(hooks, change)),
+				appended
+			);
+			if (plugins.size === 0) return null;
+			if (round === Edit.MAX_APPEND_ROUNDS) {
+				throw new Error(
+					`Plugin ${[...plugins].map(plugin => `"${plugin}"`).join(", ")} still appended updates after ${Edit.MAX_APPEND_ROUNDS} rounds`
+				);
+			}
+		}
+	}
+
+	/**
+	 * Each update runs as the same command `updateClip` uses, onto `appended`, and must leave its clip valid.
+	 * Returns the plugins whose updates changed something.
+	 */
+	private async applyAppends(appends: ReadonlyArray<{ plugin: string; update: ClipUpdate }>, appended: EditCommand[]): Promise<Set<string>> {
+		const { document } = this;
+		const plugins = new Set<string>();
+		for (const { plugin, update } of appends) {
+			const found = this.document.getClipById(update.id);
+			if (!found) throw new Error(`Plugin "${plugin}" appended an update to clip "${update.id}", which isn't in the edit`);
+			const current = this.withoutPreviews(() => structuredClone(this.document.getClipById(update.id)!.clip)) as ResolvedClip;
+			// Copied here, as an update that can't be has to throw before its step is listed
+			const next = structuredClone(deepMerge(structuredClone(current), update.updates as Partial<ResolvedClip>)) as ResolvedClip;
+			const step = new SetUpdatedClipCommand(current, next, { trackIndex: found.trackIndex, clipIndex: found.clipIndex });
+			if (!same(current, next)) {
+				// Listed first, as the resolver can refuse what it has written
+				appended.push(step);
+				const { status } = await this.withoutPreviews(() => step.execute(this.createCommandContext()));
+				// The rest are for the edit before the one that is loaded
+				if (this.document !== document) return new Set();
+				if (status === "success") {
+					plugins.add(plugin);
+					this.withoutPreviews(() => this.assertClip(update.id, ` after an update from plugin "${plugin}"`));
+				} else appended.pop();
+			}
+		}
+		return plugins;
+	}
+
+	private assertClip(clipId: string, cause = ""): void {
+		const found = this.document.getClipById(clipId);
+		const parsed = found && ClipSchema.safeParse(stripInternalProperties(found.clip));
+		if (!found || !parsed || parsed.success) return;
+		const [issue] = parsed.error.issues;
+		const path = ["timeline", "tracks", found.trackIndex, "clips", found.clipIndex, ...issue.path].join(".");
+		throw new Error(`The edit would fail the schema at ${path}${cause}: ${issue.message}`);
+	}
+
+	private async rollBack(
+		command: EditCommand,
+		appended: readonly EditCommand[],
+		before: EditState | null,
+		mattes: Map<string, string>,
+		kept: EditDocument,
+		held: EditorState
+	): Promise<void> {
+		await this.inThisEdit(
+			() =>
+				this.holdingEvents([], async () => {
+					const context = this.createCommandContext();
+					for (const step of [command, ...appended].reverse()) await this.withoutPreviews(() => step.undo?.(context));
+				}),
+			() => {
+				// A matte gives its clip up as it turns into another kind
+				this.lumaContentRelations = mattes;
+				// Disposing a clip prunes fonts outside the command's own undo
+				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
+				this.selectionManager.followEdit();
+			},
+			kept,
+			held,
+			mattes
+		);
+	}
+
+	private inHook<T>(run: () => T): T {
+		this.inTransactionHook = true;
+		try {
+			return run();
+		} finally {
+			this.inTransactionHook = false;
+		}
+	}
+
+	private assertWritable(): void {
+		if (this.inTransactionHook) throw new Error("A transaction hook can't change the edit: return updates from append instead");
 	}
 
 	/**
@@ -2229,6 +2586,7 @@ export class Edit {
 
 				this.updateTotalDuration();
 			},
+			withoutPreviews: run => this.withoutPreviews(run),
 			setUpdatedClip: () => {
 				// No-op: kept for interface compatibility
 			},
@@ -2465,6 +2823,9 @@ export class Edit {
 
 	/** @internal */
 	public updateTotalDuration(): void {
+		// Told once the previews are back
+		if (this.previewsLifted) return;
+
 		let maxDurationSeconds = 0;
 
 		for (const track of this.tracks) {
@@ -2493,28 +2854,22 @@ export class Edit {
 
 	/** @internal */
 	public async resolveClipAutoLength(clip: Player): Promise<void> {
-		const intent = clip.getTimingIntent();
-		if (intent.length !== "auto") return;
+		if (clip.getTimingIntent().length !== "auto") return;
 
-		// Find clip indices first (needed if start is also auto)
-		const indices = this.findClipIndices(clip);
+		const src = mediaSrc(clip.clipConfiguration.asset);
+		await this.timingManager.measureAutoLength(clip.clipConfiguration.asset);
+		this.withoutPreviews(() => {
+			// Over that wait the clip can go, be trimmed, be given a length, or be given another file, which is measured for itself
+			const indices = this.findClipIndices(clip);
+			const intent = clip.getTimingIntent();
+			if (!indices || intent.length !== "auto" || mediaSrc(clip.clipConfiguration.asset) !== src) return;
 
-		// Resolve auto start if needed, otherwise use current start
-		let resolvedStart = clip.getStart();
-		if (intent.start === "auto" && indices) {
-			resolvedStart = resolveAutoStart(indices.trackIndex, indices.clipIndex, this.tracks);
-		}
-
-		const newLength = await this.timingManager.measureAutoLength(clip.clipConfiguration.asset);
-		clip.setResolvedTiming({
-			start: resolvedStart,
-			length: newLength
-		});
-		clip.reconfigureAfterRestore();
-
-		if (indices) {
+			const start = intent.start === "auto" ? resolveAutoStart(indices.trackIndex, indices.clipIndex, this.tracks) : clip.getStart();
+			const length = autoLength(clip.clipConfiguration.asset, this.timingManager.mediaDurations);
+			clip.setResolvedTiming({ start, length });
+			clip.reconfigureAfterRestore();
 			this.propagateTimingChanges(indices.trackIndex, indices.clipIndex);
-		}
+		});
 	}
 
 	/**

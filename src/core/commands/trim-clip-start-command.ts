@@ -59,7 +59,7 @@ export class TrimClipStartCommand implements EditCommand {
 	async undo(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("TrimClipStartCommand.undo: context is required");
 
-		for (const step of [...this.steps].reverse()) await step.undo?.(this.contextOfSteps(context));
+		for (const step of [...this.steps].reverse()) await context.withoutPreviews(() => step.undo?.(this.contextOfSteps(context)));
 		this.selectClip(context);
 		return CommandSuccess();
 	}
@@ -74,7 +74,7 @@ export class TrimClipStartCommand implements EditCommand {
 	}
 
 	private async run(context: CommandContext, step: EditCommand): Promise<void> {
-		const result = await step.execute(this.contextOfSteps(context));
+		const result = await context.withoutPreviews(() => step.execute(this.contextOfSteps(context)));
 		if (result.status === "success") this.steps.push(step);
 	}
 

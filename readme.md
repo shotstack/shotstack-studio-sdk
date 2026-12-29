@@ -504,6 +504,32 @@ Removing a plugin, or disposing the edit, takes away its listeners. It also abor
 - If `setup` throws, or returns a promise that rejects, everything it registered is undone and you get the error.
 - An error in a listener or a drawing is logged with the plugin's name, and the editor keeps running. A drawing that throws stops.
 
+### Refusing and extending changes
+
+`unstable_onTransaction` sees each change before it settles. The name may change before the call is stable.
+
+```typescript
+const fadeIn: StudioPlugin = {
+  name: "acme-fade-in",
+  setup({ unstable_onTransaction }) {
+    unstable_onTransaction({
+      veto: ({ clips }) => (clips.some(({ after }) => after?.clip.length === 0) ? "Clips need a length" : undefined),
+      append: ({ clips }) => clips.filter(({ before, after }) => !before && after).map(({ id }) => ({ id, updates: { transition: { in: "fade" } } }))
+    });
+  }
+};
+```
+
+- `veto` runs on each step of a drag, with `phase: "preview"`, and again when the change commits. Return a reason to refuse. A refused call resolves `{ status: "noop", message }`. A refused drag step leaves the clip where it was.
+- `append` runs when the change commits. Its updates join the change, so one undo takes back both. Appends repeat until no plugin adds more, for up to 8 rounds.
+- Every clip a plugin updates must pass the API's clip schema. If one fails, the whole change rolls back and the call rejects.
+- A hook can't change the edit itself. Return updates from `append` instead.
+- Hooks run in install order, and each gets its own copy of the change.
+- Hooks don't see undo and redo.
+- While any plugin watches, events wait for the commit. A refused change sends none. A drag refused as it ends sends one `edit:changed`, as its previews were on screen.
+
+`unstable_beginTransaction()` writes a plugin's own drag as one undo step. `update` shows each step as it arrives, and returns false when a plugin or the clip schema refuses it, which leaves the clip as it was. `commit` settles the steps as one change, and `cancel` puts the clips back. A change made meanwhile is a change of its own, and neither it nor its undo step holds what the transaction shows. Removing the plugin cancels a transaction it left open.
+
 ### Editor state
 
 `unstable_state` gives a plugin the selection, the playhead, the canvas zoom and the clip in focus. None of it enters the edit or its history.

@@ -113,6 +113,26 @@ describe("a change that waits", () => {
 		await moved;
 		expect(clips()).toEqual([clip(0), clip("auto")]);
 	});
+
+	it.each<[string, () => unknown]>([
+		["updateClipById", () => edit.updateClipById(id(0), { opacity: 0.4 })],
+		["moveClipById", () => edit.moveClipById(id(0), 0, sec(3))]
+	])("throws where it's asked for inside a plugin's veto: %s", async (_, act) => {
+		await load([clip(0), clip(1)]);
+		const thrown = jest.fn();
+		const veto = () => {
+			try {
+				act();
+			} catch (error) {
+				thrown((error as Error).message);
+			}
+			return undefined;
+		};
+		edit.use({ name: "acme-lock", setup: context => context.unstable_onTransaction({ veto }) });
+		await edit.updateClip(0, 1, { opacity: 0.4 });
+
+		expect(thrown.mock.calls).toEqual([[expect.stringContaining("can't change the edit")]]);
+	});
 });
 
 describe("a load that lands while another applies its changes", () => {

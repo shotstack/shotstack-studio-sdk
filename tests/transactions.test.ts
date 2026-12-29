@@ -1,11 +1,21 @@
 import { Edit } from "@core/edit-session";
+import type { StudioPlugin } from "@core/plugins";
+import type { TransactionChange, TransactionHooks } from "@core/transactions";
+import type { ResolvedClip } from "@schemas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 const image = (src: string) => ({ type: "image" as const, src });
 
+const watching = (name: string, hooks: TransactionHooks): StudioPlugin => ({ name, setup: context => context.unstable_onTransaction(hooks) });
+
+/** Not a valid `fit`, so the clip schema refuses it. */
+const sideways = { fit: "sideways" } as unknown as Partial<ResolvedClip>;
+
 describe("transactions", () => {
 	let edit: Edit;
+	let ids: [string, string];
+	const opacityOf = (index: number) => edit.getEdit().timeline.tracks[0].clips[index].opacity;
 
 	afterEach(() => jest.restoreAllMocks());
 
@@ -24,6 +34,118 @@ describe("transactions", () => {
 			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 		});
 		await edit.load();
+		ids = [edit.getClipId(0, 0)!, edit.getClipId(0, 1)!];
+	});
+
+	it("lets a plugin refuse a change, leaving the edit, its events and its history as they were", async () => {
+		edit.use(watching("lock", { veto: change => (change.clips.some(clip => clip.id === ids[0]) ? "the clip is locked" : undefined) }));
+		const updated = jest.fn();
+		edit.events.on("clip:updated", updated);
+		const before = edit.getEdit();
+
+		await expect(edit.updateClip(0, 0, { opacity: 0.5 })).resolves.toEqual({
+			status: "noop",
+			message: 'Refused by plugin "lock": the clip is locked'
+		});
+		expect([edit.getEdit(), updated.mock.calls, edit.canUndo]).toEqual([before, [], false]);
+	});
+
+	it("applies a plugin's appended updates with the change, and undoes and redoes them as one step", async () => {
+		edit.use(
+			watching("link", {
+				append: change =>
+					change.clips.filter(clip => clip.id === ids[0]).map(clip => ({ id: ids[1], updates: { opacity: clip.after?.clip.opacity } }))
+			})
+		);
+		const updated = jest.fn();
+		edit.events.on("clip:updated", updated);
+
+		await edit.updateClip(0, 0, { opacity: 0.5 });
+		expect([opacityOf(0), opacityOf(1), updated.mock.calls.length]).toEqual([0.5, 0.5, 2]);
+		await edit.undo();
+		expect([opacityOf(0), opacityOf(1), edit.canUndo]).toEqual([1, 1, false]);
+		await edit.redo();
+		expect([opacityOf(0), opacityOf(1)]).toEqual([0.5, 0.5]);
+	});
+
+	it("rolls back when appends never settle, naming the plugin", async () => {
+		let round = 0;
+		edit.use(
+			watching("counter", {
+				append: () => {
+					round += 1;
+					return [{ id: ids[1], updates: { opacity: round / 100 } }];
+				}
+			})
+		);
+		const before = edit.getEdit();
+
+		await expect(edit.updateClip(0, 0, { opacity: 0.5 })).rejects.toThrow('Plugin "counter" still appended updates after 8 rounds');
+		expect(edit.getEdit()).toEqual(before);
+	});
+
+	it("rolls back an append that would fail the clip schema, naming the plugin and the path", async () => {
+		edit.use(watching("fitter", { append: () => [{ id: ids[1], updates: sideways }] }));
+		const before = edit.getEdit();
+
+		await expect(edit.updateClip(0, 0, { opacity: 0.5 })).rejects.toThrow(
+			'The edit would fail the schema at timeline.tracks.0.clips.1.fit after an update from plugin "fitter"'
+		);
+		expect(edit.getEdit()).toEqual(before);
+	});
+
+	it("rolls back when a hook throws, naming the plugin", async () => {
+		edit.use(
+			watching("broken", {
+				veto: () => {
+					throw new Error("boom");
+				}
+			})
+		);
+		const before = edit.getEdit();
+
+		await expect(edit.updateClip(0, 0, { opacity: 0.5 })).rejects.toThrow('Plugin "broken" failed in veto: boom');
+		expect(edit.getEdit()).toEqual(before);
+	});
+
+	it("refuses a hook that changes the edit itself", async () => {
+		edit.use({
+			name: "sneaky",
+			setup: context =>
+				context.unstable_onTransaction({
+					veto: () => {
+						context.edit.updateClip(0, 1, { opacity: 0.1 });
+					}
+				})
+		});
+
+		await expect(edit.updateClip(0, 0, { opacity: 0.5 })).rejects.toThrow(`Plugin "sneaky" failed in veto: A transaction hook can't change the edit`);
+		expect([opacityOf(0), opacityOf(1)]).toEqual([1, 1]);
+	});
+
+	it.each(["update", "commit"] as const)("refuses a hook that changes the edit through a transaction's %s, leaving it open", async call => {
+		const transaction = edit.beginTransaction();
+		transaction.update(ids[1], { opacity: 0.1 });
+		const write = () => (call === "update" ? transaction.update(ids[1], { opacity: 0.2 }) : transaction.commit());
+		edit.use(
+			watching("sneaky", {
+				veto: ({ phase }) => {
+					if (phase === "commit") write();
+				}
+			})
+		);
+
+		await expect(edit.updateClip(0, 0, { opacity: 0.5 })).rejects.toThrow(`Plugin "sneaky" failed in veto: A transaction hook can't change the edit`);
+		expect([opacityOf(0), opacityOf(1), edit.canUndo]).toEqual([1, 0.1, false]);
+		transaction.cancel();
+		expect(opacityOf(1)).toBe(1);
+	});
+
+	it("drops a plugin's hooks when the plugin is removed", async () => {
+		edit.use(watching("lock", { veto: () => "locked" }));
+		edit.removePlugin("lock");
+
+		await expect(edit.updateClip(0, 0, { opacity: 0.5 })).resolves.toEqual({ status: "success" });
 	});
 
 	it("sends event payloads as copies", async () => {
@@ -33,5 +155,259 @@ describe("transactions", () => {
 
 		await edit.updateClip(0, 0, { opacity: 0.5 });
 		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual(image("https://example.com/a.jpg"));
+	});
+
+	describe("for writes that undo leaves alone", () => {
+		const brand = { src: "https://example.com/brand.ttf" };
+		const other = { src: "https://example.com/other.ttf" };
+		const fontsOf = () => edit.getEdit().timeline.fonts;
+
+		it("shows plugins each font change, keeps it out of history, and sends edit:changed as before", async () => {
+			const fonts: TransactionChange["fonts"][] = [];
+			edit.use(
+				watching("fonts", {
+					veto: change => {
+						fonts.push(change.fonts);
+					}
+				})
+			);
+			const changed = jest.fn();
+			edit.events.on("edit:changed", changed);
+
+			await edit.addFont(brand.src);
+			await edit.setFonts([brand, other]);
+
+			expect(fonts).toEqual([
+				{ before: [], after: [brand] },
+				{ before: [brand], after: [brand, other] }
+			]);
+			expect(changed.mock.calls.map(([{ source }]) => source)).toEqual(["addFont", "setFonts"]);
+			expect(edit.canUndo).toBe(false);
+		});
+
+		it("leaves the fonts exactly as they were when a plugin refuses", async () => {
+			edit.use(watching("fixed", { veto: change => (change.fonts ? "fonts are fixed" : undefined) }));
+			const changed = jest.fn();
+			edit.events.on("edit:changed", changed);
+
+			await edit.addFont(brand.src);
+
+			expect([fontsOf(), changed.mock.calls.length]).toEqual([undefined, 0]);
+		});
+
+		it("prunes fonts nothing uses, outside history, where plugins see it", async () => {
+			const google = { src: "https://fonts.gstatic.com/s/roboto/v1/unused.ttf" };
+			await edit.setFonts([google, brand]);
+			const fonts: TransactionChange["fonts"][] = [];
+			edit.use(
+				watching("fonts", {
+					veto: change => {
+						fonts.push(change.fonts);
+					}
+				})
+			);
+
+			await edit.pruneUnusedFonts();
+
+			expect([fontsOf(), fonts, edit.canUndo]).toEqual([[brand], [{ before: [google, brand], after: [brand] }], false]);
+		});
+
+		it("keeps the fonts a refused command pruned on the way", async () => {
+			const google = { src: "https://fonts.gstatic.com/s/roboto/v1/unused.ttf" };
+			await edit.setFonts([google]);
+			edit.use(watching("locked", { veto: change => (change.clips.some(({ after }) => !after) ? "clips are locked" : undefined) }));
+
+			await expect(edit.deleteClip(0, 0)).resolves.toEqual({ status: "noop", message: 'Refused by plugin "locked": clips are locked' });
+			expect([edit.getEdit().timeline.tracks[0].clips.length, fontsOf()]).toEqual([2, [google]]);
+		});
+
+		it("pairs each luma with its content on load, outside history, where plugins see it", async () => {
+			const paired = new Edit({
+				timeline: {
+					tracks: [
+						{
+							clips: [
+								{ asset: image("https://example.com/c.jpg"), start: 0, length: 2 },
+								{ asset: { type: "luma", src: "https://example.com/mask.jpg" }, start: 0.01, length: 1.99 }
+							]
+						}
+					]
+				},
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			const timings: unknown[] = [];
+			paired.use(
+				watching("timings", {
+					veto: change => {
+						timings.push(change.clips.map(({ before, after }) => [before?.clip.start, after?.clip.start, after?.clip.length]));
+					}
+				})
+			);
+
+			await paired.load();
+
+			expect(timings).toEqual([[[0.01, 0, 2]]]);
+			expect(paired.getEdit().timeline.tracks[0].clips[1]).toMatchObject({ start: 0, length: 2 });
+			expect(paired.canUndo).toBe(false);
+		});
+
+		it("leaves a luma where the edit put it when a plugin refuses the pairing", async () => {
+			const paired = new Edit({
+				timeline: {
+					tracks: [
+						{
+							clips: [
+								{ asset: image("https://example.com/c.jpg"), start: 0, length: 2 },
+								{ asset: { type: "luma", src: "https://example.com/mask.jpg" }, start: 0.5, length: 1 }
+							]
+						}
+					]
+				},
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			});
+			paired.use(watching("fixed", { veto: () => "timing is fixed" }));
+
+			await paired.load();
+
+			expect(paired.getEdit().timeline.tracks[0].clips[1]).toMatchObject({ start: 0.5, length: 1 });
+		});
+	});
+
+	describe("for a gesture", () => {
+		it("previews each update and commits them all as one history entry", async () => {
+			const changed = jest.fn();
+			edit.events.on("edit:changed", changed);
+			const transaction = edit.beginTransaction();
+
+			expect([transaction.update(ids[0], { opacity: 0.2 }), transaction.update(ids[1], { opacity: 0.4 })]).toEqual([true, true]);
+			expect([opacityOf(0), opacityOf(1), edit.canUndo]).toEqual([0.2, 0.4, false]);
+			await expect(transaction.commit()).resolves.toEqual({ status: "success" });
+			expect(changed).toHaveBeenCalledWith(expect.objectContaining({ source: "commit:setUpdatedClip" }));
+
+			await edit.undo();
+			expect([opacityOf(0), opacityOf(1), edit.canUndo]).toEqual([1, 1, false]);
+		});
+
+		it("keeps a clip where the last accepted update left it when a plugin refuses a preview", async () => {
+			const phases: string[] = [];
+			edit.use(
+				watching("limit", {
+					veto: change => {
+						phases.push(change.phase);
+						const opacity = change.clips[0]?.after?.clip.opacity;
+						return typeof opacity === "number" && opacity > 0.25 ? "too far" : undefined;
+					}
+				})
+			);
+			const transaction = edit.beginTransaction();
+
+			expect([transaction.update(ids[0], { opacity: 0.2 }), transaction.update(ids[0], { opacity: 0.3 })]).toEqual([true, false]);
+			expect(opacityOf(0)).toBe(0.2);
+			await expect(transaction.commit()).resolves.toEqual({ status: "success" });
+			expect(phases).toEqual(["preview", "preview", "commit"]);
+		});
+
+		it("refuses a preview whose plugin throws, putting the clip back with a warning", () => {
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+			edit.use(
+				watching("broken", {
+					veto: change => {
+						if (change.clips[0]?.after?.clip.opacity === 0.3) throw new Error("boom");
+					}
+				})
+			);
+			const transaction = edit.beginTransaction();
+
+			expect([transaction.update(ids[0], { opacity: 0.2 }), transaction.update(ids[0], { opacity: 0.3 })]).toEqual([true, false]);
+			expect([opacityOf(0), warn.mock.calls[0]?.[1]?.message]).toEqual([0.2, 'Plugin "broken" failed in veto: boom']);
+		});
+
+		it("snaps back when a plugin refuses the commit, telling views the clip moved", async () => {
+			edit.use(watching("final", { veto: change => (change.phase === "commit" ? "not now" : undefined) }));
+			const changed = jest.fn();
+			edit.events.on("edit:changed", changed);
+			const transaction = edit.beginTransaction();
+			transaction.update(ids[0], { opacity: 0.2 });
+
+			await expect(transaction.commit()).resolves.toEqual({ status: "noop", message: 'Refused by plugin "final": not now' });
+			expect([opacityOf(0), edit.canUndo]).toEqual([1, false]);
+			expect(changed).toHaveBeenCalledWith(expect.objectContaining({ source: "rollback:setUpdatedClip" }));
+		});
+
+		it("snaps back with a warning when it leaves a clip that would fail the schema, telling views the clip moved", async () => {
+			const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+			const changed = jest.fn();
+			edit.events.on("edit:changed", changed);
+			const transaction = edit.beginTransaction();
+			transaction.update(ids[0], sideways);
+
+			await expect(transaction.commit()).resolves.toEqual({ status: "noop", message: expect.stringContaining("timeline.tracks.0.clips.0.fit") });
+			expect([edit.getEdit().timeline.tracks[0].clips[0].fit, edit.canUndo, warn.mock.calls.length]).toEqual([undefined, false, 1]);
+			expect(changed).toHaveBeenCalledWith(expect.objectContaining({ source: "rollback:setUpdatedClip" }));
+		});
+
+		it("records a commit as it stood when committed, while the queue is still busy", async () => {
+			const first = edit.beginTransaction();
+			first.update(ids[0], { opacity: 0.2 });
+			const busy = edit.updateClip(0, 1, { opacity: 0.9 });
+			const committed = first.commit();
+			const second = edit.beginTransaction();
+			second.update(ids[0], { scale: 2 });
+			await Promise.all([busy, committed, second.commit()]);
+			const clip = () => {
+				const { opacity, scale } = edit.getEdit().timeline.tracks[0].clips[0];
+				return { opacity, scale };
+			};
+
+			await edit.undo();
+			await edit.undo();
+			expect(clip()).toEqual({ opacity: 1, scale: undefined });
+			await edit.redo();
+			expect(clip()).toEqual({ opacity: 0.2, scale: undefined });
+		});
+
+		it("adds no history when every clip ends where it started", async () => {
+			const transaction = edit.beginTransaction();
+			transaction.update(ids[0], { opacity: 0.2 });
+			transaction.update(ids[0], { opacity: 1 });
+
+			await expect(transaction.commit()).resolves.toEqual({ status: "noop", message: "Nothing changed" });
+			expect(edit.canUndo).toBe(false);
+		});
+
+		it("cancels every touched clip back to where it started", async () => {
+			const transaction = edit.beginTransaction();
+			transaction.update(ids[0], { opacity: 0.2 });
+			transaction.update(ids[1], { opacity: 0.4 });
+			transaction.cancel();
+
+			expect([opacityOf(0), opacityOf(1), transaction.update(ids[0], { opacity: 0.3 })]).toEqual([1, 1, false]);
+			await expect(transaction.commit()).resolves.toEqual({ status: "noop", message: "The transaction has ended" });
+		});
+
+		describe("when something else changes the clip meanwhile", () => {
+			const generated = image("https://example.com/generated.jpg");
+			const assetOf = (index: number) => edit.getEdit().timeline.tracks[0].clips[index].asset;
+			let transaction: ReturnType<Edit["beginTransaction"]>;
+
+			beforeEach(async () => {
+				transaction = edit.beginTransaction();
+				transaction.update(ids[0], { opacity: 0.2 });
+				await edit.updateClip(0, 0, { asset: generated });
+			});
+
+			it("cancels only what it wrote", () => {
+				transaction.cancel();
+
+				expect([opacityOf(0), assetOf(0)]).toEqual([1, generated]);
+			});
+
+			it("undoes only what it wrote", async () => {
+				await transaction.commit();
+				await edit.undo();
+
+				expect([opacityOf(0), assetOf(0)]).toEqual([1, generated]);
+			});
+		});
 	});
 });
