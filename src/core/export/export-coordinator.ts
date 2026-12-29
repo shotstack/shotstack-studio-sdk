@@ -74,15 +74,21 @@ function waitForDuckLevels(edit: Pick<Edit, "getDuckLevels">, signal?: AbortSign
 
 export class ExportCoordinator {
 	private readonly edit: Edit;
-	private readonly app: pixi.Application;
 	private videoProcessor = new VideoFrameProcessor();
 	private audioProcessor = new AudioProcessor();
 	private progressUI = new ExportProgressUI();
 
-	constructor(edit: Edit, canvas: Canvas) {
+	constructor(
+		edit: Edit,
+		private readonly canvas: Canvas
+	) {
 		this.edit = edit;
-		this.app = canvas.application;
 		document.addEventListener("keydown", this.handleKeyDown);
+	}
+
+	/** The one the canvas draws with, which changes as the canvas loads again */
+	private get app(): pixi.Application {
+		return this.canvas.application;
 	}
 
 	async exportBlob(options: ExportBlobOptions = {}): Promise<Blob> {
@@ -167,7 +173,9 @@ export class ExportCoordinator {
 			report(0.15, "Mixing audio...");
 			// Players rebuild their ducked volume as measured levels land, and the mix reads those volumes.
 			if (!cfg.muted) await waitForDuckLevels(this.edit, signal);
-			const mixedAudio = cfg.muted ? null : await untilAborted(this.audioProcessor.renderMix(this.edit.getTracks(), this.edit.totalDuration), signal);
+			const mixedAudio = cfg.muted
+				? null
+				: await untilAborted(this.audioProcessor.renderMix([this.edit.getPlayers()], this.edit.totalDuration), signal);
 			throwIfStopped();
 			let audioSource: AudioBufferSource | null = null;
 			if (mixedAudio) {
@@ -213,7 +221,7 @@ export class ExportCoordinator {
 		await waitForLoads(this.edit, signal);
 
 		const issues = findEditIssues(this.edit, cfg.bitrate);
-		const audio = !cfg.muted && this.audioProcessor.hasAudio(this.edit.getTracks());
+		const audio = !cfg.muted && this.audioProcessor.hasAudio([this.edit.getPlayers()]);
 		const browserIssue = await untilAborted(findBrowserIssue(cfg.size, cfg.bitrate, audio), signal);
 		if (browserIssue) issues.push(browserIssue);
 		issues.push(...(await untilAborted(this.videoProcessor.initialize(this.edit.getTracks().flat(), signal), signal)));

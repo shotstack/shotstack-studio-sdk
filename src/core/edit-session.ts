@@ -61,7 +61,6 @@ import {
 	type Edit as EditConfig,
 	type ResolvedClip,
 	type ResolvedEdit,
-	type Soundtrack,
 	type Track
 } from "@schemas";
 import { matchTimelineFont } from "@shotstack/shotstack-canvas";
@@ -119,6 +118,8 @@ export class Edit {
 	// ─── Primary State ────────────────────────────────────────────────────────
 	private tracks: Player[][];
 	public playbackTime: number;
+	/** Plays under every track, to the edit's end. No track holds it, so an index never finds it. */
+	private soundtrack: Player | null = null;
 	public totalDuration: number;
 	public isPlaying: boolean;
 	private playWallAnchorMs = 0;
@@ -126,7 +127,7 @@ export class Edit {
 
 	// ─── Derived State ────────────────────────────────────────────────────────
 	private get clips(): Player[] {
-		return this.tracks.flat();
+		return this.soundtrack ? [...this.tracks.flat(), this.soundtrack] : this.tracks.flat();
 	}
 
 	// ─── Services ─────────────────────────────────────────────────────────────
@@ -164,6 +165,10 @@ export class Edit {
 	private fontMetadata = new Map<string, { baseFamilyName: string; weight: number; italic: boolean; postscriptName?: string }>();
 	private isBatchingEvents: boolean = false;
 	private isExporting: boolean = false;
+	/** @internal Aborted by dispose(), for the loads and pastes under way. The next load has one of its own. */
+	public life = new AbortController();
+	/** What the last load to bring players of its own began with */
+	private latestLoad: EditDocument | null = null;
 	private lastResolved: ResolvedEdit | null = null;
 
 	/**
@@ -266,14 +271,17 @@ export class Edit {
 	 * Load the edit session.
 	 */
 	public async load(): Promise<void> {
-		await this.initializeFromDocument();
+		const { signal } = this.life;
+		await this.initializeFromDocument("load", signal);
 	}
 
 	/**
-	 * Initialize runtime from the document.
+	 * Initialize runtime from the document. `signal` is of the life the load began in: what it has told of by here can end one.
 	 */
-	private async initializeFromDocument(source: string = "load"): Promise<void> {
-		const rawEdit = this.document.toJSON();
+	private async initializeFromDocument(source: string, signal: AbortSignal): Promise<void> {
+		const { document } = this;
+		this.latestLoad = document;
+		const rawEdit = document.toJSON();
 
 		// 1. Load merge fields into service
 		const serializedMergeFields = rawEdit.merge ?? [];
@@ -290,6 +298,7 @@ export class Edit {
 		await Promise.all((parsedEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
 
 		// 5. Resolve the document
+		if (signal.aborted) return;
 		const resolvedEdit = this.getResolvedEdit();
 
 		// 6. Initialize luma mask controller
@@ -321,9 +330,7 @@ export class Edit {
 		this.internalEvents.emit(InternalEvent.DuckLevelsChanged, {});
 
 		// 11. Load soundtrack if present
-		if (parsedEdit.timeline.soundtrack) {
-			await this.loadSoundtrack(parsedEdit.timeline.soundtrack);
-		}
+		if (this.latestLoad === document && !signal.aborted) await this.loadSoundtrack();
 
 		this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 		this.emitEditChanged(source);
@@ -380,6 +387,8 @@ export class Edit {
 	/** @internal */
 	public dispose(): void {
 		this.generationSettings = undefined;
+		this.life.abort();
+		this.life = new AbortController();
 		this.clearClips();
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForGeneration);
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForDucking);
@@ -437,66 +446,91 @@ export class Edit {
 	public async loadEdit(edit: EditConfig): Promise<void> {
 		// Validate the incoming config before any mutations
 		EditSchema.parse(edit);
+		const incoming = new EditDocument(edit);
 
+		const { signal } = this.life;
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
+		// Either can lead a listener to dispose the edit, and load another
+		if (signal.aborted) return;
 
-		if (this.tracks.length > 0 && !this.hasStructuralChanges(edit)) {
-			this.lastResolved = null;
-
-			// Clone so preserveClipIdsForGranularUpdate doesn't mutate the caller's object
-			const cloned = structuredClone(edit);
-			this.preserveClipIdsForGranularUpdate(cloned);
-
-			const oldTracks = this.document.getTracks();
-			const oldOutput = this.document.getOutput();
-
-			this.document = new EditDocument(cloned);
-			this.isBatchingEvents = true;
-			await this.applyGranularChanges(cloned, oldTracks, oldOutput);
-			this.updateTotalDuration();
-			this.isBatchingEvents = false;
-			this.emitEditChanged("loadEdit:granular");
-			return;
-		}
-
-		// Save state for rollback — if initialization fails after mutation,
-		// we restore so the session remains usable for a retry
 		const prevDocument = this.document;
-		const prevLastResolved = this.lastResolved;
 		const prevSize = this.size;
 		const prevBackgroundColor = this.backgroundColor;
+		const prevHistory = this.commandHistory;
+		const prevIndex = this.commandIndex;
+		const prevLoad = this.latestLoad;
+		const prevSoundtrack = this.soundtrack;
+		const prevMattes = new Map(this.lumaContentRelations);
+		let keepsClips = false;
 
 		try {
 			this.lastResolved = null;
-			this.document = new EditDocument(edit);
+
+			// A load still applying its changes leaves the players part-way to its edit, so this one builds its own
+			keepsClips = this.tracks.length > 0 && !this.isBatchingEvents && !this.hasStructuralChanges(edit);
+			if (keepsClips) {
+				// Clone so preserveClipIdsForGranularUpdate doesn't mutate the caller's object
+				const cloned = structuredClone(edit);
+				this.preserveClipIdsForGranularUpdate(cloned);
+
+				this.document = new EditDocument(cloned);
+				this.isBatchingEvents = true;
+				await this.applyGranularChanges(cloned, prevDocument.getTracks(), prevDocument.getOutput());
+				this.updateTotalDuration();
+				this.isBatchingEvents = false;
+				this.emitEditChanged("loadEdit:granular");
+				return;
+			}
+
+			this.document = incoming;
+			this.commandHistory = [];
+			this.commandIndex = -1;
+			this.isBatchingEvents = false;
 
 			const resolution = this.document.getResolution();
 			const aspectRatio = this.document.getAspectRatio();
 			this.size = resolution ? calculateSizeFromPreset(resolution, aspectRatio) : this.document.getSize();
 			this.backgroundColor = this.document.getBackground() ?? "#000000";
 
-			this.internalEvents.emit(InternalEvent.ViewportSizeChanged, {
-				width: this.size.width,
-				height: this.size.height,
-				backgroundColor: this.backgroundColor
-			});
-			this.internalEvents.emit(InternalEvent.ViewportNeedsZoomToFit);
+			this.updateCanvasForSize();
 			this.clearClips();
 			this.assetGenerator.abortAll();
 
-			await this.initializeFromDocument("loadEdit");
+			await this.initializeFromDocument("loadEdit", signal);
+			for (const cmd of prevHistory) cmd.dispose?.();
 		} catch (error) {
+			if (signal.aborted) throw error;
+			// Restored so the session remains usable for a retry
 			this.document = prevDocument;
-			this.lastResolved = prevLastResolved;
 			this.size = prevSize;
 			this.backgroundColor = prevBackgroundColor;
+			// A change made under a load that keeps the clips has disposed of what was to redo
+			this.commandHistory = keepsClips && this.commandHistory !== prevHistory ? prevHistory.slice(0, prevIndex + 1) : prevHistory;
+			this.commandIndex = prevIndex;
+			this.latestLoad = prevLoad;
+			this.lumaContentRelations = prevMattes;
+			this.updateCanvasForSize();
+			this.resolve();
+			// It goes with the clips, and a load under way that found this one begun has left its own to it. The refusal doesn't wait for it to download.
+			if (this.soundtrack !== prevSoundtrack || !this.soundtrack)
+				this.loadSoundtrack().catch(err => console.warn("The soundtrack couldn't be loaded again:", err));
+			this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 			throw error;
+		} finally {
+			this.isBatchingEvents = false;
 		}
 	}
 
-	private async loadSoundtrack(soundtrack: Soundtrack): Promise<void> {
-		const clip: ResolvedClip = {
+	/** Puts the document's soundtrack in place of the one that plays */
+	private async loadSoundtrack(): Promise<void> {
+		if (this.soundtrack) this.disposeClip(this.soundtrack);
+		this.soundtrack = null;
+
+		const soundtrack = this.document.getSoundtrack();
+		if (!soundtrack) return;
+
+		this.soundtrack = this.createPlayerFromAssetType({
 			id: generateUuid(),
 			asset: {
 				type: "audio",
@@ -507,11 +541,8 @@ export class Edit {
 			fit: "crop",
 			start: sec(0),
 			length: sec(this.totalDuration)
-		};
-
-		const player = this.createPlayerFromAssetType(clip);
-		player.layer = this.tracks.length + 1;
-		await this.addPlayer(this.tracks.length, player);
+		});
+		await this.soundtrack.load();
 	}
 	/**
 	 * Serialise the current edit to plain JSON.
@@ -729,13 +760,15 @@ export class Edit {
 	 * @internal Get the resolved edit state.
 	 */
 	public getResolvedEdit(): ResolvedEdit {
-		if (!this.lastResolved) {
-			this.lastResolved = resolveDocument(this.document, {
-				mergeFields: this.mergeFieldService,
-				mediaDurations: this.timingManager.mediaDurations
-			});
-		}
+		this.lastResolved ??= this.computeResolved();
 		return this.lastResolved;
+	}
+
+	private computeResolved(): ResolvedEdit {
+		return resolveDocument(this.document, {
+			mergeFields: this.mergeFieldService,
+			mediaDurations: this.timingManager.mediaDurations
+		});
 	}
 
 	/** @internal */
@@ -793,10 +826,7 @@ export class Edit {
 	/** @internal Resolve the document to a ResolvedEdit and emit the Resolved event.
 	 */
 	public resolve(): ResolvedEdit {
-		this.lastResolved = resolveDocument(this.document, {
-			mergeFields: this.mergeFieldService,
-			mediaDurations: this.timingManager.mediaDurations
-		});
+		this.lastResolved = this.computeResolved();
 
 		// Emit event for components to react
 		this.internalEvents.emit(InternalEvent.Resolved, { edit: this.lastResolved });
@@ -836,16 +866,12 @@ export class Edit {
 			return false;
 		}
 
-		// Get previous clip's end time (for "auto" start resolution)
-		const previousPlayer = clipIndex > 0 ? track[clipIndex - 1] : null;
-		const previousClipEnd = previousPlayer ? previousPlayer.getEnd() : sec(0);
-
 		// Build single-clip context
 		const context: SingleClipContext = {
 			mergeFields: this.mergeFieldService,
 			mediaDurations: this.timingManager.mediaDurations,
-			previousClipEnd,
-			cachedTimelineEnd: this.timingManager.getTimelineEnd()
+			previousClipEnd: resolveAutoStart(trackIndex, clipIndex, this.tracks),
+			timelineEnd: () => calculateTimelineEnd(this.tracks)
 		};
 
 		// Resolve just this one clip
@@ -2310,27 +2336,9 @@ export class Edit {
 	}
 
 	private disposeClip(clip: Player): void {
-		try {
-			const viewportContainer = this.canvas?.getViewportContainer();
-			if (viewportContainer) {
-				for (const child of viewportContainer.children) {
-					if (child instanceof pixi.Container && child.label?.toString().startsWith("shotstack-track-")) {
-						if (child.children.includes(clip.getContainer())) {
-							child.removeChild(clip.getContainer());
-							break;
-						}
-					}
-				}
-			}
-		} catch (error) {
-			console.warn(`Attempting to unmount an unmounted clip: ${error}`);
-		}
-
+		const container = clip.getContainer();
+		container.parent?.removeChild(container);
 		this.unloadClipAssets(clip);
-
-		// Invalidate cache since timeline end may have changed
-		this.timingManager.invalidateTimelineEndCache();
-
 		clip.dispose();
 	}
 
@@ -2353,6 +2361,7 @@ export class Edit {
 		}
 
 		this.tracks = [];
+		this.soundtrack = null;
 		this.playerByClipId.clear();
 		this.clipsToDispose.clear();
 		this.clipErrors.clear();
@@ -2378,6 +2387,8 @@ export class Edit {
 
 		// Emit event if duration changed
 		if (previousDuration !== this.totalDuration) {
+			this.soundtrack?.setResolvedTiming({ start: sec(0), length: sec(this.totalDuration) });
+			this.soundtrack?.reconfigureAfterRestore();
 			this.internalEvents.emit(EditEvent.DurationChanged, { duration: this.totalDuration });
 		}
 	}
@@ -2819,7 +2830,7 @@ export class Edit {
 	 * Get the font metadata map (URL → parsed binary name and weight).
 	 * @internal
 	 */
-	public getFontMetadata(): ReadonlyMap<string, { baseFamilyName: string; weight: number; postscriptName?: string }> {
+	public getFontMetadata(): ReadonlyMap<string, { baseFamilyName: string; weight: number; italic: boolean; postscriptName?: string }> {
 		return this.fontMetadata;
 	}
 
@@ -3116,5 +3127,10 @@ export class Edit {
 	/** @internal Get the tracks array for subclass and reconciler access */
 	public getTracks(): Player[][] {
 		return this.tracks;
+	}
+
+	/** @internal Every clip's player, and the soundtrack's */
+	public getPlayers(): Player[] {
+		return this.clips;
 	}
 }

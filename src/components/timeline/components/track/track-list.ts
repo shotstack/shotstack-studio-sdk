@@ -1,6 +1,6 @@
 import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
 
-import { TrackComponent } from "./track-component";
+import { TrackComponent, type TrackComponentOptions } from "./track-component";
 
 export interface TrackListOptions {
 	showBadges: boolean;
@@ -34,7 +34,7 @@ export class TrackListComponent {
 	public readonly element: HTMLElement;
 	public readonly contentElement: HTMLElement;
 	private readonly trackComponents: TrackComponent[] = [];
-	private readonly options: TrackListOptions;
+	private readonly options: TrackComponentOptions;
 
 	// Current state for draw
 	private currentTracks: TrackState[] = [];
@@ -46,7 +46,7 @@ export class TrackListComponent {
 	// Scroll sync callback
 	private onScroll?: (scrollX: number, scrollY: number) => void;
 
-	constructor(options: TrackListOptions) {
+	constructor(options: TrackComponentOptions) {
 		this.element = document.createElement("div");
 		this.element.className = "ss-timeline-tracks";
 		this.options = options;
@@ -83,22 +83,7 @@ export class TrackListComponent {
 		// Add/remove track components as needed
 		while (this.trackComponents.length < tracks.length) {
 			const trackIndex = this.trackComponents.length;
-			const trackComponent = new TrackComponent(trackIndex, {
-				showBadges: this.options.showBadges,
-				onClipSelect: this.options.onClipSelect,
-				getClipRenderer: this.options.getClipRenderer,
-				getClipError: this.options.getClipError,
-				getClipGenerationState: this.options.getClipGenerationState,
-				getClipCaptureProgress: this.options.getClipCaptureProgress,
-				hasAttachedLuma: this.options.hasAttachedLuma,
-				findAttachedLuma: this.options.findAttachedLuma,
-				onMaskClick: this.options.onMaskClick,
-				onMenuClick: this.options.onMenuClick,
-				isLumaVisibleForEditing: this.options.isLumaVisibleForEditing,
-				findContentForLuma: this.options.findContentForLuma,
-				aiAssetNumbers: this.options.aiAssetNumbers,
-				onHeightChange: this.options.onHeightChange
-			});
+			const trackComponent = new TrackComponent(trackIndex, this.options);
 			trackComponent.setTouch(this.touchRows);
 			this.trackComponents.push(trackComponent);
 			this.contentElement.appendChild(trackComponent.element);

@@ -176,6 +176,8 @@ const snapshot = edit.getEdit();
 const durationSeconds = edit.totalDuration;
 ```
 
+`loadEdit()` starts a new undo history. It keeps the one there only when the edit it loads has the same kinds of clip in the same places, and the same fonts, merge fields and soundtrack.
+
 Each `html5` clip pre-renders all its frames when it loads, for smooth playback. An edit that is only captured with `edit.captureFrame()` can wait until it plays instead:
 
 ```typescript

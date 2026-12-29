@@ -596,6 +596,32 @@ describe("LumaMaskController", () => {
 		});
 	});
 
+	it("masks every clip again on a new canvas, and only then", () => {
+		let canvas = createMockCanvas();
+		const lumas = [createMockLumaPlayer(), createMockLumaPlayer()];
+		const contents = [createMockContentPlayer(), createMockContentPlayer()];
+		const tracks = lumas.map((luma, index) => [luma, contents[index]]);
+		const controller = new LumaMaskController(
+			() => canvas as never,
+			() => tracks as never,
+			createMockEventEmitter() as never
+		);
+		const masks = () => {
+			controller.update();
+			return contents.map(content => content.getLumaWrapper().mask);
+		};
+		const first = masks();
+		const again = masks();
+		canvas = createMockCanvas();
+		const next = masks();
+
+		expect(again).toEqual(first);
+		expect(again.every((mask, index) => mask === first[index])).toBe(true);
+		expect(next.map((mask, index) => mask !== null && mask !== first[index])).toEqual([true, true]);
+		expect(canvas.application.renderer.render).toHaveBeenCalledTimes(2);
+		expect(controller.getActiveMaskCount()).toBe(2);
+	});
+
 	describe("event listeners trigger rebuild", () => {
 		it("clip:updated triggers rebuildLumaMasksIfNeeded", async () => {
 			const canvas = createMockCanvas();

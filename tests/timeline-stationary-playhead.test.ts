@@ -22,7 +22,7 @@ function createEdit(duration: number) {
 		getSelectedClipInfo: () => null,
 		getPlayerByClipId: () => player,
 		findClipIndices: () => ({ trackIndex: 0, clipIndex: 0 }),
-		getClipAt: () => player,
+		getPlayerClip: () => player,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,

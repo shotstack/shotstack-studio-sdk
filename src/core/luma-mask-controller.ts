@@ -29,6 +29,7 @@ interface PendingMaskCleanup {
 export class LumaMaskController {
 	private activeLumaMasks: ActiveLumaMask[] = [];
 	private pendingMaskCleanup: PendingMaskCleanup[] = [];
+	private renderer: pixi.Renderer | null = null;
 	private readonly onClipChangedBound: () => void;
 	private readonly onPlayerLoadedBound: (payload: { player: Player; trackIndex: number; clipIndex: number }) => void;
 
@@ -69,6 +70,7 @@ export class LumaMaskController {
 	 */
 	dispose(): void {
 		this.removeEventListeners();
+		this.renderer = null;
 
 		for (const mask of this.activeLumaMasks) {
 			const wrapper = mask.contentClip.getLumaWrapper();
@@ -163,6 +165,8 @@ export class LumaMaskController {
 		}
 
 		const { renderer } = canvas.application;
+		// A canvas has none until it has loaded, and the first frame after that masks the clip
+		if (!renderer) return;
 		const { width, height } = contentClip.getSize();
 
 		// Defer until the content clip has loaded — a mask baked at size 0 blacks out the clip
@@ -203,10 +207,14 @@ export class LumaMaskController {
 	}
 
 	private updateLumaMasks(): void {
-		const canvas = this.getCanvas();
-		if (!canvas) return;
-
-		const { renderer } = canvas.application;
+		const renderer = this.getCanvas()?.application.renderer ?? null;
+		if (renderer !== this.renderer) {
+			this.renderer = renderer;
+			// A canvas puts every clip on its stage as it loads, lumas too, and masks go with the renderer that drew them
+			[...this.activeLumaMasks].forEach(({ lumaPlayer }) => this.cleanupForPlayer(lumaPlayer));
+			this.rebuildLumaMasksIfNeeded();
+		}
+		if (!renderer) return;
 
 		for (const mask of this.activeLumaMasks) {
 			this.applyPlayingMask(mask.contentClip);
