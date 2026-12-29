@@ -14,6 +14,7 @@ import { AddTrackCommand } from "@core/commands/add-track-command";
 import { AddTracksCommand } from "@core/commands/add-tracks-command";
 import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/alias-reference-utils";
 import { CompositeCommand } from "@core/commands/composite-command";
+import { CreateTrackAndMoveClipCommand } from "@core/commands/create-track-and-move-clip-command";
 import { DeleteClipCommand } from "@core/commands/delete-clip-command";
 import { DeleteTrackCommand } from "@core/commands/delete-track-command";
 import { MoveClipCommand } from "@core/commands/move-clip-command";
@@ -31,6 +32,7 @@ import { TrimClipEndCommand } from "@core/commands/trim-clip-end-command";
 import { TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import { type TimingUpdateParams, UpdateClipTimingCommand } from "@core/commands/update-clip-timing-command";
 import { UpdateTextContentCommand } from "@core/commands/update-text-content-command";
+import { drawOrder } from "@core/draw-order";
 import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
@@ -148,12 +150,21 @@ const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
 	html5Prerender: z.enum(["on-load", "on-play"]).optional()
 });
 
+/** @internal Which way a clip goes among those that show at the same time: past the next track of them, or past all */
+export type Layer = "forward" | "backward" | "front" | "back";
+
 /**
- * A clip move: one frame earlier or later along its track, one track up (towards the top) or down, or to a start on a track.
+ * A clip move: one frame earlier or later along its track, one track up (towards the top) or down, to a start on a track, or over or
+ * under the clips that show with it.
  * @internal
  */
 export type ClipMove =
-	{ kind: "nudge"; direction: -1 | 1 } | { kind: "track"; direction: -1 | 1 } | { kind: "place"; start: number; trackIndex: number };
+	| { kind: "nudge"; direction: -1 | 1 }
+	| { kind: "track"; direction: -1 | 1 }
+	| { kind: "place"; start: number; trackIndex: number }
+	| { kind: "layer"; to: Layer };
+
+const UNDRAWN = new Set([PlayerType.Luma, PlayerType.Audio, PlayerType.TextToSpeech]);
 
 /** What a gesture shows on its clips before it commits */
 interface Gesture {
@@ -1514,10 +1525,16 @@ export class Edit {
 		});
 		if (fixed) return { refused: "This clip's timing is linked, so it can't be moved" };
 
+		const overlaps = (other: Player, from: number, to: number) => calculateOverlap(from, to, other.getStart(), other.getEnd()) > TIME_EPSILON;
+		// A matte overlaps its own clip by design, so only clips of the same kind get in the way
+		const inTheWay = (other: Player, from: number, to: number) =>
+			other !== player && !followers.includes(other) && (other.playerType === PlayerType.Luma) === isLuma && overlaps(other, from, to);
+
 		const start = player.getStart();
 		// The mattes move by the clip's distance, so the earliest of the starts is the one that reaches zero first
 		const earliest = Math.min(start, ...lumas.map(luma => luma.getStart()));
 		let toTrack = found.trackIndex;
+		let addsTrack = false;
 		let newStart: number = start;
 		if (move.kind === "nudge") {
 			const { direction } = move;
@@ -1531,6 +1548,28 @@ export class Edit {
 			toTrack += move.direction;
 			if (toTrack < 0) return { refused: "This clip is already on the top track" };
 			if (toTrack >= this.tracks.length) return { refused: "This clip is already on the bottom track" };
+		} else if (move.kind === "layer") {
+			if (UNDRAWN.has(player.playerType)) return { refused: "Only what shows has a layer" };
+			const next = sameKind[sameKind.indexOf(player) + 1];
+			if (next?.clipId && this.document.getClipById(next.clipId)?.clip.start === "auto") {
+				return { refused: "The next clip starts when this one ends, so it can't change track" };
+			}
+			const up = move.to === "forward" || move.to === "front";
+			const downwards = this.tracks.flatMap((others, trackIndex) =>
+				drawOrder(others)
+					.reverse()
+					.map(other => ({ other, trackIndex }))
+			);
+			const onward = up ? downwards.reverse() : downwards;
+			const passable = onward
+				.slice(onward.findIndex(({ other }) => other === player) + 1)
+				.filter(({ other }) => !UNDRAWN.has(other.playerType) && overlaps(other, start, player.getEnd()));
+			const past = passable.at(move.to === "front" || move.to === "back" ? -1 : 0)?.trackIndex;
+			if (past === undefined) return { refused: `This clip is already at the ${up ? "front" : "back"}` };
+			toTrack = up ? past - 1 : past + 1;
+			addsTrack = !this.tracks[toTrack] || this.tracks[toTrack].some(other => inTheWay(other, start, player.getEnd()));
+			// A new track goes in above the one at its index
+			if (addsTrack && up) toTrack = past;
 		} else {
 			if (!this.tracks[move.trackIndex]) return { refused: `No track at index ${move.trackIndex}` };
 			if (!Number.isFinite(move.start)) return { refused: "Not a start" };
@@ -1539,21 +1578,14 @@ export class Edit {
 			newStart = move.start;
 		}
 
-		// A matte overlaps its own clip by design, so only clips of the same kind get in the way. The followers move too, so the
-		// moving block ends where the last of them will.
+		// The followers move too, so the moving block ends where the last of them will
 		const end = (followers.at(-1) ?? player).getEnd() + newStart - start;
-		const crowded = this.tracks[toTrack].some(
-			other =>
-				other !== player &&
-				!followers.includes(other) &&
-				(other.playerType === PlayerType.Luma) === isLuma &&
-				calculateOverlap(newStart, end, other.getStart(), other.getEnd()) > TIME_EPSILON
-		);
-		if (crowded) return { refused: "There's no room to move this clip" };
+		if (!addsTrack && this.tracks[toTrack].some(other => inTheWay(other, newStart, end))) return { refused: "There's no room to move this clip" };
 
+		const from = [found.trackIndex, track.indexOf(player)] as const;
 		return {
 			command: new MoveClipWithMatteCommand(
-				new MoveClipCommand(found.trackIndex, track.indexOf(player), toTrack, sec(newStart)),
+				addsTrack ? new CreateTrackAndMoveClipCommand(toTrack, ...from, sec(newStart)) : new MoveClipCommand(...from, toTrack, sec(newStart)),
 				player.clipId ?? clipId,
 				mattes.flatMap(matte => matte.clipId ?? []),
 				clipId

@@ -1,6 +1,6 @@
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
 import type { CommandResult } from "@core/commands/types";
-import type { ClipMove, Edit, TimelineZoom } from "@core/edit-session";
+import type { ClipMove, Edit, Layer, TimelineZoom } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
@@ -15,6 +15,7 @@ type Place = "start" | "end" | "clipStart" | "clipEnd";
 
 const FRAME = 1 / 60;
 const ZOOM_STEP = 1.2;
+const LAYERS: readonly Layer[] = ["forward", "backward", "front", "back"];
 
 export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
 
@@ -270,6 +271,13 @@ export function addEditActions(edit: Edit): void {
 	});
 	add<Step>("clip.stepFrame", stepping("nudge"));
 	add<Step>("clip.stepTrack", stepping("track"));
+	add<{ clipId: string; to: Layer }>("clip.layer", {
+		can: ({ clipId, to }) =>
+			LAYERS.includes(to)
+				? (atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind: "layer", to })) ?? undefined)
+				: 'Give to as "forward", "backward", "front" or "back"',
+		run: ({ clipId, to }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind: "layer", to }))
+	});
 	add<{ clipId: string }>("clip.duplicate", {
 		can: ({ clipId }) => atClip(clipId, () => undefined),
 		run: ({ clipId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index))

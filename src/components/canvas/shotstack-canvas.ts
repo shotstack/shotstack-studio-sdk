@@ -6,6 +6,7 @@ import { SelectionHandles } from "@canvas/selection-handles";
 import { AlignmentGuides } from "@canvas/system/alignment-guides";
 import { createWebGLErrorOverlay } from "@canvas/webgl-error-overlay";
 import { runLogged } from "@core/actions";
+import { drawOrder } from "@core/draw-order";
 import { Edit } from "@core/edit-session";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { contentSize, isEditable, LayoutTierObserver } from "@core/layout-tier";
@@ -652,9 +653,8 @@ export class Canvas {
 		trackContainer.addChild(player.getContainer());
 	}
 
-	/** Of a track's clips, the render draws the later start on top, and of those that start together, the last in the list */
 	private stackTrack(trackIndex: number): void {
-		const stack = [...(this.edit.getTracks()[trackIndex] ?? [])].sort((a, b) => a.getStart() - b.getStart());
+		const stack = drawOrder(this.edit.getTracks()[trackIndex] ?? []);
 		for (let place = 0; place < stack.length; place += 1) stack[place].getContainer().zIndex = place;
 	}
 

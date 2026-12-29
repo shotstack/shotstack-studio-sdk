@@ -283,3 +283,73 @@ describe("clip.duplicate", () => {
 		expect(actions.can("clip.duplicate", { clipId: "gone" })).toBe("No clip with id gone");
 	});
 });
+
+describe("clip.layer", () => {
+	const names = () => timing().map(track => track.map(([name]) => name).join(" "));
+	const load = async (...tracks: Clip[][]) => {
+		await edit.loadEdit({ timeline: { tracks: tracks.map(clips => ({ clips })) }, output: { size: { width: 1920, height: 1080 }, format: "mp4" } });
+	};
+
+	it.each([
+		["forward, over the next track that shows with it", () => id(2, 0), "forward", ["a m", "n d", "b c"]],
+		["to the front", () => id(2, 0), "front", ["n d", "a m", "b c"]],
+		["backward", () => id(0, 0), "backward", ["b c", "a m", "n d"]],
+		["to the back", () => id(0, 0), "back", ["b c", "n d", "a m"]],
+		["to the front by its matte", () => id(2, 1), "front", ["n d", "a m", "b c"]]
+	])("takes a clip and its matte %s, as one undo step", async (_, clip, to, layers) => {
+		await mount();
+		const [clipId, before] = [clip(), timing()];
+		await actions.run("clip.layer", { clipId, to });
+		const after = [names(), edit.getClipById(clipId) !== null, timing().flat().sort()];
+		await edit.undo();
+		const undone = timing();
+		await edit.redo();
+
+		expect([after, undone, names()]).toEqual([[layers, true, before.flat().sort()], before, layers]);
+	});
+
+	it("joins the track beside when it has room", async () => {
+		await mount();
+		await load([image("later", 3, 1)], [image("over", 0, 2)], [image("under", 0, 2)]);
+		await actions.run("clip.layer", { clipId: id(2, 0), to: "forward" });
+
+		expect(names()).toEqual(["under later", "over"]);
+	});
+
+	it("gives a clip under another on its own track a track of its own", async () => {
+		await mount();
+		await load([image("long", 0, 4), image("later", 1, 1)]);
+		await actions.run("clip.layer", { clipId: id(0, 0), to: "forward" });
+
+		expect(names()).toEqual(["long", "later"]);
+	});
+
+	it.each([
+		["a clip with nothing over it", () => ({ clipId: id(0, 0), to: "forward" }), "This clip is already at the front"],
+		["a clip with nothing under it", () => ({ clipId: id(2, 0), to: "back" }), "This clip is already at the back"],
+		["a start that follows another clip", () => ({ clipId: id(1, 1), to: "front" }), "This clip's timing is linked, so it can't be moved"],
+		[
+			"a clip that the next one follows",
+			() => ({ clipId: id(1, 0), to: "front" }),
+			"The next clip starts when this one ends, so it can't change track"
+		],
+		["a direction it doesn't know", () => ({ clipId: id(0, 0), to: "up" }), 'Give to as "forward", "backward", "front" or "back"'],
+		["a clip that is gone", () => ({ clipId: "gone", to: "front" }), "No clip with id gone"]
+	])("refuses %s, and leaves the edit alone", async (_, payload, reason) => {
+		await mount();
+		const before = timing();
+		const refusal = actions.can("clip.layer", payload());
+
+		expect([refusal, await actions.run("clip.layer", payload()), timing()]).toEqual([reason, reason, before]);
+	});
+
+	it("leaves sound out: it has no layer, and nothing is over it or under it", async () => {
+		await mount();
+		await load([image("top", 0, 2)], [{ asset: { type: "audio", src: "https://example.com/song.mp3" }, start: 0, length: 2 }]);
+
+		expect([actions.can("clip.layer", { clipId: id(1, 0), to: "front" }), actions.can("clip.layer", { clipId: id(0, 0), to: "back" })]).toEqual([
+			"Only what shows has a layer",
+			"This clip is already at the back"
+		]);
+	});
+});
