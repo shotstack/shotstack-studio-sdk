@@ -3420,10 +3420,7 @@ export class Edit {
 	}
 
 	private mergeValueRefusal(fieldName: string, value: string): string | null {
-		const field = this.mergeFieldService.get(fieldName);
-		if (!field) return null;
-
-		const candidate = { ...field, defaultValue: value };
+		const candidate = { name: fieldName, defaultValue: value };
 		const clipIds = new Set(this.mergeFieldService.bindingsOf(this.document, fieldName).map(([clipId]) => clipId));
 		for (const clipId of clipIds) {
 			const lookup = this.document.getClipById(clipId);

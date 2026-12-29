@@ -32,28 +32,26 @@ export class SetMergeValueCommand implements EditCommand {
 		if (this.value === null) mergeFields.remove(this.fieldName);
 		else mergeFields.register({ name: this.fieldName, defaultValue: this.value });
 
-		if (existing) {
-			for (const [clipId, path, binding] of mergeFields.bindingsOf(document, this.fieldName)) {
-				const clip = document.getClipById(clipId)?.clip;
-				const before = getNestedValue(clip, path);
-				this.bindings.push([clipId, path, binding, before]);
-				const held = holdsBinding(before, binding);
-				if (this.value === null) {
-					// Another field in the same text stays a placeholder
-					const kept = applyMergeFields(binding.placeholder, [{ find: this.fieldName, replace: existing.defaultValue }]);
-					document.removeClipBinding(clipId, path);
-					if (held) setNestedValue(clip, path, mergeFields.isMergeFieldTemplate(kept) ? kept : typedMergeValue(kept, path.split(".").pop()));
-				} else {
-					// A clip edit keeps a property bound only while it shows the value its binding last resolved to.
-					// One dragged off the field shows no such value, and only an undo to the placeholder binds it again.
-					document.setClipBinding(clipId, path, { ...binding, resolvedValue: held ? mergeFields.resolve(binding.placeholder) : binding.placeholder });
-					// The clip can hold the filled value, which resolving would leave as it is
-					if (held) setNestedValue(clip, path, binding.placeholder);
-				}
-				if (clip) document.bindMergeFields(clipId, clip);
+		for (const [clipId, path, binding] of mergeFields.bindingsOf(document, this.fieldName)) {
+			const clip = document.getClipById(clipId)?.clip;
+			const before = getNestedValue(clip, path);
+			this.bindings.push([clipId, path, binding, before]);
+			const held = holdsBinding(before, binding);
+			if (this.value === null) {
+				// Another field in the same text stays a placeholder
+				const kept = applyMergeFields(binding.placeholder, [{ find: this.fieldName, replace: existing?.defaultValue }]);
+				document.removeClipBinding(clipId, path);
+				if (held) setNestedValue(clip, path, mergeFields.isMergeFieldTemplate(kept) ? kept : typedMergeValue(kept, path.split(".").pop()));
+			} else {
+				// A clip edit keeps a property bound only while it shows the value its binding last resolved to.
+				// One dragged off the field shows no such value, and only an undo to the placeholder binds it again.
+				document.setClipBinding(clipId, path, { ...binding, resolvedValue: held ? mergeFields.resolve(binding.placeholder) : binding.placeholder });
+				// The clip can hold the filled value, which resolving would leave as it is
+				if (held) setNestedValue(clip, path, binding.placeholder);
 			}
-			context.resolve();
+			if (clip) document.bindMergeFields(clipId, clip);
 		}
+		context.resolve();
 		this.announce(context, document);
 		return CommandSuccess();
 	}
@@ -67,12 +65,12 @@ export class SetMergeValueCommand implements EditCommand {
 			// Nothing was written where the clip didn't hold it, and the keyframe its path leads through can be gone
 			if (holdsBinding(before, binding)) setNestedValue(document.getClipById(clipId)?.clip, path, before);
 		}
-		if (this.setsValue || this.value === null) context.resolve();
+		context.resolve();
 		this.announce(context, document);
 		return CommandSuccess();
 	}
 
-	/** A new value, or a removed field's clips, redraw the timeline. A field added or removed changes the list of fields. */
+	/** A new value, or the clips of a field added or removed, redraw the timeline. A field added or removed changes the list of fields. */
 	private announce(context: CommandContext, document: EditDocument): void {
 		// Copied only when read: this runs on every keystroke
 		if (this.setsValue || this.bindings.length > 0)

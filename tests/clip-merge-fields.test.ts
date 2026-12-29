@@ -1,4 +1,5 @@
 import { Edit } from "@core/edit-session";
+import { EditEvent } from "@core/events/edit-events";
 import { getNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
 import { type Clip, EditSchema, type MergeField, type ResolvedClip } from "@schemas";
@@ -658,5 +659,51 @@ describe("a clip with merge fields", () => {
 		const [first, second, ...more] = ids();
 
 		expect([first, typeof second, second === first, more]).toEqual([copied, "string", false, []]);
+	});
+});
+
+describe("a clip that names a merge field nobody has set", () => {
+	const add = (find: string, replace: string) => edit.actions.run("merge.set", { find, replace });
+	/** What the export, the resolved edit and the player hold */
+	const all = (path: string) => [...both(path), getNestedValue(edit.getClip(0, 0), path)];
+
+	it.each([["{{ HEADLINE }}"], ["{{ GREETING }}, {{ HEADLINE }}"]])(
+		"shows the field's value once it is set, with an undo and a redo: %s",
+		async text => {
+			await open({ GREETING: "Hi" }, [{ asset: { ...image, prompt: text } }]);
+			const shown = (headline: string) => [text, ...Array(2).fill(text.replace("{{ GREETING }}", "Hi").replace("{{ HEADLINE }}", headline))];
+			const told = jest.fn();
+			edit.events.on(EditEvent.TimelineUpdated, told);
+
+			await add("HEADLINE", "Hello");
+			const seen = [all("asset.prompt")];
+			expect(told).toHaveBeenCalled();
+			await edit.undo();
+			seen.push(all("asset.prompt"));
+			await edit.redo();
+			seen.push(all("asset.prompt"));
+
+			expect(seen).toEqual([shown("Hello"), shown("{{ HEADLINE }}"), shown("Hello")]);
+			expect(told).toHaveBeenCalledTimes(3);
+		}
+	);
+
+	it("keeps a value dragged over its placeholder", async () => {
+		const clipId = await open({}, [{ opacity: "{{ FADE }}" }]);
+		await gestured(clipId, { opacity: 0.4 });
+		await add("FADE", "0.9");
+		const set = all("opacity");
+		await edit.undo();
+
+		expect([set, all("opacity")]).toEqual([
+			[0.4, 0.4, 0.4],
+			[0.4, 0.4, 0.4]
+		]);
+	});
+
+	it("refuses a value its property can't take", async () => {
+		await open({}, [{ opacity: "{{ FADE }}" }]);
+
+		expect([await add("FADE", "faint"), edit.getEdit().merge]).toEqual([expect.any(String), undefined]);
 	});
 });

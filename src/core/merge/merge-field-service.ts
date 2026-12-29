@@ -132,7 +132,7 @@ export class MergeFieldService {
 			.flatMap(clipId =>
 				[...(document.getClipBindings(clipId) ?? [])].map(([path, binding]): [string, string, MergeFieldBinding] => [clipId, path, binding])
 			)
-			.filter(([, , { placeholder }]) => this.extractFieldName(placeholder) === fieldName);
+			.filter(([, , { placeholder }]) => [...placeholder.matchAll(MERGE_FIELD_PATTERN)].some(([, name]) => name === fieldName));
 	}
 
 	/** @internal Records what each placeholder shows, after an undo or a redo puts some back: the next edit unbinds a property that shows anything else */
