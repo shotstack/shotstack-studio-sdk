@@ -24,11 +24,14 @@ interface ThumbnailState {
 // Track height used for calculating thumbnail dimensions
 const THUMBNAIL_HEIGHT = 72;
 
+/** The second of its file a clip starts on: a constant speed scales the trim too */
+const firstSecond = ({ trim = 0, speed }: { trim?: number; speed?: unknown }): number => trim * (typeof speed === "number" ? speed : 1);
+
 export class MediaThumbnailRenderer implements ClipRenderer {
 	private readonly generator: ThumbnailGenerator;
 	private readonly onRendered: () => void;
 
-	// Track state per clip identity (src|trim|start) - NOT by element reference
+	// Track state per clip identity (src|first second|start) - NOT by element reference
 	// This prevents state aliasing when elements are recycled or clips move
 	private clipStates = new Map<string, ThumbnailState>();
 
@@ -41,11 +44,11 @@ export class MediaThumbnailRenderer implements ClipRenderer {
 
 	/**
 	 * Generate stable clip key from content identity.
-	 * Key is based on asset source, trim point, and clip start time.
+	 * Key is based on asset source, the second of it the clip starts on, and clip start time.
 	 */
 	private getClipKey(clip: ResolvedClip): string {
-		const asset = clip.asset as { src?: string; trim?: number; type?: string };
-		return `${asset?.type ?? "unknown"}|${asset?.src ?? "none"}|${asset?.trim ?? 0}|${clip.start}`;
+		const asset = clip.asset as { src?: string; trim?: number; speed?: unknown; type?: string } | undefined;
+		return `${asset?.type ?? "unknown"}|${asset?.src ?? "none"}|${firstSecond(asset ?? {})}|${clip.start}`;
 	}
 
 	render(clip: ResolvedClip, element: HTMLElement): void {
@@ -135,7 +138,7 @@ export class MediaThumbnailRenderer implements ClipRenderer {
 		}
 
 		try {
-			const result = await this.generator.generateThumbnail(asset.src, asset.trim ?? 0);
+			const result = await this.generator.generateThumbnail(asset.src, firstSecond(asset));
 
 			// Check if element is still in DOM (might have been disposed)
 			if (!element.isConnected) return;

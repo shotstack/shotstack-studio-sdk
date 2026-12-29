@@ -87,6 +87,20 @@ describe("MediaThumbnailRenderer", () => {
 			expect(generator.generateThumbnail).toHaveBeenCalledWith("https://example.com/video.mp4", 2.5);
 		});
 
+		it("shows the frame a clip with a speed starts on, and another when the speed changes", () => {
+			const generator = createMockGenerator();
+			const renderer = new MediaThumbnailRenderer(generator);
+			const element = createMockElement();
+			const at = (speed: unknown) =>
+				renderer.render(createMockClip({ asset: { type: "video", src: "https://example.com/video.mp4", trim: 2.5, speed } as never }), element);
+
+			at(2);
+			at(0.5);
+			at([{ from: 1, to: 2, start: 0, length: 1 }]);
+
+			expect(jest.mocked(generator.generateThumbnail).mock.calls.map(([, time]) => time)).toEqual([5, 1.25, 2.5]);
+		});
+
 		it("caches thumbnail by clip identity, not element", async () => {
 			const generator = createMockGenerator();
 			const onRendered = jest.fn();
