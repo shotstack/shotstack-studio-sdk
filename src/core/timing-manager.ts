@@ -73,7 +73,7 @@ export class TimingManager {
 		if (src !== undefined && !this.mediaDurations.has(src)) {
 			const loadKey = asset.type === "video" && clipId ? `${clipId}:${toLoadUrl(src)}` : src;
 			const loadFailed = player && this.edit.assetLoader.loadTracker.registry?.[loadKey]?.status === "failed";
-			const duration = await probeMediaDuration(src, loadFailed ? 1000 : undefined);
+			const duration = await probeMediaDuration(src, loadFailed ? 5000 : undefined);
 			const indices = player && this.edit.findClipIndices(player);
 			if (typeof duration === "number" && !Number.isNaN(duration) && (!player || indices)) {
 				this.mediaDurations.set(src, duration);

@@ -1461,13 +1461,13 @@ describe("loading clips with auto length", () => {
 		edit.dispose();
 	});
 
-	it.each(["video", "audio", "luma"])("keeps the measured length when the %s preview loader fails", async type => {
+	it.each(["video", "audio", "luma"])("keeps the delayed duration when the %s preview loader fails", async type => {
 		const edit = makeEdit(type);
 		const key = type === "video" ? `${edit.getClipId(0, 1)}:${src}?x-cors=1` : src;
 		edit.assetLoader.loadTracker.registry[key] = { status: "failed", progress: 1 };
 		try {
 			const loading = edit.load();
-			await jest.advanceTimersByTimeAsync(0);
+			await jest.advanceTimersByTimeAsync(1500);
 			media.onloadedmetadata?.();
 			await loading;
 			expect(edit.getClipAt(0, 1)?.getLength()).toBe(8);
@@ -1486,7 +1486,9 @@ describe("loading clips with auto length", () => {
 		edit.events.on("clip:loadFailed", failed);
 		try {
 			const loading = edit.load();
-			await jest.advanceTimersByTimeAsync(1000);
+			await jest.advanceTimersByTimeAsync(4999);
+			expect(media.removeAttribute).not.toHaveBeenCalled();
+			await jest.advanceTimersByTimeAsync(1);
 			expect(media.removeAttribute).toHaveBeenCalledWith("src");
 			await loading;
 			expect(edit.getClipAt(0, 1)?.getLength()).toBe(3);
