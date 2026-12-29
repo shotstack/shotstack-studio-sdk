@@ -498,7 +498,7 @@ The `edit` that `setup` receives has the public `Edit` calls, with six left out.
 
 That list keeps a plugin's changes to ones its removal can undo. It isn't a sandbox: a plugin runs in your page with everything your own code can reach, so install only plugins you trust.
 
-Removing a plugin, or disposing the edit, takes away its listeners. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time. `on` returns a function that stops it sooner.
+Removing a plugin, or disposing the edit, takes away its actions, its listeners and whatever it draws. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time. `on` returns a function that stops it sooner, as does every other call that listens except `unstable_onTransaction`.
 
 - Names are unique per edit. `use()` throws if the name is already installed.
 - If `setup` throws, or returns a promise that rejects, everything it registered is undone and you get the error.
@@ -530,6 +530,53 @@ const fadeIn: StudioPlugin = {
 
 `unstable_beginTransaction()` writes a plugin's own drag as one undo step. `update` shows each step as it arrives, and returns false when a plugin or the clip schema refuses it, which leaves the clip as it was. `commit` settles the steps as one change, and `cancel` puts the clips back. A change made meanwhile is a change of its own, and neither it nor its undo step holds what the transaction shows. Removing the plugin cancels a transaction it left open.
 
+### Actions, keys and gestures
+
+An action is something a user can do, with a name. Keys, gestures and plugins run actions by name, so a plugin can change what any of them does. These calls may change before they are stable.
+
+```typescript
+const skip: StudioPlugin = {
+  name: "acme-skip",
+  setup({ edit, unstable_actions: actions }) {
+    actions.add<number>("acme.skip", {
+      can: seconds => (edit.playbackTime + seconds > edit.totalDuration ? "Past the end" : undefined),
+      run: seconds => edit.seek(edit.playbackTime + seconds)
+    });
+    actions.bindKey("Shift+Period", { action: "acme.skip", payload: 5 });
+  }
+};
+```
+
+- `add` names a new action. A second action with the same name throws, so prefix names with your plugin's.
+- `wrap` receives an action as it stands and returns the one to use. It can change the payload, refuse in `can` or replace `run`. Wrappers run in install order. A wrapper is built again on each `can` and `run`, so it keeps no state of its own.
+- `can` returns a reason to refuse. Buttons and handles ask it often, so keep it cheap. `run` resolves `false` when refused.
+- Keys are `KeyboardEvent.code` names, with `Mod` for Cmd or Ctrl, `Alt` and `Shift`. The most specific chord held wins, and a chord ignores modifiers it doesn't name. The first of its bindings that can run takes the key, and the browser gets a key nothing takes. Keys work while `Controls` is loaded.
+- A plugin that binds a key or gesture replaces what it did until the plugin is removed. `bindKey(key)` with no bindings, or `bindGesture(gesture)` with no action, makes it do nothing.
+- `doubleTap` runs its action with `{ clipId }`.
+
+Our own actions sit under anything a plugin binds, so a plugin can rebind their keys or wrap them:
+
+| Action                                                                | Payload                                          | Keys                                                                                            |
+| --------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `playback.toggle`, `playback.play`, `playback.pause`, `playback.stop` |                                                  | Space, L, K, J                                                                                  |
+| `playhead.step`                                                       | seconds                                          | ArrowLeft and ArrowRight with no clip selected, further with Shift; Comma and Period by a frame |
+| `playhead.goTo`                                                       | `"start"`, `"end"`, `"clipStart"` or `"clipEnd"` | Home and End, the selected clip's with Shift                                                    |
+| `clip.move`                                                           | `{ clipId, x, y }` in pixels                     |                                                                                                 |
+| `clip.nudge`                                                          | `{ x, y }` in pixels                             | the arrows on a selected clip, 10 px with Shift                                                 |
+| `clip.delete`                                                         | `{ clipId }`                                     |                                                                                                 |
+| `selection.delete`                                                    |                                                  | Delete or Backspace                                                                             |
+| `clip.copy`                                                           |                                                  | Mod+C                                                                                           |
+| `clip.paste`                                                          | `{ signal? }`, an `AbortSignal`                  | Mod+V                                                                                           |
+| `edit.undo`, `edit.redo`                                              |                                                  | Mod+Z, Mod+Shift+Z                                                                              |
+| `selection.set`                                                       | `{ clipIds }`                                    |                                                                                                 |
+| `clip.open`                                                           | `{ clipId }`                                     | double tap                                                                                      |
+| `clip.focus`, `clip.blur`                                             | `{ clipId }` to focus                            |                                                                                                 |
+| `canvas.click`                                                        | `{ clipId }`, null for the background            |                                                                                                 |
+
+`clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip.
+
+`clip.focus` highlights a clip on the timeline without selecting it, and on the canvas too while a clip is selected. `clip.blur` ends the highlight, as do a load, the clip's deletion and the removal of the plugin whose `run` focused it last. A key bound to `clip.focus` leaves its highlight behind.
+
 ### Editor state
 
 `unstable_state` gives a plugin the selection, the playhead, the canvas zoom and the clip in focus. None of it enters the edit or its history.
@@ -545,7 +592,8 @@ const follow: StudioPlugin = {
 
 - `get()` returns the state as it stands. It is frozen, so it can be kept.
 - `on` hears each change until the call it returns, or the plugin's removal.
-- `selection` holds clip ids, the clip selected last at the end.
+- `selection` holds clip ids, the clip selected last at the end. The `selection.set` action selects several, and the canvas and timeline show each.
+- `focusedClip` is the id of the clip `clip.focus` highlights. It is null after `clip.blur`, a load or the clip's deletion.
 
 ## API Reference
 

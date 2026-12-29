@@ -11,7 +11,11 @@
 
 import { InteractionController } from "../src/components/timeline/interaction/interaction-controller";
 import type { ClipState, TrackState } from "../src/components/timeline/timeline.types";
+import { Actions } from "../src/core/actions";
+import { addEditActions } from "../src/core/edit-actions";
+import type { Edit } from "../src/core/edit-session";
 import { InternalEvent } from "../src/core/events/edit-events";
+import { EditorStateStore } from "../src/core/editor-state";
 
 // Mock pixi.js before any imports that use it
 jest.mock("pixi.js", () => ({
@@ -145,20 +149,26 @@ function createMockStateManager(tracks: MockTrack[] = []) {
 function createMockEdit() {
 	const executedCommands: unknown[] = [];
 	const internalEvents = { emit: jest.fn() };
+	const player = () => ({ id: "player-1", getMaxLength: () => null, getStartTrim: (): unknown => null });
 
-	return {
+	const edit = {
+		actions: new Actions(),
+		editorState: new EditorStateStore(),
 		executeEditCommand: jest.fn((cmd: unknown) => {
 			executedCommands.push(cmd);
 		}),
-		getPlayerClip: jest.fn(() => ({ id: "player-1", getMaxLength: () => null, getStartTrim: (): unknown => null })),
+		getPlayerClip: jest.fn(player),
+		getPlayerByClipId: jest.fn(player),
 		getInternalEvents: () => internalEvents,
 		getLumasForClip: jest.fn(() => []),
-		findClipIndices: jest.fn((player: unknown) => {
-			if (!player) return null;
+		findClipIndices: jest.fn((found: unknown) => {
+			if (!found) return null;
 			return { trackIndex: 0, clipIndex: 0 };
 		}),
 		_getExecutedCommands: () => executedCommands
 	};
+	addEditActions(edit as unknown as Edit);
+	return edit;
 }
 
 function createMockDOM() {
@@ -283,6 +293,7 @@ describe("InteractionController", () => {
 	// Mock TrackListComponent with getEffectiveHeights
 	const mockTrackList = {
 		element: null as unknown as HTMLElement, // replaced in beforeEach
+		rowsTop: 0,
 		getEffectiveHeights: () => [72, 72] // default mock: two 72px tracks
 	};
 

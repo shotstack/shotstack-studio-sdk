@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import { EditorStateStore } from "@core/editor-state";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
@@ -6,12 +7,15 @@ import { Timeline } from "@timeline/timeline";
 
 // @ts-expect-error - Jest transforms this via moduleNameMapper to css-inline.js mock
 import styles from "../src/styles/index.css?inline";
+import pluginRegistries from "./helpers/plugin-registries";
 
 async function mountTimeline() {
 	const events = new EventEmitter();
 	const config = { timeline: { tracks: [{ clips: [{ id: "clip-1", asset: { type: "html5", html: "<p>Title</p>" }, start: 0, length: 5 }] }] } };
 	const edit = {
 		events,
+		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		assetLoader: { loadTracker: new AssetLoadTracker() },
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,

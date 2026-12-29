@@ -47,6 +47,11 @@ const undoAll = (): Promise<Clip[][]> =>
 		() => edit.canUndo,
 		() => edit.undo()
 	);
+const redoAll = (): Promise<Clip[][]> =>
+	walk(
+		() => edit.canRedo,
+		() => edit.redo()
+	);
 /** Where each clip plays, and how long the edit is */
 const timing = (of: Edit = edit) => [of.getTracks().map(track => track.map(player => [player.getStart(), player.getLength()])), of.totalDuration];
 /** The same for the edit's JSON, loaded again */
@@ -86,6 +91,36 @@ afterEach(() => {
 });
 
 describe("a change made under a drag", () => {
+	const START = image({ opacity: 0.5, offset: { x: 0.1, y: 0.1 } });
+	const generated = { type: "image", src: "https://example.com/new.jpg", prompt: "a hat" } as Clip["asset"];
+
+	it.each<[string, () => unknown, Given]>([
+		[
+			"a nudge",
+			() => edit.actions.run("clip.move", { clipId: id(0), x: 64, y: 0 }),
+			{ offset: { x: expect.closeTo(0.15), y: expect.closeTo(0.1) } as never }
+		],
+		["an update of another property", () => edit.updateClip(0, 0, { scale: 2 }), { scale: 2 }],
+		["an update of the property that is dragged", () => edit.updateClip(0, 0, { opacity: 0.2 }), { opacity: 0.2 }],
+		["a new source", () => edit.updateClip(0, 0, { asset: generated }), { asset: generated }],
+		["an end trim", () => edit.trimClipToPlayhead(0, 0, "end", 0.5), { length: 0.5 }],
+		["a start trim", () => edit.trimClipToPlayhead(0, 0, "start", 0.5), { start: 0.5, length: 0.5 }]
+	])("keeps the preview apart from %s, in each undo step too", async (_, act, change) => {
+		await load([START, clip(5)]);
+		const changed = { ...START, ...change } as Clip;
+		const drag = edit.beginTransaction();
+		drag.update(id(0), { opacity: 0.7 });
+		await act();
+		expect(clips()[0]).toEqual({ ...changed, opacity: 0.7 });
+
+		drag.update(id(0), { opacity: 0.9 });
+		await drag.commit();
+		const moved = { ...changed, opacity: 0.9 };
+		expect(clips()[0]).toEqual(moved);
+		expect((await undoAll()).map(([first]) => first)).toEqual([changed, START]);
+		expect((await redoAll()).map(([first]) => first)).toEqual([changed, moved]);
+	});
+
 	it("takes a clip away as it was, with its matte", async () => {
 		await load([image({ opacity: 0.5 }), matte(0), clip(1)]);
 		const drag = edit.beginTransaction();
@@ -514,6 +549,16 @@ describe("a preview that the clips under it can't take", () => {
 		drag.cancel();
 
 		expect(clips()).toEqual([clip(0, { scale: 2 })]);
+	});
+
+	it("lets no field have a value that the clip can't take without it", async () => {
+		await load([clip(0)]);
+		await edit.actions.run("merge.bind", { clipId: id(0), path: "opacity", find: "F", replace: "0.5" });
+		const asked = () => edit.actions.can("merge.set", { find: "F", replace: "solid" });
+		const refusal = asked();
+		dragged({ opacity: 0.7 });
+
+		expect([refusal, asked()]).toEqual([expect.any(String), refusal]);
 	});
 
 	it.each<[string, (drag: ReturnType<Edit["beginTransaction"]>) => unknown]>([

@@ -57,17 +57,6 @@ describe("readSvgFromClipboardItems", () => {
 
 		expect(await readSvgFromClipboardItems()).toBeNull();
 	});
-
-	it("logs a warning and returns null when clipboard.read() throws", async () => {
-		const warnSpy = jest.spyOn(console, "warn").mockImplementation();
-		setClipboard({
-			read: jest.fn().mockRejectedValue(new DOMException("denied", "NotAllowedError"))
-		} as unknown as Clipboard);
-
-		expect(await readSvgFromClipboardItems()).toBeNull();
-		expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("clipboard.read()"), expect.any(Error));
-		warnSpy.mockRestore();
-	});
 });
 
 describe("looksLikeSvg", () => {

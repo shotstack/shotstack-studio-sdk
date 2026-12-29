@@ -35,6 +35,8 @@ const reloaded = async () => {
 	again.dispose();
 	return seen;
 };
+const setLength = (trackIndex: number, clipIndex: number, length: number | "end") =>
+	edit.actions.run("clip.timing", { clipId: edit.getClipId(trackIndex, clipIndex)!, length: length as Seconds | "end" });
 const drag = (trackIndex: number, clipIndex: number) => {
 	const gesture = edit.beginTransaction();
 	gesture.update(edit.getClipId(trackIndex, clipIndex)!, { opacity: 0.5 });
@@ -44,6 +46,113 @@ const drag = (trackIndex: number, clipIndex: number) => {
 afterEach(() => {
 	edit.dispose();
 	jest.restoreAllMocks();
+});
+
+describe('an "end" clip plays as a fresh load has it', () => {
+	const FOLLOWED: Timing[][] = [
+		[
+			[0, 3],
+			["auto", "end"],
+			["auto", 2],
+			["auto", 2]
+		],
+		[[0, 5]]
+	];
+	const LONG = { asset: image, start: 0, length: 14 } as Clip;
+	const OVERLAPPED: Timing[][] = [
+		[
+			[0, 5],
+			[2, "end"],
+			["auto", 2]
+		],
+		[[0, 9]]
+	];
+
+	it.each<[string, Timing[][], () => unknown]>([
+		["a clip before it is shorter", FOLLOWED, () => setLength(0, 0, 1)],
+		["a clip before it is longer", FOLLOWED, () => setLength(0, 0, 8)],
+		["the last clip is shorter", FOLLOWED, () => setLength(0, 3, 1)],
+		["the longest clip is longer", FOLLOWED, () => setLength(1, 0, 20)],
+		["a clip after it is dragged", FOLLOWED, () => drag(0, 2)],
+		["a clip before it becomes another", FOLLOWED, () => setLength(0, 0, "end")],
+		["a clip it overlaps is shorter", OVERLAPPED, () => setLength(0, 0, 4)],
+		["a clip after one it overlaps is dragged", OVERLAPPED, () => drag(0, 2)],
+		["all the others end before it starts", [[[6, "end"]], [[0, 9]]], () => setLength(1, 0, 5)],
+		["it is the only clip", [[[0, 4]]], () => setLength(0, 0, "end")],
+		[
+			"a track added since is no longer the longest",
+			[[[0, "end"]], [[0, 8]]],
+			async () => [await edit.addTrack(0, { clips: [LONG] }), await setLength(0, 0, 1)]
+		]
+	])("once %s, and after undo and redo", async (_, tracks, act) => {
+		await open(...tracks);
+		const step = async (run: () => unknown) => {
+			await run();
+			return { seen: timing(edit), fresh: await reloaded() };
+		};
+		const undo = () => edit.undo();
+		const redo = () => edit.redo();
+		const steps = [await step(act), await step(undo), await step(redo), await step(undo), await step(redo)];
+
+		expect(steps.map(({ seen }) => seen)).toEqual(steps.map(({ fresh }) => fresh));
+	});
+});
+
+describe('an "auto" clip starts where the clip before it ends', () => {
+	it.each<[string, number[], ...Timing[][]]>([
+		[
+			"first, with a later one that follows a set start",
+			[0, 6, 8],
+			[
+				["auto", 2],
+				[6, 2],
+				["auto", 1]
+			]
+		],
+		[
+			"first, with a later one that follows an alias",
+			[0, 6, 8],
+			[
+				["auto", 2],
+				["alias://intro", 2],
+				["auto", 1]
+			],
+			[[6, 3, { alias: "intro" }]]
+		],
+		[
+			'after an "end" clip, and first',
+			[0, 6, 7],
+			[
+				["auto", 2],
+				[6, "end"],
+				["auto", 1]
+			]
+		],
+		[
+			"after a clip that ends inside another",
+			[0, 5, 1, 3],
+			[
+				[0, 5],
+				["auto", 1],
+				[1, 2],
+				["auto", 2]
+			]
+		],
+		[
+			"first, with a set start after it",
+			[0, 6],
+			[
+				["auto", 2],
+				[6, 2]
+			]
+		]
+	])("%s", async (_, starts, ...tracks) => {
+		await open(...tracks);
+		expect(timing(edit).clips[0]!.map(([start]) => start)).toEqual(starts);
+
+		await setLength(0, 0, 3);
+		expect(await reloaded()).toEqual(timing(edit));
+	});
 });
 
 describe('an "end" clip dragged keeps the length a fresh load gives it', () => {
@@ -111,6 +220,16 @@ describe('an "end" clip dragged keeps the length a fresh load gives it', () => {
 		await drag(0, 0);
 
 		expect(timing(edit)).toEqual(await reloaded());
+	});
+
+	it("once its delete is undone, as a nudge writes it", async () => {
+		await open(...LONGER);
+		await edit.deleteClip(0, 0);
+		await edit.undo();
+		await drag(0, 0);
+		await edit.actions.run("clip.move", { clipId: edit.getClipId(0, 0)!, x: 5, y: 0 });
+
+		expect(edit.getEdit().timeline.tracks[0]!.clips[0]!.length).toBe(8);
 	});
 
 	it("measures where the edit ends for it alone", async () => {

@@ -6,6 +6,8 @@
  * After dispose() nothing the class set up may reach the edit: neither the
  * document key listeners nor a paste that was still reading the clipboard.
  */
+import { Actions } from "@core/actions";
+import { addEditActions } from "@core/edit-actions";
 import { readSvgFromClipboardItems } from "@core/clipboard/svg-clipboard";
 import { readSystemClipboardText } from "@core/clipboard/system-clipboard";
 import { Controls } from "@core/inputs/controls";
@@ -25,7 +27,9 @@ const mockReadMime = jest.mocked(readSvgFromClipboardItems);
 const mockReadText = jest.mocked(readSystemClipboardText);
 
 function makeEdit() {
-	return {
+	const edit = {
+		actions: new Actions(),
+		life: new AbortController(),
 		playbackTime: 0,
 		getSelectedClipInfo: jest.fn().mockReturnValue(null),
 		seek: jest.fn(),
@@ -33,15 +37,18 @@ function makeEdit() {
 		pasteClip: jest.fn().mockResolvedValue(undefined),
 		hasCopiedClip: jest.fn().mockReturnValue(true)
 	};
+	addEditActions(edit as unknown as Edit);
+	return edit;
 }
 
 function press(code: string, init: KeyboardEventInit = {}): void {
 	document.dispatchEvent(new KeyboardEvent("keydown", { code, bubbles: true, cancelable: true, ...init }));
 }
 
-function pendingPaste(controls: Controls): Promise<void> | null {
-	return (controls as unknown as { pendingPaste: Promise<void> | null }).pendingPaste;
-}
+const pasted = () =>
+	new Promise(resolve => {
+		setTimeout(resolve, 0);
+	});
 
 describe("Controls dispose", () => {
 	let edit: ReturnType<typeof makeEdit>;
@@ -102,7 +109,7 @@ describe("Controls dispose", () => {
 		await controls.load();
 
 		press("KeyV", { metaKey: true });
-		await pendingPaste(controls);
+		await pasted();
 
 		expect(edit.addSvgClip).not.toHaveBeenCalled();
 	});
@@ -115,7 +122,7 @@ describe("Controls dispose", () => {
 		await controls.load();
 
 		press("KeyV", { metaKey: true });
-		await pendingPaste(controls);
+		await pasted();
 
 		expect(mockReadText).toHaveBeenCalledTimes(1);
 		expect(edit.pasteClip).not.toHaveBeenCalled();
@@ -127,7 +134,7 @@ describe("Controls dispose", () => {
 		await controls.load();
 
 		press("KeyV", { metaKey: true });
-		await pendingPaste(controls);
+		await pasted();
 
 		expect(edit.pasteClip).toHaveBeenCalledTimes(1);
 	});

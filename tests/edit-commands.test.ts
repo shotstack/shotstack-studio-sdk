@@ -2101,25 +2101,6 @@ describe("SelectionHandles fall-through dismiss", () => {
 	});
 });
 
-describe("Keyboard movement keyframe safety", () => {
-	it("does not replace keyframed offsets with a scalar nudge", () => {
-		const calculateMoveOffset = jest.fn();
-		const setUpdatedClip = jest.fn();
-		const fakeEdit = {
-			getSelectedClipInfo: () => ({ player: { calculateMoveOffset }, trackIndex: 0, clipIndex: 0 }),
-			getResolvedClip: () => ({
-				offset: { x: [{ from: 0, to: 1, start: 0, length: 1, interpolation: "linear" }], y: 0 }
-			}),
-			setUpdatedClip
-		} as unknown as Edit;
-
-		Edit.prototype.moveSelectedClip.call(fakeEdit, 1, 0);
-
-		expect(calculateMoveOffset).not.toHaveBeenCalled();
-		expect(setUpdatedClip).not.toHaveBeenCalled();
-	});
-});
-
 describe("commitClipUpdate validation", () => {
 	let edit: Edit;
 	let warnSpy: jest.SpyInstance;

@@ -1,9 +1,11 @@
 /** @jest-environment jsdom */
+import { EditorStateStore } from "@core/editor-state";
 import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EditEvent } from "@core/events/edit-events";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
 import { Timeline, type TimelineOptions } from "@timeline/timeline";
+import pluginRegistries from "./helpers/plugin-registries";
 
 type Tier = "compact" | "touch-wide" | "desktop";
 
@@ -24,6 +26,8 @@ function createEdit(duration: number) {
 		findClipIndices: () => ({ trackIndex: 0, clipIndex: 0 }),
 		getPlayerClip: () => player,
 		assetLoader: { loadTracker: new AssetLoadTracker() },
+		editorState: new EditorStateStore(),
+		...pluginRegistries(),
 		getInternalEvents: () => events,
 		getResolvedEdit: () => config,
 		getEdit: () => config,

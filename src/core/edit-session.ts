@@ -70,10 +70,12 @@ import { calculateOverlap } from "@timeline/interaction/interaction-calculations
 import * as pixi from "pixi.js";
 import { z } from "zod";
 
+import { Actions } from "./actions";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
+import { addEditActions } from "./edit-actions";
 import { EditDocument } from "./edit-document";
 import { type EditorState, EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
@@ -190,6 +192,8 @@ export class Edit {
 	private duckLevels: DuckLevelService;
 	/** @internal */
 	public generationSettings?: GenerationSettingsHandler;
+	/** @internal */
+	public readonly actions = new Actions();
 	/** @internal */
 	public readonly editorState = new EditorStateStore();
 
@@ -327,6 +331,7 @@ export class Edit {
 
 		this.setupIntentListeners();
 		this.setupGenerationListeners();
+		addEditActions(this);
 	}
 
 	/**
@@ -2998,27 +3003,6 @@ export class Edit {
 		this.canvas?.clearAlignmentGuides();
 	}
 
-	/** @internal Move the selected clip by a pixel delta. */
-	public moveSelectedClip(deltaX: number, deltaY: number): void {
-		const info = this.getSelectedClipInfo();
-		if (!info) return;
-
-		const { player, trackIndex, clipIndex } = info;
-
-		const resolvedClip = this.getResolvedClip(trackIndex, clipIndex);
-		if (!resolvedClip) return;
-		if (Array.isArray(resolvedClip.offset?.x) || Array.isArray(resolvedClip.offset?.y)) return;
-
-		const initialConfig = structuredClone(resolvedClip);
-
-		const newOffset = player.calculateMoveOffset(deltaX, deltaY);
-
-		const finalConfig = structuredClone(initialConfig);
-		finalConfig.offset = newOffset;
-
-		this.setUpdatedClip(player, initialConfig, finalConfig);
-	}
-
 	/** @internal */
 	public setExportMode(exporting: boolean): void {
 		this.isExporting = exporting;
@@ -3517,11 +3501,12 @@ export class Edit {
 				this.lastClipClick = null;
 				return;
 			}
+			const { clipId } = data.player;
 
 			const now = performance.now();
 			const within = this.lastClipClick && now - this.lastClipClick.at <= Edit.DoubleClickThresholdMs;
 			if (this.lastClipClick?.player === data.player && within) {
-				this.internalEvents.emit(InternalEvent.CanvasClipDoubleClicked, { player: data.player });
+				if (clipId) this.actions.gesture("doubleTap", { clipId });
 				this.lastClipClick = null;
 			} else {
 				this.lastClipClick = { player: data.player, at: now };

@@ -137,3 +137,59 @@ it("drops a clip that goes from several selected, and keeps the one that leads",
 
 	expect([selected(), heard]).toEqual([{ ids: [ids[1]], at: [0, 0], drawn: true }, [[0, 0], "changed"]]);
 });
+
+describe("a refused change leaves the selection as it was", () => {
+	const veto = () => edit.use({ name: "acme", setup: context => context.unstable_onTransaction({ veto: () => "Kept by Acme" }) });
+	const remove = () => edit.actions.run("clip.delete", { clipId: ids[1] });
+	const error = { error: "It has no picture", assetType: "shape" };
+	const attempt = async (change: () => Promise<unknown>): Promise<void> => {
+		// No clip that loads in jsdom records an error of its own
+		(edit as unknown as { clipErrors: Map<string, unknown> }).clipErrors.set("0-1", error);
+		await change().catch(() => {});
+	};
+	const same = () => ({ selected: { ids: [ids[1]], at: [0, 1], drawn: true }, error, undo: false });
+	const now = () => ({
+		selected: selected(),
+		error: edit.getClipError(0, 1),
+		undo: edit.canUndo
+	});
+
+	it.each<[string, () => unknown]>([
+		["", () => {}],
+		[" while a plugin watches", () => edit.use({ name: "acme", setup: context => context.unstable_onTransaction({}) })]
+	])("when its going would close an alias circle%s", async (_, install) => {
+		edit.dispose();
+		// `one` plays as long as `last`, which would follow it
+		await load([clip(0, { alias: "one", length: "alias://last" }), clip(1), clip("auto", { alias: "last" })]);
+		install();
+		const states: unknown[] = [];
+		edit.editorState.on(({ selection }) => states.push(selection));
+		await expect(edit.deleteClipById(ids[1]!)).rejects.toThrow("Circular alias");
+		await attempt(remove);
+
+		expect([now(), heard, states]).toEqual([same(), [], []]);
+	});
+
+	it.each<[string, () => unknown, () => Promise<unknown>]>([
+		["a plugin refuses its delete", veto, remove],
+		["a plugin refuses its track's delete", veto, () => edit.deleteTrack(0)],
+		["a plugin refuses its move", veto, () => edit.moveClipById(ids[1]!, 0, sec(8))],
+		["a plugin refuses another clip's move", veto, () => edit.moveClipById(ids[0]!, 0, sec(8))],
+		[
+			"an action that stands in for ours refuses its delete",
+			() =>
+				edit.use({
+					name: "acme",
+					setup: ({ unstable_actions: actions }) => actions.wrap("clip.delete", action => ({ ...action, can: () => "Kept by Acme" }))
+				}),
+			remove
+		]
+	])("when %s", async (_, install, change) => {
+		install();
+		const states: unknown[] = [];
+		edit.editorState.on(({ selection }) => states.push(selection));
+		await attempt(change);
+
+		expect([now(), heard, states]).toEqual([same(), [], []]);
+	});
+});

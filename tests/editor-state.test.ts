@@ -3,6 +3,7 @@
  */
 import type { EditorState } from "@core/editor-state";
 import { Edit } from "@core/edit-session";
+import { EditEvent } from "@core/events/edit-events";
 import type { PluginContext } from "@core/plugins";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -10,6 +11,7 @@ jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-ass
 describe("editor state", () => {
 	let edit: Edit;
 	let clipId: string;
+	let otherId: string;
 
 	beforeEach(async () => {
 		const image = { asset: { type: "image" as const, src: "https://example.com/a.jpg" }, start: 0, length: 4 };
@@ -19,6 +21,7 @@ describe("editor state", () => {
 		});
 		await edit.load();
 		clipId = edit.getClipId(0, 0)!;
+		otherId = edit.getClipId(1, 0)!;
 	});
 
 	afterEach(() => edit.dispose());
@@ -74,5 +77,37 @@ describe("editor state", () => {
 		edit.removePlugin("acme-watch");
 		edit.seek(1);
 		expect(heard).toHaveLength(1);
+	});
+
+	describe("with several clips selected", () => {
+		let run: PluginContext["unstable_actions"]["run"];
+
+		beforeEach(() => {
+			edit.use({
+				name: "acme-select",
+				setup: ({ unstable_actions: actions }) => {
+					({ run } = actions);
+				}
+			});
+		});
+
+		it("selects one clip again when one is picked", async () => {
+			const { state } = watch();
+			await run("selection.set", { clipIds: [otherId, clipId] });
+
+			edit.selectClip(1, 0);
+
+			expect([state.get().selection, edit.isClipSelected(0, 0)]).toEqual([[otherId], false]);
+		});
+
+		it("clears the selection when a plugin selects nothing", async () => {
+			const cleared = jest.fn();
+			edit.events.on(EditEvent.SelectionCleared, cleared);
+			edit.selectClip(0, 0);
+
+			await run("selection.set", { clipIds: [] });
+
+			expect([edit.getSelectedClipInfo(), cleared.mock.calls.length]).toEqual([null, 1]);
+		});
 	});
 });

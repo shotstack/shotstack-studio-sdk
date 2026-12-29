@@ -1,6 +1,8 @@
+import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
+import type { CommandResult } from "./commands/types";
 import type { Edit, Transaction } from "./edit-session";
 import type { EditorState } from "./editor-state";
-import type { EditEventMap } from "./events/edit-events";
+import { type EditEventMap, InternalEvent } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
 import { Registry } from "./registry";
 import { type Clip, ClipSchema } from "./schemas";
@@ -70,6 +72,19 @@ function publicCalls(edit: Edit): PluginEdit {
 	return Object.freeze(calls) as PluginEdit;
 }
 
+export interface PluginActions {
+	add<Payload = void>(name: string, action: Action<Payload>): void;
+	wrap<Payload = void>(name: string, wrapper: ActionWrapper<Payload>): void;
+	/** With no bindings, the key does nothing. */
+	bindKey(key: string, ...bindings: Array<string | KeyBinding>): void;
+	/** With no action, the gesture does nothing. */
+	bindGesture(gesture: Gesture, action?: string): void;
+	can<Payload = void>(name: string, payload?: Payload): string | void;
+	run<Payload = void>(name: string, payload?: Payload): Promise<boolean>;
+	/** Runs the action, and resolves to why it changed nothing, worded for people: its refusal, as `can` gives it, or what the edit said. Undefined once it has run. */
+	attempt<Payload = void>(name: string, payload?: Payload): Promise<string | undefined>;
+}
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change until the returned call. */
@@ -83,6 +98,7 @@ export interface PluginContext {
 	/** Until the returned call, or the plugin's removal */
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): () => void;
 	unstable_onTransaction(hooks: TransactionHooks): void;
+	readonly unstable_actions: PluginActions;
 	readonly unstable_state: PluginEditorState;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	readonly unstable_beginTransaction: () => Transaction;
@@ -154,6 +170,7 @@ export class PluginHost {
 
 	private contextFor(name: string, signal: AbortSignal): PluginContext {
 		const { edit, transactionHooks } = this;
+		const { actions } = edit;
 		const untilGivenBack = (register: () => () => void): (() => void) => (signal.aborted ? () => {} : undoWith(signal, register()));
 		const whileInstalled = (register: () => () => void): void => {
 			untilGivenBack(register);
@@ -167,12 +184,50 @@ export class PluginHost {
 					console.error(`[${name}]`, error);
 				}
 			};
+		const endFocus = (): void => {
+			if (this.focusOwner === signal) edit.blurClip();
+		};
+		whileInstalled(() => endFocus);
+		const sent = async <Result>(action: string, payload: unknown, send: () => Promise<Result>): Promise<Result> => {
+			if (action !== "clip.focus") return send();
+			// Owned as it lands: a wrapper can refuse it, or hold it while another clip takes the focus or the plugin goes
+			const off = edit.getInternalEvents().on(InternalEvent.ClipFocused, () => {
+				if (edit.editorState.get().focusedClip === (payload as { clipId?: string } | undefined)?.clipId) this.focusOwner = signal;
+			});
+			try {
+				return await send();
+			} finally {
+				off();
+				if (signal.aborted) endFocus();
+			}
+		};
 
 		return {
 			edit: this.calls,
 			signal,
 			on: (event, listener) => untilGivenBack(() => edit.events.on(event, logged(listener))),
 			unstable_onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
+			unstable_actions: {
+				add: (action, definition) => whileInstalled(() => actions.add(action, definition)),
+				wrap: (action, wrapper) => whileInstalled(() => actions.wrap(action, wrapper)),
+				bindKey: (key, ...bindings) =>
+					whileInstalled(() =>
+						actions.bindKey(
+							name,
+							key,
+							bindings.map(binding => (typeof binding === "string" ? { action: binding } : binding))
+						)
+					),
+				bindGesture: (gesture, action) => whileInstalled(() => actions.bindGesture(name, gesture, action)),
+				can: (action, payload) => actions.can(action, payload),
+				run: (action, payload) => sent(action, payload, () => actions.run(action, payload)),
+				attempt: async (action, payload) => {
+					const outcome = await sent(action, payload, () => actions.attempt(action, payload));
+					if ("refused" in outcome) return outcome.refused;
+					const { status, message } = (outcome.returned ?? {}) as Partial<CommandResult>;
+					return status === "noop" ? (message ?? "Nothing changed") : undefined;
+				}
+			},
 			unstable_state: {
 				get: () => edit.editorState.get(),
 				on: listener => untilGivenBack(() => edit.editorState.on(logged(listener)))

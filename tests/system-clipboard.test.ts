@@ -30,15 +30,6 @@ describe("readSystemClipboardText", () => {
 		setClipboard({ readText: jest.fn().mockResolvedValue("hello") } as unknown as Clipboard);
 		expect(await readSystemClipboardText()).toBe("hello");
 	});
-
-	it("logs a warning and returns null when readText throws", async () => {
-		const warnSpy = jest.spyOn(console, "warn").mockImplementation();
-		setClipboard({ readText: jest.fn().mockRejectedValue(new Error("denied")) } as unknown as Clipboard);
-
-		expect(await readSystemClipboardText()).toBeNull();
-		expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("readText failed"), expect.any(Error));
-		warnSpy.mockRestore();
-	});
 });
 
 describe("writeSystemClipboardText", () => {

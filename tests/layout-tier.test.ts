@@ -2,8 +2,10 @@
  * @jest-environment jsdom
  */
 
+import { EditorStateStore } from "../src/core/editor-state";
 import { Timeline } from "../src/components/timeline/timeline";
 import { LayoutTierObserver } from "../src/core/layout-tier";
+import pluginRegistries from "./helpers/plugin-registries";
 
 describe("LayoutTierObserver", () => {
 	let coarse: boolean;
@@ -214,6 +216,8 @@ describe("LayoutTierObserver", () => {
 		const edit = {
 			events,
 			assetLoader: { loadTracker: events },
+			editorState: new EditorStateStore(),
+			...pluginRegistries(),
 			getInternalEvents: () => events,
 			getResolvedEdit: () => ({ timeline: { tracks: [] } }),
 			getEdit: () => ({ timeline: { tracks: [] } }),
