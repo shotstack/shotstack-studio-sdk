@@ -14,7 +14,7 @@ export type { AssetGenerationRequest, AssetGeneratorHandler, AssetGeneratorOptio
 export type { EditConfig } from "@core/schemas";
 export type { PendingCaptures } from "@core/pending-captures";
 export type { EditOptions, Transaction } from "@core/edit-session";
-export type { PluginActions, PluginContext, PluginEdit, PluginEditorState, PluginMergeFields, StudioPlugin } from "@core/plugins";
+export type { PluginActions, PluginContext, PluginEdit, PluginEditorState, PluginKeyframes, PluginMergeFields, StudioPlugin } from "@core/plugins";
 export type { EditorState } from "@core/editor-state";
 export type { Action, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
 export type { ClipChange, ClipUpdate, TransactionChange, TransactionHooks } from "@core/transactions";

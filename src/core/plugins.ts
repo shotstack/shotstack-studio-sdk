@@ -1,3 +1,5 @@
+import type { Tween } from "@schemas";
+
 import type { Action, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import type { CommandResult } from "./commands/types";
 import type { Edit, Transaction } from "./edit-session";
@@ -91,6 +93,16 @@ export interface PluginEditorState {
 	on(listener: (state: EditorState) => void): () => void;
 }
 
+/** Times are seconds from the clip's start */
+export interface PluginKeyframes {
+	/** Past a trimmed end too, each with the easing of its curve to the next. Null while the property holds an animation Studio can show but not edit. */
+	get(clipId: string, path: string): Array<{ time: number; value: number; easing?: Tween["easing"] }> | null;
+	/** Null when the property isn't a number */
+	valueAt(clipId: string, path: string, time: number): number | null;
+	/** Hears each change to keyframes, a first one waiting outside the edit included, until the returned call */
+	on(listener: () => void): () => void;
+}
+
 export interface PluginMergeFields {
 	/** The field a property holds, or the first one its text does. Null where `getEdit()` writes no placeholder. */
 	forProperty(clipId: string, path: string): string | null;
@@ -107,6 +119,7 @@ export interface PluginContext {
 	unstable_onTransaction(hooks: TransactionHooks): void;
 	readonly unstable_actions: PluginActions;
 	readonly unstable_state: PluginEditorState;
+	readonly unstable_keyframes: PluginKeyframes;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	readonly unstable_beginTransaction: () => Transaction;
 	readonly unstable_mergeFields: PluginMergeFields;
@@ -260,6 +273,11 @@ export class PluginHost {
 					},
 					cancel
 				};
+			},
+			unstable_keyframes: {
+				get: (clipId, path) => edit.keyframes.get(clipId, path),
+				valueAt: (clipId, path, time) => edit.keyframes.valueAt(clipId, path, time),
+				on: listener => untilGivenBack(() => edit.keyframes.on(logged<void>(listener)))
 			},
 			unstable_mergeFields: {
 				forProperty: (clipId, path) => edit.getMergeFieldForProperty(clipId, path),

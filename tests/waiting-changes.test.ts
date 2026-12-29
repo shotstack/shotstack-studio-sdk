@@ -95,8 +95,134 @@ describe("a change that waits", () => {
 
 		expect(clips()[0]!.offset).toEqual({ x: expect.closeTo(0.1), y: expect.closeTo(-0.05) });
 	});
+
+	const audio = (src: string) => ({ asset: { type: "audio", src } }) as Given;
+	const set = (path: string, value: unknown) => edit.actions.run("clip.set", { clipId: id(0), path, value });
+	const setField = () => edit.actions.run("merge.set", { find: "F", replace: "0.6" });
+	it.each<[string, Clip, () => unknown, Given]>([
+		[
+			"a position on x and one on y",
+			clip(0, { offset: { x: 0, y: 0 } }),
+			() => [edit.actions.run("clip.move", { clipId: id(0), x: 64, y: 0 }), set("offset.y", 0.2)],
+			{ offset: { x: expect.closeTo(0.05), y: 0.2 } }
+		],
+		[
+			"two values of one group",
+			clip(0, { offset: { x: 0, y: 0 } }),
+			() => [set("offset.x", 0.1), set("offset.y", 0.2)],
+			{ offset: { x: 0.1, y: 0.2 } }
+		],
+		[
+			"another file and its volume",
+			clip(0, audio("https://example.com/a.mp3")),
+			() => [edit.updateClip(0, 0, audio("https://example.com/b.mp3") as Partial<Clip>), set("asset.volume", 0.5)],
+			{ asset: { type: "audio", src: "https://example.com/b.mp3", volume: 0.5 } }
+		],
+		[
+			"a field's value and its place on a clip",
+			clip(0),
+			() => [setField(), edit.actions.run("merge.bind", { clipId: id(0), path: "opacity", find: "F" })],
+			{ opacity: "{{ F }}" as never }
+		],
+		[
+			"a field's value and its leaving a clip",
+			clip(0, { opacity: "{{ F }}" as never }),
+			() => [setField(), edit.actions.run("merge.unbind", { clipId: id(0), path: "opacity" })],
+			{ opacity: 0.6 }
+		],
+		[
+			"a value and a keyframe of one group",
+			clip(0, { offset: { x: [{ from: 0, to: 1, start: 0, length: 1, interpolation: "linear" }], y: 0 } }),
+			() => [set("offset.y", 0.2), edit.actions.run("keyframe.remove", { clipId: id(0), path: "offset.x", time: 1 })],
+			{ offset: { x: 0, y: 0.2 } }
+		]
+	])("lands with the one ahead of it: %s", async (_, given, act, changed) => {
+		await load([given], { merge: [{ find: "F", replace: "0.3" }] });
+		const release = hold();
+		act();
+		await release();
+
+		expect(clips()).toEqual([{ ...given, ...changed }]);
+		if (changed.opacity) expect(edit.getResolvedClip(0, 0)!.opacity).toBe(0.6);
+	});
+
+	const keyframes = () => edit.keyframes.get(id(0), "opacity")!.map(({ time, value, easing }) => [time, value, ...(easing ? [easing] : [])]);
 	const key = (action: string, time: number, more: object = {}) =>
 		edit.actions.run(`keyframe.${action}`, { clipId: id(0), path: "opacity", time, ...more });
+	it.each<[string, () => unknown, unknown[]]>([
+		[
+			"two added",
+			() => [key("add", 1, { value: 0.2 }), key("add", 3, { value: 0.4 })],
+			[
+				[0, 0],
+				[1, 0.2],
+				[3, 0.4],
+				[4, 1]
+			]
+		],
+		[
+			"one added and one taken away",
+			() => [key("add", 1, { value: 0.2 }), key("remove", 4)],
+			[
+				[0, 0],
+				[1, 0.2]
+			]
+		],
+		[
+			"one moved and another eased",
+			() => [key("move", 4, { to: 3 }), key("ease", 0, { easing: "easeIn" })],
+			[
+				[0, 0, "easeIn"],
+				[3, 1]
+			]
+		],
+		[
+			"one moved to where another was added",
+			() => [key("add", 3, { value: 0.4 }), key("move", 4, { to: 3 })],
+			[
+				[0, 0],
+				[3, 0.4],
+				[4, 1]
+			]
+		],
+		["both taken away", () => [key("remove", 0), key("remove", 4)], []]
+	])("keeps the keyframes the ones ahead of it wrote: %s", async (_, act, left) => {
+		await load([clip(0, { length: 4, opacity: [{ from: 0, to: 1, start: 0, length: 4, interpolation: "linear" }] })]);
+		const release = hold();
+		act();
+		await release();
+
+		expect([keyframes(), clips()[0]!.opacity]).toEqual([left, left.length ? expect.any(Array) : 1]);
+	});
+
+	it("keeps three keyframes added to a property that had none", async () => {
+		await load([clip(0, { length: 4 })]);
+		const release = hold();
+		key("add", 0);
+		key("add", 1, { value: 0.5 });
+		key("add", 2, { value: 0.2 });
+		await release();
+
+		expect(keyframes()).toEqual([
+			[0, 1],
+			[1, 0.5],
+			[2, 0.2]
+		]);
+	});
+
+	it("gives two keyframes the value a change ahead of them set", async () => {
+		await load([clip(0, { length: 4 })]);
+		const release = hold();
+		set("opacity", 0.3);
+		key("add", 0);
+		key("add", 2);
+		await release();
+
+		expect(keyframes()).toEqual([
+			[0, 0.3],
+			[2, 0.3]
+		]);
+	});
 
 	it("leaves an animation that keyframes can't show, put there ahead of it", async () => {
 		const cut = [

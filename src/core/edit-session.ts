@@ -71,6 +71,7 @@ import * as pixi from "pixi.js";
 import { z } from "zod";
 
 import { Actions } from "./actions";
+import { type EditKeyframes, addKeyframeActions } from "./animations/keyframe-actions";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
 import { SetFontsCommand } from "./commands/set-fonts-command";
@@ -206,6 +207,8 @@ export class Edit {
 	}
 	/** @internal */
 	public readonly plugins = new PluginHost(this);
+	/** @internal */
+	public readonly keyframes: EditKeyframes;
 	private heldEvents: Array<() => void> | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;
@@ -335,6 +338,7 @@ export class Edit {
 		this.setupIntentListeners();
 		this.setupGenerationListeners();
 		addEditActions(this);
+		this.keyframes = addKeyframeActions(this);
 	}
 
 	/**
