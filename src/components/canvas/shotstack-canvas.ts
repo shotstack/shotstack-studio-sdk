@@ -496,6 +496,8 @@ export class Canvas {
 		this.overlayContainer.scale.y = this.currentZoom;
 		this.overlayContainer.position.x = this.viewportContainer.position.x;
 		this.overlayContainer.position.y = this.viewportContainer.position.y;
+		// Our handles are drawn to it, on the canvas loaded last
+		if (this.edit.getCanvas() === this) this.edit.editorState.set({ canvasZoom: this.currentZoom });
 	}
 
 	/** @internal The edit's edges in the root's coordinates */

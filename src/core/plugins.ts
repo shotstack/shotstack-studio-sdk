@@ -1,4 +1,5 @@
 import type { Edit } from "./edit-session";
+import type { EditorState } from "./editor-state";
 import type { EditEventMap } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
 
@@ -65,12 +66,19 @@ function publicCalls(edit: Edit): PluginEdit {
 	return Object.freeze(calls) as PluginEdit;
 }
 
+export interface PluginEditorState {
+	get(): EditorState;
+	/** Hears each change until the returned call. */
+	on(listener: (state: EditorState) => void): () => void;
+}
+
 export interface PluginContext {
 	readonly edit: PluginEdit;
 	/** Aborted when the plugin is removed or the edit is disposed. */
 	readonly signal: AbortSignal;
 	/** Until the returned call, or the plugin's removal */
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): () => void;
+	readonly unstable_state: PluginEditorState;
 }
 
 export interface StudioPlugin<Api = void> {
@@ -95,6 +103,8 @@ function undoWith(signal: AbortSignal, undo: () => void): () => void {
 
 /** @internal */
 export class PluginHost {
+	/** The plugin whose `clip.focus` highlights a clip, as its signal. The edit clears it at every focus and blur. */
+	focusOwner: AbortSignal | null = null;
 	private readonly installed = new Map<string, AbortController>();
 	private readonly calls: PluginEdit;
 	private disposed = false;
@@ -150,7 +160,11 @@ export class PluginHost {
 		return {
 			edit: this.calls,
 			signal,
-			on: (event, listener) => untilGivenBack(() => edit.events.on(event, logged(listener)))
+			on: (event, listener) => untilGivenBack(() => edit.events.on(event, logged(listener))),
+			unstable_state: {
+				get: () => edit.editorState.get(),
+				on: listener => untilGivenBack(() => edit.editorState.on(logged(listener)))
+			}
 		};
 	}
 }

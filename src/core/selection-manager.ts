@@ -13,6 +13,8 @@ import { stripInternalProperties } from "@core/shared/clip-utils";
 import type { Seconds } from "@core/timing/types";
 
 import type { Edit } from "./edit-session";
+import type { EditorState } from "./editor-state";
+import { same } from "./transactions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -30,10 +32,17 @@ export interface SelectedClipInfo {
 // ─── SelectionManager ─────────────────────────────────────────────────────────
 
 export class SelectionManager {
-	private selectedClip: Player | null = null;
+	/** The clip selected last leads: the handles show it. */
+	private selected: Player[] = [];
 	private copiedClip: CopiedClip | null = null;
+	/** Where the leading clip was as last told. A command that moves it tells of it itself. */
+	private place: { trackIndex: number; clipIndex: number } | null = null;
 
-	constructor(private readonly edit: Edit) {}
+	constructor(private readonly edit: Edit) {
+		edit.getInternalEvents().on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => {
+			this.place = { trackIndex, clipIndex };
+		});
+	}
 
 	// ─── Selection ────────────────────────────────────────────────────────────
 
@@ -42,17 +51,47 @@ export class SelectionManager {
 	 */
 	selectClip(trackIndex: number, clipIndex: number): void {
 		const player = this.edit.getPlayerClip(trackIndex, clipIndex);
-		if (player) {
-			this.selectedClip = player;
-			const clip = this.edit.getDocumentClip(trackIndex, clipIndex);
-			if (clip) {
-				this.edit.getInternalEvents().emit(EditEvent.ClipSelected, {
-					clip: stripInternalProperties(clip),
-					trackIndex,
-					clipIndex
-				});
-			}
+		if (player) this.selectPlayers([player]);
+	}
+
+	selectPlayers(players: Player[]): void {
+		const last = players[players.length - 1];
+		const indices = last && this.findClipIndices(last);
+		if (!indices) {
+			this.clearSelection();
+			return;
 		}
+		this.select(players);
+		this.tell(indices);
+	}
+
+	private tell(indices: { trackIndex: number; clipIndex: number }): void {
+		const clip = this.edit.getDocumentClip(indices.trackIndex, indices.clipIndex);
+		if (clip) {
+			this.edit.getInternalEvents().emit(EditEvent.ClipSelected, {
+				clip: stripInternalProperties(clip),
+				...indices
+			});
+		}
+	}
+
+	/**
+	 * Keeps the selection on its clips through a change to the edit, which can move the one that leads, give it a new player or take it
+	 * out. A refused change can have selected others, so it gives what was selected before it. A new player in the same place isn't
+	 * told of, as views find the clip by its id.
+	 */
+	followEdit({ selection: clipIds }: Pick<EditorState, "selection"> = this.edit.editorState.get()): void {
+		const told = this.getSelectedClip();
+		if (!told && clipIds.length === 0) return;
+		this.selected = clipIds.flatMap(clipId => this.edit.getPlayerByClipId(clipId) ?? []);
+		const lead = this.getSelectedClip();
+		const indices = lead && lead.clipId === clipIds[clipIds.length - 1] && this.findClipIndices(lead);
+		if (!indices) {
+			this.clearSelection();
+			return;
+		}
+		this.edit.editorState.set({ selection: this.selected.flatMap(({ clipId }) => clipId ?? []) });
+		if (!same(indices, this.place)) this.tell(indices);
 	}
 
 	/**
@@ -69,7 +108,7 @@ export class SelectionManager {
 	 * Clear the current selection.
 	 */
 	clearSelection(): void {
-		this.selectedClip = null;
+		this.select([]);
 		this.edit.getInternalEvents().emit(EditEvent.SelectionCleared);
 	}
 
@@ -77,44 +116,49 @@ export class SelectionManager {
 	 * Check if a specific clip is selected by indices.
 	 */
 	isClipSelected(trackIndex: number, clipIndex: number): boolean {
-		if (!this.selectedClip) return false;
-
-		const selectedTrackIndex = this.selectedClip.layer - 1;
-		const tracks = this.edit.getTracks();
-		const track = tracks[selectedTrackIndex];
-		if (!track) return false;
-
-		const selectedClipIndex = track.indexOf(this.selectedClip);
-		return trackIndex === selectedTrackIndex && clipIndex === selectedClipIndex;
+		const player = this.edit.getTracks()[trackIndex]?.[clipIndex];
+		return Boolean(player) && this.selected.includes(player);
 	}
 
 	/**
 	 * Get information about the selected clip.
 	 */
 	getSelectedClipInfo(): SelectedClipInfo | null {
-		if (!this.selectedClip) return null;
+		const player = this.getSelectedClip();
+		if (!player) return null;
 
-		const trackIndex = this.selectedClip.layer - 1;
+		const trackIndex = player.layer - 1;
 		const tracks = this.edit.getTracks();
 		const track = tracks[trackIndex];
 		if (!track) return null; // Track was deleted
 
-		const clipIndex = track.indexOf(this.selectedClip);
-		return { trackIndex, clipIndex, player: this.selectedClip };
+		const clipIndex = track.indexOf(player);
+		return { trackIndex, clipIndex, player };
 	}
 
 	/**
 	 * Get the selected player (for internal use).
 	 */
 	getSelectedClip(): Player | null {
-		return this.selectedClip;
+		return this.selected[this.selected.length - 1] ?? null;
 	}
 
 	/**
-	 * Set the selected player directly (for internal use by commands).
+	 * Selects the clip a command moved, or none. The one selected clip, moved within its place, isn't told of.
 	 */
 	setSelectedClip(clip: Player | null): void {
-		this.selectedClip = clip;
+		const { selection } = this.edit.editorState.get();
+		// A later step of the command can have given the clip a new player
+		const player = clip?.clipId ? this.edit.getPlayerByClipId(clip.clipId) : null;
+		const leads = player !== null && player.clipId === selection[selection.length - 1];
+		this.select(player ? [player] : []);
+		const indices = player && this.findClipIndices(player);
+		if (indices && !(leads && selection.length === 1 && same(indices, this.place))) this.tell(indices);
+	}
+
+	private select(players: Player[]): void {
+		this.selected = players;
+		this.edit.editorState.set({ selection: players.flatMap(player => player.clipId ?? []) });
 	}
 
 	// ─── Clipboard ────────────────────────────────────────────────────────────

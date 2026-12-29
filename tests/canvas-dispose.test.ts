@@ -8,6 +8,7 @@
 
 import { Canvas } from "@canvas/shotstack-canvas";
 import { Edit } from "@core/edit-session";
+import { EditorStateStore } from "@core/editor-state";
 import { InternalEvent } from "@core/events/edit-events";
 import * as pixi from "pixi.js";
 
@@ -29,6 +30,7 @@ const makeEdit = (clips: number, emit: (...args: unknown[]) => void = () => {}):
 	let canvas: Canvas | null = null;
 	return {
 		getSelectedClipInfo: () => null,
+		editorState: new EditorStateStore(),
 		setCanvas: (made: Canvas) => {
 			canvas = made;
 		},
@@ -49,6 +51,19 @@ describe("Canvas dispose", () => {
 	beforeEach(() => {
 		lostContexts.length = 0;
 		document.body.innerHTML = `<div data-shotstack-studio></div>`;
+	});
+
+	it("tells the editor state its zoom as it fits and zooms", async () => {
+		const edit = makeEdit(0);
+		const canvas = new Canvas(edit, { selectionHandles: false });
+		await canvas.load();
+		const fitted = [edit.editorState.get().canvasZoom, canvas.getZoom()];
+
+		canvas.setZoom(2);
+
+		expect([fitted[0], edit.editorState.get().canvasZoom]).toEqual([fitted[1], 2]);
+		expect(fitted[1]).not.toBe(1);
+		canvas.dispose();
 	});
 
 	const mount = async (clips = 0): Promise<Canvas> => {

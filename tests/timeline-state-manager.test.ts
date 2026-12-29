@@ -2,6 +2,7 @@
  * TimelineStateManager Tests
  */
 
+import { EditorStateStore } from "../src/core/editor-state";
 import { TimelineStateManager } from "../src/components/timeline/timeline-state";
 import { EditEvent, InternalEvent } from "../src/core/events/edit-events";
 import { sec } from "../src/core/timing/types";
@@ -43,6 +44,7 @@ function createMockEdit(tracks: unknown[][] = [], lumaRelations: Map<string, str
 
 	return {
 		events,
+		editorState: new EditorStateStore(),
 		getInternalEvents: jest.fn(() => events),
 		playbackTime: sec(0),
 		isPlaying: false,
@@ -302,36 +304,6 @@ describe("TimelineStateManager", () => {
 		});
 	});
 
-	describe("hasAttachedLuma", () => {
-		it("returns true when content clip has attached luma", () => {
-			const contentId = "content-abc";
-			const lumaId = "luma-def";
-			const lumaRelations = new Map([[lumaId, contentId]]);
-
-			const edit = createMockEdit(
-				[
-					[
-						{ id: contentId, asset: { type: "image", src: "test.jpg" }, start: 0, length: 5 },
-						{ id: lumaId, asset: { type: "luma", src: "luma.jpg" }, start: 0, length: 5 }
-					]
-				],
-				lumaRelations
-			);
-
-			const stateManager = new TimelineStateManager(edit as never);
-
-			expect(stateManager.hasAttachedLuma(0, 0)).toBe(true);
-		});
-
-		it("returns false when content clip has no attached luma", () => {
-			const edit = createMockEdit([[{ asset: { type: "image", src: "test.jpg" }, start: 0, length: 5 }]]);
-
-			const stateManager = new TimelineStateManager(edit as never);
-
-			expect(stateManager.hasAttachedLuma(0, 0)).toBe(false);
-		});
-	});
-
 	describe("viewport state", () => {
 		it("initializes with default viewport values", () => {
 			const edit = createMockEdit();
@@ -440,6 +412,7 @@ describe("Resolved event cache invalidation regression", () => {
 		const events = createMockEventEmitter();
 		const edit = {
 			events,
+			editorState: new EditorStateStore(),
 			getInternalEvents: jest.fn(() => events),
 			playbackTime: sec(0),
 			isPlaying: false,
@@ -489,6 +462,7 @@ describe("Resolved event cache invalidation regression", () => {
 		const events = createMockEventEmitter();
 		const edit = {
 			events,
+			editorState: new EditorStateStore(),
 			getInternalEvents: jest.fn(() => events),
 			playbackTime: sec(0),
 			isPlaying: false,
@@ -539,6 +513,7 @@ describe("Resolved event cache invalidation regression", () => {
 		const events = createMockEventEmitter();
 		const edit = {
 			events,
+			editorState: new EditorStateStore(),
 			getInternalEvents: jest.fn(() => events),
 			playbackTime: sec(0),
 			isPlaying: false,

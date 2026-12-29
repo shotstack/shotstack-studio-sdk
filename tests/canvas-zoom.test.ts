@@ -3,6 +3,7 @@
  */
 
 import { Canvas } from "@canvas/shotstack-canvas";
+import { EditorStateStore } from "../src/core/editor-state";
 
 // pixi.js ships untransformed ESM that jest can't parse; zooming never touches a renderer.
 jest.mock("pixi.js", () => ({
@@ -57,6 +58,7 @@ function canvasAt({ zoom, x, y }: State) {
 	const canvas = Object.create(Canvas.prototype) as Canvas;
 	Object.assign(canvas, {
 		application: { canvas: document.createElement("canvas") },
+		edit: { editorState: new EditorStateStore(), getCanvas: () => canvas },
 		viewportContainer,
 		overlayContainer,
 		currentZoom: zoom,
@@ -167,7 +169,10 @@ describe("Canvas.zoomBy", () => {
 describe("Canvas.zoomToFit", () => {
 	const fitted = (tier: string | undefined, padding?: number): number => {
 		const { canvas } = canvasAt({ zoom: 1, x: 0, y: 0 });
-		Object.assign(canvas, { edit: { size: { width: 1000, height: 500 } }, layoutTier: tier && { tier } });
+		Object.assign(canvas, {
+			edit: { editorState: new EditorStateStore(), getCanvas: () => canvas, size: { width: 1000, height: 500 } },
+			layoutTier: tier && { tier }
+		});
 		canvas.zoomToFit(padding);
 		return canvas.getZoom();
 	};

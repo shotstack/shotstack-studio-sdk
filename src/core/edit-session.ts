@@ -71,6 +71,7 @@ import { z } from "zod";
 import { CommandQueue } from "./commands/command-queue";
 import { CommandNoop, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { EditDocument } from "./edit-document";
+import { EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationSettingsHandler } from "./generation/generation-settings";
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
@@ -118,7 +119,6 @@ export class Edit {
 
 	// ─── Primary State ────────────────────────────────────────────────────────
 	private tracks: Player[][];
-	public playbackTime: number;
 	/** Plays under every track, to the edit's end. No track holds it, so an index never finds it. */
 	private soundtrack: Player | null = null;
 	public totalDuration: number;
@@ -146,6 +146,16 @@ export class Edit {
 	private duckLevels: DuckLevelService;
 	/** @internal */
 	public generationSettings?: GenerationSettingsHandler;
+	/** @internal */
+	public readonly editorState = new EditorStateStore();
+
+	public get playbackTime(): number {
+		return this.editorState.get().playhead;
+	}
+
+	public set playbackTime(seconds: number) {
+		this.editorState.set({ playhead: seconds });
+	}
 	/** @internal */
 	public readonly plugins = new PluginHost(this);
 	private outputSettings!: OutputSettingsManager;
@@ -275,6 +285,7 @@ export class Edit {
 	 */
 	public async load(): Promise<void> {
 		const { signal } = this.life;
+		this.blurClip();
 		await this.initializeFromDocument("load", signal);
 	}
 
@@ -463,6 +474,7 @@ export class Edit {
 		const { signal } = this.life;
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
+		this.blurClip();
 		// Either can lead a listener to dispose the edit, and load another
 		if (signal.aborted) return;
 
@@ -527,6 +539,7 @@ export class Edit {
 			// It goes with the clips, and a load under way that found this one begun has left its own to it. The refusal doesn't wait for it to download.
 			if (this.soundtrack !== prevSoundtrack || !this.soundtrack)
 				this.loadSoundtrack().catch(err => console.warn("The soundtrack couldn't be loaded again:", err));
+			this.selectionManager.followEdit();
 			this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 			throw error;
 		} finally {
@@ -839,6 +852,9 @@ export class Edit {
 	 */
 	public resolve(): ResolvedEdit {
 		this.lastResolved = this.computeResolved();
+		// Every deletion comes through here, an undone add included
+		const { focusedClip } = this.editorState.get();
+		if (focusedClip && !this.document.getClipById(focusedClip)) this.blurClip();
 
 		// Emit event for components to react
 		this.internalEvents.emit(InternalEvent.Resolved, { edit: this.lastResolved });
@@ -2484,12 +2500,21 @@ export class Edit {
 
 	/** @internal – Visual focus without selection change or public event. */
 	public focusClip(trackIndex: number, clipIndex: number): void {
+		this.plugins.focusOwner = null;
+		this.editorState.set({ focusedClip: this.getClipId(trackIndex, clipIndex) });
 		this.internalEvents.emit(InternalEvent.ClipFocused, { trackIndex, clipIndex });
 	}
 
 	/** @internal – Clear visual focus. */
 	public blurClip(): void {
+		this.plugins.focusOwner = null;
+		this.editorState.set({ focusedClip: null });
 		this.internalEvents.emit(InternalEvent.ClipBlurred);
+	}
+
+	/** @internal Unknown ids are skipped. */
+	public selectClips(clipIds: readonly string[]): void {
+		this.selectionManager.selectPlayers(clipIds.flatMap(clipId => this.getPlayerByClipId(clipId) ?? []));
 	}
 
 	/** @internal */

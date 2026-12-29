@@ -255,6 +255,24 @@ it.each([
 	expect([edit.getEdit().timeline.soundtrack?.src, mixed()]).toEqual([OTHER, [OTHER]]);
 });
 
+it.each([
+	[EditEvent.PlaybackPause, () => edit.play()],
+	[InternalEvent.ClipBlurred, () => edit.focusClip(0, 0)]
+] as const)("is that of an edit loaded, once this one is disposed, as a load tells of %s", async (event, begin) => {
+	let last: Promise<void> | undefined;
+	begin();
+	const go = () => {
+		edit.getInternalEvents().off(event, go);
+		edit.dispose();
+		last = edit.loadEdit(config([clip(0)], OTHER));
+	};
+	edit.getInternalEvents().on(event, go);
+	await edit.loadEdit(config([clip(0), clip(1), clip(2)]));
+	await last;
+
+	expect([edit.getEdit().timeline.tracks[0]!.clips.length, kinds(), mixed()]).toEqual([1, ["shape", "audio"], [OTHER]]);
+});
+
 describe("a refused load", () => {
 	const refuse = () => expect(edit.loadEdit(config([clip(0)], BROKEN))).rejects.toThrow(BROKEN);
 

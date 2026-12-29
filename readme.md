@@ -500,6 +500,23 @@ Removing a plugin, or disposing the edit, takes away its listeners. It also abor
 - If `setup` throws, or returns a promise that rejects, everything it registered is undone and you get the error.
 - An error in a listener or a drawing is logged with the plugin's name, and the editor keeps running. A drawing that throws stops.
 
+### Editor state
+
+`unstable_state` gives a plugin the selection, the playhead, the canvas zoom and the clip in focus. None of it enters the edit or its history.
+
+```typescript
+const follow: StudioPlugin = {
+  name: "acme-follow",
+  setup({ unstable_state: state }) {
+    state.on(({ selection, playhead }) => console.log(selection, playhead));
+  }
+};
+```
+
+- `get()` returns the state as it stands. It is frozen, so it can be kept.
+- `on` hears each change until the call it returns, or the plugin's removal.
+- `selection` holds clip ids, the clip selected last at the end.
+
 ## API Reference
 
 For schema-level details and type definitions, see the [Shotstack API Reference](https://shotstack.io/docs/api/#tocs_edit).
