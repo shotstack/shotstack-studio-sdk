@@ -95,9 +95,12 @@
 
 .ss-tracks-content {
 	position: relative;
-	min-height: 100%;
+	/* Padding and height together fill the scroller, whatever the host's box-sizing */
+	box-sizing: content-box;
+	min-height: calc(100% - var(--ss-tracks-top, 0px));
+	padding-top: var(--ss-tracks-top, 0px);
 	margin-left: var(--ss-timeline-padding);
-	margin-right: var(--ss-timeline-padding);
+	margin-right: calc(var(--ss-timeline-padding) - var(--ss-track-headers-width, 0px));
 }
 
 /* Track - height set dynamically via inline style */
@@ -208,12 +211,6 @@
 .ss-clip.selected,
 .ss-clip.selected * {
 	touch-action: none;
-}
-
-/* A pick drags nothing, so the selected clip scrolls like the rest */
-.ss-timeline-tracks[data-picking] .ss-clip.selected,
-.ss-timeline-tracks[data-picking] .ss-clip.selected * {
-	touch-action: pan-x pan-y;
 }
 
 .ss-clip.selected {
@@ -750,9 +747,8 @@
 
 /* A compact timeline scrubs by scrolling: the playhead holds the centre, between gutters half the scroller wide */
 @media (pointer: coarse) {
-	/* Engines differ on whether an overflowing block's end margin adds scroll room, and padding always does, so the right gutter is padding whatever the host's box-sizing */
+	/* Engines differ on whether an overflowing block's end margin adds scroll room, and padding always does, so the right gutter is padding */
 	[data-ss-tier="compact"] .ss-tracks-content {
-		box-sizing: content-box;
 		margin-right: 0;
 		padding-right: var(--ss-timeline-padding);
 	}
@@ -851,6 +847,55 @@
 	pointer-events: none;
 }
 
+.ss-track-decoration {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+}
+
+/* The column that heads the tracks holds still as they scroll sideways, over the playhead and what a clip lets out of its row.
+   Its width is the timeline's to give, so a cell and the back behind it take the same. */
+.ss-track-headers-back {
+	position: absolute;
+	inset: 0 0 0 calc(-1 * var(--ss-timeline-padding));
+	z-index: 7;
+	pointer-events: none;
+}
+
+/* The ruler doesn't scroll */
+.ss-timeline-ruler > .ss-track-headers-back {
+	left: 0;
+}
+
+.ss-track-headers-back::before,
+.ss-track-headers {
+	position: sticky;
+	left: 0;
+	width: var(--ss-track-headers-width, 0px);
+	height: 100%;
+	/* A sideways pan here would drag the tracks along under a column that holds still */
+	touch-action: pan-y;
+}
+
+.ss-track-headers-back::before {
+	content: "";
+	display: block;
+	background: var(--ss-timeline-bg);
+	pointer-events: auto;
+}
+
+.ss-track-headers {
+	margin-left: calc(-1 * var(--ss-timeline-padding));
+	z-index: 7;
+	pointer-events: none;
+}
+
+.ss-track-header {
+	position: absolute;
+	inset: 0;
+}
+
 /* ═══════════════════════════════════════════════════════════════
    ERROR STATE - Clean Industrial
    Single badge indicator. Muted content. Subtle atmosphere.
@@ -870,8 +915,8 @@
 	background: var(--ss-danger);
 	border-radius: calc(4px * var(--ss-radius-scale));
 	font-size: 12px;
-	color: #fff;
-	z-index: 10;
+	color: var(--ss-clip-highlight);
+	z-index: 6;
 	cursor: help;
 	text-decoration: none;
 	box-shadow: 0 1px 3px color-mix(in srgb, var(--ss-shadow) 30%, transparent);
@@ -1014,23 +1059,7 @@ a.ss-clip-error-badge {
 	box-shadow: 0 2px 8px color-mix(in srgb, var(--ss-shadow) 30%, transparent);
 
 	pointer-events: none;
-	z-index: 10;
-}
-
-@keyframes luma-attach-snap {
-	0% {
-		transform: scale(1.02);
-		box-shadow:
-			0 0 0 2px var(--luma-accent),
-			0 0 30px var(--luma-accent-glow);
-	}
-	40% {
-		transform: scale(0.98);
-	}
-	100% {
-		transform: scale(1);
-		box-shadow: none;
-	}
+	z-index: 6;
 }
 
 /* Successful attachment animation (after drop) */
@@ -1132,16 +1161,6 @@ a.ss-clip-error-badge {
 	}
 }
 
-@keyframes luma-drag-float {
-	0%,
-	100% {
-		transform: translateY(0);
-	}
-	50% {
-		transform: translateY(-2px);
-	}
-}
-
 /* ─────────────────────────────────────────────────────────────────────────────
    5. CONNECTION LINE - Magnetic Link Visual
    Optional: Line connecting luma to target during hover
@@ -1179,21 +1198,6 @@ a.ss-clip-error-badge {
 	}
 	100% {
 		background-position: 0% 0;
-	}
-}
-
-@keyframes badge-shake {
-	0%,
-	100% {
-		transform: translateX(0);
-	}
-	20%,
-	60% {
-		transform: translateX(-2px);
-	}
-	40%,
-	80% {
-		transform: translateX(2px);
 	}
 }
 

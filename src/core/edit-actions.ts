@@ -222,6 +222,10 @@ export function addEditActions(edit: Edit): void {
 		},
 		run: zoom => edit.zoomTargets.items().at(-1)?.run(zoom)
 	});
+	add<{ on: boolean }>("timeline.snap", {
+		can: snap => (typeof snap?.on === "boolean" ? undefined : "Give on as true or false"),
+		run: ({ on }) => edit.editorState.set({ snapping: on })
+	});
 	add<"in" | "out" | "fit">("canvas.zoom", {
 		can: zoom => {
 			// The edit keeps a canvas that is disposed, and that has no frame

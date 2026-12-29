@@ -1,3 +1,4 @@
+import type { PluginTrackRows, TrackHeight } from "@core/plugins";
 import type { Seconds } from "@core/timing/types";
 import type { ResolvedClip } from "@schemas";
 
@@ -45,6 +46,8 @@ export interface ViewportState {
 	pixelsPerSecond: number;
 	/** Distance (px) from the scroller's left edge to time 0 */
 	origin: number;
+	/** Width of the column plugins head the tracks in. It covers the scroller's left edge, over what scrolls under it. */
+	header: number;
 	/** The playhead holds the origin and the content scrolls under it, so scrollLeft is the playback time */
 	stationary: boolean;
 	/** Viewport width */
@@ -127,8 +130,32 @@ export const MAX_TRACK_HEIGHT = 200;
 /** Smallest row on touch layouts, so a clip (row minus 8) keeps a 44px target */
 export const TOUCH_MIN_TRACK_HEIGHT = 52;
 
-/** Get track height for an asset type */
-export function getTrackHeight(assetType: string, touch = false): number {
-	const heights = touch ? TOUCH_TRACK_HEIGHTS : TRACK_HEIGHTS;
-	return heights[assetType] ?? heights["default"];
+export function limitTrackHeight(height: number, touch: boolean): number {
+	return Math.max(touch ? TOUCH_MIN_TRACK_HEIGHT : MIN_TRACK_HEIGHT, Math.min(MAX_TRACK_HEIGHT, height));
+}
+
+export type TrackHeights = Partial<Record<string, TrackHeight>>;
+
+/** The rows plugins set, a later one's over an earlier one's. A value no row can use leaves the earlier one. */
+export const mergeTrackRows = (rows: readonly PluginTrackRows[]): Required<PluginTrackRows> => ({
+	heights: Object.fromEntries(
+		rows.flatMap(({ heights = {} }) => Object.entries(heights).filter(([, height]) => typeof height === "function" || Number.isFinite(height)))
+	),
+	align: rows.findLast(({ align }) => align === "start" || align === "center")?.align ?? "start"
+});
+
+/** Get track height for an asset type, with plugins' heights over ours */
+export function getTrackHeight(
+	assetType: string,
+	touch = false,
+	laid: TrackHeights = {},
+	track: Pick<TrackState, "index" | "clips"> = { index: 0, clips: [] }
+): number {
+	const ours = touch ? TOUCH_TRACK_HEIGHTS : TRACK_HEIGHTS;
+	const given = (type: string): number | undefined => {
+		const height = laid[type];
+		const made = typeof height === "function" ? height({ index: track.index, clips: track.clips.map(clip => clip.config) }) : height;
+		return Number.isFinite(made) ? made : undefined;
+	};
+	return limitTrackHeight(given(assetType) ?? ours[assetType] ?? given("default") ?? ours["default"], touch);
 }

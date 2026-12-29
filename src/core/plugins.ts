@@ -148,6 +148,34 @@ export interface PluginClipDecoration {
 	dispose?(layer: HTMLElement): void;
 }
 
+export interface PluginTrackDecoration {
+	/** Runs for every row when the zoom, the selection or anything in the edit changes. The layer covers the track's row, above its clips, and lets presses through: give what you can press `pointer-events: auto`. Place by time with `left: calc(<seconds> * var(--ss-timeline-pixels-per-second) * 1px)`. */
+	render(track: { index: number; clips: ResolvedClip[] }, layer: HTMLElement): void;
+	/** Runs when the track goes, or the plugin does */
+	dispose?(layer: HTMLElement): void;
+}
+
+export interface PluginTrackHeader {
+	/** In pixels, up to a third of the timeline's width. The column is as wide as the widest header, and each cell fills it. */
+	width: number;
+	/** Runs for every row when the zoom, the selection or anything in the edit changes, so update what the cell holds. The cell belongs to the row's place and stays while the row does. It lets presses through: give what you can press `pointer-events: auto`. */
+	render(track: { index: number; clips: ResolvedClip[] }, cell: HTMLElement): void;
+	/** Runs when the row goes, or the plugin does */
+	dispose?(cell: HTMLElement): void;
+}
+
+export interface PluginTrackRows {
+	/**
+	 * In pixels, by the asset type of the track's first clip. `default` is for the types we have no height for. A row the user resized keeps its
+	 * height. A function runs for every row of its type when the selection or anything in the edit changes, and undefined leaves the row at our height.
+	 */
+	heights?: Partial<Record<string, TrackHeight>>;
+	/** Where the rows sit while they are shorter than the timeline. `"start"` is the top, as by default. */
+	align?: "start" | "center";
+}
+
+export type TrackHeight = number | ((track: { index: number; clips: readonly ResolvedClip[] }) => number | undefined);
+
 export interface PluginEditorState {
 	get(): EditorState;
 	/** Hears each change until the returned call. */
@@ -190,6 +218,10 @@ export interface PluginContext {
 	unstable_registerClipRenderer(type: string, renderer: PluginClipRenderer): void;
 	/** Draws on every clip's timeline block. Decorations stack, the plugin installed last on top, and a press on one never drags its clip. */
 	unstable_registerClipDecoration(decoration: PluginClipDecoration): void;
+	/** Draws on every track's row. Decorations stack, the plugin installed last on top, and a press on one never reaches the timeline. */
+	unstable_registerTrackDecoration(decoration: PluginTrackDecoration): void;
+	/** Heads every track with a cell in a column on the left, which holds still as the tracks scroll sideways. Headers stack in the one column, the plugin installed last on top. */
+	unstable_registerTrackHeader(header: PluginTrackHeader): void;
 	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
 	unstable_whenSettled(): Promise<void>;
 	/** In client pixels. Null while the clip draws nothing at the playhead. */
@@ -200,6 +232,10 @@ export interface PluginContext {
 	unstable_clipAt(x: number, y: number): string | null;
 	/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
 	unstable_timelineClipAt(x: number, y: number): string | null;
+	/** Labels the timeline's ruler, where it shows seconds. Runs for each label as the ruler is drawn, so keep it cheap. The format set last wins. */
+	unstable_setRulerFormat(format: (seconds: number, fps: number) => string): void;
+	/** Sizes and places the timeline's rows. A height set last for a type wins, and what is left out keeps its value. */
+	unstable_setTrackRows(rows: PluginTrackRows): void;
 	/** `frame` is the output on screen, and `stage` the container. Null until the canvas loads. */
 	unstable_getFrame(): { frame: Rect; stage: Rect } | null;
 	/** `listener` runs when the frame or the stage moves, as on a zoom, a pan or a resize */
@@ -436,6 +472,26 @@ export class PluginHost {
 					})
 				);
 			},
+			unstable_registerTrackDecoration: decoration => {
+				whileInstalled(() =>
+					edit.trackDecorations.add({
+						render: untilThrows((track, layer) => decoration.render(track, layer)),
+						dispose: layer => attempt(() => decoration.dispose?.(layer))
+					})
+				);
+			},
+			unstable_registerTrackHeader: header => {
+				const { width } = header;
+				// Anything else would leave the timeline an origin it can't draw from
+				if (!Number.isFinite(width) || width < 0) throw new RangeError(`Plugin "${name}" can't head the tracks at a width of ${width}`);
+				whileInstalled(() =>
+					edit.trackHeaders.add({
+						width,
+						render: untilThrows((track, cell) => header.render(track, cell)),
+						dispose: cell => attempt(() => header.dispose?.(cell))
+					})
+				);
+			},
 			unstable_whenSettled: () => edit.whenSettled(),
 			unstable_getClipRect: clipId => {
 				const at = edit.getClipPositionById(clipId);
@@ -450,6 +506,21 @@ export class PluginHost {
 				const hit = document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
 				const found = hit && edit.zoomTargets.items().map(timeline => timeline.clipAt(hit));
 				return found?.find(clipId => clipId !== null) ?? null;
+			},
+			unstable_setRulerFormat: format => {
+				const label = untilThrows((seconds: number, fps: number): string => {
+					const made: unknown = format(seconds, fps);
+					if (typeof made !== "string") throw new TypeError("A ruler format must return a string");
+					return made;
+				});
+				whileInstalled(() => edit.rulerFormats.add(label));
+			},
+			unstable_setTrackRows: ({ heights = {}, align }) => {
+				const guarded = Object.entries(heights).map(([type, height]) => [
+					type,
+					typeof height === "function" ? untilThrows((track: Parameters<typeof height>[0]) => height(structuredClone(track))) : height
+				]);
+				whileInstalled(() => edit.trackRows.add({ heights: Object.fromEntries(guarded), align }));
 			},
 			unstable_getFrame: () => edit.getCanvas()?.getFrame() ?? null,
 			unstable_onFrame: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.CanvasFrameChanged, logged<void>(listener))),

@@ -8,11 +8,9 @@ import { TrimClipEndCommand } from "@core/commands/trim-clip-end-command";
 import { TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import type { EditCommand } from "@core/commands/types";
 import type { Edit } from "@core/edit-session";
-import { InternalEvent } from "@core/events/edit-events";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { type Seconds, sec } from "@core/timing/types";
 import type { ClipState } from "@timeline/timeline.types";
-import { getTrackHeight } from "@timeline/timeline.types";
 
 import type { TrackListComponent } from "../components/track/track-list";
 import { TimelineStateManager } from "../timeline-state";
@@ -138,6 +136,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 	/** Where a touch pressed a trim handle, until it moves past the slop */
 	private trimFrom: { x: number; y: number } | null = null;
 	private lastTap: { clipId: string; at: number } | null = null;
+	/** The pointer pressed on the tracks. A plugin's view stops the press but not the lift, which is then no tap on the tracks. */
+	private pressedId: number | null = null;
 
 	private edgeMove: PointerEvent | null = null;
 	private edgeStep = 0;
@@ -191,6 +191,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	private onPointerDown(e: PointerEvent): void {
+		this.pressedId = e.pointerId;
 		if (e.button !== 0) return;
 		// A second finger ends a touch interaction (a pinch or a stray touch) and starts nothing; a palm leaves a pen drag alone
 		if (this.state.type !== "idle" && e.pointerType === "touch" && e.pointerId !== this.activePointerId) {
@@ -392,10 +393,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 		// Create ghost as drop preview (shows where clip will land)
 		const pps = this.stateManager.getViewport().pixelsPerSecond;
-		const track = this.stateManager.getTracks()[clipRef.trackIndex];
 		const clipAssetType = clip.config.asset?.type || "unknown";
-		const sourceTrackHeight = this.getHeights()[clipRef.trackIndex] ?? getTrackHeight(track?.primaryAssetType ?? clipAssetType);
-		const ghost = createDragGhost(clip.config.length, clipAssetType, sourceTrackHeight, pps);
+		const ghost = createDragGhost(clip.config.length, clipAssetType, this.getHeights()[clipRef.trackIndex], pps);
 		this.feedbackElements.container.appendChild(ghost);
 
 		this.beginPointerInteraction(e);
@@ -528,22 +527,14 @@ export class InteractionController implements TimelineInteractionRegistration {
 	private applyLumaAttachmentFeedback(state: DraggingState, targetClip: ClipState, feedbackConfig: FeedbackConfig): Seconds {
 		if (state.dragTarget.type !== "track") return sec(targetClip.config.start);
 
-		const tracks = this.stateManager.getTracks();
-		const targetTrack = tracks[state.dragTarget.trackIndex];
-		if (!targetTrack) return sec(targetClip.config.start);
-
-		const targetTrackY = this.getTrackYPosition(state.dragTarget.trackIndex);
-		const heights = this.getHeights();
-		const targetTrackHeight = heights[state.dragTarget.trackIndex] ?? getTrackHeight(targetTrack.primaryAssetType);
-
 		const lumaResult = updateLumaTargetHighlight(
 			this.tracksContainer,
 			this.feedbackElements,
 			state.clipElement,
 			targetClip,
 			state.dragTarget.trackIndex,
-			targetTrackY,
-			targetTrackHeight,
+			this.getTrackYPosition(state.dragTarget.trackIndex),
+			this.getHeights()[state.dragTarget.trackIndex],
 			feedbackConfig.tracksOffset,
 			feedbackConfig.pixelsPerSecond,
 			feedbackConfig.origin
@@ -561,13 +552,8 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const { ghost } = state;
 		if (state.dragTarget.type === "track") {
 			ghost.style.display = "block"; // eslint-disable-line no-param-reassign -- DOM manipulation
-			const tracks = this.stateManager.getTracks();
-			const targetTrack = tracks[state.dragTarget.trackIndex];
-			if (!targetTrack) return;
-
 			const targetTrackY = this.getTrackYPosition(state.dragTarget.trackIndex) + 4;
-			const ghostHeights = this.getHeights();
-			const targetHeight = (ghostHeights[state.dragTarget.trackIndex] ?? getTrackHeight(targetTrack.primaryAssetType)) - 8;
+			const targetHeight = this.getHeights()[state.dragTarget.trackIndex] - 8;
 
 			// The feedback layer doesn't scroll with the tracks
 			const ghostX = timeToViewX(clipTime, feedbackConfig.pixelsPerSecond, feedbackConfig.origin) - feedbackConfig.scrollLeft;
@@ -636,6 +622,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	private onPointerUp(e: PointerEvent): void {
+		if (e.pointerId === this.pressedId) this.pressedId = null;
 		if (this.state.type === "idle" || e.pointerId !== this.activePointerId || e.button !== 0) return;
 
 		switch (this.state.type) {
@@ -664,6 +651,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 
 	/** Once the browser takes a touch as a pan it sends pointercancel, so a pointerup here is a tap */
 	private onTouchTap(e: PointerEvent): void {
+		if (e.pointerId !== this.pressedId) return;
 		// A drag or resize of the selected clip also ends here, on the container that captured it
 		// A pinch cancels its fingers' lifts
 		if (!isTouchPointer(e) || e.defaultPrevented || this.state.type !== "idle" || (e.target as HTMLElement).closest(".ss-clip")) return;
@@ -675,11 +663,11 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const clipId = this.stateManager.getClipAt(trackIndex, clipIndex)?.id ?? null;
 		const double = clipId !== null && this.lastTap?.clipId === clipId && at - this.lastTap.at <= DOUBLE_TAP_MS;
 		this.lastTap = double || clipId === null ? null : { clipId, at };
-		const player = double ? this.edit.getPlayerClip(trackIndex, clipIndex) : null;
-		if (player) this.edit.getInternalEvents().emit(InternalEvent.CanvasClipDoubleClicked, { player });
+		if (double && this.edit.getPlayerClip(trackIndex, clipIndex)) this.edit.actions.gesture("doubleTap", { clipId });
 	}
 
 	private onPointerCancel(e: PointerEvent): void {
+		if (e.pointerId === this.pressedId) this.pressedId = null;
 		if (this.state.type === "idle" || e.pointerId !== this.activePointerId) return;
 		this.cancelInteraction();
 	}
@@ -1017,6 +1005,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	private applySnap(time: Seconds): Seconds | null {
+		if (!this.edit.editorState.get().snapping) return null;
 		const pps = this.stateManager.getViewport().pixelsPerSecond;
 
 		return findNearestSnapPoint({
@@ -1037,13 +1026,13 @@ export class InteractionController implements TimelineInteractionRegistration {
 		const tracks = this.stateManager.getTracks();
 		const { scrollTop, clientHeight } = this.tracksContainer;
 		// A pointer pushed past an edge to scroll aims at the row coming into view, not one still hidden
-		return getDragTargetAtY(Math.min(Math.max(y, scrollTop), scrollTop + clientHeight), tracks, this.getHeights());
+		return getDragTargetAtY(Math.min(Math.max(y, scrollTop), scrollTop + clientHeight) - this.trackList.rowsTop, tracks, this.getHeights());
 	}
 
 	private getTrackYPosition(trackIndex: number): number {
 		const tracks = this.stateManager.getTracks();
 		const positions = buildTrackYPositions(tracks, this.getHeights());
-		return getTrackYPosition(trackIndex, positions);
+		return this.trackList.rowsTop + getTrackYPosition(trackIndex, positions);
 	}
 
 	// ========== Visual State Queries ==========

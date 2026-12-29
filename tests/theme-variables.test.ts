@@ -9,6 +9,12 @@ const SHEETS = [...styles("index.css").matchAll(/@import "\.\/(.+?)";/g)].map(([
 const theme = [...styles("theme.css").matchAll(/(--ss-[a-z0-9-]+):/g)].map(([, name]) => name);
 
 describe("theme variables", () => {
+	it.each(SHEETS)("leaves no colour in %s to a literal", file => {
+		const literals = styles(file).match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(|(?<![-\w])(?:white|black)(?![-\w])/gi);
+
+		expect(literals).toBeNull();
+	});
+
 	it("declares every variable the themed stylesheets use", () => {
 		const css = SHEETS.map(file => styles(file)).join("\n");
 		// The timeline's layout variables, declared beside their use or set from script

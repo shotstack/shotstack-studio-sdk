@@ -26,8 +26,12 @@ export type {
 	PluginEditorState,
 	PluginKeyframes,
 	PluginMergeFields,
+	PluginTrackDecoration,
+	PluginTrackHeader,
+	PluginTrackRows,
 	Rect,
-	StudioPlugin
+	StudioPlugin,
+	TrackHeight
 } from "@core/plugins";
 export type { EditorState } from "@core/editor-state";
 export type { Action, ActionWrapper, Gesture, KeyBinding } from "@core/actions";

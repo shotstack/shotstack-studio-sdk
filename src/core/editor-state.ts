@@ -14,6 +14,8 @@ export interface EditorState {
 	readonly canvasTool: string | null;
 	/** The clip `clip.focus` highlights without selecting it, until `clip.blur`, a load or the clip's deletion */
 	readonly focusedClip: string | null;
+	/** Whether a clip moved or trimmed on the timeline snaps to the playhead and to other clips' edges, true until `timeline.snap` turns it off. The canvas has guides of its own. */
+	readonly snapping: boolean;
 }
 
 /** @internal */
@@ -24,7 +26,8 @@ export class EditorStateStore {
 		canvasZoom: 1,
 		timelineZoom: 50,
 		canvasTool: null,
-		focusedClip: null
+		focusedClip: null,
+		snapping: true
 	});
 	private readonly listeners = new Set<(state: EditorState) => void>();
 

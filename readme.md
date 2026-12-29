@@ -43,6 +43,7 @@ npx create-video-editor my-editor --template react --yes
 - Template-driven editing with undo/redo command model
 - Canvas preview rendering
 - Visual timeline with drag, resize, selection, and snapping
+- Plugins that add actions, keys, canvas tools and timeline drawings
 - Browser export pipeline via `VideoExporter`
 
 ## Installation
@@ -593,6 +594,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.stepFrame`, `clip.stepTrack`                                    | `{ clipId, direction }`, -1 for earlier or the track above                                                 |                                                                                                 |
 | `clip.duplicate`                                                      | `{ clipId }`                                                                                               |                                                                                                 |
 | `timeline.zoom`                                                       | `"in"`, `"out"`, `"fit"`, or pixels per second from 10 to 200                                              |                                                                                                 |
+| `timeline.snap`                                                       | `{ on }`                                                                                                   |                                                                                                 |
 | `canvas.zoom`                                                         | `"in"`, `"out"` or `"fit"`                                                                                 |                                                                                                 |
 
 `clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
@@ -617,7 +619,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 ### Editor state
 
-`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the clip in focus and the canvas tool in use. None of it enters the edit or its history.
+`unstable_state` gives a plugin the selection, the playhead, the canvas and timeline zoom, the clip in focus, the canvas tool in use and whether the timeline snaps. None of it enters the edit or its history.
 
 ```typescript
 const follow: StudioPlugin = {
@@ -632,6 +634,7 @@ const follow: StudioPlugin = {
 - `on` hears each change until the call it returns, or the plugin's removal.
 - `selection` holds clip ids, the clip selected last at the end. The `selection.set` action selects several, and the canvas and timeline show each.
 - `focusedClip` is the id of the clip `clip.focus` highlights. It is null after `clip.blur`, a load or the clip's deletion.
+- `snapping` is true until `timeline.snap` turns it off. It is the timeline's only: with it off, a clip moved or trimmed there lands where the pointer leaves it, clear of the clips beside it, while the canvas keeps its own guides. It outlasts a load.
 
 ### Keyframes
 
@@ -777,6 +780,61 @@ const beats = (every: number): StudioPlugin => ({
 - The plugin installed last draws on top.
 - `render` runs each time the clip changes.
 
+### Track decorations
+
+`unstable_registerTrackDecoration` draws on every track's row, with the track's clips to hand.
+
+```typescript
+const adder: StudioPlugin = {
+  name: "acme-adder",
+  setup({ unstable_registerTrackDecoration: registerTrackDecoration }) {
+    registerTrackDecoration({
+      render(track, layer) {
+        const end = Math.max(0, ...track.clips.map(clip => clip.start + clip.length));
+        const add = document.createElement("button");
+        add.textContent = "+";
+        add.style.cssText = `position: absolute; top: 4px; pointer-events: auto; left: calc(${end} * var(--ss-timeline-pixels-per-second) * 1px + 8px)`;
+        layer.replaceChildren(add);
+      }
+    });
+  }
+});
+```
+
+- The layer covers the row, above its clips. `--ss-timeline-pixels-per-second` holds the zoom, so place things by time with `calc(<seconds> * var(--ss-timeline-pixels-per-second) * 1px)` and they keep their place at any zoom.
+- Presses pass through the layer. Anything you give `pointer-events: auto` takes its own presses, and they never reach the timeline.
+- `render` runs for every row when the zoom, the selection or anything in the edit changes, so keep it cheap.
+
+### Track headers
+
+`unstable_registerTrackHeader` heads every track with a cell, in a column on the left that holds still while the tracks scroll sideways. The ruler, the clips and the playhead move over to make room.
+
+```typescript
+const names: StudioPlugin = {
+  name: "acme-names",
+  setup({ unstable_registerTrackHeader: registerTrackHeader }) {
+    registerTrackHeader({
+      width: 96,
+      render({ index, clips }, cell) {
+        const label = cell.firstElementChild ?? cell.appendChild(document.createElement("span"));
+        label.textContent = `${index + 1}: ${clips[0]?.asset?.type ?? "empty"}`;
+      }
+    });
+  }
+};
+```
+
+- `width` is in pixels. The column takes up to a third of the timeline's width, so on a phone a cell can be narrower than you asked: lay it out to fit.
+- Where two plugins head the tracks they share the one column, at the wider width, and the plugin installed last draws on top.
+- `render` runs for every row when the zoom, the selection or anything in the edit changes. Update what the cell holds and don't rebuild it, or a field in it loses the focus as the user types.
+- A cell belongs to its row's place. Delete the top track and its cell heads the track that moves up, so key what you store by the clips' ids.
+- Presses pass through the cell, as they do through a [decoration's layer](#track-decorations), and none in the column reaches the timeline.
+- A header that throws keeps its width.
+
+### Track rows
+
+`unstable_setTrackRows({ heights, align })` sizes the timeline's rows. `heights` maps an asset type, or `default`, to pixels, or to a function of the track's clips. `align: "center"` stacks a few tracks in the middle of the timeline. What you leave out keeps its value, and rows stay at least 52 px tall on a touch screen. Removing the plugin puts the rows back.
+
 ### Reading the canvas
 
 Unless a call below says otherwise, it takes and gives the page's client pixels, as a pointer event's `clientX` and `clientY` do.
@@ -839,6 +897,8 @@ Two more calls read one clip. Each gives a copy, or null for a clip that isn't i
 - `unstable_getTemplateClip(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
 
 `unstable_timelineClipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
+
+`unstable_setRulerFormat(format)` labels the timeline's ruler from `format(seconds, fps)`, such as ``(seconds, fps) => `${Math.round(seconds * fps)}f` `` for frames, until the plugin goes. The format set last wins. It runs once for each label when the zoom, the length, the frame rate or the format changes, up to 1,801 times for a ten-minute edit at full zoom, so keep it cheap. Labels are text, at least 75 pixels apart. A format that throws or returns anything but a string is logged once and dropped, and the ruler goes back to the format before it. The time shown during a drag stays in seconds.
 
 ## API Reference
 

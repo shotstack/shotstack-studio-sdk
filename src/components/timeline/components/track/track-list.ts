@@ -1,38 +1,15 @@
-import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
+import type { PluginTrackRows } from "@core/plugins";
+
+import type { TrackState, ClipState } from "../../timeline.types";
 
 import { TrackComponent, type TrackComponentOptions } from "./track-component";
-
-export interface TrackListOptions {
-	showBadges: boolean;
-	onClipSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
-	getClipRenderer: (type: string) => ClipRenderer | undefined;
-	/** Get error state for a clip (if asset failed to load) */
-	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
-	/** Get generation state for a clip (while an AI asset is being generated) */
-	getClipGenerationState?: (clipId: string) => { status: "generating" | "failed"; error?: string } | undefined;
-	getClipCaptureProgress?: (clipId: string) => number | null;
-	/** Check if content clip has an attached luma */
-	hasAttachedLuma?: (trackIndex: number, clipIndex: number) => boolean;
-	/** Find attached luma for a content clip via timing match */
-	findAttachedLuma?: (trackIndex: number, clipIndex: number) => { trackIndex: number; clipIndex: number } | null;
-	/** Callback when mask badge is clicked on a content clip */
-	onMaskClick?: (contentTrackIndex: number, contentClipIndex: number) => void;
-	/** Callback when the inline ellipsis trigger on a clip is clicked */
-	onMenuClick?: (trackIndex: number, clipIndex: number, anchorX: number, anchorY: number) => void;
-	/** Check if attached luma is currently visible for editing */
-	isLumaVisibleForEditing?: (contentTrackIndex: number, contentClipIndex: number) => boolean;
-	/** Find the content clip that a luma is attached to via timing match */
-	findContentForLuma?: (lumaTrack: number, lumaClip: number) => { trackIndex: number; clipIndex: number } | null;
-	/** Pre-computed AI asset numbers (map of clip ID to number) */
-	aiAssetNumbers: Map<string, number>;
-	/** Callback when any track's height changes via resize */
-	onHeightChange?: () => void;
-}
 
 /** Container for all track components with virtualization support */
 export class TrackListComponent {
 	public readonly element: HTMLElement;
 	public readonly contentElement: HTMLElement;
+	/** Where the first row starts, in pixels from the content's top */
+	public rowsTop = 0;
 	private readonly trackComponents: TrackComponent[] = [];
 	private readonly options: TrackComponentOptions;
 
@@ -42,6 +19,7 @@ export class TrackListComponent {
 	private currentPixelsPerSecond = 50;
 	private needsUpdate = true;
 	private touchRows = false;
+	private rows: Required<PluginTrackRows> = { heights: {}, align: "start" };
 
 	// Scroll sync callback
 	private onScroll?: (scrollX: number, scrollY: number) => void;
@@ -84,7 +62,7 @@ export class TrackListComponent {
 		while (this.trackComponents.length < tracks.length) {
 			const trackIndex = this.trackComponents.length;
 			const trackComponent = new TrackComponent(trackIndex, this.options);
-			trackComponent.setTouch(this.touchRows);
+			trackComponent.setHeights(this.touchRows, this.rows.heights);
 			this.trackComponents.push(trackComponent);
 			this.contentElement.appendChild(trackComponent.element);
 		}
@@ -99,6 +77,20 @@ export class TrackListComponent {
 			this.trackComponents[index].updateTrack(track, pixelsPerSecond);
 			this.trackComponents[index].draw();
 		});
+		this.alignRows();
+	}
+
+	/** Centres rows shorter than the scroller, where a plugin asks for it. A row being resized keeps its top, so its edge stays under the pointer. */
+	public alignRows(): void {
+		if (this.trackComponents.some(track => track.isResizing)) return;
+		let top = 0;
+		if (this.rows.align === "center") {
+			const height = this.trackComponents.reduce((sum, track) => sum + track.getEffectiveHeight(), 0);
+			top = Math.max(0, Math.floor((this.element.clientHeight - height) / 2));
+		}
+		if (top === this.rowsTop) return;
+		this.rowsTop = top;
+		this.contentElement.style.setProperty("--ss-tracks-top", `${top}px`);
 	}
 
 	public dispose(): void {
@@ -121,9 +113,11 @@ export class TrackListComponent {
 		this.needsUpdate = true;
 	}
 
-	public setTouchRows(touch: boolean): void {
+	public setRows(touch: boolean, rows: Required<PluginTrackRows>): void {
 		this.touchRows = touch;
-		for (const track of this.trackComponents) track.setTouch(touch);
+		this.rows = rows;
+		for (const track of this.trackComponents) track.setHeights(touch, rows.heights);
+		this.alignRows();
 	}
 
 	/** Get effective heights for all active tracks (component-local custom heights resolved) */
@@ -141,25 +135,8 @@ export class TrackListComponent {
 	}
 
 	public findClipAtPosition(x: number, y: number, _trackHeight: number, pixelsPerSecond: number, origin: number): ClipState | null {
-		const scrollY = this.element.scrollTop;
-		const relativeY = y + scrollY;
-
-		// Find track at y position using variable heights
-		let currentY = 0;
-		let trackIndex = -1;
-		for (let i = 0; i < this.trackComponents.length; i += 1) {
-			const height = this.trackComponents[i].getEffectiveHeight();
-
-			if (relativeY >= currentY && relativeY < currentY + height) {
-				trackIndex = i;
-				break;
-			}
-			currentY += height;
-		}
-
-		if (trackIndex < 0 || trackIndex >= this.trackComponents.length) {
-			return null;
-		}
+		const trackIndex = this.getTrackIndexAtY(y);
+		if (trackIndex < 0) return null;
 
 		const scrollX = this.element.scrollLeft;
 		const relativeX = x + scrollX - origin;
@@ -172,7 +149,7 @@ export class TrackListComponent {
 		const scrollY = this.element.scrollTop;
 		const relativeY = y + scrollY;
 
-		let currentY = 0;
+		let currentY = this.rowsTop;
 		for (let i = 0; i < this.trackComponents.length; i += 1) {
 			const height = this.trackComponents[i].getEffectiveHeight();
 
@@ -186,7 +163,7 @@ export class TrackListComponent {
 
 	/** Get the Y position of a track by index */
 	public getTrackYPosition(trackIndex: number): number {
-		let y = 0;
+		let y = this.rowsTop;
 		for (let i = 0; i < trackIndex && i < this.trackComponents.length; i += 1) {
 			y += this.trackComponents[i].getEffectiveHeight();
 		}

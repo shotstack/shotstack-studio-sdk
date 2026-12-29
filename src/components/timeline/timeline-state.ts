@@ -30,6 +30,7 @@ export class TimelineStateManager {
 			scrollY: 0,
 			pixelsPerSecond: initialViewport.pixelsPerSecond ?? 50,
 			origin: initialViewport.origin ?? TIMELINE_PADDING,
+			header: initialViewport.header ?? 0,
 			stationary: initialViewport.stationary ?? false,
 			width: initialViewport.width ?? 800,
 			height: initialViewport.height ?? 400
@@ -152,7 +153,7 @@ export class TimelineStateManager {
 
 	public getTimelineWidth(): number {
 		const width = this.getExtendedDuration() * this.viewport.pixelsPerSecond;
-		return this.viewport.stationary ? width : Math.max(width, this.viewport.width);
+		return this.viewport.stationary ? width : Math.max(width, this.viewport.width - this.viewport.header);
 	}
 
 	// ========== Luma Query Functions ==========
@@ -191,10 +192,6 @@ export class TimelineStateManager {
 		);
 
 		return contentIndex !== -1 ? { trackIndex: lumaTrackIdx, clipIndex: contentIndex } : null;
-	}
-
-	public hasAttachedLuma(contentTrackIdx: number, contentClipIdx: number): boolean {
-		return this.findAttachedLuma(contentTrackIdx, contentClipIdx) !== null;
 	}
 
 	// ========== Luma UI State ==========

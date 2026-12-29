@@ -66,6 +66,7 @@ import {
 	type Track
 } from "@schemas";
 import { matchTimelineFont } from "@shotstack/shotstack-canvas";
+import type { RulerFormat } from "@timeline/components/ruler/ruler-component";
 import { calculateOverlap } from "@timeline/interaction/interaction-calculations";
 import * as pixi from "pixi.js";
 import { z } from "zod";
@@ -93,6 +94,9 @@ import {
 	type PluginClipDecoration,
 	type PluginClipRenderer,
 	PluginHost,
+	type PluginTrackDecoration,
+	type PluginTrackHeader,
+	type PluginTrackRows,
 	type StudioPlugin
 } from "./plugins";
 import { Registry } from "./registry";
@@ -238,6 +242,14 @@ export class Edit {
 	public readonly clipRenderers = new Registry<Required<PluginClipRenderer> & { type: string }>();
 	/** @internal */
 	public readonly clipDecorations = new Registry<Required<PluginClipDecoration>>();
+	/** @internal */
+	public readonly trackDecorations = new Registry<Required<PluginTrackDecoration>>();
+	/** @internal */
+	public readonly trackHeaders = new Registry<Required<PluginTrackHeader>>();
+	/** @internal A ruler takes the one added last, or the one before where that gives undefined */
+	public readonly rulerFormats = new Registry<RulerFormat>();
+	/** @internal */
+	public readonly trackRows = new Registry<PluginTrackRows>();
 	/** @internal Each loaded timeline's zoom and clip blocks. `timeline.zoom` runs the one loaded last. */
 	public readonly zoomTargets = new Registry<TimelineTarget>();
 	private heldEvents: Array<() => void> | null = null;

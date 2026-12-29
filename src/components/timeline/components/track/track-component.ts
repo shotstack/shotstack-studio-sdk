@@ -1,21 +1,21 @@
-import type { PluginClipDecoration } from "@core/plugins";
+import type { PluginClipDecoration, PluginTrackDecoration, PluginTrackHeader } from "@core/plugins";
 
-import type { TrackState, ClipState, ClipRenderer } from "../../timeline.types";
-import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT, TOUCH_MIN_TRACK_HEIGHT, getTrackHeight } from "../../timeline.types";
-import { ClipComponent } from "../clip/clip-component";
+import type { TrackState, ClipState, ClipRenderer, TrackHeights } from "../../timeline.types";
+import { getTrackHeight, limitTrackHeight } from "../../timeline.types";
+import { ClipComponent, drawLayers } from "../clip/clip-component";
 
 export interface TrackComponentOptions {
 	showBadges: boolean;
 	onClipSelect: (trackIndex: number, clipIndex: number, addToSelection: boolean) => void;
 	getClipRenderer: (type: string) => ClipRenderer | undefined;
 	getClipDecorations: () => readonly Required<PluginClipDecoration>[];
+	getTrackDecorations: () => readonly Required<PluginTrackDecoration>[];
+	getTrackHeaders: () => readonly Required<PluginTrackHeader>[];
 	/** Get error state for a clip (if asset failed to load) */
 	getClipError?: (trackIndex: number, clipIndex: number) => { error: string; assetType: string } | null;
 	/** Get generation state for a clip (while an AI asset is being generated) */
 	getClipGenerationState?: (clipId: string) => { status: "generating" | "failed"; error?: string } | undefined;
 	getClipCaptureProgress?: (clipId: string) => number | null;
-	/** Check if content clip has an attached luma (pure function) */
-	hasAttachedLuma?: (trackIndex: number, clipIndex: number) => boolean;
 	/** Find attached luma for a content clip via timing match (pure function) */
 	findAttachedLuma?: (trackIndex: number, clipIndex: number) => { trackIndex: number; clipIndex: number } | null;
 	/** Callback when mask badge is clicked on a content clip */
@@ -36,6 +36,9 @@ export interface TrackComponentOptions {
 export class TrackComponent {
 	public readonly element: HTMLElement;
 	private readonly clipComponents = new Map<string, ClipComponent>();
+	private readonly decorations = new Map<Required<PluginTrackDecoration>, HTMLElement>();
+	private readonly headers = new Map<Required<PluginTrackHeader>, HTMLElement>();
+	private readonly headersElement = document.createElement("div");
 	private readonly options: TrackComponentOptions;
 	private readonly resizeHandle: HTMLElement;
 	private trackIndex: number;
@@ -48,8 +51,11 @@ export class TrackComponent {
 
 	// Per-track resize state (component-local)
 	private customHeight: number | null = null;
-	private isResizing = false;
+	public isResizing = false;
 	private touch = false;
+	private laid: TrackHeights = {};
+	// Kept, as a plugin's function could answer each reader differently
+	private laidHeight = 0;
 
 	constructor(trackIndex: number, options: TrackComponentOptions) {
 		this.element = document.createElement("div");
@@ -61,6 +67,7 @@ export class TrackComponent {
 		this.resizeHandle = document.createElement("div");
 		this.resizeHandle.className = "ss-track-resize-handle";
 		this.element.appendChild(this.resizeHandle);
+		this.headersElement.className = "ss-track-headers";
 		this.setupResizeDrag();
 	}
 
@@ -85,9 +92,7 @@ export class TrackComponent {
 			if (!this.isResizing) return;
 
 			const delta = e.clientY - startY;
-			const newHeight = Math.max(this.touch ? TOUCH_MIN_TRACK_HEIGHT : MIN_TRACK_HEIGHT, Math.min(MAX_TRACK_HEIGHT, startHeight + delta));
-
-			this.customHeight = newHeight;
+			this.customHeight = limitTrackHeight(startHeight + delta, this.touch);
 			this.applyHeight();
 			this.options.onHeightChange?.();
 		};
@@ -119,14 +124,20 @@ export class TrackComponent {
 
 	/** Get the effective height (custom override or default for asset type) */
 	public getEffectiveHeight(): number {
-		if (this.customHeight === null) return getTrackHeight(this.currentTrack?.primaryAssetType ?? "default", this.touch);
-		return this.touch ? Math.max(this.customHeight, TOUCH_MIN_TRACK_HEIGHT) : this.customHeight;
+		return this.customHeight === null ? this.laidHeight : limitTrackHeight(this.customHeight, this.touch);
 	}
 
-	/** Switches between the desktop and touch row heights; `updateTrack` skips an unchanged track, so this applies the height itself */
-	public setTouch(touch: boolean): void {
+	/** Switches between the desktop and touch row heights, with plugins' over them; `updateTrack` skips an unchanged track, so this applies the height itself */
+	public setHeights(touch: boolean, laid: TrackHeights): void {
 		this.touch = touch;
+		this.laid = laid;
+		this.layOut();
 		this.applyHeight();
+	}
+
+	private layOut(): void {
+		const track = this.currentTrack;
+		if (track) this.laidHeight = getTrackHeight(track.primaryAssetType, this.touch, this.laid, track);
 	}
 
 	private applyHeight(): void {
@@ -229,6 +240,12 @@ export class TrackComponent {
 		for (const clipComponent of this.clipComponents.values()) {
 			clipComponent.draw();
 		}
+		const drawn = { index: track.index, clips: track.clips.map(clip => clip.config) };
+		drawLayers(this.decorations, this.options.getTrackDecorations(), this.element, "ss-track-decoration", drawn);
+		drawLayers(this.headers, this.options.getTrackHeaders(), this.headersElement, "ss-track-header", drawn);
+		if (this.headers.size === 0) this.headersElement.remove();
+		// Appending it again would take the focus from a field in a cell
+		else if (!this.headersElement.parentElement) this.element.append(this.headersElement);
 	}
 
 	public dispose(): void {
@@ -236,6 +253,8 @@ export class TrackComponent {
 			component.dispose();
 		}
 		this.clipComponents.clear();
+		this.decorations.forEach((layer, decoration) => decoration.dispose(layer));
+		this.headers.forEach((cell, header) => header.dispose(cell));
 		this.element.remove();
 	}
 
@@ -258,6 +277,7 @@ export class TrackComponent {
 
 		this.currentTrack = track;
 		this.currentPixelsPerSecond = pixelsPerSecond;
+		if (trackChanged) this.layOut();
 
 		// Skip height update during resize (prevents render loop fighting drag),
 		// unless the asset type genuinely changed
