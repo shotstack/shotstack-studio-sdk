@@ -218,6 +218,36 @@ it.each([EditEvent.PlaybackPause, InternalEvent.ViewportSizeChanged, EditEvent.D
 	}
 );
 
+it.each<[string, () => Promise<unknown>, () => Promise<unknown>]>([
+	[
+		"a load, by one that changes a clip",
+		() => edit.loadEdit(config([PHOTO, clip(1)], OTHER)),
+		() => edit.loadEdit(config([PHOTO, clip(1, { opacity: 0.5 })], OTHER))
+	],
+	["its first load, by one that changes a clip", () => edit.load(), () => edit.loadEdit(config([clip(0), clip(1, { opacity: 0.5 })], OTHER))],
+	[
+		"a load, by a change the edit refuses",
+		() => edit.loadEdit(config([PHOTO, clip(1)], OTHER)),
+		() => edit.updateClip(0, 1, { start: "alias://nope" } as object).catch(() => {})
+	]
+])("plays when %s, is overtaken while its clips load", async (_, start, next) => {
+	jest.spyOn(console, "warn").mockImplementation();
+	edit.dispose();
+	edit = new Edit(config([clip(0), clip(1)], OTHER));
+	load = jest
+		.spyOn(edit.assetLoader, "load")
+		.mockImplementation(((src: string) => (src.endsWith(".jpg") ? settled().then(settled) : fetched(src))) as never);
+	const loading = start();
+	await Promise.resolve();
+	await Promise.resolve();
+	await next();
+	await loading;
+	edit.play();
+	tick();
+
+	expect([mixed(), sounds.map(sound => sound.playing())]).toEqual([[OTHER], [false, true]]);
+});
+
 it("is the last edit's when two load at once", async () => {
 	await Promise.all([edit.loadEdit(config([clip(0)])), edit.loadEdit(config([clip(0)], OTHER))]);
 
@@ -271,6 +301,14 @@ it.each([
 	await last;
 
 	expect([edit.getEdit().timeline.tracks[0]!.clips.length, kinds(), mixed()]).toEqual([1, ["shape", "audio"], [OTHER]]);
+});
+
+it("isn't a track", async () => {
+	const read = () => [edit.getTrack(-1), edit.getTrack(1), edit.getClip(1, 0), edit.getTracks().length];
+	expect(read()).toEqual([null, null, null, 1]);
+
+	await edit.updateClip(0, 0, { opacity: 0.5 });
+	expect(read()).toEqual([null, null, null, 1]);
 });
 
 describe("a refused load", () => {

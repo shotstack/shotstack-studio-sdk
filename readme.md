@@ -177,6 +177,10 @@ const durationSeconds = edit.totalDuration;
 const { width, height } = edit.getOutputSize();
 ```
 
+A mutation or `loadEdit()` the edit can't resolve, such as a `start` of `alias://intro` when no clip has that alias, rejects and leaves the edit as it was.
+
+Changes run one at a time. `updateClip()` changes the clip that has that place when you call it, and `deleteClip()` the one that has it when its turn comes. A change whose edit another `loadEdit()` has replaced by then resolves `{ status: "noop", message }`.
+
 `loadEdit()` starts a new undo history. It keeps the one there only when the edit it loads has the same kinds of clip in the same places, and the same fonts, merge fields and soundtrack.
 
 When the editor leaves the page, dispose the timeline, controls and canvas, then call `edit.dispose()`. It stops the edit's audio and video and removes its plugins.

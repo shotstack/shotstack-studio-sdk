@@ -71,8 +71,8 @@ export class UpdateClipTimingCommand implements EditCommand {
 		// Document-only mutation
 		doc.updateClip(this.trackIndex, this.clipIndex, updates);
 
-		// Single-clip resolution (O(1) instead of O(n) full resolve)
-		if (this.clipId) {
+		// A word follows other clips, and only the whole edit shows when that closes a circle of aliases
+		if (this.clipId && typeof updates.start !== "string" && typeof updates.length !== "string") {
 			context.resolveClip(this.clipId);
 		} else {
 			context.resolve();
@@ -80,10 +80,7 @@ export class UpdateClipTimingCommand implements EditCommand {
 
 		// Handle "auto" length async resolution
 		if (updates.length === "auto") {
-			context.resolveClipAutoLength(player).then(() => {
-				context.updateDuration();
-				context.propagateTimingChanges(this.trackIndex, this.clipIndex);
-			});
+			context.resolveClipAutoLength(player);
 		}
 
 		context.updateDuration();
@@ -124,19 +121,12 @@ export class UpdateClipTimingCommand implements EditCommand {
 
 		doc.updateClip(this.trackIndex, this.clipIndex, updates);
 
-		// Single-clip resolution (O(1) instead of O(n) full resolve)
-		if (this.clipId) {
-			context.resolveClip(this.clipId);
-		} else {
-			context.resolve();
-		}
+		// The clips that follow this one go back with it
+		context.resolve();
 
 		// Handle "auto" length async resolution
 		if (this.originalLength === "auto") {
-			context.resolveClipAutoLength(player).then(() => {
-				context.updateDuration();
-				context.propagateTimingChanges(this.trackIndex, this.clipIndex);
-			});
+			context.resolveClipAutoLength(player);
 		}
 
 		context.updateDuration();

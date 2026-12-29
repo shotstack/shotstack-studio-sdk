@@ -7,7 +7,7 @@ import type { Clip } from "@schemas";
  */
 export function stripInternalProperties(clip: Clip): Clip {
 	// eslint-disable-next-line @typescript-eslint/no-unused-vars -- intentionally stripping id
-	const { id, ...publicClip } = clip as Clip & { id?: string };
+	const { id, ...publicClip } = structuredClone(clip) as Clip & { id?: string };
 	return publicClip;
 }
 

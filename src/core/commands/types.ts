@@ -3,7 +3,6 @@ import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
 import type { EditEventMap, EditEventName } from "@core/events/edit-events";
 import type { ClipGenerationState } from "@core/generation/asset-generator";
 import type { MergeFieldService } from "@core/merge";
-import type { ResolutionContext } from "@core/timing/types";
 import type { Clip, Destination, ResolvedClip, ResolvedEdit } from "@schemas";
 import type { Container } from "pixi.js";
 
@@ -43,6 +42,8 @@ export type EditCommand = {
 	undo?(context?: CommandContext): CommandReturn;
 	dispose?(): void;
 	readonly name: string;
+	/** Runs several steps, and a later one can throw: the events of them all wait for the last */
+	readonly stepped?: true;
 };
 
 export type CommandContext = {
@@ -50,7 +51,6 @@ export type CommandContext = {
 	getTracks(): Player[][];
 	getTrack(trackIndex: number): Player[] | null;
 	getContainer(): Container;
-	addPlayer(trackIdx: number, player: Player): Promise<void>;
 	addPlayerToContainer(trackIdx: number, player: Player): void;
 	createPlayerFromAssetType(clipConfiguration: ClipType): Player;
 	queueDisposeClip(player: Player): void;
@@ -104,16 +104,6 @@ export type CommandContext = {
 	derivePlayerFromDocument(trackIdx: number, clipIdx: number): void;
 
 	/**
-	 * Build resolution context for a clip at the given position.
-	 * Extracts all dependencies upfront so resolution can be pure.
-	 *
-	 * @param trackIdx - Track index
-	 * @param clipIdx - Clip index on that track
-	 * @returns Context with previousClipEnd, timelineEnd, intrinsicDuration
-	 */
-	buildResolutionContext(trackIdx: number, clipIdx: number): ResolutionContext;
-
-	/**
 	 * Resolve the document to a ResolvedEdit and emit the Resolved event.
 	 * This is the core of unidirectional data flow:
 	 * Command → Document → resolve() → ResolvedEdit → Components
@@ -158,3 +148,6 @@ export type CommandContext = {
 		getClipGenerationState(clipId: string): ClipGenerationState | undefined;
 	};
 };
+
+/** The context for a step of a command that selects a clip itself: between two clips the selection would end its held tool. */
+export const withoutSelects = (context: CommandContext): CommandContext => ({ ...context, setSelectedClip: () => {} });

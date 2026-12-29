@@ -4,13 +4,12 @@ import { ResizeClipCommand } from "./resize-clip-command";
 import { trimLumaSteps } from "./trim-luma-steps";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 /**
  * Compound command that moves the end of clips and their lumas with their starts fixed, as one undo step.
  */
 export class TrimClipEndCommand implements EditCommand {
 	readonly name = "trimClipEnd";
+	readonly stepped = true;
 
 	private steps: EditCommand[] = [];
 
@@ -29,22 +28,11 @@ export class TrimClipEndCommand implements EditCommand {
 		if (found.length !== this.clipIds.length) return CommandNoop("Clips not found");
 
 		this.dispose();
-		try {
-			for (const { trackIndex, clipIndex } of found) {
-				const player = context.getClipAt(trackIndex, clipIndex);
-				const lumaSteps = player ? trimLumaSteps(context, player, player.getStart(), this.newLength) : [];
-				for (const step of lumaSteps) await this.run(context, step);
-				await this.run(context, new ResizeClipCommand(trackIndex, clipIndex, this.newLength));
-			}
-		} catch (executeError) {
-			try {
-				await this.undo(context);
-			} catch (undoError) {
-				throw new Error(
-					`TrimClipEndCommand: execute failed (${errorMessage(executeError)}) and rollback also failed (${errorMessage(undoError)}). State may be corrupted.`
-				);
-			}
-			throw executeError;
+		for (const { trackIndex, clipIndex } of found) {
+			const player = context.getClipAt(trackIndex, clipIndex);
+			const lumaSteps = player ? trimLumaSteps(context, player, player.getStart(), this.newLength) : [];
+			for (const step of lumaSteps) await this.run(context, step);
+			await this.run(context, new ResizeClipCommand(trackIndex, clipIndex, this.newLength));
 		}
 
 		return this.steps.length > 0 ? CommandSuccess() : CommandNoop("No clip changed");

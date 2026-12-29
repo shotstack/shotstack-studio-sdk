@@ -107,7 +107,6 @@ export class DetachLumaCommand implements EditCommand {
 			});
 		}
 
-		this.wasExecuted = false;
 		return CommandSuccess();
 	}
 

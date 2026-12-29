@@ -1,14 +1,10 @@
 import type { Player } from "@canvas/players/player";
-import { EditEvent } from "@core/events/edit-events";
-import { stripInternalProperties } from "@core/shared/clip-utils";
 import type { Seconds } from "@core/timing/types";
 
 import { MoveClipCommand } from "./move-clip-command";
 import { ResizeClipCommand } from "./resize-clip-command";
 import { trimLumaSteps } from "./trim-luma-steps";
-import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
-
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop, withoutSelects } from "./types";
 
 export interface StartTrimTarget {
 	trackIndex: number;
@@ -19,10 +15,11 @@ export interface StartTrimTarget {
 
 /**
  * Compound command that moves the start of clips and their lumas with their ends fixed, setting each in-point, as one undo step.
- * Each step's undo selects the clip it moved, so an undo ends by selecting `selectedId`, when given.
+ * It selects `selectedId` when given, or else each clip as it moves.
  */
 export class TrimClipStartCommand implements EditCommand {
 	readonly name = "trimClipStart";
+	readonly stepped = true;
 
 	private steps: EditCommand[] = [];
 	private clipIds: (string | null)[] = [];
@@ -46,51 +43,38 @@ export class TrimClipStartCommand implements EditCommand {
 		this.clipIds = players.map(player => player.clipId);
 
 		this.dispose();
-		try {
-			for (const [i, player] of players.entries()) {
-				for (const step of trimLumaSteps(context, player, this.newStart, this.newLength)) await this.run(context, step);
-				const from = this.indicesOf(context, player);
-				await this.run(context, new MoveClipCommand(from.trackIndex, from.clipIndex, from.trackIndex, this.newStart));
-				const at = this.indicesOf(context, player);
-				await this.run(context, new ResizeClipCommand(at.trackIndex, at.clipIndex, this.newLength, this.targets[i].trim));
-			}
-		} catch (executeError) {
-			try {
-				await this.undo(context);
-			} catch (undoError) {
-				throw new Error(
-					`TrimClipStartCommand: execute failed (${errorMessage(executeError)}) and rollback also failed (${errorMessage(undoError)}). State may be corrupted.`
-				);
-			}
-			throw executeError;
+		for (const [i, player] of players.entries()) {
+			for (const step of trimLumaSteps(context, player, this.newStart, this.newLength)) await this.run(context, step);
+			const from = this.indicesOf(context, player);
+			await this.run(context, new MoveClipCommand(from.trackIndex, from.clipIndex, from.trackIndex, this.newStart));
+			const at = this.indicesOf(context, player);
+			await this.run(context, new ResizeClipCommand(at.trackIndex, at.clipIndex, this.newLength, this.targets[i].trim));
 		}
 
-		return this.steps.length > 0 ? CommandSuccess() : CommandNoop("No clip changed");
+		if (this.steps.length === 0) return CommandNoop("No clip changed");
+		this.selectClip(context);
+		return CommandSuccess();
 	}
 
 	async undo(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("TrimClipStartCommand.undo: context is required");
 
-		for (const step of [...this.steps].reverse()) await step.undo?.(context);
+		for (const step of [...this.steps].reverse()) await step.undo?.(this.contextOfSteps(context));
 		this.selectClip(context);
 		return CommandSuccess();
 	}
 
-	private selectClip(context: CommandContext): void {
-		const found = this.selectedId ? context.getDocument()?.getClipById(this.selectedId) : null;
-		const player = this.selectedId ? context.getPlayerByClipId(this.selectedId) : null;
-		if (!found || !player) return;
+	private contextOfSteps(context: CommandContext): CommandContext {
+		return this.selectedId ? withoutSelects(context) : context;
+	}
 
-		context.setSelectedClip(player);
-		context.emitEvent(EditEvent.ClipSelected, {
-			clip: stripInternalProperties(found.clip),
-			trackIndex: found.trackIndex,
-			clipIndex: found.clipIndex
-		});
+	private selectClip(context: CommandContext): void {
+		const player = this.selectedId ? context.getPlayerByClipId(this.selectedId) : null;
+		if (player) context.setSelectedClip(player);
 	}
 
 	private async run(context: CommandContext, step: EditCommand): Promise<void> {
-		const result = await step.execute(context);
+		const result = await step.execute(this.contextOfSteps(context));
 		if (result.status === "success") this.steps.push(step);
 	}
 

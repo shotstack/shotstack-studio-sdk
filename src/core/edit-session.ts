@@ -12,6 +12,7 @@ import { AddClipCommand } from "@core/commands/add-clip-command";
 import { AddTrackCommand } from "@core/commands/add-track-command";
 import { AddTracksCommand } from "@core/commands/add-tracks-command";
 import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/alias-reference-utils";
+import { CompositeCommand } from "@core/commands/composite-command";
 import { DeleteClipCommand } from "@core/commands/delete-clip-command";
 import { DeleteTrackCommand } from "@core/commands/delete-track-command";
 import { MoveClipCommand } from "@core/commands/move-clip-command";
@@ -29,7 +30,7 @@ import { TrimClipEndCommand } from "@core/commands/trim-clip-end-command";
 import { TrimClipStartCommand } from "@core/commands/trim-clip-start-command";
 import { type TimingUpdateParams, UpdateClipTimingCommand } from "@core/commands/update-clip-timing-command";
 import { UpdateTextContentCommand } from "@core/commands/update-text-content-command";
-import type { MergeFieldBinding } from "@core/edit-document";
+import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
@@ -45,7 +46,7 @@ import { GENERATION_TYPE, isAiAsset, promptProperty } from "@core/shared/ai-asse
 import { findCaptionSource, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
 import { calculateTimelineEnd, resolveAutoStart } from "@core/timing/resolver";
-import { type Milliseconds, type ResolutionContext, type Seconds, sec, isAliasReference } from "@core/timing/types";
+import { type Milliseconds, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
 import type { Size } from "@layouts/geometry";
 import { AssetLoader } from "@loaders/asset-loader";
@@ -69,9 +70,11 @@ import * as pixi from "pixi.js";
 import { z } from "zod";
 
 import { CommandQueue } from "./commands/command-queue";
-import { CommandNoop, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
+import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
+import { SetFontsCommand } from "./commands/set-fonts-command";
+import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { EditDocument } from "./edit-document";
-import { EditorStateStore } from "./editor-state";
+import { type EditorState, EditorStateStore } from "./editor-state";
 import { AssetGenerator, type AssetGeneratorHandler, type AssetGeneratorOptions, type ClipGenerationState } from "./generation/asset-generator";
 import type { GenerationSettingsHandler } from "./generation/generation-settings";
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
@@ -87,6 +90,9 @@ type ClipWithId = Clip & { id?: string };
 export interface EditOptions {
 	html5Prerender?: "on-load" | "on-play";
 }
+
+/** Why a change to an edit that has gone comes to nothing */
+const OVERTAKEN = "Another edit was loaded";
 
 // Strict, so a misspelt option fails like an invalid template instead of being ignored.
 const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
@@ -158,6 +164,7 @@ export class Edit {
 	}
 	/** @internal */
 	public readonly plugins = new PluginHost(this);
+	private heldEvents: Array<() => void> | null = null;
 	private outputSettings!: OutputSettingsManager;
 	private selectionManager!: SelectionManager;
 	/** @internal */
@@ -313,6 +320,7 @@ export class Edit {
 
 		// 5. Resolve the document
 		if (signal.aborted) return;
+
 		const resolvedEdit = this.getResolvedEdit();
 
 		// 6. Initialize luma mask controller
@@ -334,7 +342,7 @@ export class Edit {
 		await this.timingManager.resolveAllTiming();
 
 		// 9.5 Pair each luma with its content once lengths are measured, since pairing goes by time overlap
-		this.normalizeLumaAttachments();
+		await this.normalizeLumaAttachments();
 		this.resolve();
 
 		// 10. Update total duration
@@ -569,6 +577,7 @@ export class Edit {
 		});
 		await this.soundtrack.load();
 	}
+
 	/**
 	 * Serialise the current edit to plain JSON.
 	 */
@@ -716,12 +725,7 @@ export class Edit {
 	 * (with a `message`) when no clip matches `clipId`.
 	 */
 	public updateClipById(clipId: string, updates: Partial<Clip>): Promise<CommandResult> {
-		const found = this.document.getClipById(clipId);
-		if (!found) {
-			console.warn(`updateClipById: no clip with id ${clipId}`);
-			return Promise.resolve(CommandNoop(`No clip with id ${clipId}`));
-		}
-		return this.updateClip(found.trackIndex, found.clipIndex, updates);
+		return this.applyClipUpdate(clipId, updates);
 	}
 
 	/**
@@ -732,12 +736,10 @@ export class Edit {
 	 * the timeline always keeps at least one clip.
 	 */
 	public deleteClipById(clipId: string): Promise<CommandResult> {
-		const found = this.document.getClipById(clipId);
-		if (!found) {
-			console.warn(`deleteClipById: no clip with id ${clipId}`);
-			return Promise.resolve(CommandNoop(`No clip with id ${clipId}`));
-		}
-		return this.deleteClip(found.trackIndex, found.clipIndex);
+		return this.enqueue(() => {
+			const found = this.document.getClipById(clipId);
+			return found ? this.deleteWithMatte(found.trackIndex, found.clipIndex) : this.noClip(`No clip with id ${clipId}`);
+		});
 	}
 
 	/**
@@ -747,22 +749,18 @@ export class Edit {
 	 * (with a `message`) when no clip matches `clipId`.
 	 */
 	public moveClipById(clipId: string, toTrackIndex: number, newStart?: Seconds): Promise<CommandResult> {
-		const found = this.document.getClipById(clipId);
-		if (!found) {
-			console.warn(`moveClipById: no clip with id ${clipId}`);
-			return Promise.resolve(CommandNoop(`No clip with id ${clipId}`));
-		}
-		const currentStart = found.clip.start;
-		const start = newStart ?? (typeof currentStart === "number" ? (currentStart as Seconds) : null);
-		if (start === null) {
-			return Promise.reject(
-				new Error(
-					`moveClipById: clip ${clipId} has a smart-clip start ("${currentStart}"). Pass newStart explicitly or resolve start to a number first.`
-				)
-			);
-		}
-		const command = new MoveClipCommand(found.trackIndex, found.clipIndex, toTrackIndex, start);
-		return this.executeCommand(command);
+		// Async, so that a start refused at the call rejects too
+		const move = async (): Promise<CommandResult> =>
+			this.changeClip(clipId, ({ clip, trackIndex, clipIndex }) => {
+				const start = newStart ?? clip.start;
+				if (typeof start !== "number") {
+					throw new Error(
+						`moveClipById: clip ${clipId} has a smart-clip start ("${start}"). Pass newStart explicitly or resolve start to a number first.`
+					);
+				}
+				return new MoveClipCommand(trackIndex, clipIndex, toTrackIndex, start as Seconds);
+			});
+		return move();
 	}
 
 	/**
@@ -926,10 +924,11 @@ export class Edit {
 
 	public async addClip(trackIdx: number, clip: Clip): Promise<CommandResult> {
 		ClipSchema.parse(clip);
+		const { document } = this;
 		await this.preflightAssetUrls(extractClipUrls(clip));
 		// Cast to ResolvedClip - the Player and timing resolver handle "auto"/"end" at runtime
 		const command = new AddClipCommand(trackIdx, clip as unknown as ResolvedClip);
-		return this.executeCommand(command);
+		return this.executeCommand(command, document);
 	}
 
 	public addSvgClip(svgMarkup: string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<void> {
@@ -1247,26 +1246,27 @@ export class Edit {
 	 * deletion was refused — the timeline always keeps at least one clip.
 	 */
 	public async deleteClip(trackIdx: number, clipIdx: number): Promise<CommandResult> {
+		return this.enqueue(() => this.deleteWithMatte(trackIdx, clipIdx));
+	}
+
+	private deleteWithMatte(trackIdx: number, clipIdx: number): CommandResult | Promise<CommandResult> {
 		const track = this.tracks[trackIdx];
 		if (!track) return CommandNoop(`No track at index ${trackIdx}`);
 
-		// Get the clip being deleted
 		const clipToDelete = track[clipIdx];
 		if (!clipToDelete) return CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`);
 
 		const lumas = this.getLumasForClip(clipToDelete);
-		// Refuse atomically up front: once the lumas are gone the content deletion below
-		// would hit the last-clip rule, and a refusal must not half-apply by deleting them
-		if (lumas.length > 0 && this.document.getClipCount() <= lumas.length + 1) {
-			return CommandNoop("Cannot delete the last clip");
-		}
+		if (lumas.length === 0) return this.runCommand(new DeleteClipCommand(trackIdx, clipIdx));
 
-		// Each deletion shifts the clips after it, so every one looks its clip up
-		for (const luma of lumas) {
-			const at = this.findClipIndices(luma);
-			if (at) await this.executeCommand(new DeleteClipCommand(at.trackIndex, at.clipIndex));
-		}
-		return this.executeCommand(new DeleteClipCommand(trackIdx, this.findClipIndices(clipToDelete)?.clipIndex ?? clipIdx));
+		// With its lumas gone the content would be the last clip, and a refused step doesn't stop a composite
+		if (this.document.getClipCount() <= lumas.length + 1) return CommandNoop("Cannot delete the last clip");
+
+		// The lumas go first, the last of them before the others, so only the content's index shifts
+		const lumaIndices = lumas.map(luma => track.indexOf(luma)).sort((a, b) => b - a);
+		const contentIdx = clipIdx - lumaIndices.filter(index => index < clipIdx).length;
+		const [first, ...rest] = [...lumaIndices, contentIdx].map(index => new DeleteClipCommand(trackIdx, index));
+		return this.runCommand(new CompositeCommand([first, ...rest]));
 	}
 
 	/**
@@ -1315,14 +1315,7 @@ export class Edit {
 
 		const playhead = sec(time);
 		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
-		return this.commandQueue.enqueue(async () => {
-			const plan = this.planTrimToPlayhead(clipId, edge, playhead);
-			if ("refused" in plan) return CommandNoop(plan.refused);
-
-			const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
-			this.handleCommandResult(plan.command, result);
-			return result;
-		});
+		return this.enqueue(() => this.runPlan(this.planTrimToPlayhead(clipId, edge, playhead)));
 	}
 
 	/**
@@ -1351,6 +1344,10 @@ export class Edit {
 
 		const target = { trackIndex: found.trackIndex, clipIndex: found.clipIndex, trim: player.getStartTrim(playhead - start)?.trim };
 		return { command: new TrimClipStartCommand([target], playhead, sec(start + player.getLength() - playhead), clipId) };
+	}
+
+	private async runPlan(plan: { command: EditCommand } | { refused: string }): Promise<CommandResult> {
+		return "refused" in plan ? CommandNoop(plan.refused) : this.runCommand(plan.command);
 	}
 
 	private hasLinkedTiming(clipId: string): boolean {
@@ -1382,14 +1379,7 @@ export class Edit {
 		if (!clipId) return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
 
 		// Planned when the operation reaches the front of the queue, so a repeated call sees the clip the first one left
-		return this.commandQueue.enqueue(async () => {
-			const plan = this.planClipMove(clipId, move);
-			if ("refused" in plan) return CommandNoop(plan.refused);
-
-			const result = await Promise.resolve(plan.command.execute(this.createCommandContext()));
-			this.handleCommandResult(plan.command, result);
-			return result;
-		});
+		return this.enqueue(() => this.runPlan(this.planClipMove(clipId, move)));
 	}
 
 	private planClipMove(clipId: string, { kind, direction }: ClipMove): { command: EditCommand } | { refused: string } {
@@ -1473,13 +1463,14 @@ export class Edit {
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
 		TrackSchema.parse(track);
+		const { document } = this;
 		await this.preflightAssetUrls(extractTrackUrls(track));
 
 		// Single atomic command — track + all its clips in one undo step.
-		const result = await this.executeCommand(new AddTrackCommand(trackIdx, track));
+		const result = await this.executeCommand(new AddTrackCommand(trackIdx, track), document);
 
 		// Auto-link caption clips with unresolved alias sources
-		await this.autoLinkCaptionSources(trackIdx, track.clips);
+		if (result.status === "success") await this.autoLinkCaptionSources(trackIdx, track.clips);
 
 		return result;
 	}
@@ -1490,22 +1481,30 @@ export class Edit {
 	public async addFont(src: string): Promise<void> {
 		await this.preflightAssetUrls([src]);
 		await this.loadFont(src);
-		await this.commandQueue.enqueue(() => {
-			this.document.addFont(src);
+		const { document } = this;
+		await this.enqueue(async () => {
+			const fonts = this.document.getFonts();
+			if (!fonts.some(font => font.src === src)) return this.writeFonts([...fonts, { src }], "addFont");
 			this.emitEditChanged("addFont");
-		});
+			return CommandSuccess();
+		}, document);
 	}
 
 	/**
 	 * Replace timeline fonts wholesale.
 	 */
 	public async setFonts(fonts: Array<{ src: string }>): Promise<void> {
+		const { document } = this;
 		await this.preflightAssetUrls(fonts.map(f => f.src));
 		await Promise.all(fonts.map(font => this.loadFont(font.src)));
-		await this.commandQueue.enqueue(() => {
-			this.document.setFonts(fonts);
-			this.emitEditChanged("setFonts");
-		});
+		await this.enqueue(() => this.writeFonts(fonts, "setFonts"), document);
+	}
+
+	/** A font on its own changes nothing on screen, so it gets no undo step. */
+	private async writeFonts(fonts: Array<{ src: string }>, source: string): Promise<CommandResult> {
+		const result = await this.runCommand(new SetFontsCommand(fonts), { history: false });
+		if (result.status === "success") this.emitEditChanged(source);
+		return result;
 	}
 
 	/**
@@ -1528,7 +1527,7 @@ export class Edit {
 
 	public getTrack(trackIdx: number): Track | null {
 		// Return from Player array for position-based ordering (matches Player behavior)
-		const trackClips = this.clips.filter((clip: Player) => clip.layer === trackIdx + 1);
+		const trackClips = this.tracks.flat().filter((clip: Player) => clip.layer === trackIdx + 1);
 		if (trackClips.length === 0) return null;
 
 		return {
@@ -1556,20 +1555,21 @@ export class Edit {
 	 * `message`) when the history is empty or the command cannot be undone.
 	 */
 	public undo(): Promise<CommandResult> {
-		return this.commandQueue.enqueue(async () => {
+		return this.enqueue(async () => {
 			if (this.commandIndex < 0) return CommandNoop("Nothing to undo");
 			const command = this.commandHistory[this.commandIndex];
 			if (!command.undo) return CommandNoop("Command cannot be undone");
 
 			const context = this.createCommandContext();
-			// Always await - harmless on sync results, works across realms
-			const result = await Promise.resolve(command.undo(context));
-			// Only decrement after successful completion
 			this.commandIndex -= 1;
-
-			this.internalEvents.emit(EditEvent.EditUndo, { command: command.name });
-			this.emitEditChanged(`undo:${command.name}`);
-			return result;
+			const result = await this.inThisEdit(
+				() => command.undo!(context),
+				() => {
+					this.internalEvents.emit(EditEvent.EditUndo, { command: command.name });
+					this.emitEditChanged(`undo:${command.name}`);
+				}
+			);
+			return result ?? CommandNoop(OVERTAKEN);
 		});
 	}
 
@@ -1580,19 +1580,20 @@ export class Edit {
 	 * a `message`) when there is nothing to redo.
 	 */
 	public redo(): Promise<CommandResult> {
-		return this.commandQueue.enqueue(async () => {
+		return this.enqueue(async () => {
 			if (this.commandIndex >= this.commandHistory.length - 1) return CommandNoop("Nothing to redo");
 			const nextIndex = this.commandIndex + 1;
 			const command = this.commandHistory[nextIndex];
 			const context = this.createCommandContext();
-			// Always await - harmless on sync results, works across realms
-			const result = await Promise.resolve(command.execute(context));
-			// Only increment after successful completion
 			this.commandIndex = nextIndex;
-
-			this.internalEvents.emit(EditEvent.EditRedo, { command: command.name });
-			this.emitEditChanged(`redo:${command.name}`);
-			return result;
+			const result = await this.inThisEdit(
+				() => command.execute(context),
+				() => {
+					this.internalEvents.emit(EditEvent.EditRedo, { command: command.name });
+					this.emitEditChanged(`redo:${command.name}`);
+				}
+			);
+			return result ?? CommandNoop(OVERTAKEN);
 		});
 	}
 	/** True when there is a command to undo (the history pointer is not before the first command). */
@@ -1666,6 +1667,17 @@ export class Edit {
 		this.addCommandToHistory(command);
 	}
 
+	/** @internal Moves a clip on the canvas by a distance in pixels */
+	public moveOnCanvas(clipId: string, x: number, y: number): Promise<CommandResult> {
+		// A load has its clips before it has their players
+		if (!this.getPlayerByClipId(clipId)) return Promise.resolve(this.noClip(`No clip with id ${clipId}`));
+		return this.changeClip(clipId, ({ trackIndex, clipIndex }) => {
+			const clip = structuredClone(this.getResolvedClipById(clipId)!);
+			const offset = this.getPlayerByClipId(clipId)!.calculateMoveOffset(x, y);
+			return new SetUpdatedClipCommand(clip, { ...clip, offset }, { trackIndex, clipIndex });
+		});
+	}
+
 	/**
 	 * Manage command history: dispose redo stack, add command, prune old entries.
 	 * @internal
@@ -1705,53 +1717,40 @@ export class Edit {
 	 * (with a `message`) when there is no clip at that position.
 	 */
 	public updateClip(trackIdx: number, clipIdx: number, updates: Partial<Clip>): Promise<CommandResult> {
-		const clip = this.getPlayerClip(trackIdx, clipIdx);
-		if (!clip) {
-			console.warn(`Clip not found at track ${trackIdx}, index ${clipIdx}`);
-			return Promise.resolve(CommandNoop(`No clip at track ${trackIdx}, index ${clipIdx}`));
-		}
+		return this.applyClipUpdate(this.document.getClipId(trackIdx, clipIdx), updates, `No clip at track ${trackIdx}, index ${clipIdx}`);
+	}
 
-		const documentClip = this.document?.getClip(trackIdx, clipIdx);
-		const initialConfig = structuredClone(documentClip ?? clip.clipConfiguration) as ResolvedClip;
-		const currentConfig = structuredClone(documentClip ?? clip.clipConfiguration);
+	private applyClipUpdate(clipId: string | null, given: Partial<Clip>, missing?: string): Promise<CommandResult> {
+		// The caller can go on to change its object
+		const updates = structuredClone(deepMerge({}, given as Record<string, unknown>)) as Partial<Clip>;
+		return this.changeClip(clipId, found => this.planUpdate(found, { updates }), missing);
+	}
+
+	private planUpdate({ clip, trackIndex, clipIndex }: ClipLookupResult, { updates }: { updates: Partial<Clip> }): EditCommand {
+		const initialConfig = structuredClone(clip) as ResolvedClip;
 		// Cast to ResolvedClip - the timing resolver handles "auto"/"end" at runtime
-		const mergedConfig = deepMerge(currentConfig, updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
+		const mergedConfig = deepMerge(structuredClone(initialConfig), updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
 
 		// Validate the merged clip before applying
 		ResolvedClipSchema.parse(mergedConfig);
-
-		const command = new SetUpdatedClipCommand(initialConfig, mergedConfig, {
-			trackIndex: trackIdx,
-			clipIndex: clipIdx
-		});
-		return this.executeCommand(command);
+		return new SetUpdatedClipCommand(initialConfig, mergedConfig, { trackIndex, clipIndex });
 	}
 
 	/**
 	 * Update clip timing mode and/or values.
 	 * @internal Use updateClip() for public API access
 	 */
-	public updateClipTiming(trackIdx: number, clipIdx: number, params: TimingUpdateParams): void {
-		const clip = this.getPlayerClip(trackIdx, clipIdx);
-		if (!clip) {
-			console.warn(`Clip not found at track ${trackIdx}, index ${clipIdx}`);
-			return;
-		}
-
-		const command = new UpdateClipTimingCommand(trackIdx, clipIdx, params);
-		this.executeCommand(command);
+	public updateClipTiming(trackIdx: number, clipIdx: number, params: TimingUpdateParams): Promise<CommandResult> {
+		return this.changeClip(
+			this.document.getClipId(trackIdx, clipIdx),
+			({ trackIndex, clipIndex }) => new UpdateClipTimingCommand(trackIndex, clipIndex, params),
+			`No clip at track ${trackIdx}, index ${clipIdx}`
+		);
 	}
 
 	/** @internal */
 	public updateTextContent(clip: Player, newText: string, _initialConfig: ResolvedClip): void {
-		const trackIndex = clip.layer - 1;
-		const clipIndex = this.tracks[trackIndex]?.indexOf(clip) ?? -1;
-		if (clipIndex < 0) {
-			console.warn("UpdateTextContent: clip not found in track");
-			return;
-		}
-		const command = new UpdateTextContentCommand(trackIndex, clipIndex, newText);
-		this.executeCommand(command);
+		this.changeClip(clip.clipId, ({ trackIndex, clipIndex }) => new UpdateTextContentCommand(trackIndex, clipIndex, newText));
 	}
 
 	/** @internal */
@@ -1800,25 +1799,126 @@ export class Edit {
 	}
 
 	/** @internal */
-	protected executeCommand(command: EditCommand): Promise<CommandResult> {
-		return this.commandQueue.enqueue(async () => {
-			const context = this.createCommandContext();
-			// Always await - harmless on sync results, works across realms
-			const result = await Promise.resolve(command.execute(context));
-			this.handleCommandResult(command, result);
-			return result;
-		});
+	protected executeCommand(command: EditCommand, document = this.document): Promise<CommandResult> {
+		return this.enqueue(() => this.runCommand(command), document);
+	}
+
+	/** Runs a change when its turn comes, unless the edit it was made for has gone by then */
+	private enqueue(change: () => CommandResult | Promise<CommandResult>, document = this.document): Promise<CommandResult> {
+		return this.commandQueue.enqueue(() => (this.document === document ? change() : CommandNoop(OVERTAKEN)));
 	}
 
 	/**
-	 * Handle command result - only add to history if successful.
+	 * Plans a change to a clip when its turn comes, as the ones ahead of it can change the clip, move it or delete it.
+	 * It's planned at the call too, where a value the clip can't take fails. A plan can give why there is nothing to do instead.
 	 */
-	private handleCommandResult(command: EditCommand, result: CommandResult): void {
-		if (result.status === "success") {
-			this.pushCommandToHistory(command);
-			this.emitEditChanged(command.name);
+	private changeClip(
+		clipId: string | null,
+		plan: (found: ClipLookupResult) => EditCommand | string,
+		missing = `No clip with id ${clipId}`
+	): Promise<CommandResult> {
+		const find = () => (clipId === null ? null : this.document.getClipById(clipId));
+		const found = find();
+		if (found) plan(found);
+		return this.enqueue(() => {
+			const current = find();
+			if (!current) return this.noClip(missing);
+			const command = plan(current);
+			return typeof command === "string" ? CommandNoop(command) : this.runCommand(command);
+		});
+	}
+
+	private noClip(message: string): CommandResult {
+		console.warn(message);
+		return CommandNoop(message);
+	}
+
+	/**
+	 * Runs a command from inside the command queue. One that fails leaves the edit as it was. The events of a
+	 * command in several steps wait for the last step. Otherwise they go out as the command emits them, which
+	 * callers that don't await rely on.
+	 * Without `history`, undo leaves the change alone and the caller sends any edit:changed.
+	 */
+	private async runCommand(command: EditCommand, { history = true }: { history?: boolean } = {}): Promise<CommandResult> {
+		const events: Array<() => void> | null = command.stepped ? [] : null;
+		const execute = () => command.execute(this.createCommandContext());
+		const { document } = this;
+		const overtaken = (): boolean => this.document !== document;
+		const kept = document.clone();
+		const mattes = new Map(this.lumaContentRelations);
+		const held = this.editorState.get();
+		let result: CommandResult;
+		try {
+			result = await (events ? this.holdingEvents(events, execute) : execute());
+		} catch (error) {
+			if (overtaken()) return CommandNoop(OVERTAKEN);
+			this.restore(kept, held, mattes);
+			throw error;
 		}
-		// 'noop' - don't add to history, don't emit
+		// The change was to an edit that is gone, and its events and history would land in the one loaded over it
+		if (overtaken()) return CommandNoop(OVERTAKEN);
+		if (result.status !== "success") {
+			events?.forEach(emit => emit());
+			return result;
+		}
+
+		if (history) this.pushCommandToHistory(command);
+		events?.forEach(emit => emit());
+		if (history) this.emitEditChanged(command.name);
+		return result;
+	}
+
+	/**
+	 * What part of a change gives once `finish` has run, or null when another edit was loaded, or this one disposed, as it waited, whatever it then ran into.
+	 * `finish` runs here, as a load can land before the caller hears that the edit was still the same.
+	 */
+	private async inThisEdit<T>(
+		run: () => T | Promise<T>,
+		finish: () => void,
+		kept = this.document.clone(),
+		held = this.editorState.get(),
+		mattes = new Map(this.lumaContentRelations)
+	): Promise<T | null> {
+		const { document, life } = this;
+		const gone = (): boolean => this.document !== document || life.signal.aborted;
+		let result: T;
+		try {
+			result = await run();
+		} catch (error) {
+			if (gone()) return null;
+			this.restore(kept, held, mattes);
+			this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
+			throw error;
+		}
+		if (gone()) return null;
+		finish();
+		return result;
+	}
+
+	/**
+	 * A command writes the document before the resolver can refuse it, and one of several steps can have players by then.
+	 * Into the same document, as one of its own would pass for another edit.
+	 */
+	private restore(kept: EditDocument, held: EditorState, mattes: Map<string, string>): void {
+		Object.assign(this.document, kept);
+		this.resolve();
+		this.lumaContentRelations = mattes;
+		this.selectionManager.followEdit(held);
+	}
+
+	/** While events are held, the change can still be refused: what views follow waits with them */
+	private onceKept(tell: () => void): void {
+		if (this.heldEvents) this.heldEvents.push(tell);
+		else tell();
+	}
+
+	private async holdingEvents<T>(events: Array<() => void>, run: () => T | Promise<T>): Promise<T> {
+		this.heldEvents = events;
+		try {
+			return await run();
+		} finally {
+			this.heldEvents = null;
+		}
 	}
 
 	/**
@@ -1827,6 +1927,7 @@ export class Edit {
 	 */
 	protected emitEditChanged(source: string): void {
 		if (this.isBatchingEvents) return;
+		this.selectionManager.followEdit();
 		this.internalEvents.emit(EditEvent.EditChanged, { source, timestamp: Date.now() });
 	}
 
@@ -1992,36 +2093,39 @@ export class Edit {
 	 */
 	private async applyGranularChanges(newEdit: EditConfig, oldTracks: Track[], oldOutput: EditConfig["output"]): Promise<void> {
 		const newOutput = newEdit.output;
+		const { document } = this;
+		// Another load can take this one's place while a change waits
+		const current = (): boolean => this.document === document;
 
 		// 1. Apply output changes
-		if (newOutput?.size && (oldOutput?.size?.width !== newOutput.size.width || oldOutput?.size?.height !== newOutput.size.height)) {
+		if (current() && newOutput?.size && (oldOutput?.size?.width !== newOutput.size.width || oldOutput?.size?.height !== newOutput.size.height)) {
 			const width = newOutput.size.width ?? this.size.width;
 			const height = newOutput.size.height ?? this.size.height;
 			await this.setOutputSize(width, height);
 		}
 
-		if (newOutput?.fps !== undefined && oldOutput?.fps !== newOutput.fps) {
+		if (current() && newOutput?.fps !== undefined && oldOutput?.fps !== newOutput.fps) {
 			await this.setOutputFps(newOutput.fps);
 		}
 
-		if (newOutput?.format !== undefined && oldOutput?.format !== newOutput.format) {
+		if (current() && newOutput?.format !== undefined && oldOutput?.format !== newOutput.format) {
 			await this.setOutputFormat(newOutput.format);
 		}
 
-		if (newOutput?.destinations && JSON.stringify(oldOutput?.destinations) !== JSON.stringify(newOutput.destinations)) {
+		if (current() && newOutput?.destinations && JSON.stringify(oldOutput?.destinations) !== JSON.stringify(newOutput.destinations)) {
 			await this.setOutputDestinations(newOutput.destinations);
 		}
 
-		if (newOutput?.resolution !== undefined && oldOutput?.resolution !== newOutput.resolution) {
+		if (current() && newOutput?.resolution !== undefined && oldOutput?.resolution !== newOutput.resolution) {
 			await this.setOutputResolution(newOutput.resolution);
 		}
 
-		if (newOutput?.aspectRatio !== undefined && oldOutput?.aspectRatio !== newOutput.aspectRatio) {
+		if (current() && newOutput?.aspectRatio !== undefined && oldOutput?.aspectRatio !== newOutput.aspectRatio) {
 			await this.setOutputAspectRatio(newOutput.aspectRatio);
 		}
 
 		const newBg = newEdit.timeline?.background;
-		if (newBg && this.backgroundColor !== newBg) {
+		if (current() && newBg && this.backgroundColor !== newBg) {
 			await this.setTimelineBackground(newBg);
 		}
 
@@ -2037,7 +2141,7 @@ export class Edit {
 				const newClip = newClips[clipIdx];
 
 				// Only update if clip changed
-				if (JSON.stringify(oldClip) !== JSON.stringify(newClip)) {
+				if (current() && JSON.stringify(oldClip) !== JSON.stringify(newClip)) {
 					// Cast since newClip may have "auto"/"end" strings; updateClip handles resolution
 					// eslint-disable-next-line no-await-in-loop
 					await this.updateClip(trackIdx, clipIdx, newClip as unknown as Partial<ResolvedClip>);
@@ -2048,6 +2152,12 @@ export class Edit {
 
 	/** @internal */
 	protected createCommandContext(): CommandContext {
+		const { document } = this;
+		// A command that waited can find another edit here, which its later steps would change by place
+		const sameDocument = (): EditDocument => {
+			if (this.document !== document) throw new Error(OVERTAKEN);
+			return document;
+		};
 		return {
 			getClips: () => this.clips,
 			getTracks: () => this.tracks,
@@ -2058,14 +2168,13 @@ export class Edit {
 				return null;
 			},
 			getContainer: () => this.getViewportContainer(),
-			addPlayer: (trackIdx, player) => this.addPlayer(trackIdx, player),
 			addPlayerToContainer: (trackIdx, player) => {
 				this.addPlayerToContainer(trackIdx, player);
 			},
 			createPlayerFromAssetType: clipConfiguration => this.createPlayerFromAssetType(clipConfiguration),
 			queueDisposeClip: player => this.queueDisposeClip(player),
 			disposeClips: () => this.disposeClips(),
-			clearClipError: (trackIdx, clipIdx) => this.clearClipErrorAndShift(trackIdx, clipIdx),
+			clearClipError: (trackIdx, clipIdx) => this.onceKept(() => this.clearClipErrorAndShift(trackIdx, clipIdx)),
 			undeleteClip: (trackIdx, clip) => {
 				let insertIdx = 0;
 				if (trackIdx >= 0 && trackIdx < this.tracks.length) {
@@ -2142,13 +2251,11 @@ export class Edit {
 				}
 			},
 			updateDuration: () => this.updateTotalDuration(),
-			emitEvent: (name, ...args) => (this.internalEvents.emit as EventEmitter<EditEventMap>["emit"])(name, ...args),
+			emitEvent: (name, ...args) => this.onceKept(() => (this.internalEvents.emit as EventEmitter<EditEventMap>["emit"])(name, ...args)),
 			findClipIndices: player => this.selectionManager.findClipIndices(player),
-			getClipAt: (trackIndex, clipIndex) => this.getClipAt(trackIndex, clipIndex),
+			getClipAt: (trackIndex, clipIndex) => this.getPlayerClip(trackIndex, clipIndex),
 			getSelectedClip: () => this.selectionManager.getSelectedClip(),
-			setSelectedClip: clip => {
-				this.selectionManager.setSelectedClip(clip);
-			},
+			setSelectedClip: clip => this.onceKept(() => this.selectionManager.setSelectedClip(clip)),
 			movePlayerToTrackContainer: (player, fromTrackIdx, toTrackIdx) => this.movePlayerToTrackContainer(player, fromTrackIdx, toTrackIdx),
 			getEditState: () => this.getResolvedEdit(),
 			propagateTimingChanges: (trackIndex, startFromClipIndex) => this.propagateTimingChanges(trackIndex, startFromClipIndex),
@@ -2168,9 +2275,9 @@ export class Edit {
 			setOutputDestinations: destinations => this.outputSettings.setDestinations(destinations),
 			getTimelineBackground: () => this.getTimelineBackground(),
 			setTimelineBackground: color => this.setTimelineBackgroundInternal(color),
-			getDocument: () => this.document,
+			getDocument: sameDocument,
 			getDocumentTrack: trackIdx => this.document?.getTrack(trackIdx) ?? null,
-			getDocumentClip: (trackIdx, clipIdx) => this.document?.getClip(trackIdx, clipIdx) ?? null,
+			getDocumentClip: (trackIdx, clipIdx) => sameDocument().getClip(trackIdx, clipIdx),
 			documentUpdateClip: (trackIdx, clipIdx, updates) => {
 				if (!this.document) {
 					throw new Error("Document not initialized - cannot update clip");
@@ -2199,7 +2306,7 @@ export class Edit {
 					throw new Error(`derivePlayerFromDocument: No document clip at ${trackIdx}/${clipIdx} - state desync`);
 				}
 
-				const player = this.getClipAt(trackIdx, clipIdx);
+				const player = this.getPlayerClip(trackIdx, clipIdx);
 				if (!player) {
 					throw new Error(`derivePlayerFromDocument: No player at ${trackIdx}/${clipIdx} - state desync`);
 				}
@@ -2211,38 +2318,6 @@ export class Edit {
 				const { asset, ...timingFields } = clip;
 				Object.assign(player.clipConfiguration, timingFields);
 				player.reconfigureAfterRestore();
-			},
-			buildResolutionContext: (trackIdx, clipIdx): ResolutionContext => {
-				// 1. Previous clip end (for start: "auto")
-				let previousClipEnd: Seconds = sec(0);
-				if (clipIdx > 0) {
-					const track = this.tracks[trackIdx];
-					if (track && track[clipIdx - 1]) {
-						previousClipEnd = track[clipIdx - 1].getEnd();
-					}
-				}
-
-				// 2. Timeline end excluding "end" clips (for length: "end")
-				const timelineEnd = calculateTimelineEnd(this.tracks);
-
-				// 3. Intrinsic duration if available (for length: "auto")
-				// Note: This may be null if asset metadata hasn't loaded yet
-				let intrinsicDuration: Seconds | null = null;
-				const player = this.getClipAt(trackIdx, clipIdx);
-				if (player) {
-					const intent = player.getTimingIntent();
-					// Only lookup intrinsic duration if the clip uses "auto" length
-					if (intent.length === "auto") {
-						// The player's resolved length IS the intrinsic duration after async load
-						intrinsicDuration = player.getLength();
-					}
-				}
-
-				return {
-					previousClipEnd,
-					timelineEnd,
-					intrinsicDuration
-				};
 			},
 			resolve: () => this.resolve(),
 			resolveClip: clipId => this.resolveClip(clipId),
@@ -2279,10 +2354,9 @@ export class Edit {
 		for (const clip of this.clipsToDispose) {
 			if (clip.playerType === PlayerType.Luma) {
 				this.lumaMaskController.cleanupForPlayer(clip);
-				// Remove the luma→content relationship when disposing
-				if (clip.clipId) {
-					this.lumaContentRelations.delete(clip.clipId);
-				}
+				// A deleted luma keeps its relation, for an undo to bring back. One that is another kind of clip gives it up.
+				const kept = this.document.getClipById(clip.clipId ?? "")?.clip;
+				if (clip.clipId && kept && kept.asset.type !== "luma") this.lumaContentRelations.delete(clip.clipId);
 			}
 		}
 
@@ -2317,35 +2391,26 @@ export class Edit {
 		this.cleanupUnusedFonts();
 	}
 
-	/**
-	 * Remove fonts from timeline.fonts that are no longer referenced by any clip.
-	 */
-	private cleanupUnusedFonts(): void {
-		if (!this.document) return;
-
-		const fonts = this.document.getFonts();
-		if (fonts.length === 0) return;
-
-		// Collect all font filenames currently used by RichText clips
-		const usedFilenames = new Set<string>();
+	/** Google fonts no rich-text clip uses. Custom fonts stay for the template's sake. */
+	private unusedFonts(): Set<string> {
+		const used = new Set<string>();
 		for (const clip of this.clips) {
 			const { asset } = clip.clipConfiguration;
 			if (asset && (asset.type === "rich-text" || asset.type === "rich-caption") && asset.font?.family) {
-				usedFilenames.add(asset.font.family);
+				used.add(asset.font.family);
 			}
 		}
+		const unused = this.document.getFonts().filter(font => {
+			const filename = font.src.includes("fonts.gstatic.com") ? this.extractFilenameFromUrl(font.src) : null;
+			return filename && !used.has(filename);
+		});
+		return new Set(unused.map(font => font.src));
+	}
 
-		// Check each font URL and remove if its filename is not used
-		// Only prune Google fonts - preserve custom fonts for template integrity
-		for (const font of fonts) {
-			const isGoogleFont = font.src.includes("fonts.gstatic.com");
-			if (isGoogleFont) {
-				const filename = this.extractFilenameFromUrl(font.src);
-				if (filename && !usedFilenames.has(filename)) {
-					this.document.removeFont(font.src);
-				}
-			}
-		}
+	/** Part of whatever disposed the clips, so a command's plugins see it in that command's change. */
+	private cleanupUnusedFonts(): void {
+		if (!this.document) return;
+		this.unusedFonts().forEach(src => this.document.removeFont(src));
 	}
 
 	/**
@@ -2477,22 +2542,6 @@ export class Edit {
 		return PlayerFactory.create(this, clipConfiguration);
 	}
 
-	private async addPlayer(trackIdx: number, clipToAdd: Player): Promise<void> {
-		while (this.tracks.length <= trackIdx) {
-			this.tracks.push([]);
-		}
-
-		this.tracks[trackIdx].push(clipToAdd);
-
-		// Document sync is handled by AddClipCommand - don't duplicate here
-
-		this.internalEvents.emit(InternalEvent.PlayerAddedToTrack, { player: clipToAdd, trackIndex: trackIdx });
-
-		await clipToAdd.load();
-
-		this.updateTotalDuration();
-	}
-
 	/** @internal */
 	public selectClip(trackIndex: number, clipIndex: number): void {
 		this.selectionManager.selectClip(trackIndex, clipIndex);
@@ -2559,14 +2608,6 @@ export class Edit {
 	/** @internal */
 	public findClipIndices(player: Player): { trackIndex: number; clipIndex: number } | null {
 		return this.selectionManager.findClipIndices(player);
-	}
-
-	/** @internal */
-	public getClipAt(trackIndex: number, clipIndex: number): Player | null {
-		if (trackIndex >= 0 && trackIndex < this.tracks.length && clipIndex >= 0 && clipIndex < this.tracks[trackIndex].length) {
-			return this.tracks[trackIndex][clipIndex];
-		}
-		return null;
 	}
 
 	/** @internal */
@@ -2906,9 +2947,13 @@ export class Edit {
 		return matchTimelineFont(this.getTimelineFonts(), name, undefined, style, styles, postscriptNames)?.src ?? null;
 	}
 
-	/** @internal */
-	public pruneUnusedFonts(): void {
-		this.cleanupUnusedFonts();
+	/** @internal Outside history: undoing it alone would bring back a font nothing uses. */
+	public pruneUnusedFonts(): Promise<CommandResult> {
+		return this.enqueue(async () => {
+			const unused = this.unusedFonts();
+			if (unused.size === 0) return CommandNoop("No unused fonts");
+			return this.runCommand(new SetFontsCommand(this.document.getFonts().filter(font => !unused.has(font.src))), { history: false });
+		});
 	}
 
 	public setTimelineBackground(color: string): Promise<CommandResult> {
@@ -2962,30 +3007,6 @@ export class Edit {
 		// resolve() recomputes the resolved edit and emits Resolved — the player
 		// reconciler and timeline react to that event and repaint with the new values.
 		this.resolve();
-	}
-
-	// ─── Template Edit Access (via document bindings) ──────────────────────────
-
-	/* @internal Get the exportable clip (with merge field placeholders restored) */
-	protected getTemplateClip(trackIndex: number, clipIndex: number): ResolvedClip | null {
-		const player = this.getPlayerClip(trackIndex, clipIndex);
-		if (!player) return null;
-
-		const clip = player.getExportableClip();
-		if (!clip) return null;
-
-		// Restore merge field placeholders from document bindings
-		const { clipId } = player;
-		if (clipId && this.document) {
-			const bindings = this.document.getClipBindings(clipId);
-			if (bindings) {
-				for (const [path, { placeholder }] of bindings) {
-					setNestedValue(clip as Record<string, unknown>, path, placeholder);
-				}
-			}
-		}
-
-		return clip as ResolvedClip;
 	}
 
 	/**
@@ -3055,9 +3076,9 @@ export class Edit {
 	 * Normalize luma attachments after loading.
 	 * @internal
 	 */
-	public normalizeLumaAttachments(): void {
+	public async normalizeLumaAttachments(): Promise<void> {
 		const frame = 1 / this.getOutputFps() - TIME_EPSILON;
-		let needsResolve = false;
+		const timings: LumaTiming[] = [];
 
 		for (let trackIdx = 0; trackIdx < this.tracks.length; trackIdx += 1) {
 			const track = this.tracks[trackIdx];
@@ -3075,22 +3096,15 @@ export class Edit {
 						// The timeline pairs by exact timing, so rounding is snapped away; a luma that covers part of its clip keeps its times
 						const coversClip =
 							Math.abs(player.getStart() - contentPlayer.getStart()) < frame && Math.abs(player.getEnd() - contentPlayer.getEnd()) < frame;
-						if (coversClip) {
-							const lumaIdx = track.indexOf(player);
-							this.document.updateClip(trackIdx, lumaIdx, {
-								start: contentPlayer.getStart(),
-								length: contentPlayer.getLength()
-							});
-							needsResolve = true;
-						}
+						const { clipId } = player;
+						if (clipId && coversClip) timings.push({ clipId, updates: { start: contentPlayer.getStart(), length: contentPlayer.getLength() } });
 					}
 				}
 			}
 		}
 
-		// Single resolve at end → Reconciler syncs all players
-		if (needsResolve) {
-			this.resolve();
+		if (timings.length > 0) {
+			await this.enqueue(() => this.runCommand(new PairLumasCommand(timings), { history: false }));
 		}
 	}
 

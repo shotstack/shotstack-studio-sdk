@@ -1,8 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { MoveClipCommand } from "@core/commands/move-clip-command";
 import { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
+import { sec } from "@core/timing/types";
 import type { Clip, EditConfig } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -13,6 +15,8 @@ const clip = (start: unknown, more = {}): Clip =>
 	({ asset: { type: "shape", shape: "rectangle", rectangle: { width: 400, height: 200 } }, start, length: 1, ...more }) as Clip;
 
 let edit: Edit;
+/** The clips of the first track */
+let ids: string[];
 let heard: unknown[];
 
 const load = async (clips: Clip[]): Promise<void> => {
@@ -21,6 +25,7 @@ const load = async (clips: Clip[]): Promise<void> => {
 		output: { size: { width: 1280, height: 720 }, format: "mp4" }
 	} as EditConfig);
 	await edit.load();
+	ids = [0, 1, 2].map(index => edit.getClipId(0, index)!);
 	edit.selectClip(0, 1);
 	heard = [];
 	edit.events.on(EditEvent.ClipSelected, ({ trackIndex, clipIndex }) => heard.push([trackIndex, clipIndex]));
@@ -37,6 +42,41 @@ const selected = () => {
 	const drawn = at && edit.getPlayerClip(at.trackIndex, at.clipIndex) === info.player;
 	return { ids: edit.editorState.get().selection, at: at && [at.trackIndex, at.clipIndex], drawn };
 };
+const written = () => edit.getEdit({ includeIds: true });
+
+it.each<[string, () => Promise<unknown>, [number, number]]>([
+	["an earlier clip is deleted", () => edit.deleteClip(0, 0), [0, 0]],
+	["an earlier clip is split", () => edit.splitClip(0, 0, 0.5), [0, 2]],
+	["a track is added ahead of its own", () => edit.addTrack(0, { clips: [clip(0)] }), [1, 1]],
+	[
+		"a load takes out an earlier clip and gives every other a new player",
+		() => {
+			const next = written();
+			next.timeline.tracks[0]!.clips.shift();
+			return edit.loadEdit(next);
+		},
+		[0, 0]
+	]
+])("tells of the selected clip's new place as %s, and on undo", async (name, act, place) => {
+	await act();
+	const moved = [selected(), heard.splice(0)];
+	if (!name.includes("load")) {
+		await edit.undo();
+		expect([selected(), heard]).toEqual([{ ids: [ids[1]], at: [0, 1], drawn: true }, [[0, 1], "changed"]]);
+	}
+
+	expect(moved).toEqual([{ ids: [ids[1]], at: place, drawn: true }, [place, "changed"]]);
+});
+
+it("keeps the selected clip where a load gives it a new player in the same place, with nothing to tell", async () => {
+	const player = edit.getPlayerByClipId(ids[1]!);
+	const next = written();
+	next.timeline.tracks[0]!.clips.pop();
+	await edit.loadEdit(next);
+
+	expect(edit.getPlayerByClipId(ids[1]!)).not.toBe(player);
+	expect([selected(), heard]).toEqual([{ ids: [ids[1]], at: [0, 1], drawn: true }, ["changed"]]);
+});
 
 it("says nothing of a selected clip that stays where it is", async () => {
 	await edit.deleteClip(0, 2);
@@ -47,4 +87,53 @@ it("says nothing of a selected clip that stays where it is", async () => {
 		[0, 1],
 		["changed", "changed", "changed"]
 	]);
+});
+
+it.each<[string, () => unknown, number, number, unknown[]]>([
+	["to a new place", () => {}, 1, 2, [[0, 2], "changed"]],
+	["within its place", () => {}, 1, 1, ["changed"]],
+	["within its place, out of a selection it leads", () => edit.selectClips([ids[0]!, ids[1]!]), 1, 1, [[0, 1], "changed"]],
+	["that wasn't selected", () => {}, 2, 2, [[0, 2], "changed"]]
+])("selects a clip that is moved itself %s, and tells of it where that is news", async (_, select, index, to, told) => {
+	select();
+	heard = [];
+	await edit.executeEditCommand(new MoveClipCommand(0, index, 0, sec(to === index ? index + 0.5 : 5)));
+
+	expect([selected(), heard]).toEqual([{ ids: [ids[index]], at: [0, to], drawn: true }, told]);
+});
+
+it.each<[string, () => Promise<unknown>]>([
+	["its track is deleted", () => edit.deleteTrack(0)],
+	[
+		"its track is deleted with a clip on another selected before it",
+		() => {
+			edit.selectClips([edit.getClipId(1, 0)!, ids[1]!]);
+			heard = [];
+			return edit.deleteTrack(0);
+		}
+	],
+	[
+		"a load leaves it out",
+		() => {
+			const next = written();
+			next.timeline.tracks[0]!.clips.splice(1, 1);
+			return edit.loadEdit(next);
+		}
+	],
+	["a load brings clips of its own", () => edit.loadEdit({ ...edit.getEdit(), timeline: { tracks: [{ clips: [clip(0), clip(1)] }] } } as EditConfig)]
+])("clears the selection when %s, and undo selects nothing", async (name, act) => {
+	await act();
+	const cleared = [selected(), heard.splice(0)];
+	if (!name.includes("load")) await edit.undo();
+
+	expect(cleared).toEqual([{ ids: [], at: null, drawn: null }, ["cleared", "changed"]]);
+	expect(selected().ids).toEqual([]);
+});
+
+it("drops a clip that goes from several selected, and keeps the one that leads", async () => {
+	edit.selectClips([ids[0]!, ids[1]!]);
+	heard = [];
+	await edit.deleteClip(0, 0);
+
+	expect([selected(), heard]).toEqual([{ ids: [ids[1]], at: [0, 0], drawn: true }, [[0, 0], "changed"]]);
 });

@@ -13,6 +13,7 @@ export class AddClipCommand implements EditCommand {
 	readonly name = "addClip";
 	private addedClipId?: string;
 	private convertedReferences?: AliasReferenceMap;
+	private tracksBefore = 0;
 
 	constructor(
 		private trackIdx: number,
@@ -27,6 +28,7 @@ export class AddClipCommand implements EditCommand {
 
 		// Document mutation only - reconciler creates the Player
 		const addedClip = context.documentAddClip(this.trackIdx, this.clip);
+		this.tracksBefore = document.getTrackCount();
 
 		// Store clip ID for undo
 		this.addedClipId = (addedClip as { id?: string }).id;
@@ -85,6 +87,9 @@ export class AddClipCommand implements EditCommand {
 
 		// Document mutation only - reconciler disposes the Player
 		context.documentRemoveClip(this.trackIdx, clipIndex);
+		for (let track = this.trackIdx; track >= this.tracksBefore; track -= 1) {
+			if (document.getClipsInTrack(track).length === 0) document.removeTrack(track);
+		}
 
 		// Resolve triggers reconciler → disposes orphaned Player (before duration calc)
 		context.resolve();

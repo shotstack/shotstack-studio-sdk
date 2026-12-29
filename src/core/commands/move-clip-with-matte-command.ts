@@ -1,11 +1,8 @@
-import { EditEvent } from "@core/events/edit-events";
-import { stripInternalProperties } from "@core/shared/clip-utils";
 import { type Seconds, sec } from "@core/timing/types";
 
 import { MoveClipCommand } from "./move-clip-command";
-import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
+import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop, withoutSelects } from "./types";
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 // Never below zero, so rounding dust around it can't leave a negative start or a negative zero
 const microseconds = (seconds: number): Seconds => sec(Math.max(0, Math.round(seconds * 1e6) / 1e6));
 
@@ -15,6 +12,7 @@ const microseconds = (seconds: number): Seconds => sec(Math.max(0, Math.round(se
  */
 export class MoveClipWithMatteCommand implements EditCommand {
 	readonly name = "moveClipWithMatte";
+	readonly stepped = true;
 
 	private steps: EditCommand[] = [];
 
@@ -33,70 +31,50 @@ export class MoveClipWithMatteCommand implements EditCommand {
 		const clip = context.getPlayerByClipId(this.clipId);
 		const mattes = this.matteIds.map(id => context.getPlayerByClipId(id));
 		if (!clip || mattes.some(matte => !matte)) return CommandNoop("Clips not found");
-		const from = clip.getStart();
-		const offsets = mattes.map(matte => (matte?.getStart() ?? from) - from);
+		const offsets = mattes.map(matte => (matte ?? clip).getStart() - clip.getStart());
 
 		this.dispose();
-		try {
-			const moved = await this.run(context, this.move);
-			if (moved.status !== "success") return moved;
+		const moved = await this.run(context, () => this.move);
+		if (moved.status !== "success") return moved;
 
-			// Positions shift as each move reorders its track, so every step finds its clip by id
-			for (const [i, matteId] of this.matteIds.entries()) {
+		// Positions shift as each move reorders its track, so every step finds its clip by id
+		for (const [i, matteId] of this.matteIds.entries()) {
+			const matteMoved = await this.run(context, () => {
 				const at = document.getClipById(this.clipId);
 				const matteAt = document.getClipById(matteId);
 				if (!at || !matteAt) throw new Error("clip not found after its move");
 				const to = Number(at.clip.start);
 				// The timeline pairs a matte with its clip by exact timing, so equal starts stay equal
 				const start = offsets[i] === 0 ? sec(to) : microseconds(to + offsets[i]);
-				const matteMoved = await this.run(context, new MoveClipCommand(matteAt.trackIndex, matteAt.clipIndex, at.trackIndex, start));
-				if (matteMoved.status !== "success") {
-					await this.undo(context);
-					return matteMoved;
-				}
-			}
-			if (this.matteIds.length > 0) this.selectClip(context);
-		} catch (executeError) {
-			try {
+				return new MoveClipCommand(matteAt.trackIndex, matteAt.clipIndex, at.trackIndex, start);
+			});
+			if (matteMoved.status !== "success") {
 				await this.undo(context);
-			} catch (undoError) {
-				throw new Error(
-					`MoveClipWithMatteCommand: execute failed (${errorMessage(executeError)}) and rollback also failed (${errorMessage(undoError)}). State may be corrupted.`
-				);
+				return matteMoved;
 			}
-			throw executeError;
 		}
-
+		this.selectClip(context);
 		return CommandSuccess();
 	}
 
 	async undo(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("MoveClipWithMatteCommand.undo: context is required");
 
-		for (const step of [...this.steps].reverse()) await step.undo?.(context);
-		this.steps = [];
+		for (const step of [...this.steps].reverse()) await step.undo?.(withoutSelects(context));
 		this.selectClip(context);
 		return CommandSuccess();
 	}
 
-	private async run(context: CommandContext, step: EditCommand): Promise<CommandResult> {
-		const result = await step.execute(context);
+	private async run(context: CommandContext, plan: () => EditCommand): Promise<CommandResult> {
+		const step = plan();
+		const result = await step.execute(withoutSelects(context));
 		if (result.status === "success") this.steps.push(step);
 		return result;
 	}
 
-	/** Each step selects the clip it moved, and the one that ran last isn't always the one the user selected */
 	private selectClip(context: CommandContext): void {
-		const found = context.getDocument()?.getClipById(this.selectedId);
 		const player = context.getPlayerByClipId(this.selectedId);
-		if (!found || !player) return;
-
-		context.setSelectedClip(player);
-		context.emitEvent(EditEvent.ClipSelected, {
-			clip: stripInternalProperties(found.clip),
-			trackIndex: found.trackIndex,
-			clipIndex: found.clipIndex
-		});
+		if (player) context.setSelectedClip(player);
 	}
 
 	dispose(): void {

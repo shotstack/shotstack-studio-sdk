@@ -55,6 +55,7 @@ export class MoveClipCommand implements EditCommand {
 
 		// Determine effective destination track index
 		this.effectiveToTrackIndex = this.toTrackIndex;
+		this.sourceTrackWasDeleted = false;
 
 		// The document sorts an auto start as 0, so the clip goes before the first other clip that plays after it, past float noise
 		const others = (context.getTrack(this.toTrackIndex) ?? []).filter(other => other !== player);
@@ -114,21 +115,12 @@ export class MoveClipCommand implements EditCommand {
 			}
 		});
 
-		// Re-select the moved clip at its new position
-		const updatedPlayer = this.clipId ? context.getPlayerByClipId(this.clipId) : player;
-		if (updatedPlayer) {
-			context.setSelectedClip(updatedPlayer);
-			context.emitEvent(EditEvent.ClipSelected, {
-				clip: stripInternalProperties(currentDocClip),
-				trackIndex: this.effectiveToTrackIndex,
-				clipIndex: this.newClipIndex
-			});
-		}
+		context.setSelectedClip(player);
 
 		return CommandSuccess();
 	}
 
-	async undo(context?: CommandContext): Promise<CommandResult> {
+	undo(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("MoveClipCommand.undo: context is required");
 		if (!this.clipId || this.originalStart === undefined) return CommandNoop("No clip state stored");
 
@@ -138,7 +130,6 @@ export class MoveClipCommand implements EditCommand {
 		// If source track was deleted, recreate it first
 		if (this.sourceTrackWasDeleted && this.deleteTrackCommand) {
 			this.deleteTrackCommand.undo(context);
-			this.sourceTrackWasDeleted = false;
 
 			// Restore effective track index now that the deleted track is back
 			if (this.toTrackIndex > this.fromTrackIndex) {
@@ -185,16 +176,7 @@ export class MoveClipCommand implements EditCommand {
 			});
 		}
 
-		// Re-select the clip at its restored position
-		const updatedPlayer = context.getPlayerByClipId(this.clipId);
-		if (updatedPlayer && restoredDocClip) {
-			context.setSelectedClip(updatedPlayer);
-			context.emitEvent(EditEvent.ClipSelected, {
-				clip: stripInternalProperties(restoredDocClip),
-				trackIndex: restoredTrackIndex,
-				clipIndex: restoredClipIndex
-			});
-		}
+		context.setSelectedClip(context.getPlayerByClipId(this.clipId));
 
 		// Reset effective track index for potential re-execute
 		this.effectiveToTrackIndex = this.toTrackIndex;

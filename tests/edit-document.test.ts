@@ -472,6 +472,15 @@ describe("EditDocument", () => {
 			).not.toThrow();
 			expect(doc.getClip(0, 0)?.start).toBe(1);
 		});
+
+		it("replaceFonts stores a copy of a frozen list", () => {
+			const doc = new EditDocument(createMinimalEdit());
+			const frozen = deepFreeze([{ src: "https://example.com/a.ttf" }]);
+
+			doc.replaceFonts(frozen);
+
+			expect([Object.isFrozen(doc.getFonts()), doc.getFonts()]).toEqual([false, frozen]);
+		});
 	});
 
 	// ─── Clip Mutation Tests ──────────────────────────────────────────────────
