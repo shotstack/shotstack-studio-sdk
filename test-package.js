@@ -6,28 +6,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const CONTRACT = {
-	requiredFiles: [
-		"dist/internal.d.ts",
-		"dist/internal.es.js",
-		"dist/internal.umd.js",
-		"dist/index.d.ts",
-		"dist/shotstack-studio.es.js",
-		"dist/shotstack-studio.umd.js"
-	],
+	requiredFiles: ["dist/index.d.ts", "dist/shotstack-studio.es.js", "dist/shotstack-studio.umd.js"],
 	requiredExports: {
 		".": {
 			types: "./dist/index.d.ts",
 			import: "./dist/shotstack-studio.es.js",
 			require: "./dist/shotstack-studio.umd.js"
-		},
-		"./internal": {
-			types: "./dist/internal.d.ts",
-			import: "./dist/internal.es.js",
-			require: "./dist/internal.umd.js"
 		}
 	},
 	runtimeExports: ["Edit", "Canvas", "Controls", "Timeline", "VideoExporter", "ExportError", "WebGLUnsupportedError", "VERSION"],
-	internalRuntimeExports: ["Edit", "ShotstackEdit", "registerGenerationSettings", "registerGenerationStatus"],
 	dtsHiddenMembersByClass: {
 		Canvas: [
 			"overlayContainer:",
@@ -37,7 +24,8 @@ const CONTRACT = {
 			"updateViewportForSize(",
 			"pauseTicker(",
 			"resumeTicker(",
-			"zoomBy("
+			"zoomBy(",
+			"getFrame("
 		],
 		Timeline: [
 			"draw(): void;",
@@ -72,16 +60,11 @@ const CONTRACT = {
 	dtsForbiddenTokens: [
 		"registerGenerationStatus",
 		"setGenerationStatus",
-		"type GenerationConfig =",
-		"type GenerationStatus =",
 		"generation:configChanged",
-		"registerGenerationSettings",
 		"generationSettings",
-		"GenerationSettingsHandler",
-		"advancedOptions",
-		"clip:generationOptionsRequested",
-		"export declare class SelectionHandles",
-		"UIController"
+		"UIController",
+		"ShotstackEdit",
+		"export declare class SelectionHandles"
 	],
 	dtsForbiddenRootExports: [
 		"export declare const EditEvent:",
@@ -158,11 +141,9 @@ const CONTRACT = {
 	dtsRootAnchors: ["export declare interface TimelineOptions", "selectionHandles?: boolean"],
 	bundleSizeLimits: {
 		"dist/shotstack-studio.umd.js": 3.5 * 1024 * 1024,
-		"dist/shotstack-studio.es.js": 4.25 * 1024 * 1024,
-		"dist/internal.umd.js": 2.5 * 1024 * 1024,
-		"dist/internal.es.js": 3 * 1024 * 1024
+		"dist/shotstack-studio.es.js": 4.25 * 1024 * 1024
 	},
-	umdBundles: ["dist/shotstack-studio.umd.js", "dist/internal.umd.js"]
+	umdBundles: ["dist/shotstack-studio.umd.js"]
 };
 
 const BROWSER_GLOBALS = ["self", "window", "document", "navigator", "HTMLCanvasElement"];
@@ -255,29 +236,6 @@ const checkDeclarationSurface = () => {
 		failWithDetails("Declaration surface contract", errors);
 	}
 	printResult("Declaration surface contract", true);
-};
-
-const checkInternalDeclarationSurface = () => {
-	const dtsPath = resolve(__dirname, "dist/internal.d.ts");
-	const dtsContent = readFileSync(dtsPath, "utf-8");
-	const errors = [];
-	const requiredTokens = ["export declare class Edit", "export declare class ShotstackEdit extends Edit", "export declare class MergeFieldService", "export declare function registerGenerationSettings", "export declare function registerGenerationStatus"];
-	const isEntryStubOnly = /^\s*export\s+\*\s+from\s+['"]\.\/internal['"]\s*;\s*export\s*\{\s*\}\s*;?\s*$/.test(dtsContent);
-
-	for (const token of requiredTokens) {
-		if (!dtsContent.includes(token)) {
-			errors.push(`Required internal declaration missing: ${token}`);
-		}
-	}
-
-	if (isEntryStubOnly) {
-		errors.push("dist/internal.d.ts is an entry stub, not rolled declarations.");
-	}
-
-	if (errors.length > 0) {
-		failWithDetails("Internal declaration surface contract", errors);
-	}
-	printResult("Internal declaration surface contract", true);
 };
 
 const checkNoChunkArtifactsOrImports = () => {
@@ -431,9 +389,6 @@ const checkBundleSizes = () => {
 const runRuntimeExportSmokeTest = async (name, modulePath, expectedExports) => {
 	try {
 		const module = await import(modulePath);
-		if (modulePath === "./dist/shotstack-studio.es.js" && ["registerGenerationSettings", "registerGenerationStatus"].some(symbol => symbol in module)) {
-			failWithDetails(name, ["Internal generation hook leaked into public exports"]);
-		}
 		const missing = expectedExports.filter(symbol => !module[symbol]);
 
 		if (missing.length > 0) {
@@ -464,14 +419,12 @@ console.log("Verifying Shotstack package contract\n");
 
 checkRequiredFiles();
 checkDeclarationSurface();
-checkInternalDeclarationSurface();
 checkNoChunkArtifactsOrImports();
 checkPackageExports();
 checkUmdGlobalMappings();
 checkUnbundledImports();
 checkBundleSizes();
 await runRuntimeExportSmokeTest("Runtime export smoke test", "./dist/shotstack-studio.es.js", CONTRACT.runtimeExports);
-await runRuntimeExportSmokeTest("Internal runtime export smoke test", "./dist/internal.es.js", CONTRACT.internalRuntimeExports);
 
 console.log("\n--------------------------------------------------------");
 console.log("ALL PACKAGE CONTRACT CHECKS PASSED");

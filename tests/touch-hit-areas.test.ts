@@ -288,6 +288,30 @@ describe("trim handle tabs", () => {
 	});
 });
 
+describe("a timeline without the mark it carries while it has the clip menu", () => {
+	const all = rulesIn([styles]);
+	const unmarked = ".ss-html-timeline:not([data-ss-clip-menu])";
+
+	it("gives a clip no menu button, on any pointer", () => {
+		expect(declared(all, `${unmarked} .ss-clip-menu-trigger`)["display"]).toBe("none");
+		expect(declared(primaryCoarse, `${unmarked} .ss-clip-menu-trigger`)).toEqual({});
+	});
+
+	it("keeps a clip's timing badge on hover and selection, as only the mark fades it, and adds no weight to the rule", () => {
+		const fades = all.filter(({ selector, declarations }) => selector.endsWith(".ss-clip-badge") && declarations["opacity"] === "0");
+
+		expect(fades.map(({ selector }) => selector)).toEqual(
+			[".ss-clip:hover .ss-clip-menu-trigger ~", ".ss-clip.selected .ss-clip-menu-trigger ~", ".ss-clip:hover", ".ss-clip.selected"].map(
+				clip => `:where([data-ss-clip-menu]) ${clip} .ss-clip-badge`
+			)
+		);
+	});
+
+	it("takes back the button's room in a selected clip, where the primary pointer is coarse", () => {
+		expect(declared(primaryCoarse, `${unmarked} .ss-clip.selected .ss-clip-content`)["padding-right"]).toBe("var(--ss-touch-edge)");
+	});
+});
+
 it("makes the canvas a block on touch, where a root sized by its canvas would otherwise grow on every refit", () => {
 	const canvas = (rules: Rule[]): Rule[] => rules.filter(rule => rule.selector === "[data-shotstack-studio] > canvas");
 

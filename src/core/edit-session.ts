@@ -76,6 +76,7 @@ import type { GenerationSettingsHandler } from "./generation/generation-settings
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
 import type { GenerationAssetType, GenerationModelDefinition } from "./generation/model-catalogue";
 import { PlayerReconciler } from "./player-reconciler";
+import { PluginHost, type StudioPlugin } from "./plugins";
 import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
 import { InvalidAssetUrlError, extractClipUrls, extractTrackUrls } from "./url-validation";
 
@@ -145,6 +146,8 @@ export class Edit {
 	private duckLevels: DuckLevelService;
 	/** @internal */
 	public generationSettings?: GenerationSettingsHandler;
+	/** @internal */
+	public readonly plugins = new PluginHost(this);
 	private outputSettings!: OutputSettingsManager;
 	private selectionManager!: SelectionManager;
 	/** @internal */
@@ -379,16 +382,25 @@ export class Edit {
 		}
 	}
 
+	public use<Api>(plugin: StudioPlugin<Api>): Api {
+		return this.plugins.use(plugin);
+	}
+
+	public removePlugin(name: string): void {
+		this.plugins.remove(name);
+	}
+
 	/** @internal */
 	public updateLumaMasks(): void {
 		this.lumaMaskController.update();
 	}
 
-	/** @internal */
+	/** Call it last: disposing the UI can still save text the user has just typed. */
 	public dispose(): void {
 		this.generationSettings = undefined;
 		this.life.abort();
 		this.life = new AbortController();
+		this.plugins.dispose();
 		this.clearClips();
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForGeneration);
 		this.internalEvents.off(InternalEvent.Resolved, this.onResolvedForDucking);
@@ -2660,6 +2672,12 @@ export class Edit {
 	public setOutputSize(width: number, height: number): Promise<CommandResult> {
 		const command = new SetOutputSizeCommand(width, height);
 		return this.executeCommand(command);
+	}
+
+	/** In pixels, whether the output names its size or a resolution */
+	public getOutputSize(): { width: number; height: number } {
+		const { width, height } = this.size;
+		return { width, height };
 	}
 
 	public setOutputFps(fps: number): Promise<CommandResult> {

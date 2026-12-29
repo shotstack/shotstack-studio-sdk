@@ -1,0 +1,156 @@
+import type { Edit } from "./edit-session";
+import type { EditEventMap } from "./events/edit-events";
+import type { Listener } from "./events/event-emitter";
+
+// A new public Edit method reaches plugins only once it is listed here.
+const EDIT_CALLS = [
+	"play",
+	"pause",
+	"seek",
+	"stop",
+	"getEdit",
+	"getClip",
+	"getClipById",
+	"getClipPositionById",
+	"getTrack",
+	"getPendingCaptures",
+	"addClip",
+	"addClipFromJson",
+	"addSvgClip",
+	"addTrack",
+	"addTracksFromJson",
+	"updateClip",
+	"updateClipById",
+	"moveClipById",
+	"splitClip",
+	"canSplitClip",
+	"deleteClip",
+	"deleteClipById",
+	"canDeleteClip",
+	"deleteTrack",
+	"generateClip",
+	"undo",
+	"redo",
+	"addFont",
+	"setFonts",
+	"setOutput",
+	"setOutputSize",
+	"getOutputSize",
+	"setOutputFps",
+	"getOutputFps",
+	"setOutputFormat",
+	"getOutputFormat",
+	"setOutputDestinations",
+	"getOutputDestinations",
+	"setOutputResolution",
+	"getOutputResolution",
+	"setOutputAspectRatio",
+	"getOutputAspectRatio",
+	"setTimelineBackground",
+	"getTimelineBackground",
+	"refreshMergeFields",
+	"captureFrame",
+	"captureViewport"
+] as const satisfies readonly (keyof Edit)[];
+const EDIT_VALUES = ["playbackTime", "totalDuration", "isPlaying", "canUndo", "canRedo"] as const satisfies readonly (keyof Edit)[];
+
+export type PluginEdit = Readonly<Pick<Edit, (typeof EDIT_CALLS)[number] | (typeof EDIT_VALUES)[number]>>;
+
+function publicCalls(edit: Edit): PluginEdit {
+	const calls: Record<string, unknown> = {};
+	EDIT_CALLS.forEach(name => {
+		calls[name] = (edit[name] as (...args: unknown[]) => unknown).bind(edit);
+	});
+	EDIT_VALUES.forEach(name => Object.defineProperty(calls, name, { get: () => edit[name], enumerable: true }));
+	return Object.freeze(calls) as PluginEdit;
+}
+
+export interface PluginContext {
+	readonly edit: PluginEdit;
+	/** Aborted when the plugin is removed or the edit is disposed. */
+	readonly signal: AbortSignal;
+	/** Until the returned call, or the plugin's removal */
+	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): () => void;
+}
+
+export interface StudioPlugin<Api = void> {
+	/** Unique per edit. Prefix it with your package name. */
+	name: string;
+	setup(context: PluginContext): Api;
+}
+
+/** Undoes a plugin's change once: as the signal aborts, or before that by the call returned. A plugin can go while it makes the change. An aborted signal means that it has, and the change is undone at once. */
+function undoWith(signal: AbortSignal, undo: () => void): () => void {
+	let undone = false;
+	const undoOnce = (): void => {
+		if (undone) return;
+		undone = true;
+		signal.removeEventListener("abort", undoOnce);
+		undo();
+	};
+	if (signal.aborted) undoOnce();
+	else signal.addEventListener("abort", undoOnce);
+	return undoOnce;
+}
+
+/** @internal */
+export class PluginHost {
+	private readonly installed = new Map<string, AbortController>();
+	private readonly calls: PluginEdit;
+	private disposed = false;
+
+	constructor(private readonly edit: Edit) {
+		this.calls = publicCalls(edit);
+	}
+
+	use<Api>(plugin: StudioPlugin<Api>): Api {
+		const { name } = plugin;
+		if (this.disposed) throw new Error(`Plugin "${name}" cannot be installed: the edit is disposed`);
+		if (this.installed.has(name)) throw new Error(`Plugin "${name}" is already installed`);
+		const controller = new AbortController();
+		this.installed.set(name, controller);
+		const undo = (error: unknown): never => {
+			// An async setup can fail after the same name has been removed and installed again
+			if (this.installed.get(name) === controller) this.installed.delete(name);
+			controller.abort();
+			throw error;
+		};
+		try {
+			const api = plugin.setup(this.contextFor(name, controller.signal));
+			return api instanceof Promise ? (api.catch(undo) as Api) : api;
+		} catch (error) {
+			return undo(error);
+		}
+	}
+
+	remove(name: string): void {
+		const controller = this.installed.get(name);
+		this.installed.delete(name);
+		controller?.abort();
+	}
+
+	dispose(): void {
+		this.disposed = true;
+		[...this.installed.keys()].reverse().forEach(name => this.remove(name));
+	}
+
+	private contextFor(name: string, signal: AbortSignal): PluginContext {
+		const { edit } = this;
+		const untilGivenBack = (register: () => () => void): (() => void) => (signal.aborted ? () => {} : undoWith(signal, register()));
+		const logged =
+			<Payload>(handler: (payload: Payload) => unknown) =>
+			async (payload: Payload): Promise<void> => {
+				try {
+					await handler(payload);
+				} catch (error) {
+					console.error(`[${name}]`, error);
+				}
+			};
+
+		return {
+			edit: this.calls,
+			signal,
+			on: (event, listener) => untilGivenBack(() => edit.events.on(event, logged(listener)))
+		};
+	}
+}

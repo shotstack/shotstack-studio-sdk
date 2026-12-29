@@ -174,9 +174,12 @@ const clip = edit.getClip(0, 0);
 const track = edit.getTrack(0);
 const snapshot = edit.getEdit();
 const durationSeconds = edit.totalDuration;
+const { width, height } = edit.getOutputSize();
 ```
 
 `loadEdit()` starts a new undo history. It keeps the one there only when the edit it loads has the same kinds of clip in the same places, and the same fonts, merge fields and soundtrack.
+
+When the editor leaves the page, dispose the timeline, controls and canvas, then call `edit.dispose()`. It stops the edit's audio and video and removes its plugins.
 
 Each `html5` clip pre-renders all its frames when it loads, for smooth playback. An edit that is only captured with `edit.captureFrame()` can wait until it plays instead:
 
@@ -462,6 +465,40 @@ The editor's colours, corners and fonts are CSS variables. Set them on `:root`, 
 | `--ss-selection-handle-radius` | `1px`     | The corner handles' rounding. Half their size makes them round                          |
 
 The canvas draws the selection itself, so the `--ss-selection` variables take colours as hex, `rgb()`, `hsl()` or a name, and lengths in px. A value it can't read keeps its default.
+
+## Plugins
+
+A plugin bundles what you add to the editor, so one call installs it and one call removes it.
+
+```typescript
+import type { StudioPlugin } from "@shotstack/shotstack-studio";
+
+const stills = (src: string): StudioPlugin<{ add(): void }> => ({
+  name: "acme-stills",
+  setup({ edit, on }) {
+    on("clip:added", ({ trackIndex }) => console.log("Clip added to track", trackIndex));
+    return {
+      add: () => edit.addTrack(0, { clips: [{ asset: { type: "image", src }, start: edit.playbackTime, length: 5 }] })
+    };
+  }
+});
+
+const { add } = edit.use(stills("https://example.com/still.jpg"));
+
+edit.removePlugin("acme-stills");
+```
+
+`use()` returns what `setup` returns. You can install a plugin before or after the canvas and the timeline load.
+
+The `edit` that `setup` receives has the public `Edit` calls, with six left out. `load()`, `loadEdit()` and `dispose()` belong to the host. `use()` and `removePlugin()` manage plugins. A generator from `registerAssetGenerator()` would outlive the plugin. Listen with `on`, not `edit.events`, for the same reason.
+
+That list keeps a plugin's changes to ones its removal can undo. It isn't a sandbox: a plugin runs in your page with everything your own code can reach, so install only plugins you trust.
+
+Removing a plugin, or disposing the edit, takes away its listeners. It also aborts the `signal` that `setup` receives. Pass `signal` to `fetch` or `addEventListener` to stop your own work at the same time. `on` returns a function that stops it sooner.
+
+- Names are unique per edit. `use()` throws if the name is already installed.
+- If `setup` throws, or returns a promise that rejects, everything it registered is undone and you get the error.
+- An error in a listener or a drawing is logged with the plugin's name, and the editor keeps running. A drawing that throws stops.
 
 ## API Reference
 
