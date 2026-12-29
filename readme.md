@@ -224,18 +224,18 @@ unsubscribeClipSelected();
 
 Available event names:
 
-| Category | Event Names |
-| --- | --- |
-| Playback | `playback:play`, `playback:pause` |
-| Timeline | `timeline:updated`, `timeline:backgroundChanged`, `timeline:resized` |
-| Clip lifecycle | `clip:added`, `clip:selected`, `clip:updated`, `clip:deleted`, `clip:restored`, `clip:copied`, `clip:loadFailed`, `clip:unresolved` |
-| Selection | `selection:cleared` |
-| Edit state | `edit:changed`, `edit:undo`, `edit:redo` |
-| Track | `track:added`, `track:removed` |
-| Duration | `duration:changed` |
-| Output | `output:resized`, `output:resolutionChanged`, `output:aspectRatioChanged`, `output:fpsChanged`, `output:formatChanged`, `output:destinationsChanged` |
-| Merge fields | `mergefield:changed` |
-| `html5` pre-rendering | `clip:captureStarted`, `clip:captureCompleted`, `clip:captureFailed` |
+| Category              | Event Names                                                                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Playback              | `playback:play`, `playback:pause`                                                                                                                    |
+| Timeline              | `timeline:updated`, `timeline:backgroundChanged`, `timeline:resized`                                                                                 |
+| Clip lifecycle        | `clip:added`, `clip:selected`, `clip:updated`, `clip:deleted`, `clip:restored`, `clip:copied`, `clip:loadFailed`, `clip:unresolved`                  |
+| Selection             | `selection:cleared`                                                                                                                                  |
+| Edit state            | `edit:changed`, `edit:undo`, `edit:redo`                                                                                                             |
+| Track                 | `track:added`, `track:removed`                                                                                                                       |
+| Duration              | `duration:changed`                                                                                                                                   |
+| Output                | `output:resized`, `output:resolutionChanged`, `output:aspectRatioChanged`, `output:fpsChanged`, `output:formatChanged`, `output:destinationsChanged` |
+| Merge fields          | `mergefield:changed`                                                                                                                                 |
+| `html5` pre-rendering | `clip:captureStarted`, `clip:captureCompleted`, `clip:captureFailed`                                                                                 |
 
 A failed capture's `fallback` is `"static-placeholder"` when the clip shows a placeholder, or `"scaled-frames"` when a sharper pre-render failed and the clip keeps its current frames.
 
@@ -361,19 +361,19 @@ const file = await exporter
 
 Before encoding, both methods check the edit for features the browser is known to draw differently from a cloud render. If they find any, they reject with an `ExportError` whose `phase` is `unsupported` and whose `issues` list each problem as `{ code, message, clipId? }`. `clipId` is the clip's `id` as returned by `edit.getEdit({ includeIds: true })`. A clip that failed to load, or whose asset is still loading after 30 seconds, rejects with `phase` `assets` and its `clipId` in `context`. Starting an export while another export of the same edit runs rejects with `phase` `init`, and a failure while encoding rejects with `phase` `export`.
 
-| Code | Reason |
-| --- | --- |
-| `ai-pending` | A prompt clip hasn't been generated yet |
-| `output-format` | `output.format` isn't `mp4`, or the edit sets `output.range` or `output.scaleTo` |
-| `video-source` | The browser can't decode a video (MP4 and WebM only) |
-| `chroma-key` | A video uses chroma key |
-| `html` | An `html` clip that isn't the plain text form, or any `html5` clip |
-| `effect` | An effect without a preset in the editor |
-| `transition` | A transition without a preset in the editor |
-| `font` | A font that is neither built in (including the Google catalogue) nor loaded with the edit's `timeline.fonts` |
-| `luma` | A luma matte whose source is a video |
-| `too-long` | The edit runs longer than five minutes, or than the shorter limit for sizes above 1080p (75 seconds at 4K) |
-| `browser` | The browser can't encode H.264 at the output size, or AAC when the edit has audio |
+| Code            | Reason                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `ai-pending`    | A prompt clip hasn't been generated yet                                                                      |
+| `output-format` | `output.format` isn't `mp4`, or the edit sets `output.range` or `output.scaleTo`                             |
+| `video-source`  | The browser can't decode a video (MP4 and WebM only)                                                         |
+| `chroma-key`    | A video uses chroma key                                                                                      |
+| `html`          | An `html` clip that isn't the plain text form, or any `html5` clip                                           |
+| `effect`        | An effect without a preset in the editor                                                                     |
+| `transition`    | A transition without a preset in the editor                                                                  |
+| `font`          | A font that is neither built in (including the Google catalogue) nor loaded with the edit's `timeline.fonts` |
+| `luma`          | A luma matte whose source is a video                                                                         |
+| `too-long`      | The edit runs longer than five minutes, or than the shorter limit for sizes above 1080p (75 seconds at 4K)   |
+| `browser`       | The browser can't encode H.264 at the output size, or AAC when the edit has audio                            |
 
 ## Merge Fields
 

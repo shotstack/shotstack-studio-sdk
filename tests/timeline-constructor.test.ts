@@ -63,7 +63,7 @@ describe("Timeline resizable option", () => {
 	beforeEach(() => {
 		container = document.createElement("div");
 		// Stub getBoundingClientRect for load()
-		container.getBoundingClientRect = () => ({ width: 800, height: 300 } as DOMRect);
+		container.getBoundingClientRect = () => ({ width: 800, height: 300 }) as DOMRect;
 	});
 
 	it("creates resize divider by default", async () => {
