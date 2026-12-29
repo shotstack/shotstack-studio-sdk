@@ -97,6 +97,7 @@ describe("VideoFrameProcessor.replaceVideoTexture", () => {
 			playerType: "video",
 			clipConfiguration: { asset: { type: "video", src: "https://example.com/clip.mp4" } },
 			texture: live,
+			sprite: { texture: live },
 			getSourceTime: () => 0
 		};
 		jest
@@ -114,8 +115,8 @@ describe("VideoFrameProcessor.replaceVideoTexture", () => {
 
 		await processor.replaceVideoTexture(player as unknown as VideoPlayerExtended);
 
-		expect(player.texture).not.toBe(live);
-		expect(player.texture).toMatchObject({ frame: live.frame });
+		expect(player.sprite.texture).not.toBe(live);
+		expect(player.sprite.texture).toMatchObject({ frame: live.frame });
 		processor.restore();
 	});
 });

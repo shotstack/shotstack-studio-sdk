@@ -28,7 +28,6 @@ interface ClipDecoder {
 	canvas?: HTMLCanvasElement;
 	ctx?: CanvasRenderingContext2D;
 	texture?: pixi.Texture;
-	originalTexture?: pixi.Texture;
 }
 
 /**
@@ -55,12 +54,7 @@ export class VideoFrameProcessor {
 					if (!(await track.canDecode())) throw new Error("No decoder for this codec");
 					// A cancelled export stops waiting for its probes and cleans up, so a late one cleans up after itself.
 					if (signal?.aborted) return;
-					this.decoders.set(player, {
-						input,
-						track,
-						sink: new CanvasSink(track, { poolSize: 2 }),
-						originalTexture: player.texture
-					});
+					this.decoders.set(player, { input, track, sink: new CanvasSink(track, { poolSize: 2 }) });
 					kept = true;
 				} catch (error) {
 					console.warn("Export: can't decode video", src, error);
@@ -74,7 +68,7 @@ export class VideoFrameProcessor {
 		return issues;
 	}
 
-	/** Point a clip's texture at the decoded source frame for the edit's current playback time. */
+	/** Point a clip's sprite at the decoded source frame for the edit's current playback time. */
 	async replaceVideoTexture(player: VideoPlayerExtended): Promise<void> {
 		const decoder = this.decoders.get(player);
 		if (!decoder) return;
@@ -85,7 +79,7 @@ export class VideoFrameProcessor {
 		if (!wrapped) return;
 
 		if (!decoder.texture) {
-			const live = decoder.originalTexture;
+			const live = player.texture;
 			const canvas = document.createElement("canvas");
 			// Sized like the live video texture, so its frame (the asset's crop) picks the same pixels here.
 			canvas.width = live?.source.width || wrapped.canvas.width;
@@ -99,9 +93,7 @@ export class VideoFrameProcessor {
 		decoder.ctx?.drawImage(wrapped.canvas, 0, 0, decoder.canvas!.width, decoder.canvas!.height);
 		decoder.texture.source.update();
 
-		// Export drives the texture directly; restored by restore().
-		// eslint-disable-next-line no-param-reassign
-		player.texture = decoder.texture as VideoPlayerExtended["texture"];
+		// Only the sprite's: the player pauses and destroys its own texture when its clip goes or is given another file.
 		// eslint-disable-next-line no-param-reassign
 		if (player.sprite) player.sprite.texture = decoder.texture;
 	}
@@ -123,16 +115,10 @@ export class VideoFrameProcessor {
 	/** Restore live textures and release every decoder. Safe to call once after export. */
 	restore(): void {
 		for (const [player, decoder] of this.decoders) {
-			if (decoder.originalTexture) {
-				// Put the live texture back, then drop ours.
-				// eslint-disable-next-line no-param-reassign
-				player.texture = decoder.originalTexture as VideoPlayerExtended["texture"];
-				if (player.sprite) {
-					// eslint-disable-next-line no-param-reassign
-					player.sprite.texture = decoder.originalTexture;
-				}
-				decoder.texture?.destroy(true);
-			}
+			// Put the live texture back, then drop ours.
+			// eslint-disable-next-line no-param-reassign
+			if (player.sprite) player.sprite.texture = player.texture;
+			decoder.texture?.destroy(true);
 			decoder.input.dispose();
 		}
 		this.decoders.clear();

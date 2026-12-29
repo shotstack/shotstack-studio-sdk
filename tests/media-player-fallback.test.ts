@@ -14,6 +14,14 @@ jest.mock("@canvas/players/placeholder-graphic", () => ({
 	createPlaceholderGraphic: mockCreatePlaceholderGraphic
 }));
 
+jest.mock("mediabunny", () => ({
+	Input: jest.fn(() => ({ getPrimaryVideoTrack: async () => ({ canDecode: async () => true }), dispose: jest.fn() })),
+	UrlSource: jest.fn(),
+	CanvasSink: jest.fn(() => ({ getCanvas: async () => ({ canvas: { width: 1280, height: 720 } }) })),
+	MP4: {},
+	WEBM: {}
+}));
+
 jest.mock("@canvas/players/generation/pending-overlay", () => ({
 	AiPendingOverlay: jest.fn().mockImplementation(() => ({
 		getContainer: jest.fn(() => ({ destroy: jest.fn() })),
@@ -147,6 +155,7 @@ jest.mock("pixi.js", () => {
 		Sprite: MockSprite,
 		Texture: MockTexture,
 		Rectangle: MockRectangle,
+		TextureSource: { from: (resource: unknown) => ({ resource, update: jest.fn() }) },
 		ImageSource: MockImageSource,
 		VideoSource: MockVideoSource,
 		Assets: { setPreferences: jest.fn() }
@@ -641,6 +650,35 @@ describe("media player fallbacks", () => {
 		expect((player.getContentContainer().children[0] as { __placeholder?: boolean }).__placeholder).not.toBe(true);
 		expect(player.getSize()).toEqual({ width: 1280, height: 720 });
 		expect(Number.isFinite(player.getScale())).toBe(true);
+	});
+
+	it("shows a clip's new file, and lets the clip go, though an export was drawing it", async () => {
+		const edit = createEdit();
+		const [before, after] = [createVideoTexture(1280, 720), createVideoTexture(640, 360)];
+		edit.assetLoader.loadVideoUnique.mockResolvedValueOnce(before).mockResolvedValueOnce(after);
+		const player = new VideoPlayer(edit as never, createVideoClip());
+		await player.load();
+		const shown = () => (player.getContentContainer().children[0] as pixi.Sprite).texture;
+		const { VideoFrameProcessor } = await import("@core/export/video-frame-processor");
+		const processor = new VideoFrameProcessor();
+		const drawFrame = async () => {
+			await processor.initialize([player]);
+			await processor.replaceVideoTexture(player as never);
+		};
+		await drawFrame();
+		expect(shown()).not.toBe(before);
+
+		await player.reloadAsset();
+		processor.restore();
+
+		expect([player.loadError, before.destroyed, after.destroyed]).toEqual([null, true, false]);
+		expect(shown()).toBe(after);
+
+		await drawFrame();
+		player.dispose();
+		processor.restore();
+
+		expect(after.destroyed).toBe(true);
 	});
 
 	it("seeks animated-speed clips instead of setting playback rates the browser rejects", async () => {

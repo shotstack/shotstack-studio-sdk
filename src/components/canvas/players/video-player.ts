@@ -181,7 +181,7 @@ export class VideoPlayer extends Player {
 	}
 
 	public override async prepareStaticRender(): Promise<void> {
-		const video = this.texture?.source.resource;
+		const video = this.sprite?.texture.source.resource;
 		// Export swaps in a decoded canvas frame; only a live element can still be mid-seek.
 		if (video instanceof HTMLVideoElement) await seekVideo(video, this.getSourceTime());
 	}
