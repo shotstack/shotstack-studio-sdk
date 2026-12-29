@@ -28,6 +28,7 @@ export class RichTextPlayer extends Player {
 	private currentRender: Promise<void> | null = null; // In-flight render promise, so an off-playback capture can await it
 	private validatedAsset: CanvasRichTextAsset | null = null;
 	private fontSupportsBold: boolean = false;
+	private changes = 0;
 	private loadComplete: boolean = false;
 	private readonly fontRegistrationCache = new Map<string, Promise<boolean>>();
 
@@ -252,6 +253,8 @@ export class RichTextPlayer extends Player {
 	}
 
 	private async reconfigure(richTextAsset: RichTextAsset): Promise<void> {
+		this.changes += 1;
+
 		try {
 			await this.prepareFontForAsset(richTextAsset, true);
 
@@ -292,6 +295,7 @@ export class RichTextPlayer extends Player {
 		await super.load();
 
 		const richTextAsset = this.clipConfiguration.asset as RichTextAsset;
+		const { changes } = this;
 
 		try {
 			const validationResult = RichTextAssetSchema.safeParse(richTextAsset);
@@ -305,11 +309,16 @@ export class RichTextPlayer extends Player {
 			const fontInfo = requestedFamily ? parseFontFamily(requestedFamily) : undefined;
 			const canvasPayload = this.buildCanvasPayload(richTextAsset, fontInfo);
 
-			this.textEngine = (await createTextEngine({
+			const textEngine = (await createTextEngine({
 				width: canvasPayload.width,
 				height: canvasPayload.height,
 				fps: RichTextPlayer.PREVIEW_FPS
 			})) as TextEngine;
+			if (this.contentContainer.destroyed) {
+				textEngine.destroy();
+				return;
+			}
+			this.textEngine = textEngine;
 
 			const { value: validated } = this.textEngine!.validate(canvasPayload);
 			this.validatedAsset = validated;
@@ -322,8 +331,13 @@ export class RichTextPlayer extends Player {
 			await this.prepareFontForAsset(richTextAsset, false);
 
 			await this.renderFrame(0);
+			if (!this.canvas) return;
+
 			this.configureKeyframes();
 			this.loadComplete = true;
+
+			// `reconfigure` draws nothing before the text engine starts
+			if (changes !== this.changes) await this.reconfigure(this.clipConfiguration.asset as RichTextAsset);
 		} catch {
 			this.cleanupResources();
 			this.createFallbackText(richTextAsset);
@@ -352,14 +366,17 @@ export class RichTextPlayer extends Player {
 			// Pass clip duration so animations can cap their length appropriately
 			const clipDuration = this.getLength();
 			const ops = await this.textEngine.renderFrame(this.validatedAsset, timeSeconds, clipDuration);
+			if (!this.canvas) return;
 
 			const ctx = this.canvas.getContext("2d");
 			if (ctx) ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
 			await this.renderer.render(ops);
+			if (!this.canvas) return;
 
 			if (!this.texture) {
 				this.texture = pixi.Texture.from(this.canvas);
+				this.texture.dynamic = true; // its sprite follows the canvas to a new size
 			} else {
 				this.texture.source.update();
 			}
@@ -438,8 +455,8 @@ export class RichTextPlayer extends Player {
 				this.isRendering = false;
 				this.currentRender = null;
 
-				// Check if a render was requested while we were busy
-				if (this.pendingRenderTime !== null && this.pendingRenderTime !== timeSeconds) {
+				// Draw again if asked meanwhile, even for the same time, as the asset may have changed
+				if (this.pendingRenderTime !== null) {
 					const pending = this.pendingRenderTime;
 					this.pendingRenderTime = null;
 					this.renderFrameSafe(pending);
@@ -450,10 +467,9 @@ export class RichTextPlayer extends Player {
 	public override update(deltaTime: number, elapsed: number): void {
 		super.update(deltaTime, elapsed);
 
-		// Reset render state on seek to prevent race conditions
+		// A seek waits for the frame being drawn, as two at once would mix on the canvas
 		if (elapsed === Edit.SEEK_ELAPSED_MARKER) {
-			this.isRendering = false;
-			this.pendingRenderTime = null;
+			if (this.isRendering) this.pendingRenderTime = this.getPlaybackTime();
 			this.lastRenderedTime = -1;
 		}
 
@@ -496,11 +512,15 @@ export class RichTextPlayer extends Player {
 		}
 		// isRendering is false after the drain, so renderFrameSafe proceeds and stores currentRender.
 		this.renderFrameSafe(timeSeconds);
-		if (this.currentRender) await this.currentRender;
+		// A change made meanwhile draws again
+		while (this.currentRender) {
+			await this.currentRender;
+		}
 	}
 
 	public override dispose(): void {
 		super.dispose();
+		this.changes += 1;
 		this.loadComplete = false;
 
 		this.texture?.destroy();
@@ -554,42 +574,13 @@ export class RichTextPlayer extends Player {
 		return true;
 	}
 
-	protected override onDimensionsChanged(): void {
-		if (!this.textEngine || !this.renderer || !this.canvas) return;
-
-		const richTextAsset = this.clipConfiguration.asset as RichTextAsset;
-		const { width, height } = this.getSize();
-
-		this.canvas.width = width;
-		this.canvas.height = height;
-
-		this.texture?.destroy();
-		this.texture = null;
-		this.lastRenderedTime = -1;
-
-		const canvasPayload = this.buildCanvasPayload(richTextAsset);
-		const { value: validated } = this.textEngine.validate(canvasPayload);
-		this.validatedAsset = validated;
-
-		this.renderFrameSafe(this.getPlaybackTime());
+	protected override onDimensionsChanged(): Promise<void> {
+		return this.reconfigure(this.clipConfiguration.asset as RichTextAsset);
 	}
 
 	public updateTextContent(newText: string): void {
 		const richTextAsset = this.clipConfiguration.asset as RichTextAsset;
 		richTextAsset.text = newText;
-
-		if (this.textEngine) {
-			const canvasPayload = this.buildCanvasPayload(richTextAsset);
-			const { value: validated } = this.textEngine.validate(canvasPayload);
-			this.validatedAsset = validated;
-		}
-
-		this.texture?.destroy();
-		this.texture = null;
-
-		this.lastRenderedTime = -1;
-		if (this.textEngine && this.renderer) {
-			this.renderFrameSafe(this.getPlaybackTime());
-		}
+		this.reconfigure(richTextAsset);
 	}
 }

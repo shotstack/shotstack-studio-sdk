@@ -16,9 +16,6 @@ import type { Size } from "@layouts/geometry";
 import type { ResolvedClip } from "@schemas";
 import * as pixi from "pixi.js";
 
-// earcut is ESM-only, which jest cannot require. Nothing drawn here needs triangulating.
-jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
-
 // pixi's scene graph is real, so a clip's bounds are the ones pixi draws. Shaders need WebGL, so the filters are stand-ins.
 jest.mock("pixi.js", () => ({
 	...jest.requireActual("pixi.js"),

@@ -14,7 +14,6 @@ import type { Edit } from "./edit-session";
 
 export class TimingManager {
 	private cachedTimelineEnd: Seconds = sec(0);
-
 	/** Measured media durations by src, so every resolve gives an "auto" length its media's duration */
 	readonly mediaDurations = new Map<string, number>();
 

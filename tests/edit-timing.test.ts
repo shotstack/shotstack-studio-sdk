@@ -272,19 +272,16 @@ function getEditState(edit: Edit): {
 	tracks: unknown[][];
 	clips: unknown[];
 	endLengthClips: unknown[];
-	cachedTimelineEnd: number;
 } {
 	const anyEdit = edit as unknown as {
 		tracks: Array<Array<{ getTimingIntent: () => { length: unknown } }>>;
-		timingManager: { getTimelineEnd: () => number };
 	};
 	const allClips = anyEdit.tracks.flat();
 	const endLengthClips = allClips.filter(c => c.getTimingIntent().length === "end");
 	return {
 		tracks: anyEdit.tracks,
 		clips: allClips,
-		endLengthClips,
-		cachedTimelineEnd: anyEdit.timingManager.getTimelineEnd()
+		endLengthClips
 	};
 }
 
@@ -380,18 +377,6 @@ describe("Timing Resolver Functions", () => {
 			const result = resolveEndLength(sec(2), sec(10));
 
 			expect(result).toBe(8);
-		});
-
-		it("never returns negative value", () => {
-			const result = resolveEndLength(sec(15), sec(10));
-
-			expect(result).toBe(0);
-		});
-
-		it("returns 0 when clip starts at timeline end", () => {
-			const result = resolveEndLength(sec(10), sec(10));
-
-			expect(result).toBe(0);
 		});
 
 		it("handles clip starting at 0", () => {

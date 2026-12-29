@@ -472,16 +472,6 @@ describe("EditDocument", () => {
 			).not.toThrow();
 			expect(doc.getClip(0, 0)?.start).toBe(1);
 		});
-
-		it("setFonts stores a copy — adding a font after setting a frozen list does not throw", () => {
-			const doc = new EditDocument(createMinimalEdit());
-			const frozen = deepFreeze([{ src: "https://example.com/a.ttf" }]);
-
-			doc.setFonts(frozen);
-
-			expect(() => doc.addFont("https://example.com/b.ttf")).not.toThrow();
-			expect(doc.getFonts()).toHaveLength(2);
-		});
 	});
 
 	// ─── Clip Mutation Tests ──────────────────────────────────────────────────

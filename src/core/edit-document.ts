@@ -529,7 +529,6 @@ export class EditDocument {
 	setMergeFields(mergeFields: Edit["merge"]): void {
 		this.data.merge = ingest(mergeFields);
 	}
-
 	// ─── Clip Binding Management ─────────────────────────────────────────────
 
 	/**
