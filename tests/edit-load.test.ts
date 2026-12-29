@@ -33,6 +33,7 @@ import { ShotstackEdit } from "@core/shotstack-edit";
 import { PlayerType } from "@canvas/players/player";
 import type { EventEmitter } from "@core/events/event-emitter";
 import type { ResolvedClip, EditConfig } from "@schemas";
+import { Assets } from "pixi.js";
 
 // Mock pixi-filters
 jest.mock("pixi-filters", () => ({
@@ -105,7 +106,7 @@ jest.mock("pixi.js", () => {
 			destroy: jest.fn()
 		})),
 		Texture: { from: jest.fn() },
-		Assets: { load: jest.fn().mockResolvedValue({}), unload: jest.fn(), cache: { has: jest.fn().mockReturnValue(false) } },
+		Assets: { setPreferences: jest.fn(), load: jest.fn().mockResolvedValue({}), unload: jest.fn(), cache: { has: jest.fn().mockReturnValue(false) } },
 		ColorMatrixFilter: jest.fn(() => ({ negative: jest.fn() })),
 		Rectangle: jest.fn()
 	};
@@ -1481,6 +1482,39 @@ describe("loading clips with auto length", () => {
 			expect(jest.getTimerCount()).toBe(0);
 		} finally {
 			delete edit.assetLoader.loadTracker.registry[key];
+			edit.dispose();
+		}
+	});
+
+	it("reports a failed preview immediately but waits for auto length before checking CORS", async () => {
+		const { AssetLoader } = jest.requireActual<typeof import("@loaders/asset-loader")>("@loaders/asset-loader");
+		const edit = makeEdit("audio");
+		edit.assetLoader = new AssetLoader();
+		jest.mocked(Assets.load).mockRejectedValueOnce(new Error("Preview failed"));
+		(AudioPlayer as unknown as jest.Mock).mockImplementationOnce((instance: Edit, config: ResolvedClip) => {
+			const player = createMockPlayer(instance, config, PlayerType.Audio);
+			player["load"] = async () => {
+				if (!(await instance.assetLoader.load(src, { src, parser: "audio" }))) throw new Error("Could not load audio");
+			};
+			return player;
+		});
+		const failed = jest.fn();
+		edit.events.on("clip:loadFailed", failed);
+		const fetch = jest.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("Blocked")).mockResolvedValue(new Response());
+		try {
+			const loading = edit.load();
+			await jest.advanceTimersByTimeAsync(1000);
+			expect(media.onloadedmetadata).toBeInstanceOf(Function);
+			expect(failed).toHaveBeenCalledTimes(1);
+			expect(fetch).not.toHaveBeenCalled();
+			media.onloadedmetadata?.();
+			await loading;
+			await jest.advanceTimersByTimeAsync(0);
+			expect(edit.getClipAt(0, 1)?.getLength()).toBe(8);
+			expect(edit.assetLoader.loadTracker.registry[src].error).toBe(`CORS may be blocking '${src}'.`);
+			expect(failed).toHaveBeenCalledTimes(1);
+		} finally {
+			fetch.mockRestore();
 			edit.dispose();
 		}
 	});

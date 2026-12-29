@@ -14,6 +14,7 @@ export class AssetLoader {
 		".ogv": "video/ogg"
 	};
 	public readonly loadTracker = new AssetLoadTracker();
+	public deferredCorsChecks: (() => void)[] | null = null;
 
 	/** Reference counts for loaded assets - prevents premature unloading during transforms */
 	private refCounts = new Map<string, number>();
@@ -316,11 +317,14 @@ export class AssetLoader {
 		this.loadTracker.emit("onAssetLoadInfoUpdated", { registry: { ...this.loadTracker.registry } });
 		if (status !== "failed") return;
 
-		warnIfCorsBlocked(url, () => {
+		const onBlocked = () => {
 			// A retry may have replaced this failure while the diagnostic request was in flight.
 			if (this.loadTracker.registry[identifier] !== info) return;
 			this.loadTracker.registry[identifier] = { ...info, error: `CORS may be blocking '${url}'.` };
 			this.loadTracker.emit("onAssetLoadInfoUpdated", { registry: { ...this.loadTracker.registry } });
-		}).catch(() => {});
+		};
+		const check = () => warnIfCorsBlocked(url, onBlocked).catch(() => {});
+		if (this.deferredCorsChecks) this.deferredCorsChecks.push(check);
+		else check();
 	}
 }

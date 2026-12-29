@@ -300,18 +300,27 @@ export class Edit {
 
 		// 7. Create players
 		this.timingManager.loading = true;
-		await this.playerReconciler.reconcileInitial(resolvedEdit);
-		if (!isCurrent()) return;
+		const checks = this.assetLoader.deferredCorsChecks?.slice() ?? [];
+		this.assetLoader.deferredCorsChecks = checks;
+		try {
+			await this.playerReconciler.reconcileInitial(resolvedEdit);
+			if (!isCurrent()) return;
 
-		// 8. Set up clip bindings for merge field tracking
-		for (const [clipId, bindings] of bindingsPerClip) {
-			if (bindings.size > 0) {
-				this.document.setClipBindingsForClip(clipId, bindings);
+			// 8. Set up clip bindings for merge field tracking
+			for (const [clipId, bindings] of bindingsPerClip) {
+				if (bindings.size > 0) {
+					this.document.setClipBindingsForClip(clipId, bindings);
+				}
+			}
+
+			// 9. Resolve async timing (auto-length for videos, etc.)
+			await this.timingManager.resolveAllTiming();
+		} finally {
+			if (this.assetLoader.deferredCorsChecks === checks) {
+				this.assetLoader.deferredCorsChecks = null;
+				for (const check of checks) check();
 			}
 		}
-
-		// 9. Resolve async timing (auto-length for videos, etc.)
-		await this.timingManager.resolveAllTiming();
 		if (!isCurrent()) return;
 		this.timingManager.loading = false;
 
