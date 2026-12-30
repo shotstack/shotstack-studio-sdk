@@ -1,5 +1,6 @@
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { MEDIA_LOAD_DEADLINE_MS, toVideoElementSrc, warnIfCorsBlocked } from "@core/shared/utils";
+import { Howl } from "howler";
 import * as pixi from "pixi.js";
 
 import { AssetLoadTracker, type AssetLoadInfoStatus } from "../events/asset-load-tracker";
@@ -93,6 +94,10 @@ export class AssetLoader {
 					if (!timedOut) this.updateAssetLoadMetadata(identifier, "loading", progress);
 				});
 				resolvedAsset = await Promise.race([pixiLoad, timeout]);
+				// A Howl has one volume, speed and position, so each clip gets its own. Pixi's keeps the file decoded for them.
+				if (resolvedAsset instanceof Howl) {
+					resolvedAsset = (await new AudioLoadParser().load(pixi.path.toAbsolute(identifier))) as TResolvedAsset;
+				}
 			}
 
 			if (resolvedAsset == null) {

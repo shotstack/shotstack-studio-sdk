@@ -15,8 +15,6 @@ export class AudioPlayer extends Player {
 	private isPlaying: boolean;
 	private loads = 0;
 	private loadedSrc: string | null = null;
-	/** Howler's id for what this clip plays of the sound */
-	private playId: number | undefined;
 
 	private volumeKeyframeBuilder: KeyframeBuilder | undefined;
 	private effectiveVolume: Keyframe[] | number = 1;
@@ -68,7 +66,7 @@ export class AudioPlayer extends Player {
 				this.audioResource.volume(this.getVolume());
 				this.audioResource.rate(speed);
 				if (isContextRunning) this.audioResource.seek(sourceTime);
-				this.playId = this.audioResource.play();
+				this.audioResource.play();
 			}
 
 			if (isContextRunning && this.audioResource.volume() !== this.getVolume()) {
@@ -109,7 +107,7 @@ export class AudioPlayer extends Player {
 		events.off(InternalEvent.Resolved, this.rebuildDuckedVolume);
 		events.off(InternalEvent.DuckLevelsChanged, this.rebuildDuckedVolume);
 
-		this.stopSound();
+		this.unloadSound();
 		this.volumeKeyframeBuilder = undefined;
 
 		super.dispose();
@@ -117,7 +115,7 @@ export class AudioPlayer extends Player {
 
 	/** Reload the audio asset when asset.src changes (e.g., merge field update or loadEdit) */
 	public override async reloadAsset(): Promise<void> {
-		this.stopSound();
+		this.unloadSound();
 		if (this.loadedSrc) this.edit.releaseAsset(this.loadedSrc);
 		this.loadedSrc = null;
 		this.syncTimer = 0;
@@ -135,9 +133,10 @@ export class AudioPlayer extends Player {
 		}
 		const loadOptions: pixi.UnresolvedAsset = { src, parser: AudioLoadParser.Name };
 		const audioResource = await this.edit.assetLoader.load<howler.Howl>(src, loadOptions);
-		// The file changed as this one loaded, and the load that followed plays it
-		if (load !== this.loads) {
-			if (audioResource) this.edit.releaseAsset(src);
+		// The clip went as this one loaded, or its file changed and the load that followed plays it
+		if (this.disposed || load !== this.loads) {
+			audioResource?.unload();
+			if (audioResource && !this.disposed) this.edit.releaseAsset(src);
 			return;
 		}
 
@@ -155,9 +154,8 @@ export class AudioPlayer extends Player {
 		this.audioResource.volume(this.getVolume());
 	}
 
-	/** Clips of one file share its sound, so only what this clip plays of it stops. The edit unloads it once no clip holds it. */
-	private stopSound(): void {
-		if (this.isPlaying) this.audioResource?.stop(this.playId);
+	private unloadSound(): void {
+		this.audioResource?.unload();
 		this.audioResource = null;
 		this.isPlaying = false;
 	}

@@ -6,7 +6,8 @@ import type { Clip } from "@schemas";
 import { Howl } from "howler";
 import * as pixi from "pixi.js";
 
-// jsdom plays no sound. This one is dead once it's unloaded, as howler's is.
+// jsdom plays no sound. As with howler's, what is set on one goes for all it plays, a file is decoded once while
+// a sound of it lives, and one that finds it decoded says so before anyone can listen.
 jest.mock("howler", () => ({
 	Howler: { ctx: { state: "running" }, usingWebAudio: true },
 	Howl: class FakeHowl {
@@ -14,27 +15,43 @@ jest.mock("howler", () => ({
 
 		src: string;
 
-		alive = true;
+		status = "loading";
+
+		playing: () => boolean;
 
 		sounds: number[] = [];
 
+		level = 1;
+
 		constructor({ src }: { src: string }) {
 			this.src = src;
-			Object.assign(this, { off: () => {}, volume: () => 1, rate: () => 1, seek: () => 0, duration: () => 10 });
+			this.playing = () => this.sounds.length > 0;
+			if (FakeHowl.made.some(howl => howl.src === src && howl.status === "loaded")) this.status = "loaded";
+			Object.assign(this, { off: () => {}, rate: () => 1, seek: () => 0, duration: () => 10 });
 			FakeHowl.made.push(this);
 		}
 
-		on = (event: string, tell: () => void) => event === "load" && setTimeout(tell, this.src.includes("slow") ? 50 : 0);
+		on = (event: string, tell: () => void) => {
+			if (event !== "load" || this.status === "loaded") return;
+			const land = () => {
+				this.status = "loaded";
+				tell();
+			};
+			setTimeout(land, this.src.includes("slow") ? 50 : 0);
+		};
 
-		state = () => (this.alive ? "loaded" : "unloaded");
+		state = () => this.status;
+
+		volume = (level = this.level) => {
+			this.level = level;
+			return level;
+		};
 
 		play = () => {
-			if (!this.alive) return null;
+			if (this.status !== "loaded") return null;
 			this.sounds.push(this.sounds.length + 1000);
 			return this.sounds.at(-1);
 		};
-
-		playing = () => this.sounds.length > 0;
 
 		stop = (id?: number) => {
 			this.sounds = this.sounds.filter(sound => id !== undefined && sound !== id);
@@ -43,32 +60,33 @@ jest.mock("howler", () => ({
 		pause = () => this.stop();
 
 		unload = () => {
-			this.alive = false;
+			this.status = "unloaded";
 			this.sounds = [];
 		};
 	}
 }));
 
-type FakeHowl = { src: string; alive: boolean; sounds: number[] };
+type FakeHowl = { src: string; status: string; sounds: number[]; level: number };
 const made = () => (Howl as unknown as { made: FakeHowl[] }).made;
+const nameOf = ({ src }: FakeHowl) => src.replace(/.*\/|\.mp3/g, "");
 
-describe("a sound whose file changes", () => {
+describe("a clip's sound", () => {
 	let edit: Edit;
-	const file = (name: string) => ({ asset: { type: "audio", src: `https://example.com/${name}.mp3` } }) as Partial<Clip>;
-	const tick = () => edit.update(1, 16 as Parameters<Edit["update"]>[1]);
-	/** The files that sound, once for each clip that plays one */
-	const heard = () => {
-		tick();
-		return made().flatMap(({ src, sounds }) => sounds.map(() => src.replace(/.*\/|\.mp3/g, "")));
+	const file = (name: string, more = {}) => ({ asset: { type: "audio", src: `https://example.com/${name}.mp3`, ...more } }) as Partial<Clip>;
+	/** What sounds, once for each clip that plays */
+	const playing = () => {
+		edit.update(1, 16 as Parameters<Edit["update"]>[1]);
+		return made().flatMap(howl => howl.sounds.map(() => howl));
 	};
+	const heard = () => playing().map(nameOf);
 	const landed = () =>
 		new Promise<void>(resolve => {
 			setTimeout(resolve, 80);
 		});
 
-	async function open(...names: string[]): Promise<void> {
+	async function open(...clips: Partial<Clip>[]): Promise<void> {
 		edit = new Edit({
-			timeline: { tracks: names.map(name => ({ clips: [{ ...file(name), start: 0, length: 5 } as Clip] })) },
+			timeline: { tracks: clips.map(clip => ({ clips: [{ start: 0, length: 5, ...clip } as Clip] })) },
 			output: { format: "mp4", size: { width: 1280, height: 720 } }
 		});
 		await edit.load();
@@ -85,10 +103,13 @@ describe("a sound whose file changes", () => {
 		made().length = 0;
 	});
 
-	afterEach(() => edit.dispose());
+	afterEach(() => {
+		edit.dispose();
+		jest.restoreAllMocks();
+	});
 
-	it("plays again when the change is undone", async () => {
-		await open("a");
+	it("plays again when a change of file is undone", async () => {
+		await open(file("a"));
 		await edit.updateClip(0, 0, file("b"));
 		await edit.whenSettled();
 		expect(heard()).toEqual(["b"]);
@@ -101,8 +122,8 @@ describe("a sound whose file changes", () => {
 	it.each<[string, () => Promise<unknown>, string[]]>([
 		["changes its file", () => edit.updateClip(0, 0, file("b")), ["a", "b"]],
 		["is deleted", () => edit.deleteClip(0, 0), ["a"]]
-	])("plays on in one clip as another that shares it %s", async (_, change, expected) => {
-		await open("a", "a");
+	])("plays on as another clip of the same file %s", async (_, change, expected) => {
+		await open(file("a"), file("a"));
 		expect(heard()).toEqual(["a", "a"]);
 
 		await change();
@@ -110,18 +131,26 @@ describe("a sound whose file changes", () => {
 		expect(heard()).toEqual(expected);
 	});
 
+	it("has its own volume beside another clip of the same file, and plays on as that one ends", async () => {
+		await open({ ...file("a", { volume: 0.2 }), length: 1 }, file("a", { volume: 0.8 }));
+		expect(playing().map(({ level }) => level)).toEqual([0.2, 0.8]);
+
+		const later = performance.now() + 2000;
+		jest.spyOn(performance, "now").mockReturnValue(later);
+		// One frame moves the playhead, and the next plays there
+		playing();
+		expect(playing().map(({ level }) => level)).toEqual([0.8]);
+	});
+
 	it("is the latest file, whatever lands after it", async () => {
-		await open("a");
+		await open(file("a"));
 
 		await edit.updateClip(0, 0, file("slow"));
 		await edit.updateClip(0, 0, file("quick"));
 		await landed();
 
 		expect(heard()).toEqual(["quick"]);
-		expect(made().map(({ src, alive }) => [src.split("/").pop(), alive])).toEqual([
-			["a.mp3", false],
-			["slow.mp3", false],
-			["quick.mp3", true]
-		]);
+		const alive = made().filter(({ status }) => status !== "unloaded");
+		expect([...new Set(alive.map(nameOf))]).toEqual(["quick"]);
 	});
 });

@@ -52,6 +52,8 @@ export class AudioLoadParser implements pixi.LoaderParser<Howl | null> {
 
 			howl.on("load", onLoad);
 			howl.on("loaderror", onError);
+			// Of a file it has decoded before, howler tells ahead of any listener
+			if (howl.state() === "loaded") settle(howl);
 		});
 	}
 

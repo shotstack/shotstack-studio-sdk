@@ -6,7 +6,7 @@ const off = jest.fn();
 const unload = jest.fn();
 
 jest.mock("howler", () => ({
-	Howl: jest.fn().mockImplementation(() => ({ on, off, unload }))
+	Howl: jest.fn().mockImplementation(() => ({ on, off, unload, state: () => "loading" }))
 }));
 
 jest.mock("pixi.js", () => ({
