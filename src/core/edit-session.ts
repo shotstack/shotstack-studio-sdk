@@ -328,7 +328,7 @@ export class Edit {
 	/** Those that are committed and wait their turn, in the order they land */
 	private readonly landing = new Set<Gesture>();
 	/** How the clips were when what goes by them was made to fit: in the edit as it was loaded, and after each command that an undo can go back to */
-	private readonly fits = new WeakMap<EditDocument | EditCommand, Fits>();
+	private fits = new WeakMap<EditDocument | EditCommand, Fits>();
 	/** @internal How each clip sounded when it last did, for those that are muted */
 	public readonly heard = new Map<string, Heard>();
 	private previewsLifted = false;
@@ -522,6 +522,7 @@ export class Edit {
 		if (isCurrent()) await this.loadSoundtrack();
 		if (!isCurrent()) return;
 
+		this.timingManager.noteUnread();
 		this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
 		this.emitEditChanged(source);
 	}
@@ -695,6 +696,7 @@ export class Edit {
 				await this.applyGranularChanges(cloned, prevDocument.getTracks(), prevDocument.getOutput());
 				this.updateTotalDuration();
 				this.isBatchingEvents = false;
+				this.timingManager.noteUnread();
 				this.emitEditChanged("loadEdit:granular");
 				return;
 			}
@@ -2341,7 +2343,6 @@ export class Edit {
 		const kept = document.clone();
 		const mattes = new Map(this.lumaContentRelations);
 		const held = this.editorState.get();
-		const was = new Map(history && !this.isBatchingEvents ? this.fits.get(this.lastStep) : []);
 		let result = CommandSuccess();
 		try {
 			if (!applied) result = await (events ? this.holdingEvents(events, execute) : execute());
@@ -2357,6 +2358,8 @@ export class Edit {
 			return result;
 		}
 
+		// Read once the command has run, as a file the edit came with can drop them meanwhile
+		const was = new Map(history && !this.isBatchingEvents ? this.fits.get(this.lastStep) : []);
 		const appended: EditCommand[] = [];
 		let refusal: string | null = null;
 		try {
@@ -2457,6 +2460,11 @@ export class Edit {
 			}
 			return wrote;
 		});
+	}
+
+	/** @internal For a length that changes how the clips play and is no change to the edit: nothing goes by how they fitted before it */
+	public dropFits(): void {
+		this.fits = new WeakMap();
 	}
 
 	/** @internal Writes what follows from a length or a merge value that came outside the history, once the change under way has landed */

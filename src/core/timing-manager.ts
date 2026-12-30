@@ -11,6 +11,9 @@ import type { Asset } from "@schemas";
 
 import type { Edit } from "./edit-session";
 
+/** The file whose length a clip's is, where it's "auto" */
+const autoSrc = (clip: Player): string | undefined => (clip.getTimingIntent().length === "auto" ? mediaSrc(clip.clipConfiguration.asset) : undefined);
+
 // ─── TimingManager ────────────────────────────────────────────────────────────
 
 export class TimingManager {
@@ -22,6 +25,9 @@ export class TimingManager {
 
 	/** Set while load creates its players, since load resolves once they have all loaded */
 	loading = false;
+
+	/** The files that couldn't be read as the edit loaded, by the clips whose length they are */
+	private unread = new Map<string, string>();
 
 	private readonly offPlayerLoaded: () => void;
 
@@ -40,15 +46,31 @@ export class TimingManager {
 		if (src !== undefined && duration !== null && Number.isFinite(duration)) this.recordDuration(src, duration);
 	}
 
+	/** Keeps which "auto" lengths of a loaded edit are still a stand-in */
+	noteUnread(): void {
+		const clips = this.edit.getTracks().flat();
+		this.unread = new Map(
+			clips.flatMap(clip => {
+				const src = autoSrc(clip);
+				return src !== undefined && !this.mediaDurations.has(src) ? [[clip.clipId!, src]] : [];
+			})
+		);
+	}
+
 	private recordDuration(src: string, duration: number): void {
 		if (this.mediaDurations.has(src)) return;
 		this.mediaDurations.set(src, duration);
 		if (this.loading) return;
 
-		const follows = (clip: Player): boolean => clip.getTimingIntent().length === "auto" && mediaSrc(clip.clipConfiguration.asset) === src;
-		if (!this.edit.getTracks().some(track => track.some(follows))) return;
+		const followers = this.edit
+			.getTracks()
+			.flat()
+			.filter(clip => autoSrc(clip) === src);
+		if (followers.length === 0) return;
 		// The length is known by then, so its asker isn't told
 		try {
+			// The edit was saved with this length, so it's no change
+			if (followers.some(({ clipId }) => this.unread.get(clipId!) === src)) this.edit.dropFits();
 			this.edit.resolve();
 			this.edit.fitLate();
 			this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });

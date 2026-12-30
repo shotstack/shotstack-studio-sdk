@@ -780,7 +780,7 @@ A matte also stays as far from its clip's start as it is, whatever moves the cli
 
 A fade out made of volume keyframes ends with its clip, whatever changes the clip's length: an action, the timeline, `updateClip()`, or another clip that an `"end"` length follows. Both are one undo step. This goes for a volume that fades in, out or both in straight lines from and to 0, with one level between them. One that moves in another way stays as it is, and so does one that doesn't end with its clip.
 
-A file whose length is read late can move clips and their ends too. The edit then writes where the mattes start and the fades end, with no undo step of its own, and sends `edit:changed`.
+A file whose length is read late can move clips and their ends too. The edit then writes where the mattes start and the fades end, with no undo step of its own, and sends `edit:changed`. A file that the edit was loaded with is no change when it's read late: the edit stays as it was saved.
 
 `clip.change` lays `change` over the clip at every depth, and takes off a value set to `undefined`, as `updateClip()` does. `clip.flip` turns a clip over, or back. `clip.crop` cuts a picture or a video, and a side you leave out stays as it is. All three, and the four above, ask `clip.set` about each path they change, so a wrapper that refuses a path keeps their changes out too. They refuse to write over a merge field, or to take off a crop or a list with one inside. Text is the exception: give `asset.text` with its placeholders.
 

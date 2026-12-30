@@ -23,12 +23,14 @@ jest.mock("@loaders/asset-loader", () => ({
 	}))
 }));
 
-// jsdom loads no media: any film lasts 10 seconds, once `arrive` lets it be read
+// jsdom loads no media: any film lasts 10 seconds, once `arrive` lets it be read, and a lost one can't be
 let arrive: () => void = () => {};
+let lost = false;
 Object.defineProperties(HTMLVideoElement.prototype, {
 	src: {
 		set(this: HTMLVideoElement) {
 			arrive = () => this.dispatchEvent(new Event("loadedmetadata"));
+			if (lost) setTimeout(() => this.dispatchEvent(new Event("error")));
 		}
 	},
 	duration: { value: 10 }
@@ -409,6 +411,36 @@ describe("editing a clip that several lumas mask", () => {
 				[12, 12, 15.5],
 				[12, 15.5]
 			]);
+		});
+
+		it("leaves its wipes where they were saved as a film that the edit came with is read late", async () => {
+			lost = true;
+			await mount([
+				{ ...image("film", 0, 1), asset: FILM, length: "auto" } as Clip,
+				{ ...image("photo", 0, 8), start: "auto" } as Clip,
+				luma("in", 10, 0.5),
+				luma("out", 17.5, 0.5)
+			]);
+			lost = false;
+			const opened = snapshot();
+			await edit.updateClip(0, 1, { opacity: 0.5 });
+			const [before, sources] = [snapshot(), [] as string[]];
+			edit.events.on("edit:changed", ({ source }) => sources.push(source));
+			const reading = edit.files.length("https://example.com/film.mp4");
+			arrive();
+			await reading;
+			expect([snapshot(), sources, starts()]).toEqual([before, [], [10, 10, 17.5]]);
+
+			await edit.undo();
+			expect(snapshot()).toBe(opened);
+			await edit.redo();
+			await edit.updateClip(0, 0, { opacity: 0.5 });
+			expect([starts(), written()]).toEqual([
+				[10, 10, 17.5],
+				[10, 17.5]
+			]);
+			await edit.updateClip(0, 0, { length: 6 });
+			expect(starts()).toEqual([6, 6, 13.5]);
 		});
 
 		it("takes its wipes along with a merge field's value as it is typed, outside the history", async () => {
