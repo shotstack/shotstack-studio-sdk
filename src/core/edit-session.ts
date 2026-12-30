@@ -2016,10 +2016,10 @@ export class Edit {
 	}
 
 	/** @internal Why a new clip can't have the id its caller picked */
-	public getNewIdRefusal(id: string | undefined): string | undefined {
+	public getNewIdRefusal(id: unknown): string | undefined {
 		if (id === undefined) return undefined;
 		// An alias can be made from it, which takes no more than these
-		if (!/^[\w-]+$/.test(id)) return "A clip's id takes letters, digits, - and _";
+		if (typeof id !== "string" || !/^[\w-]+$/.test(id)) return "A clip's id takes letters, digits, - and _";
 		return this.document.getClipById(id) ? `Another clip has the id ${id}` : undefined;
 	}
 

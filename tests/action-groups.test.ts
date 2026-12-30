@@ -277,7 +277,9 @@ describe("a group of actions", () => {
 		const taken = `Another clip has the id ${first}`;
 		expect(studio.actions.can("clip.add", { clip: image(10), clipId: first })).toBe(taken);
 		expect(studio.actions.can("clip.duplicate", { clipId: second, newId: first })).toBe(taken);
-		expect(studio.actions.can("clip.add", { clip: image(10), clipId: "my clip" })).toBe("A clip's id takes letters, digits, - and _");
+		["my clip", "", 5, null].forEach(clipId =>
+			expect([clipId, studio.actions.can("clip.add", { clip: image(10), clipId })]).toEqual([clipId, "A clip's id takes letters, digits, - and _"])
+		);
 
 		// Both pass `can`. The third would overlap, so it gets a track of its own.
 		const added = [10, 20, 0].map(start => studio.actions.run("clip.add", { clip: image(start), clipId: "film" }));
