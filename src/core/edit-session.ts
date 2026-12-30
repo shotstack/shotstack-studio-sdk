@@ -63,6 +63,7 @@ import { FontLoadParser, type LoadedFontFace } from "@loaders/font-load-parser";
 import {
 	ClipSchema,
 	EditSchema,
+	EmptyableEditSchema,
 	HexColorSchema,
 	ResolvedClipSchema,
 	TrackSchema,
@@ -149,6 +150,8 @@ export interface TimelineTarget extends Action<TimelineZoom> {
 
 export interface EditOptions {
 	html5Prerender?: "on-load" | "on-play";
+	/** Lets the edit have no clips while it is open. A render needs one. */
+	allowEmpty?: boolean;
 }
 
 /** Why a change to an edit that has gone comes to nothing */
@@ -158,7 +161,8 @@ const PROMPT_GONE = "The clip has no prompt any more";
 
 // Strict, so a misspelt option fails like an invalid template instead of being ignored.
 const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
-	html5Prerender: z.enum(["on-load", "on-play"]).optional()
+	html5Prerender: z.enum(["on-load", "on-play"]).optional(),
+	allowEmpty: z.boolean().optional()
 });
 
 /** @internal Which way a clip goes among those that show at the same time: past the next track of them, or past all */
@@ -216,6 +220,8 @@ export class Edit {
 	private document: EditDocument;
 	private readonly html5Prerender: NonNullable<EditOptions["html5Prerender"]>;
 	/** @internal */
+	public readonly allowEmpty: boolean;
+	/** @internal */
 	public size: Size;
 	private backgroundColor: string;
 
@@ -236,6 +242,13 @@ export class Edit {
 	// ─── Derived State ────────────────────────────────────────────────────────
 	private get clips(): Player[] {
 		return this.soundtrack ? [...this.tracks.flat(), this.soundtrack] : this.tracks.flat();
+	}
+	private get schema() {
+		return this.allowEmpty ? EmptyableEditSchema : EditSchema;
+	}
+	/** @internal */
+	public get isEmpty(): boolean {
+		return this.document.getClipCount() === 0;
 	}
 
 	// ─── Services ─────────────────────────────────────────────────────────────
@@ -396,9 +409,11 @@ export class Edit {
 	 * Create an Edit instance from a template configuration.
 	 */
 	constructor(template: EditConfig, options: EditOptions = {}) {
+		const { html5Prerender = "on-load", allowEmpty = false } = EditOptionsSchema.parse(options);
+		this.html5Prerender = html5Prerender;
+		this.allowEmpty = allowEmpty;
 		// Validate template eagerly so invalid configs fail at construction time
-		EditSchema.parse(template);
-		this.html5Prerender = EditOptionsSchema.parse(options).html5Prerender ?? "on-load";
+		this.schema.parse(template);
 
 		this.tracks = [];
 		this.playbackTime = sec(0);
@@ -485,7 +500,7 @@ export class Edit {
 		this.lastResolved = null;
 
 		// 2. Parse raw edit
-		const parsedEdit = EditSchema.parse(rawEdit) as EditConfig;
+		const parsedEdit = this.schema.parse(rawEdit) as EditConfig;
 
 		// 3. Load fonts
 		await Promise.all((parsedEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
@@ -632,6 +647,7 @@ export class Edit {
 	}
 
 	public play(): void {
+		if (this.isEmpty) return;
 		this.isPlaying = true;
 		this.playWallAnchorMs = performance.now();
 		this.playTimeAnchorSeconds = this.playbackTime;
@@ -667,7 +683,7 @@ export class Edit {
 	 */
 	public async loadEdit(edit: EditConfig): Promise<void> {
 		// Validate the incoming config before any mutations
-		EditSchema.parse(edit);
+		this.schema.parse(edit);
 		// The schema passes an alias no clip has, which the resolver refuses
 		const incoming = new EditDocument(edit);
 		resolveDocument(incoming, {
@@ -940,7 +956,7 @@ export class Edit {
 	 *
 	 * Resolves with the command outcome: `success` when the clip was removed, or `noop`
 	 * (with a `message`) when no clip matches `clipId` or the deletion was refused —
-	 * the timeline always keeps at least one clip.
+	 * the timeline keeps at least one clip unless the edit has `allowEmpty`.
 	 */
 	public deleteClipById(clipId: string): Promise<CommandResult> {
 		this.assertWritable();
@@ -977,7 +993,7 @@ export class Edit {
 	 * @internal
 	 */
 	public validateEdit(edit: unknown): { valid: boolean; errors: Array<{ path: string; message: string }> } {
-		const result = EditSchema.safeParse(edit);
+		const result = this.schema.safeParse(edit);
 		if (result.success) return { valid: true, errors: [] };
 		return {
 			valid: false,
@@ -1461,7 +1477,7 @@ export class Edit {
 	 * Whether the clip at `(trackIdx, clipIdx)` can be deleted.
 	 */
 	public canDeleteClip(trackIdx: number, clipIdx: number): boolean {
-		if (this.document.getClipCount() <= 1) return false;
+		if (this.document.getClipCount() <= 1 && !this.allowEmpty) return false;
 		return this.document.getClip(trackIdx, clipIdx) !== null;
 	}
 
@@ -1470,7 +1486,7 @@ export class Edit {
 	 *
 	 * Resolves with the command outcome for the requested clip: `success` when it was
 	 * removed, or `noop` (with a `message`) when there is no clip at that position or the
-	 * deletion was refused — the timeline always keeps at least one clip.
+	 * deletion was refused — the timeline keeps at least one clip unless the edit has `allowEmpty`.
 	 */
 	public async deleteClip(trackIdx: number, clipIdx: number): Promise<CommandResult> {
 		this.assertWritable();
@@ -1488,7 +1504,7 @@ export class Edit {
 		if (lumas.length === 0) return this.runCommand(new DeleteClipCommand(trackIdx, clipIdx));
 
 		// With its lumas gone the content would be the last clip, and a refused step doesn't stop a composite
-		if (this.document.getClipCount() <= lumas.length + 1) return CommandNoop("Cannot delete the last clip");
+		if (this.document.getClipCount() <= lumas.length + 1 && !this.allowEmpty) return CommandNoop("Cannot delete the last clip");
 
 		// The lumas go first, the last of them before the others, so only the content's index shifts
 		const lumaIndices = lumas.map(luma => track.indexOf(luma)).sort((a, b) => b - a);
@@ -1821,8 +1837,8 @@ export class Edit {
 	 * Delete the track at `trackIdx` and all of its clips.
 	 *
 	 * Resolves with the command outcome: `success` when the track was removed, or `noop`
-	 * (with a `message`) when the deletion was refused — the timeline always keeps at
-	 * least one track.
+	 * (with a `message`) when the deletion was refused — the timeline keeps at
+	 * least one track unless the edit has `allowEmpty`.
 	 */
 	public deleteTrack(trackIdx: number): Promise<CommandResult> {
 		const command = new DeleteTrackCommand(trackIdx);

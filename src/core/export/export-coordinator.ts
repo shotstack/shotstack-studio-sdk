@@ -161,6 +161,7 @@ export class ExportCoordinator {
 				});
 			});
 			await waitForTurn(this.edit, turn, signal);
+			if (this.edit.isEmpty) throw new ExportError("Add a clip to export", "init");
 
 			stopWatching = this.edit.events.on(EditEvent.EditChanged, markChanged);
 			output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });

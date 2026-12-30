@@ -32,7 +32,7 @@ export class DeleteClipCommand implements EditCommand {
 			return CommandNoop(`No clip at track ${this.trackIdx}, index ${this.clipIdx}`);
 		}
 
-		if (document.getClipCount() <= 1) {
+		if (document.getClipCount() <= 1 && !context.getEditSession().allowEmpty) {
 			return CommandNoop("Cannot delete the last clip");
 		}
 

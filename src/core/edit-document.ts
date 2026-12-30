@@ -288,14 +288,10 @@ export class EditDocument {
 
 	/**
 	 * Remove a track at the specified index
-	 * @returns The removed track, or null if index invalid or would leave 0 tracks
+	 * @returns The removed track, or null if index invalid
 	 */
 	removeTrack(index: number): Track | null {
 		if (index < 0 || index >= this.data.timeline.tracks.length) {
-			return null;
-		}
-		if (this.data.timeline.tracks.length <= 1) {
-			console.warn("Cannot remove the last track");
 			return null;
 		}
 		const [removed] = this.data.timeline.tracks.splice(index, 1);

@@ -205,6 +205,14 @@ Changes run one at a time. `updateClip()` changes the clip that has that place w
 
 `loadEdit()` starts a new undo history. It keeps the one there only when the edit it loads has the same kinds of clip in the same places, and the same fonts, merge fields and soundtrack.
 
+An edit needs at least one clip. An editor that starts blank can open one without:
+
+```typescript
+const edit = new Edit({ timeline: { tracks: [] }, output: { format: "mp4", size: { width: 1280, height: 720 } } }, { allowEmpty: true });
+```
+
+While it has no clips, the canvas shows the background, the length is 0 and nothing plays. The last clip can be deleted, and `loadEdit()` takes an edit without clips too. `getEdit()` gives the edit as it is, so one saved without clips opens again only with `allowEmpty`. A cloud render refuses an edit without clips, or with an empty track.
+
 When the editor leaves the page, `await editor.close()`, or dispose the timeline, controls and canvas you made yourself. Then call `edit.dispose()`. It stops the edit's audio and video and removes its plugins.
 
 Each `html5` clip pre-renders all its frames when it loads, for smooth playback. An edit that is only captured with `edit.captureFrame()` can wait until it plays instead:
@@ -426,7 +434,7 @@ const exporter = new VideoExporter(edit, canvas);
 await exporter.export("my-video.mp4", 25);
 ```
 
-Before encoding, an export checks the edit for features the browser is known to draw differently from a cloud render. If it finds any, it rejects with an `ExportError` whose `phase` is `unsupported` and whose `issues` list each problem as `{ code, message, clipId? }`. `clipId` is the clip's `id` as returned by `edit.getEdit({ includeIds: true })`. A clip that failed to load rejects with `phase` `assets` and its `clipId` in `context`, and so does an export that has waited 30 seconds for files, plugins and pictures under way, with a `clipId` only when a clip is still loading. Starting an export while another export of the same edit runs rejects with `phase` `init`, and so does `editor.exportBlob()` once the editor closes or when its layout shows no canvas. A failure while encoding rejects with `phase` `export`.
+Before encoding, an export checks the edit for features the browser is known to draw differently from a cloud render. If it finds any, it rejects with an `ExportError` whose `phase` is `unsupported` and whose `issues` list each problem as `{ code, message, clipId? }`. `clipId` is the clip's `id` as returned by `edit.getEdit({ includeIds: true })`. A clip that failed to load rejects with `phase` `assets` and its `clipId` in `context`, and so does an export that has waited 30 seconds for files, plugins and pictures under way, with a `clipId` only when a clip is still loading. Starting an export while another export of the same edit runs rejects with `phase` `init`, and so does an export of an edit without clips, and `editor.exportBlob()` once the editor closes or when its layout shows no canvas. A failure while encoding rejects with `phase` `export`.
 
 | Code            | Reason                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -748,7 +756,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `playback.range` plays from `from` to `to`, or to the end if that comes first, then puts the playhead back. A pause or a seek before that leaves the playhead where it put it. Another range takes its place, and the playhead still goes back to where it was before the first.
 
-`clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
+`clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip unless the edit has `allowEmpty`. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
 `clip.menu` is yours to add, and the timeline runs it with `{ clipId, x, y }` in client pixels for a right click on a clip and for the clip's menu button, which shows only while the action exists. An action has one owner, so a second `clip.menu` throws.
 

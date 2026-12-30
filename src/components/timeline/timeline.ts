@@ -204,7 +204,7 @@ export class Timeline {
 				const viewport = this.stateManager.getViewport();
 				// A stationary playhead is centred, so the header's column takes from both halves
 				const taken = viewport.stationary ? 2 * viewport.header : viewport.origin + TIMELINE_PADDING;
-				this.setZoom((viewport.width - taken) / this.edit.totalDuration);
+				if (this.edit.totalDuration > 0) this.setZoom((viewport.width - taken) / this.edit.totalDuration);
 				return this.scrollTo(sec(0));
 			},
 			clipAt: hit => (this.trackList?.element.contains(hit) && hit.closest<HTMLElement>(".ss-clip")?.dataset["clipId"]) || null

@@ -26,7 +26,7 @@ export class DeleteTrackCommand implements EditCommand {
 		const document = context.getDocument();
 		if (!document) throw new Error("DeleteTrackCommand: no document");
 
-		if (document.getTrackCount() <= 1) {
+		if (document.getTrackCount() <= 1 && !context.getEditSession().allowEmpty) {
 			return CommandNoop("Cannot delete the last track");
 		}
 

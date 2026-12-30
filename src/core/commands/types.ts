@@ -141,6 +141,7 @@ export type CommandContext = {
 
 	/** Get reference to EditSession for managing state */
 	getEditSession(): {
+		readonly allowEmpty: boolean;
 		setLumaContentRelationship(lumaClipId: string, contentClipId: string): void;
 		clearLumaContentRelationship(lumaClipId: string): void;
 		getLumaContentRelationship(lumaClipId: string): string | undefined;

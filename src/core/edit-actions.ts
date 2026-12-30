@@ -81,6 +81,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	const changes = clipChanges(edit);
 	const selected = () => edit.getSelectedClipInfo();
 	const needsClip = () => (selected() ? undefined : "No clip is selected");
+	const needsContent = () => (edit.isEmpty ? "Add a clip to play" : undefined);
 	const mergeValue = (find: string) => {
 		const field = edit
 			.getDocument()
@@ -93,12 +94,12 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		return found ? call(found.trackIndex, found.clipIndex) : `No clip with id ${clipId}`;
 	};
 
-	add("playback.toggle", { run: () => (edit.isPlaying ? edit.pause() : edit.play()) });
-	add("playback.play", { run: () => edit.play() });
+	add("playback.toggle", { can: needsContent, run: () => (edit.isPlaying ? edit.pause() : edit.play()) });
+	add("playback.play", { can: needsContent, run: () => edit.play() });
 	add("playback.pause", { run: () => edit.pause() });
 	add("playback.stop", { run: () => edit.stop() });
 	add<{ from: number; to: number }>("playback.range", {
-		can: ({ from, to }) => (from < to ? undefined : "Choose a start before the end"),
+		can: ({ from, to }) => needsContent() ?? (from < to ? undefined : "Choose a start before the end"),
 		run: ({ from, to }) => edit.playRange(from, to)
 	});
 	add<number>("playhead.step", { run: seconds => edit.seek(sec(edit.playbackTime + seconds)) });

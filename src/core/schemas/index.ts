@@ -178,6 +178,12 @@ export const OutputFormatSchema = outputSchema.shape.format;
 export const OutputFpsSchema = outputSchema.shape.fps.unwrap(); // unwrap optional
 export const OutputResolutionSchema = outputSchema.shape.resolution;
 export const OutputAspectRatioSchema = outputSchema.shape.aspectRatio;
+/** For an open edit that can have no tracks, or tracks with no clips. The edit format wants one of each. */
+export const EmptyableEditSchema = editSchema.extend({
+	timeline: timelineSchema.extend({
+		tracks: z.array(trackSchema.extend({ clips: z.array(trackSchema.shape.clips.element) }))
+	})
+});
 export const HexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$|^#[0-9A-Fa-f]{8}$/);
 
 // ─── Resolved Zod Schemas ───────────────────────────────────────────────────

@@ -31,7 +31,8 @@ export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx:
 		return edit.executeEditCommand(new AddTrackCommand(action.insertionIndex, { clips: [added] } as Track), newId);
 	}
 
-	return edit.addClipAs(newId, action.trackIndex, added);
+	// A clip's old track can be gone, and an edit without tracks would get empty ones up to it
+	return edit.addClipAs(newId, tracks.length > 0 ? action.trackIndex : 0, added);
 }
 
 /**
