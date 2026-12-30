@@ -159,7 +159,9 @@ export class AssetLoader {
 					settled = true;
 					cleanup();
 					try {
-						const source = new pixi.VideoSource({ resource: video, autoPlay: data.autoPlay ?? false, ...data });
+						const source = new pixi.VideoSource({ resource: video, autoPlay: data.autoPlay ?? false, ...data, autoLoad: false });
+						// Pixi comes back to the element after a wait, by when the video can have been let go
+						source.load().catch(() => {});
 						resolve(new pixi.Texture({ source }));
 					} catch (error) {
 						reject(error);

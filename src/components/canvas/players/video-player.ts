@@ -202,6 +202,8 @@ export class VideoPlayer extends Player {
 	}
 
 	public override dispose(): void {
+		// It equals nothing, so whatever lands from here on is let go
+		this.loads = NaN;
 		this.disposeVideo();
 		this.clearPlaceholder();
 		super.dispose();

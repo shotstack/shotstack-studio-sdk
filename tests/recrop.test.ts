@@ -25,12 +25,18 @@ const video = (readyState = 4) => {
 };
 
 const sprite = (edit: Edit) => (edit.getPlayerClip(0, 0) as unknown as { sprite: pixi.Sprite }).sprite;
+const settled = () =>
+	new Promise<void>(resolve => {
+		setTimeout(resolve);
+	});
 
 describe.each(["image", "video"] as const)("changing the crop or the file of a clip: %s", type => {
 	let edit: Edit;
 	let load: jest.Mock;
 	const asset = (crop?: object, more?: object) => ({ type, src: "https://example.com/a", ...(crop && { crop }), ...more });
 	const change = (next: object) => edit.updateClip(0, 0, { asset: next } as Partial<Clip>);
+	/** The pictures let go of so far, by name */
+	const letGo = () => (edit.assetLoader.decrementRef as jest.Mock).mock.calls.map(([url]) => new URL(url).pathname.slice(1));
 
 	async function open(clip: object): Promise<void> {
 		edit = new Edit({
@@ -91,9 +97,7 @@ describe.each(["image", "video"] as const)("changing the crop or the file of a c
 		const next = (name: string) => change({ type, src: `https://example.com/${name}` });
 		const land = (index: number, texture: pixi.Texture | null) => {
 			landings[index](texture);
-			return new Promise<void>(resolve => {
-				setTimeout(resolve);
-			});
+			return settled();
 		};
 		const [late, latest] = [0, 1].map(() => (type === "image" ? picture() : video()));
 
@@ -111,7 +115,74 @@ describe.each(["image", "video"] as const)("changing the crop or the file of a c
 		expect([drawn, player.loadError]).toEqual([[true], null]);
 		// Each video is its player's own, and pictures are shared
 		if (type === "video") expect(late.destroyed).toBe(true);
-		else expect(edit.assetLoader.decrementRef).toHaveBeenCalledWith(expect.stringContaining("example.com/c"));
+		else expect(letGo()).toEqual(["a", "d", "c"]);
+	});
+
+	it("loads a file once while previews go off and on, and is waited for", async () => {
+		await open({ asset: asset() });
+		const { clipId } = edit.getPlayerClip(0, 0)!;
+		let land!: (texture: pixi.Texture) => void;
+		load.mockImplementationOnce(
+			() =>
+				new Promise(resolve => {
+					land = resolve;
+				})
+		);
+		const [file, other] = [edit.beginTransaction(), edit.beginTransaction()];
+		const ready = jest.fn();
+
+		file.update(clipId!, { asset: { type, src: "https://example.com/b" } } as Partial<Clip>);
+		expect(edit.getLoadingClipIds()).toContain(clipId);
+		edit.whenSettled().then(ready);
+		await settled();
+		other.update(clipId!, { opacity: 0.5 });
+		await edit.updateClip(0, 0, { scale: 2 });
+		await settled();
+		expect([load.mock.calls.length, ready.mock.calls.length]).toEqual([2, 0]);
+
+		const next = type === "image" ? picture() : video();
+		land(next);
+		await edit.whenSettled();
+		expect([sprite(edit).texture.source === next.source, load.mock.calls.length]).toEqual([true, 2]);
+	});
+
+	it("isn't marked as failed by a file it only passed through", async () => {
+		await open({ asset: asset() });
+		const { clipId } = edit.getPlayerClip(0, 0)!;
+		const failed = jest.fn();
+		edit.events.on("clip:loadFailed", failed);
+
+		const transaction = edit.beginTransaction();
+		transaction.update(clipId!, { asset: { type, src: "https://example.com/bad.mov" } } as Partial<Clip>);
+		transaction.update(clipId!, { asset: { type, src: "https://example.com/b" } } as Partial<Clip>);
+		await edit.whenSettled();
+
+		expect([edit.getClipError(0, 0), failed.mock.calls]).toEqual([null, []]);
+	});
+
+	it.each(["saved", "previewed"])("lets go of its files when the clip is deleted as a %s one loads", async how => {
+		await open({ asset: asset() });
+		const { clipId } = edit.getPlayerClip(0, 0)!;
+		await edit.addClip(0, { asset: { type: "image", src: "https://example.com/z" }, start: 5, length: 1 } as Clip);
+		let land!: (texture: pixi.Texture) => void;
+		load.mockImplementationOnce(
+			() =>
+				new Promise(resolve => {
+					land = resolve;
+				})
+		);
+		const next = { asset: { type, src: "https://example.com/b" } } as Partial<Clip>;
+		if (how === "saved") await edit.updateClip(0, 0, next);
+		else edit.beginTransaction().update(clipId!, next);
+		await settled();
+
+		await edit.deleteClip(0, 0);
+		const late = type === "image" ? picture() : video();
+		land(late);
+		await settled();
+
+		if (type === "video") expect(late.destroyed).toBe(true);
+		else expect(letGo()).toEqual(["a", "b"]);
 	});
 
 	it("fills a fixed frame as a fresh load does", async () => {
@@ -127,6 +198,28 @@ describe.each(["image", "video"] as const)("changing the crop or the file of a c
 
 		expect({ x: sprite(edit).scale.x, y: sprite(edit).scale.y }).toEqual(fresh);
 	});
+});
+
+it("lets go of a video that pixi is still setting up", async () => {
+	const { AssetLoader } = jest.requireActual("@loaders/asset-loader");
+	const elements: HTMLVideoElement[] = [];
+	const create = document.createElement.bind(document);
+	jest.spyOn(document, "createElement").mockImplementation((tag: string) => {
+		const element = create(tag);
+		if (tag === "video") elements.push(Object.assign(element as HTMLVideoElement, { load: () => {}, pause: () => {} }));
+		return element;
+	});
+	// Pixi then learns how the browser treats alpha from a video of its own, which loads in its own time
+	jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+
+	const loading = new AssetLoader().loadVideoUnique("a", { src: "https://example.com/a.mp4" });
+	elements[0].dispatchEvent(new Event("loadedmetadata"));
+	(await loading).destroy(true);
+	elements[1].dispatchEvent(new Event("error"));
+	await settled();
+
+	expect(elements).toHaveLength(2);
+	jest.restoreAllMocks();
 });
 
 describe("a luma mask over a picture that changes", () => {
@@ -181,14 +274,13 @@ describe("a luma mask over a picture that changes", () => {
 		);
 
 		const changed = edit.updateClip(0, 1, { asset: { type: "image", src: "https://example.com/next" } } as Partial<Clip>);
+		await settled();
 		frames(canvas, 1);
 		expect(mask()?.width).toBe(100);
 
 		land(picture());
 		await changed;
-		await new Promise(resolve => {
-			setTimeout(resolve);
-		});
+		await settled();
 		frames(canvas, 1);
 		expect(mask()?.width).toBe(SIZE.width);
 	});

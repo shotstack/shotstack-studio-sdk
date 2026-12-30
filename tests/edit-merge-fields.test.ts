@@ -192,6 +192,7 @@ const createMockPlayer = (edit: Edit, config: ResolvedClip, type: PlayerType) =>
 		update: jest.fn(),
 		reconfigureAfterRestore: jest.fn(),
 		reloadAsset: jest.fn().mockResolvedValue(undefined),
+		recrop: jest.fn(),
 		dispose: jest.fn(),
 		isActive: () => true,
 		// Export - placeholder restoration now handled by document.toJSON()

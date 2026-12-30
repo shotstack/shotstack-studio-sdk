@@ -18,7 +18,8 @@ jest.mock("pixi.js", () => ({
 	LoaderParserPriority: {},
 	VideoSource: jest.fn().mockImplementation(({ resource }) => ({
 		resource,
-		alphaMode: "no-premultiply-alpha"
+		alphaMode: "no-premultiply-alpha",
+		load: async () => {}
 	})),
 	Texture: jest.fn().mockImplementation(({ source }) => ({
 		source,

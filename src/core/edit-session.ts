@@ -2852,7 +2852,7 @@ export class Edit {
 	}
 
 	private unloadClipAssets(clip: Player): void {
-		const { asset } = clip.clipConfiguration;
+		const asset = this.playerReconciler.getHeldAsset(clip) ?? clip.clipConfiguration.asset;
 		if (asset && "src" in asset && typeof asset.src === "string") {
 			// Visual players load under the cache-busted URL; other assets under the raw src
 			const key = ["image", "video", "image-to-video"].includes(asset.type) ? toLoadUrl(asset.src) : asset.src;

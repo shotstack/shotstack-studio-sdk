@@ -145,6 +145,8 @@ jest.mock("pixi.js", () => {
 		constructor({ resource }: { resource: unknown }) {
 			this.resource = resource;
 		}
+
+		public load = jest.fn().mockResolvedValue(undefined);
 	}
 
 	return {

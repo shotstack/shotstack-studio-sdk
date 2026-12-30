@@ -14,6 +14,7 @@ export class ImagePlayer extends Player {
 	private sprite: pixi.Sprite | null;
 	private placeholder: pixi.Graphics | null;
 	private loads = 0;
+	private shownUrl: string | null = null;
 
 	constructor(edit: Edit, clipConfiguration: ResolvedClip) {
 		super(edit, clipConfiguration, PlayerType.Image);
@@ -80,6 +81,8 @@ export class ImagePlayer extends Player {
 	/** Reload the image asset when asset.src changes (e.g., merge field update) */
 	public override async reloadAsset(): Promise<void> {
 		this.disposeTexture();
+		if (this.shownUrl) this.edit.releaseAsset(this.shownUrl);
+		this.shownUrl = null;
 		this.clearPlaceholder();
 		this.loadError = null;
 
@@ -126,6 +129,7 @@ export class ImagePlayer extends Player {
 		}
 
 		this.clearPlaceholder();
+		this.shownUrl = loadUrl;
 		this.wholeTexture = texture;
 		this.texture = cropTexture(texture, (this.clipConfiguration.asset as ImageAsset).crop);
 		this.sprite = new pixi.Sprite(this.texture);

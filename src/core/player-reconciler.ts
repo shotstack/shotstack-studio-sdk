@@ -26,6 +26,10 @@ export interface ReconcileResult {
 /** Properties handled by dedicated checks in updatePlayer — skip in generic diff/patch */
 const HANDLED_PROPS = new Set(["asset", "start", "length", "id"]);
 
+/** What a player loads again for when it changes */
+const fileOf = (asset: ResolvedClip["asset"]): string | undefined =>
+	asset.type === "html5" ? JSON.stringify(asset) : (asset as { src?: string }).src;
+
 export class PlayerReconciler {
 	private isReconciling = false;
 
@@ -38,6 +42,9 @@ export class PlayerReconciler {
 	private enableCreation = true;
 
 	private readonly drops = new WeakMap<Player, () => void>();
+
+	/** The asset each player shows or is loading, which its clip can be ahead of until the change has settled */
+	private readonly held = new WeakMap<Player, { asset: ResolvedClip["asset"]; load: Promise<void> }>();
 
 	/** In-flight player loads by clip id: captureFrame awaits them, and an export that gives up on one names its clip. */
 	private readonly inFlightLoads = new Map<Promise<void>, string>();
@@ -109,6 +116,10 @@ export class PlayerReconciler {
 
 	public getLoadingClipIds(): string[] {
 		return [...this.inFlightLoads.values()];
+	}
+
+	public getHeldAsset(player: Player): ResolvedClip["asset"] | undefined {
+		return this.held.get(player)?.asset;
 	}
 
 	/** For a clip given another file, or disposed: the file it was loading may never land, and nothing should wait for it. */
@@ -301,6 +312,7 @@ export class PlayerReconciler {
 				});
 			});
 
+		this.held.set(player, { asset: clip.asset, load: loaded });
 		return this.trackLoad(player, loaded);
 	}
 
@@ -418,33 +430,17 @@ export class PlayerReconciler {
 	/**
 	 * Update player's asset and trigger reload if the asset content changed.
 	 */
-	private updateAsset(player: Player, newAsset: unknown): void {
+	private updateAsset(player: Player, newAsset: ResolvedClip["asset"]): void {
 		const oldAsset = player.clipConfiguration.asset;
-		const assetType = (newAsset as { type?: string })?.type;
 
 		// eslint-disable-next-line no-param-reassign -- Intentional player state update
-		player.clipConfiguration.asset = newAsset as ResolvedClip["asset"];
+		player.clipConfiguration.asset = newAsset;
 
-		let needsReload: boolean;
-		if (assetType === "html5") {
-			needsReload = JSON.stringify(oldAsset) !== JSON.stringify(newAsset);
-		} else {
-			const oldSrc = (oldAsset as { src?: string })?.src;
-			const newSrc = (newAsset as { src?: string })?.src;
-			needsReload = oldSrc !== newSrc;
-		}
-
-		if (needsReload && player.reloadAsset) {
-			const loaded = player
-				.reloadAsset()
-				.then(() => {
-					player.reconfigureAfterRestore();
-					if (player.loadError) this.reportLoadFailure(player, player.loadError);
-				})
-				.catch(error => {
-					console.error("Failed to reload asset:", error);
-					this.reportLoadFailure(player, error instanceof Error ? error.message : String(error));
-				});
+		if (fileOf(oldAsset) !== fileOf(newAsset)) {
+			// Previews go off and on around a change, so a clip can pass through several files before it settles on one
+			const loaded = Promise.resolve()
+				.then(() => this.loadFile(player))
+				.catch(error => this.reloadFailed(player, error));
 			this.trackLoad(player, loaded);
 		} else {
 			const oldCrop = (oldAsset as { crop?: unknown })?.crop;
@@ -452,6 +448,35 @@ export class PlayerReconciler {
 			if (JSON.stringify(oldCrop) !== JSON.stringify(newCrop)) player.recrop();
 			player.reconfigureAfterRestore();
 		}
+	}
+
+	/** Loads the file the player's clip has settled on, unless the player shows it or is loading it */
+	private async loadFile(player: Player): Promise<void> {
+		if (this.edit.getPlayerByClipId(player.clipId!) !== player) return;
+		const { asset } = player.clipConfiguration;
+		const held = this.held.get(player);
+		// An html5 page also reloads by itself as its length changes, and its own hash tells it what is new
+		if (held && asset.type !== "html5" && fileOf(held.asset) === fileOf(asset)) {
+			player.recrop();
+			player.reconfigureAfterRestore();
+			await held.load;
+			return;
+		}
+
+		const load = player
+			.reloadAsset()
+			.then(() => {
+				player.reconfigureAfterRestore();
+				if (player.loadError) this.reportLoadFailure(player, player.loadError);
+			})
+			.catch(error => this.reloadFailed(player, error));
+		this.held.set(player, { asset, load });
+		await load;
+	}
+
+	private reloadFailed(player: Player, error: unknown): void {
+		console.error("Failed to reload asset:", error);
+		this.reportLoadFailure(player, error instanceof Error ? error.message : String(error));
 	}
 
 	/**
