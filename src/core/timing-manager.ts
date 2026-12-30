@@ -92,7 +92,8 @@ export class TimingManager {
 			const duration = await this.probe(src, loadFailed ? 5000 : undefined);
 			const indices = player && this.edit.findClipIndices(player);
 			if (typeof duration === "number" && (!player || indices)) {
-				this.mediaDurations.set(src, duration);
+				// A host is told of the edit as it is kept, without what a drag shows
+				this.edit.withoutPreviews(() => this.recordDuration(src, duration));
 			}
 			if (duration === "timeout" && !loadFailed && player && indices) {
 				const error = `Media duration probe timed out for '${src}'.`;

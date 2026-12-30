@@ -3026,16 +3026,7 @@ export class Edit {
 
 	/** @internal */
 	public async resolveClipAutoLength(clip: Player): Promise<void> {
-		if (clip.getTimingIntent().length !== "auto") return;
-
-		const src = mediaSrc(clip.clipConfiguration.asset);
-		await this.timingManager.measureAutoLength(clip.clipConfiguration.asset);
-		this.withoutPreviews(() => {
-			// Over that wait the clip can go, be trimmed, be given a length, or be given another file, which is measured for itself
-			if (!this.findClipIndices(clip) || clip.getTimingIntent().length !== "auto" || mediaSrc(clip.clipConfiguration.asset) !== src) return;
-
-			this.resolve();
-		});
+		if (clip.getTimingIntent().length === "auto") await this.timingManager.measureAutoLength(clip.clipConfiguration.asset);
 	}
 
 	/**

@@ -84,6 +84,21 @@ describe("clips that follow the one before", () => {
 		expect([changed, undone, times()]).toEqual([after, before, after]);
 	});
 
+	it("tell of a film's length once it is read, without what a drag shows", async () => {
+		await edit.updateClip(1, 0, { asset: FILM });
+		edit.beginTransaction().update(edit.getClipId(1, 1)!, { opacity: 0.5 });
+		const heard: unknown[] = [];
+		edit.events.on("timeline:updated", ({ current }) => heard.push([...times(), current.timeline.tracks[1].clips[1].opacity]));
+		await edit.updateClipTiming(1, 0, { length: "auto" });
+		await new Promise(resolve => {
+			setTimeout(resolve, 10);
+		});
+		expect(heard).toEqual([
+			["0+6", "0+3 3+2 5+1", undefined],
+			["0+13", "0+10 10+2 12+1", undefined]
+		]);
+	});
+
 	it("keep their places as one is shown as another type, so that a length set next is its own", async () => {
 		await edit.updateClip(1, 1, { start: 4 });
 		const preview = edit.beginTransaction();
