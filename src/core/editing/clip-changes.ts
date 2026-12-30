@@ -120,6 +120,19 @@ const deepest = (issue: z.core.$ZodIssue): z.core.$ZodIssue =>
 				.reduce((first, next) => (next.path.length > first.path.length ? next : first))
 		: issue;
 
+const OR = new Intl.ListFormat("en-AU", { type: "disjunction" });
+/** What the place takes, where a few words say it */
+function wanted(issue: z.core.$ZodIssue): string | undefined {
+	if (issue.code === "too_big" && issue.origin === "number") return `${issue.maximum} at most`;
+	if (issue.code === "too_big" && issue.origin === "string") return `${issue.maximum} characters at most`;
+	if (issue.code === "too_small" && issue.origin === "number") return `${issue.minimum} at least`;
+	if (issue.code === "invalid_value" && issue.values.length <= 5) return `choose ${OR.format(issue.values.map(String))}`;
+	if (issue.code !== "invalid_format") return undefined;
+	// A number can also be a merge field, so the schema takes any text for a misspelt one
+	if (issue.pattern?.includes("\\{")) return "text has to be a merge field, such as {{ NAME }}";
+	return issue.pattern?.includes("#") ? "give a colour such as #ff8800" : undefined;
+}
+
 /** Why the edit's schema refuses the clip */
 function schemaRefusal(clip: Record<string, unknown>): string | undefined {
 	const { error } = ClipSchema.safeParse(clip);
@@ -130,9 +143,8 @@ function schemaRefusal(clip: Record<string, unknown>): string | undefined {
 		const owner = path === "asset" ? `This ${getNestedValue(clip, "asset.type")} clip` : path || "A clip";
 		return `${owner} has no ${issue.keys[0]}`;
 	}
-	// A number can also be a merge field, so the schema takes any text for a misspelt one
-	const isText = issue.code === "invalid_format" && issue.pattern?.includes("\\{");
-	return `${path} can't take this value: ${isText ? "text has to be a merge field, such as {{ NAME }}" : issue.message}`;
+	if (/^\{\{\s*\w+\s*\}\}$/.test(String(getNestedValue(clip, path)))) return `${path} holds a merge field, which it can't take. Take it off first`;
+	return [`${path} can't take this value`, wanted(issue)].filter(Boolean).join(": ");
 }
 
 const WORDS = "Turn off the silenced words first: they need normal speed, one volume and no ducking";
@@ -204,7 +216,7 @@ export function clipChanges(edit: Edit) {
 		const find = (clipId: string) => ({ clip: edit.getResolvedClipById(clipId), kept: edit.getDocument()?.getTemplateClip(clipId) });
 		return clipIds.flatMap((clipId): Step[] => {
 			const { clip, kept } = find(clipId);
-			if (!clip || !kept) return [{ clipId, refused: `No clip with id ${clipId}` }];
+			if (!clip || !kept) return [{ clipId, refused: "This clip isn't in the edit" }];
 			const src = reads?.(clip, payload);
 			const lasts = src === undefined ? undefined : edit.files.knownLength(src);
 			const facts: Facts = {

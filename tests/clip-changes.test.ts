@@ -127,16 +127,42 @@ describe("clip changes", () => {
 
 		expect(given).toEqual(
 			[
-				"asset.crop.left can't take this value: Too big: expected number to be <=1",
-				"asset.crop.left can't take this value: Invalid input: expected number, received NaN",
+				"asset.crop.left can't take this value: 1 at most",
+				"asset.crop.left can't take this value",
 				"This image clip has no volume",
 				"opacity can't take this value: text has to be a merge field, such as {{ NAME }}",
-				"asset can't take this value: Invalid input: expected object, received null"
+				"asset can't take this value"
 			].map(reason => Array(3).fill(reason))
 		);
 		expect([saved(), edit.canUndo]).toEqual([image(), false]);
 		// What isn't chosen yet is no reason to refuse
 		expect(["clip.change", "clip.flip", "clip.crop"].map(name => actions.can(name, { clipId }))).toEqual([undefined, undefined, undefined]);
+	});
+
+	it("says what a clip refuses without the schema's words, a long list or an id", async () => {
+		await open({ ...image(), asset: { type: "rich-text", text: "Hi" } } as Clip);
+		await studio.actions.run("merge.bind", { clipId, path: "transition.in", find: "MOVE", replace: "fade" });
+		const refused = (change: object, id = clipId) => studio.actions.run("clip.change", { clipId: id, change });
+
+		expect(await refused({ opacity: 0.5 })).toBe("transition.in holds a merge field, which it can't take. Take it off first");
+		await studio.actions.run("merge.unbind", { clipId, path: "transition.in" });
+		expect([
+			await refused({ opacity: 0.5 }),
+			await refused({ transition: { in: "wipeUp" } }),
+			await refused({ asset: { align: { horizontal: "justify" } } }),
+			await refused({ asset: { font: { color: "red" } } }),
+			await refused({ asset: { font: { size: 0 } } }),
+			await refused({ asset: { text: "a".repeat(5001) } }),
+			await refused({ opacity: 1 }, "9b2f0c1e-0000-4000-8000-000000000000")
+		]).toEqual([
+			undefined,
+			"transition.in can't take this value",
+			"asset.align.horizontal can't take this value: choose left, center or right",
+			"asset.font.color can't take this value: give a colour such as #ff8800",
+			"asset.font.size can't take this value: 1 at least",
+			"asset.text can't take this value: 5000 characters at most",
+			"This clip isn't in the edit"
+		]);
 	});
 
 	it("changes those of several clips that can", async () => {

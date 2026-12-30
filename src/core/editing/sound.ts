@@ -139,8 +139,7 @@ export const SOUND: Pick<ClipActions, "clip.volume" | "clip.mute" | "clip.fade" 
 			if (speed !== 1) return "Ducking needs normal speed";
 			if (volume !== undefined && volume >= level) return "Choose a level below the clip's volume";
 			if (under ? under.includes(clip.id!) : !duck) return "Choose the clips to duck under";
-			const gone = under?.find(id => !aliasOf?.(id));
-			return gone === undefined ? undefined : `No clip with id ${gone}`;
+			return under?.some(id => !aliasOf?.(id)) ? "One of these clips isn't in the edit" : undefined;
 		},
 		change: (_clip, { under, volume }, { aliasOf }) => ({
 			asset: {

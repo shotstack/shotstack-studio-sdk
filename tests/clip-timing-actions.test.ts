@@ -99,7 +99,7 @@ describe("clip timing actions", () => {
 		expect(await after("clip.speed", { speed: 2 })).toEqual({ length: 1, trim: 0.5, speed: 2 });
 		expect(await after("clip.speed", { length: 2.5 })).toEqual({ length: 2.5, trim: 1.25, speed: 0.8 });
 		expect(await after("clip.speed", { speed: 0.5 })).toEqual({ length: 3, trim: 2, speed: 0.5 });
-		expect(await after("clip.speed", { speed: 11 })).toBe("asset.speed can't take this value: Too big: expected number to be <=10");
+		expect(await after("clip.speed", { speed: 11 })).toBe("asset.speed can't take this value: 10 at most");
 
 		await open([film(0.1, 0.2), film(0.3, 1)]);
 		expect(await after("clip.speed", { speed: 0.5 })).toEqual({ length: 0.2, speed: 0.5 });

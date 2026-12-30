@@ -447,7 +447,7 @@ describe("clip sounds", () => {
 		const before = edit.getEdit();
 		expect(
 			[{ volume: 0.2 }, { under: [first], volume: 0.5 }, { under: ["gone"] }].map(duck => actions.can("clip.duck", { clipId, ...duck }))
-		).toEqual(["Choose the clips to duck under", "Choose a level below the clip's volume", "No clip with id gone"]);
+		).toEqual(["Choose the clips to duck under", "Choose a level below the clip's volume", "One of these clips isn't in the edit"]);
 		expect(actions.can("clip.duck", { clipId: first, under: [voice] })).toBe("Only a sound can play lower under other clips");
 
 		// A clip that is chosen and then left out has no alias again
