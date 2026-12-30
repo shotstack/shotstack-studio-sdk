@@ -109,16 +109,17 @@ export type ClipChanges = ReturnType<typeof clipChanges>;
 
 /** @internal The actions that change clips, to add to the edit's own and to follow a control with */
 export function clipChanges(edit: Edit) {
-	/** What `can` last worked out for a payload, for the `show` that asked it */
-	const plans = new WeakMap<object, Step[]>();
-
-	/** A plugin can lock any path through `clip.set`. A merge field locks its own, and what replaces a list or an object must still hold it. */
-	const lockOf = (clipId: string, was: readonly object[], change: object, next: Record<string, unknown>): string | undefined => {
+	/** A plugin can lock any path through `clip.set`. A merge field locks its own, and what replaces a list or an object must hold it as many times. */
+	const lockOf = (clipId: string, clip: object, kept: object, change: object, next: object): string | undefined => {
 		const gone = [...(edit.getDocument()?.getClipBindings(clipId) ?? [])]
-			.filter(([path, { placeholder }]) => !JSON.stringify(next[path.split(".")[0]] ?? null).includes(JSON.stringify(placeholder)))
+			.filter(([path, { placeholder }]) => {
+				const [field] = path.split(".");
+				const [uses, left] = [kept, next].map(of => JSON.stringify(getNestedValue(of, field) ?? null).split(JSON.stringify(placeholder)).length);
+				return left < uses;
+			})
 			.map(([path]) => path);
 		return [...new Set([...written(change), ...gone])]
-			.filter(path => was.every(clip => !same(getNestedValue(next, path), getNestedValue(clip, path))))
+			.filter(path => [clip, kept].every(was => !same(getNestedValue(next, path), getNestedValue(was, path))))
 			.map(path => {
 				// Words are edited around their merge fields
 				const given = path === "asset.text" ? "template" : "value";
@@ -138,18 +139,14 @@ export function clipChanges(edit: Edit) {
 			if (refused) return { clipId, refused };
 			const change = changeOf(clip, payload, { kept });
 			const next: Record<string, unknown> = deepMerge({ ...kept }, change);
-			const held = schemaRefusal(next) ?? lockOf(clipId, [clip, kept], change, next);
+			const held = schemaRefusal(next) ?? lockOf(clipId, clip, kept, change, next);
 			return held ? { clipId, refused: held } : { clipId, change, next };
 		});
 	};
 
 	return {
 		action: <Key extends Name>(name: Key): Action<ClipActionPayloads[Key]> => ({
-			can: payload => {
-				const steps = plan(name, payload);
-				plans.set(payload, steps);
-				return refusalOf(steps);
-			},
+			can: payload => refusalOf(plan(name, payload)),
 			run: payload => {
 				const transaction = edit.beginTransaction();
 				take(transaction, plan(name, payload));
@@ -166,18 +163,18 @@ export function clipChanges(edit: Edit) {
 				return ended;
 			};
 			return {
-				show: payload => {
-					plans.delete(payload);
-					const steps = edit.withoutPreviews(() => {
+				// Written with the previews off too, so that another change showing in the same field is put back beside this one
+				show: payload =>
+					edit.withoutPreviews(() => {
 						refused = edit.actions.can(name, payload);
-						// A wrapper can ask about another payload, or not ask on
-						return refused === undefined ? (plans.get(payload) ?? plan(name, payload)) : [];
-					});
-					refused ??= refusalOf(steps);
-					if (refused !== undefined) return;
-					open ??= begin();
-					take(open, steps, fields);
-				},
+						if (refused !== undefined) return;
+						// `can` is a wrapper's to answer, so it can pass what the plan refuses
+						const steps = plan(name, payload);
+						refused = refusalOf(steps);
+						if (refused !== undefined) return;
+						open ??= begin();
+						take(open, steps, fields);
+					}),
 				commit: async () => {
 					const ended = end();
 					return ended.open ? reasonOf(await ended.open.commit()) : ended.refused;

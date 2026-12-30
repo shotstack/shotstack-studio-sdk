@@ -32,7 +32,10 @@ describe("clip changes", () => {
 		);
 	}
 
-	afterEach(() => edit?.dispose());
+	afterEach(() => {
+		edit?.dispose();
+		jest.restoreAllMocks();
+	});
 
 	it("edits words around a merge field, which nothing else writes over", async () => {
 		await open({ asset: { type: "rich-text", text: "Hi {{ NAME }}", font: { color: "{{ BRAND }}" } }, start: 0, length: 4 } as Clip, [
@@ -174,6 +177,44 @@ describe("clip changes", () => {
 
 		expect([...new Set(asked.map(entry => JSON.stringify(entry)))]).toEqual(['["scale",2]', '["transform.flip.vertical",true]']);
 		expect(saved().transform).toEqual({ flip: { vertical: true } });
+	});
+
+	it.each([
+		["first", [0, 1]],
+		["last", [1, 0]]
+	])("keeps a `live` volume and a `live` crop of one video, the volume committed %s", async (_when, order) => {
+		jest.spyOn(console, "warn").mockImplementation(); // No video loads here
+		const video = { ...image(), asset: { type: "video", src: "https://example.com/a.mp4" } } as Clip;
+		await open(video);
+		const [volume, cropping] = [studio.actions.live("clip.change"), studio.actions.live("clip.crop")];
+		[0.4, 0.5].forEach(level => volume.show({ clipId, change: { asset: { volume: level } } }));
+		[0.1, 0.2].forEach(left => cropping.show({ clipId, crop: { left } }));
+		const shown = saved().asset;
+		await Promise.all(order.map(index => [volume, cropping][index].commit()));
+
+		const both = { ...video.asset, volume: 0.5, crop: { left: 0.2 } };
+		expect([shown, saved().asset]).toEqual([both, both]);
+	});
+
+	it("keeps a plugin's turn of the clip under a `live` flip", async () => {
+		await open(image());
+		const turning = studio.actions.beginTransaction();
+		turning.update(clipId, { transform: { rotate: { angle: 20 } } });
+		const flipping = studio.actions.live("clip.flip");
+		[1, 2].forEach(() => flipping.show({ clipId, axis: "vertical" }));
+		const shown = saved().transform;
+		await Promise.all([turning.commit(), flipping.commit()]);
+
+		const both = { rotate: { angle: 20 }, flip: { vertical: true } };
+		expect([shown, saved().transform]).toEqual([both, both]);
+	});
+
+	it("refuses to take off one use of a merge field that another keeps", async () => {
+		const asset = { type: "rich-text", text: "Hi", font: { color: "{{ BRAND }}" }, stroke: { width: 2, color: "{{ BRAND }}" } };
+		await open({ ...image(), asset } as Clip, [{ find: "BRAND", replace: "#ff0000" }]);
+
+		expect(await studio.actions.run("clip.change", { clipId, change: { asset: { stroke: undefined } } })).toBe("Merge field: {{ BRAND }}");
+		expect(saved().asset).toEqual(asset);
 	});
 
 	it("refuses `live` what a merge field holds, as `run` does", async () => {
