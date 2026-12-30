@@ -292,6 +292,7 @@ describe("the main track", () => {
 			image("b", 2.005, 3),
 			luma("m", 2, 1),
 			image("c", 5.005, 1),
+			audio("song", 6.005, 1),
 			image("d", 8, 1)
 		]);
 		const saved = edit.getEdit();
@@ -351,6 +352,7 @@ describe("the main track", () => {
 		expect([starts(), idOf("n"), idOf("o")]).toEqual([{ a: 0, n: 2, o: 4, b: 5, c: 8 }, "new-1", "new-2"]);
 		expect(studio.actions.can(insert.action, insert.payload)).toBe("Another clip has the id new-1");
 		expect(studio.actions.can(insert.action, { ...insert.payload, clipIds: ["new-3"] })).toBe("Give each clip an id of its own");
+		expect(studio.actions.can(insert.action, { clips: [image("p", 0, "end")] })).toBe('Give each clip a length in seconds, or "auto"');
 		await edit.undo();
 		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
 
@@ -404,5 +406,20 @@ describe("the main track", () => {
 		studio.clips.setRules({});
 		await studio.actions.run("clip.layer", back);
 		expect(main()).toEqual([[idOf("over"), 0]]);
+	});
+
+	it.each<[string, () => Promise<unknown>, object]>([
+		["the clip before it gets longer", () => update("a", { length: 8 }), { a: 0, b: 8, copy: 11, c: 14 }],
+		["it goes", () => edit.deleteClipById(idOf("b")), { a: 0, copy: 2, c: 5 }]
+	])("puts a copy where its original is, also as %s meanwhile", async (_, change, expected) => {
+		await open({ closed: true }, three());
+		await Promise.all([studio.actions.run("clip.duplicate", { clipId: idOf("b"), newId: "copy" }), change()]);
+		expect(Object.fromEntries(all().map(clip => [clip.id === "copy" ? "copy" : nameOf(clip), clip.start]))).toEqual(expected);
+	});
+
+	it("layers what isn't over a closed main track as on any other", async () => {
+		await open({ closed: true, ignores: clip => nameOf(clip) === "logo" }, [image("over", 0, 1)], three(), [image("logo", 0, 1)]);
+		expect(await studio.actions.run("clip.layer", { clipId: idOf("logo"), to: "front" })).toBeUndefined();
+		expect(studio.clips.tracks().map(track => track.map(nameOf))).toEqual([["logo"], ["over"], ["a", "b", "c"]]);
 	});
 });

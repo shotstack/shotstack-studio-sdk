@@ -35,7 +35,7 @@ const endOf = ({ start, length }: ResolvedClip): number => start + length;
 
 /** @internal */
 export function cutsOf(edit: Edit): Cut[] {
-	const clips = mainTrackOf(edit)?.clips ?? [];
+	const clips = (mainTrackOf(edit)?.clips ?? []).filter(isSeen);
 	return clips.slice(1).flatMap((after, i) => {
 		const before = clips[i];
 		if (!near(endOf(before), after.start, TOUCHING)) return [];
@@ -96,6 +96,8 @@ export function insertAction(edit: Edit): Action<Insertion> {
 		if (clipIds && (clipIds.length !== clips.length || new Set(clipIds).size < clips.length)) return "Give each clip an id of its own";
 		const taken = clipIds?.map(id => edit.getNewIdRefusal(id)).find(Boolean);
 		if (taken) return taken;
+		const lengths = clips.map(lengthOf);
+		if (lengths.some(Number.isNaN)) return 'Give each clip a length in seconds, or "auto"';
 
 		const { tracks } = edit.getResolvedEdit().timeline;
 		const main = mainTrackOf(edit);
@@ -105,10 +107,9 @@ export function insertAction(edit: Edit): Action<Insertion> {
 		let next = cut;
 		const added = clips.map((clip, i) => {
 			const start = next;
-			if (!makesRoom) next += lengthOf(clip);
+			if (!makesRoom) next += lengths[i];
 			return { ...clip, id: clipIds?.[i], start: sec(secondsFrom0(start)) } as Clip;
 		});
-		if (Number.isNaN(next)) return 'Give each clip a length in seconds, or "auto"';
 		if (!main) return { updates: [], adds: [new AddTrackCommand(tracks.findLastIndex(track => track.clips.some(isSeen)) + 1, { clips: added })] };
 
 		const wordOf = (id?: string) => edit.getDocument()!.getClipById(id!)!.clip.start;
@@ -126,7 +127,10 @@ export function insertAction(edit: Edit): Action<Insertion> {
 		description: "Puts new clips into the main track, the lowest one with an image, a video or an SVG, and makes the clips after them start later.",
 		input: takes(
 			{
-				clips: list({ type: "object" }, "In the order to play, each as for clip.add; a clip needs its start, but it isn't used"),
+				clips: list(
+					{ type: "object" },
+					"In the order to play, each as for clip.add, with a length in seconds or auto; a clip needs its start, but it isn't used"
+				),
 				"at?": number(`${IN_VIDEO}; they go in at 0 or at the end of a clip there, whichever is nearest; the playhead by default`, 0),
 				"clipIds?": list(NEW_ID, "One for each clip, in the same order")
 			},

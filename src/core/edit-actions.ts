@@ -1,4 +1,5 @@
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
+import { AddClipCommand } from "@core/commands/add-clip-command";
 import { DeleteTrackCommand } from "@core/commands/delete-track-command";
 import { SetTimelineBackgroundCommand } from "@core/commands/set-timeline-background-command";
 import type { CommandResult } from "@core/commands/types";
@@ -48,7 +49,7 @@ import type { Action, KeyBinding } from "./actions";
 import { captionAction } from "./editing/captions";
 import { type ClipChanges, clipChanges } from "./editing/clip-changes";
 import { cutAction, insertAction } from "./editing/cuts";
-import { closedTrackOf } from "./editing/main-track";
+import { closedTrackOf, secondsFrom0 } from "./editing/main-track";
 import { motionOf } from "./editing/motion";
 import { type Edge, EDGES, isAcross, isSeen, toEdge } from "./editing/picture";
 import { isInsideClip } from "./editing/split-plan";
@@ -534,8 +535,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		run: ({ clip, trackIndex, start, clipId }) =>
 			edit.addClipFromJsonAs(clipId, clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
 	});
-	const insert = insertAction(edit);
-	add("clip.insert", insert);
+	add("clip.insert", insertAction(edit));
 	add("cut.set", cutAction(edit));
 	type Placing = { clipId: string; start: number; trackIndex?: number };
 	const place = ({ start, trackIndex }: Placing, from: number): ClipMove => ({ kind: "place", start, trackIndex: trackIndex ?? from });
@@ -599,7 +599,10 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		"clip.stepTrack",
 		stepping("track", "Moves a clip to the next track, at the same time, unless another clip is in the way.", "-1 is up, and 1 down")
 	);
-	const overMain = () => closedTrackOf(edit)?.index;
+	const layering = (track: number, { to, above }: { to: Layer; above?: number }): ClipMove => {
+		const main = closedTrackOf(edit)?.index ?? 0;
+		return { kind: "layer", to, above: above ?? (track < main ? main : undefined) };
+	};
 	add<{ clipId: string; to: Layer; above?: number }>("clip.layer", {
 		description: "Takes a clip over or under others that show at the same time, and leaves when it plays.",
 		input: takes(
@@ -607,16 +610,16 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 				clipId: ID,
 				to: choice(LAYERS, "forward and backward pass the next one, front and back all of them"),
 				"above?": number(
-					"The index of a track to stay over, where 0 is the top one; by default the main track, if the layout keeps that without gaps"
+					"The index of a track to stay over, where 0 is the top one; by default the main track, if the clip is over it and the layout keeps it without gaps"
 				)
 			},
 			{ clipId: "title", to: "back" }
 		),
-		can: ({ clipId, to, above = overMain() }) =>
-			LAYERS.includes(to)
-				? (atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind: "layer", to, above })) ?? undefined)
+		can: ({ clipId, ...layer }) =>
+			LAYERS.includes(layer.to)
+				? (atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, layering(track, layer))) ?? undefined)
 				: 'Give to as "forward", "backward", "front" or "back"',
-		run: ({ clipId, to, above = overMain() }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind: "layer", to, above }))
+		run: ({ clipId, ...layer }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, layering(track, layer)))
 	});
 	add("clip.change", changes.action("clip.change"));
 	add("clip.flip", changes.action("clip.flip"));
@@ -636,14 +639,20 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add("clip.copyLook", changes.action("clip.copyLook"));
 	add("caption.add", captionAction(edit));
 	add<{ clipId: string; newId?: string }>("clip.duplicate", {
-		description: "Copies a clip to right after its end, on a new track on top where another clip is in the way.",
+		description: `Copies a clip to right after its end, on a new track on top where another clip is in the way, except ${NO_GAPS}, where the clips after it make room.`,
 		input: takes({ clipId: ID, "newId?": NEW_ID }, { clipId: "photo", newId: "photo-2" }),
 		can: ({ clipId, newId }) => atClip(clipId, () => edit.getNewIdRefusal(newId)),
 		run: ({ clipId, newId }) =>
 			atClip(clipId, (track, index) => {
-				const own = closedTrackOf(edit)?.clips.find(({ id }) => id === clipId);
-				if (!own) return edit.duplicateClip(track, index, newId);
-				return insert.run({ clips: [own as Clip], at: own.start + own.length, clipIds: newId === undefined ? undefined : [newId] });
+				const onClosed = () => closedTrackOf(edit)?.clips.find(({ id }) => id === clipId);
+				if (!onClosed()) return edit.duplicateClip(track, index, newId);
+				return edit.addWith(() => {
+					const clip = onClosed();
+					const found = edit.getClipPositionById(clipId);
+					if (!clip || !found) return "This clip isn't on the main track";
+					const copy = { ...edit.asNewClip(clip as Clip), id: newId, start: sec(secondsFrom0(clip.start + clip.length)) } as ResolvedClip;
+					return edit.getNewIdRefusal(newId) ?? { updates: [], adds: [new AddClipCommand(found.trackIndex, copy, found.clipIndex + 1)] };
+				});
 			})
 	});
 	add<{ clipId: string }>("clip.open", {
