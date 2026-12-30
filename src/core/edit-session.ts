@@ -2115,6 +2115,7 @@ export class Edit {
 				const shared = !this.previewsLifted && [...this.gestures.keys()].some(other => other !== gesture && other.writes(clipId));
 				// A caller builds on the clip it sees, and what others preview in it isn't this change's to write
 				const seen: Record<string, unknown> | null = shared ? this.document.templateOf(current) : null;
+				const given = seen ? keepPlaceholders(updates, this.getResolvedClipById(clipId), seen) : updates;
 				const step = (): boolean => {
 					// A load since the last step has brought clips of its own
 					if (this.gestures.get(gesture) !== this.document) [initial, shown, written].forEach(of => of.clear());
@@ -2126,10 +2127,10 @@ export class Edit {
 						initial.set(clipId, previous);
 						shown.set(clipId, this.getResolvedClipById(clipId));
 					}
-					const kept: Record<string, unknown> = keepPlaceholders(updates, shown.get(clipId), initial.get(clipId)?.clip);
+					const kept: Record<string, unknown> = keepPlaceholders(given, shown.get(clipId), initial.get(clipId)?.clip);
 					const own: Record<string, unknown> = previous.clip;
 					Object.keys(kept).forEach(key => {
-						if (seen && isObject(kept[key]) && !same(seen[key], own[key])) kept[key] = previewOver(own[key], seen[key], kept[key]);
+						if (seen && !same(seen[key], own[key])) kept[key] = previewOver(own[key], seen[key], kept[key]);
 					});
 					const keys = written.get(clipId) ?? new Set<string>();
 					written.set(clipId, keys);

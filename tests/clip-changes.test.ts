@@ -209,6 +209,18 @@ describe("clip changes", () => {
 		expect([shown, saved().transform]).toEqual([both, both]);
 	});
 
+	it("keeps the merge field that a `live` text shows, as a change by hand spreads the asset over it", async () => {
+		await open({ ...image(), asset: { type: "rich-text", text: "Hi" } } as Clip, [{ find: "NAME", replace: "Ann" }]);
+		const typing = studio.actions.live("clip.change");
+		typing.show({ clipId, change: { asset: { text: "Hi {{ NAME }}" } } });
+		const sizing = studio.actions.beginTransaction();
+		const { asset } = edit.getResolvedClipById(clipId)!;
+		sizing.update(clipId, { asset: { ...asset, font: { size: 40 } } } as Partial<Clip>);
+		await Promise.all([typing.commit(), sizing.commit()]);
+
+		expect([(asset as { text: string }).text, saved().asset]).toEqual(["Hi Ann", { type: "rich-text", text: "Hi {{ NAME }}", font: { size: 40 } }]);
+	});
+
 	it("refuses to take off one use of a merge field that another keeps", async () => {
 		const asset = { type: "rich-text", text: "Hi", font: { color: "{{ BRAND }}" }, stroke: { width: 2, color: "{{ BRAND }}" } };
 		await open({ ...image(), asset } as Clip, [{ find: "BRAND", replace: "#ff0000" }]);

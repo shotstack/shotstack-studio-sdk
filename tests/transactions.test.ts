@@ -639,6 +639,22 @@ describe("transactions", () => {
 			expect(transform()).toEqual(spread ? { rotate: both.rotate } : { flip: both.flip });
 		});
 
+		it.each(["cancelled", "committed"])("leaves another's preview to it in a clip spread whole, then %s", async end => {
+			const clip = () => edit.getEdit().timeline.tracks[0].clips[0];
+			const [fading, scaling] = [edit.beginTransaction(), edit.beginTransaction()];
+			fading.update(ids[0], { ...clip(), opacity: 0.3 } as Partial<ResolvedClip>);
+			scaling.update(ids[0], { scale: 0.4 });
+			fading.update(ids[0], { ...clip(), opacity: 0.2 } as Partial<ResolvedClip>);
+
+			const [kept, dropped] = end === "cancelled" ? [scaling, fading] : [fading, scaling];
+			const committed = kept.commit();
+			dropped.cancel();
+			await committed;
+
+			const { opacity, scale } = clip();
+			expect({ opacity, scale }).toEqual(end === "cancelled" ? { opacity: 1, scale: 0.4 } : { opacity: 0.2, scale: undefined });
+		});
+
 		it("adds no history when every clip ends where it started", async () => {
 			const transaction = edit.beginTransaction();
 			transaction.update(ids[0], { opacity: 0.2 });
