@@ -55,6 +55,7 @@ describe("the main track", () => {
 		await edit.load();
 	}
 	const nameOf = ({ asset }: Clip) => /(\w+)\.mp4$/.exec((asset as { src: string }).src)![1];
+	const names = () => studio.clips.tracks().map(track => track.map(nameOf));
 	const all = () => studio.clips.tracks().flat();
 	/** Where each clip starts, by name, with the word that says so if there is one */
 	const starts = () =>
@@ -376,7 +377,6 @@ describe("the main track", () => {
 
 	it("makes a main track where there is none, under all but the sounds", async () => {
 		const clips = [image("n", 5, 2), image("o", 5, 1)];
-		const names = () => studio.clips.tracks().map(track => track.map(nameOf));
 		await open({ ignores: clip => nameOf(clip) === "logo" }, [image("logo", 0, 1)], [audio("song", 0, 9)]);
 		await studio.actions.run("clip.insert", { clips });
 		expect([names(), starts()]).toEqual([[["logo"], ["n", "o"], ["song"]], { logo: 0, n: 0, o: 2, song: 0 }]);
@@ -386,6 +386,24 @@ describe("the main track", () => {
 		await open({ closed: true });
 		await studio.actions.run("clip.insert", { clips });
 		expect([names(), starts()]).toEqual([[["n", "o"]], { n: 0, o: 2 }]);
+	});
+
+	it.each<[string, ClipRules, Clip[][], string[][]]>([
+		["alone", {}, [[]], [["n", "o"]]],
+		["alone, to be closed up", { closed: true }, [[]], [["n", "o"]]],
+		[
+			"between others",
+			{ ignores: clip => nameOf(clip) === "logo" },
+			[[image("logo", 0, 1)], [], [audio("song", 0, 9)]],
+			[["logo"], ["n", "o"], ["song"]]
+		]
+	])("fills an empty track, %s", async (_, rules, tracks, filled) => {
+		await open(rules, ...tracks);
+		const before = names();
+		await studio.actions.run("clip.insert", { clips: [image("n", 5, 2), image("o", 5, 1)] });
+		expect([names(), starts()]).toMatchObject([filled, { n: 0, o: 2 }]);
+		await edit.undo();
+		expect([names(), edit.canUndo]).toEqual([before, false]);
 	});
 
 	it("puts a copy right after its original, and layers over the main track unless told otherwise, while it's closed", async () => {
@@ -420,6 +438,6 @@ describe("the main track", () => {
 	it("layers what isn't over a closed main track as on any other", async () => {
 		await open({ closed: true, ignores: clip => nameOf(clip) === "logo" }, [image("over", 0, 1)], three(), [image("logo", 0, 1)]);
 		expect(await studio.actions.run("clip.layer", { clipId: idOf("logo"), to: "front" })).toBeUndefined();
-		expect(studio.clips.tracks().map(track => track.map(nameOf))).toEqual([["logo"], ["over"], ["a", "b", "c"]]);
+		expect(names()).toEqual([["logo"], ["over"], ["a", "b", "c"]]);
 	});
 });

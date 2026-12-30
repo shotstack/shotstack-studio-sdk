@@ -862,6 +862,8 @@ Three more rules are about the main track: the lowest one with an image, a video
 - `ignores(clip)` returns true for a picture that doesn't make its track the main one, such as a logo.
 - `carries()` returns whether what starts over a clip of a closed main track goes along as that clip moves. It is asked at each change. Sounds stay, and so does what the change itself moved or what starts by an alias, a merge field or `"auto"`.
 
+A call of `clips.setRules` replaces every rule set before it, by your plugin or another, so give all the ones you want in one call.
+
 `actions.live(name)` has `clip.change`, `clip.flip`, `clip.crop`, `clip.replace`, `clip.trim`, `clip.slip`, `clip.speed`, `clip.timing`, `clip.volume`, `clip.mute`, `clip.fade`, `clip.duck`, `clip.motion`, `clip.filter`, `clip.adjust`, `clip.color`, `clip.style` or `clip.copyLook` follow a control:
 
 ```typescript

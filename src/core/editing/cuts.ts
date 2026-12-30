@@ -110,7 +110,12 @@ export function insertAction(edit: Edit): Action<Insertion> {
 			if (!makesRoom) next += lengths[i];
 			return { ...clip, id: clipIds?.[i], start: sec(secondsFrom0(start)) } as Clip;
 		});
-		if (!main) return { updates: [], adds: [new AddTrackCommand(tracks.findLastIndex(track => track.clips.some(isSeen)) + 1, { clips: added })] };
+		const into = (track: number, place: number) => added.map((clip, i) => new AddClipCommand(track, clip as ResolvedClip, place + i));
+		if (!main) {
+			const under = tracks.findLastIndex(track => track.clips.some(isSeen)) + 1;
+			const empty = tracks.findIndex((track, i) => i >= under && !track.clips.length);
+			return { updates: [], adds: empty < 0 ? [new AddTrackCommand(under, { clips: added })] : into(empty, 0) };
+		}
 
 		const wordOf = (id?: string) => edit.getDocument()!.getClipById(id!)!.clip.start;
 		const following = makesRoom ? [] : main.clips.filter(({ id, start }) => start > cut - TOUCHING && wordOf(id) !== "auto");
@@ -119,7 +124,7 @@ export function insertAction(edit: Edit): Action<Insertion> {
 		const place = tracks[main.index].clips.findLastIndex(clip => near(endOf(clip), cut)) + 1;
 		return {
 			updates: following.map(({ id, start }) => ({ id: id!, updates: { start: sec(secondsFrom0(start + next - cut)) } })),
-			adds: added.map((clip, i) => new AddClipCommand(main.index, clip as ResolvedClip, place + i))
+			adds: into(main.index, place)
 		};
 	};
 
