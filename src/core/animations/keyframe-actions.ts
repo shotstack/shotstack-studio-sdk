@@ -30,6 +30,8 @@ interface KeyframeAt {
 	time: number;
 }
 
+type Setting = Omit<KeyframeAt, "time"> & { value: unknown; time?: number };
+
 // What the template uses when a clip leaves the field out
 const DEFAULTS: Record<string, number> = {
 	opacity: 1,
@@ -145,6 +147,20 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 			}
 			await write(at, add);
 		}
+	});
+
+	/** The action that sets the value and keeps the keyframes there are, one that waits or that Studio can't edit included */
+	const setting = ({ time, ...at }: Setting): [name: string, payload: object] => {
+		const { clipId, path } = at;
+		// A list that isn't of keyframes, such as the clip's filters, is a plain value
+		const animated = get(clipId, path)?.length ?? animatable(clipId, path);
+		if (!animated) return ["clip.set", at];
+		const { start, length } = edit.getResolvedClipById(clipId)!;
+		return ["keyframe.add", { ...at, time: time ?? Math.max(0, Math.min(edit.playbackTime - start, length)) }];
+	};
+	actions.add<Setting>("keyframe.set", {
+		can: payload => actions.can(...setting(payload)),
+		run: payload => actions.run(...setting(payload))
 	});
 
 	actions.add<KeyframeAt>("keyframe.remove", {

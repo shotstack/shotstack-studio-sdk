@@ -1,5 +1,6 @@
 import { Edit } from "@core/edit-session";
 import type { StudioActions, StudioKeyframes } from "@core/plugins";
+import { sec } from "@core/timing/types";
 import type { Tween } from "@schemas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -102,6 +103,60 @@ describe("keyframe actions", () => {
 			],
 			0.5
 		]);
+	});
+
+	it("sets a keyframe where the property has any, a first one that waits included", async () => {
+		await load();
+		const slider = experience("acme-slider", "opacity");
+		await slider.run("keyframe.add", { time: 0 });
+		await slider.run("keyframe.set", { value: 0.5, time: 1 });
+		const second = clip().opacity;
+		edit.seek(sec(1.5));
+		await slider.run("keyframe.set", { value: 0.2 });
+		const playhead = [clip().opacity, slider.shown()];
+		edit.seek(sec(1));
+		await slider.run("keyframe.set", { value: 0.8 });
+
+		expect([second, playhead, clip().opacity]).toEqual([
+			[linear(1, 0.5, 0, 1), hold(0.5, 1, 1)],
+			[
+				[linear(1, 0.5, 0, 1), linear(0.5, 0.2, 1, 0.5), hold(0.2, 1.5, 0.5)],
+				[0, 1, 1.5]
+			],
+			[linear(1, 0.8, 0, 1), linear(0.8, 0.2, 1, 0.5), hold(0.2, 1.5, 0.5)]
+		]);
+	});
+
+	it("sets the plain value where the property has no keyframes, and asks the action it runs", async () => {
+		const gaps = [linear(0, 1, 0, 0.5), linear(1, 0, 1, 1)];
+		await load({ scale: gaps, filters: [{ type: "blur", value: 9 }] });
+		const slider = experience("acme-slider", "opacity");
+		await slider.run("keyframe.set", { value: 0.5, time: 1 });
+		const filters = [{ type: "blur", value: 2 }];
+		await experience("acme-list", "filters").run("keyframe.set", { value: filters });
+		expect([clip().opacity, slider.shown(), clip().filters]).toEqual([0.5, [], filters]);
+
+		expect(await experience("acme-zoom", "scale").run("keyframe.set", { value: 2 })).toBe("This animation can be previewed but not edited");
+		expect(clip().scale).toEqual(gaps);
+		edit.use({
+			name: "acme-lock",
+			setup: ({ actions }) => ["clip.set", "keyframe.add"].forEach(name => actions.wrap(name, next => ({ ...next, can: () => `No ${name}` })))
+		});
+		expect(["opacity", "scale"].map(path => experience(`acme-${path}`, path).can("keyframe.set", { value: 1 }))).toEqual([
+			"No clip.set",
+			"No keyframe.add"
+		]);
+	});
+
+	it("sets a keyframe at the clip's nearest end while the playhead is outside it", async () => {
+		await load({ start: 1, opacity: [linear(1, 0.5, 0, 1), hold(0.5, 1, 1)] });
+		await edit.addTrack(1, { clips: [{ asset: { type: "image", src: "https://example.com/b.jpg" }, start: 0, length: 9 }] });
+		const slider = experience("acme-slider", "opacity");
+		await slider.run("keyframe.set", { value: 0.9 });
+		edit.seek(sec(8));
+		await slider.run("keyframe.set", { value: 0.1 });
+
+		expect(clip().opacity).toEqual([linear(0.9, 0.5, 0, 1), linear(0.5, 0.1, 1, 1)]);
 	});
 
 	it("moves and removes a first keyframe, which the template doesn't hold", async () => {
