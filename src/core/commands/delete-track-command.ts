@@ -32,12 +32,11 @@ export class DeleteTrackCommand implements EditCommand {
 
 		// Save clips for undo
 		const track = document.getTrack(this.trackIdx);
-		if (track) {
-			this.deletedClips = track.clips.map(c => document.templateOf(c));
-		}
+		if (!track) return CommandNoop(`No track at index ${this.trackIdx}`);
+		this.deletedClips = track.clips.map(c => document.templateOf(c));
 
 		// Convert alias references to resolved values before deletion, by the names the document holds
-		const aliasNames = extractAliasNames(track?.clips ?? []);
+		const aliasNames = extractAliasNames(track.clips);
 		if (aliasNames.length > 0) {
 			// Build set of clips being deleted (all clips on this track)
 			const skipIndices = new Set<string>();

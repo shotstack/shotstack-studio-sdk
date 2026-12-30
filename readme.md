@@ -160,8 +160,8 @@ edit.seek(2);
 edit.stop();
 
 // Mutations
-await edit.addTrack(0, { clips: [] });
-await edit.addClip(0, {
+await edit.addTrack(0, { clips: [{ asset: { type: "text", text: "Hello" }, start: 0, length: 5 }] });
+await edit.addClip(1, {
   asset: { type: "image", src: "https://example.com/image.jpg" },
   start: 0,
   length: 5
@@ -185,6 +185,7 @@ await edit.setOutputFps(30);
 await edit.setOutputFormat("mp4");
 await edit.setOutputResolution("hd");
 await edit.setOutputAspectRatio("16:9");
+await edit.setOutput({ resolution: "sd", fps: 25 }); // One undo step
 await edit.setTimelineBackground("#000000");
 
 // Read state
@@ -620,7 +621,8 @@ const finish: StudioPlugin = {
           input.value = edit.getTimelineBackground();
         };
         show();
-        input.addEventListener("change", () => edit.setTimelineBackground(input.value));
+        // A plugin can refuse it, which puts the colour back
+        input.addEventListener("change", () => edit.setTimelineBackground(input.value).then(show));
         // An undo changes the colour too
         signal.addEventListener("abort", on("timeline:backgroundChanged", show));
       }
@@ -714,6 +716,11 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `merge.remove`                                                        | `{ find }`                                                                                                 |                                                                                                 |
 | `merge.bind`                                                          | `{ clipId, path, find, replace? }`                                                                         |                                                                                                 |
 | `merge.unbind`                                                        | `{ clipId, path }`                                                                                         |                                                                                                 |
+| `output.set`                                                          | `{ size?, resolution?, aspectRatio?, format?, fps?, destinations? }`, a size or a resolution               |                                                                                                 |
+| `timeline.background`                                                 | `{ color }`, as `color: "#ff8800"`                                                                         |                                                                                                 |
+| `track.add`                                                           | `{ track, trackIndex? }`, on top by default                                                                |                                                                                                 |
+| `track.delete`                                                        | `{ trackIndex }`, 0 for the top one                                                                        |                                                                                                 |
+| `font.add`                                                            | `{ src }`, the URL of a font file                                                                          |                                                                                                 |
 | `font.prune`                                                          |                                                                                                            |                                                                                                 |
 | `keyframe.add`                                                        | `{ clipId, path, time, value? }`                                                                           |                                                                                                 |
 | `keyframe.set`                                                        | `{ clipId, path, value, time? }`, the playhead by default                                                  |                                                                                                 |
@@ -757,6 +764,8 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 `playback.range` plays from `from` to `to`, or to the end if that comes first, then puts the playhead back. A pause or a seek before that leaves the playhead where it put it. Another range takes its place, and the playhead still goes back to where it was before the first.
 
 `clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip unless the edit has `allowEmpty`. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
+
+`output.set` changes the parts of the output it's given as one undo step, and leaves the rest. `setOutput()` and each `setOutput…()` run it, `setTimelineBackground()` runs `timeline.background`, `addFont()` runs `font.add`, and `addTrack()` and `deleteTrack()` run `track.add` and `track.delete`. So a wrapper that refuses the action refuses the call too, which then resolves `{ status: "noop", message }`, or to nothing for `setOutput()` and `addFont()`. A value the edit format can't take still makes the call reject. In a wrapper, run the action it was given: the edit's method would run the wrapper again. `setFonts()` and `loadEdit()` ask none of them.
 
 `clip.menu` is yours to add, and the timeline runs it with `{ clipId, x, y }` in client pixels for a right click on a clip and for the clip's menu button, which shows only while the action exists. An action has one owner, so a second `clip.menu` throws.
 
@@ -1190,7 +1199,7 @@ const drawWave = async (studio: Studio, src: string, box: HTMLElement) => {
 - `supportsBold(clipId)` says whether a rich text clip's font has other weights to show. It is null for any other clip, and for one that names no font Studio can find.
 - `on(listener)` runs once a rich text clip's font is first checked, and after each change that redraws a rich text clip.
 
-The `font.prune` action takes the Google fonts no clip uses out of the edit, and leaves your own files in. Neither it nor `addFont` is an undo step.
+The `font.prune` action takes the Google fonts no clip uses out of the edit, and leaves your own files in. Neither it nor `font.add`, which `addFont` runs, is an undo step.
 
 ### Generating assets
 

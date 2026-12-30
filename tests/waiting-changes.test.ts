@@ -357,7 +357,10 @@ describe("a change that waits", () => {
 
 	it.each<[string, () => unknown]>([
 		["updateClipById", () => edit.updateClipById(id(0), { opacity: 0.4 })],
-		["moveClipById", () => edit.moveClipById(id(0), 0, sec(3))]
+		["moveClipById", () => edit.moveClipById(id(0), 0, sec(3))],
+		["setOutputFps", () => edit.setOutputFps(12)],
+		["setTimelineBackground", () => edit.setTimelineBackground("#123456")],
+		["deleteTrack", () => edit.deleteTrack(0)]
 	])("throws where it's asked for inside a plugin's veto: %s", async (_, act) => {
 		await load([clip(0), clip(1)]);
 		const thrown = jest.fn();
@@ -421,7 +424,8 @@ describe("a change for an edit that has gone by its turn", () => {
 		["addTrack", () => edit.addTrack(0, { clips: [image] })],
 		["addTrack, with captions to link", () => edit.addTrack(0, { clips: [captions] })],
 		["addFont", () => edit.addFont("https://example.com/a.ttf")],
-		["setFonts", () => edit.setFonts([{ src: "https://example.com/a.ttf" }])]
+		["setFonts", () => edit.setFonts([{ src: "https://example.com/a.ttf" }])],
+		["setOutput, between two of its parts", () => edit.setOutput({ size: { width: 640, height: 360 }, fps: 12 })]
 	])("changes nothing when it goes while a URL is checked: %s", async (_, act) => {
 		await load([clip(0)]);
 		const added = act();

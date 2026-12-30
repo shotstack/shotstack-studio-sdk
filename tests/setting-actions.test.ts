@@ -1,0 +1,125 @@
+/** @jest-environment jsdom */
+import { Edit } from "@core/edit-session";
+import type { Studio } from "@core/plugins";
+import type { Clip, EditConfig } from "@schemas";
+
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
+
+const FONT = "https://example.com/brand.ttf";
+const track = (start = 0) => ({ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start, length: 1 } as Clip] });
+const config = (output: object = { size: { width: 1920, height: 1080 } }, background?: string): EditConfig =>
+	({ timeline: { tracks: [track(), track()], ...(background && { background }) }, output: { format: "mp4", ...output } }) as EditConfig;
+
+describe("the actions for the output, the fonts and the tracks", () => {
+	let edit: Edit;
+	let studio: Studio;
+	const heard = jest.fn();
+	const state = () => structuredClone([edit.getEdit(), edit.getResolvedEdit().output, edit.getOutputSize(), edit.getTimelineBackground()]);
+	const refuse = (name: string) => studio.actions.wrap<unknown>(name, action => ({ ...action, can: () => "The brand is locked" }));
+
+	beforeEach(async () => {
+		edit = new Edit(config());
+		await edit.load();
+		studio = edit.use<Studio>({ name: "acme", setup: given => given });
+		heard.mockClear();
+		edit.events.on("edit:changed", ({ source }) => heard(source));
+	});
+	afterEach(() => edit.dispose());
+
+	it("a wrapped output.set that refuses stops edit.setOutputSize", async () => {
+		const before = state();
+		refuse("output.set");
+
+		expect(await edit.setOutputSize(640, 360)).toEqual({ status: "noop", message: "The brand is locked" });
+		expect([state(), edit.canUndo, heard.mock.calls]).toEqual([before, false, []]);
+	});
+
+	it.each<[string, string, unknown, () => Promise<unknown>]>([
+		["setOutput", "output.set", { size: { width: 640, height: 360 }, fps: 30 }, () => edit.setOutput({ size: { width: 640, height: 360 }, fps: 30 })],
+		["setOutputSize", "output.set", { size: { width: 640, height: 360 } }, () => edit.setOutputSize(640, 360)],
+		["setOutputResolution", "output.set", { resolution: "sd" }, () => edit.setOutputResolution("sd")],
+		["setOutputAspectRatio", "output.set", { aspectRatio: "1:1" }, () => edit.setOutputAspectRatio("1:1")],
+		["setOutputFormat", "output.set", { format: "gif" }, () => edit.setOutputFormat("gif")],
+		["setOutputFps", "output.set", { fps: 30 }, () => edit.setOutputFps(30)],
+		[
+			"setOutputDestinations",
+			"output.set",
+			{ destinations: [{ provider: "shotstack" }] },
+			() => edit.setOutputDestinations([{ provider: "shotstack" }])
+		],
+		["setTimelineBackground", "timeline.background", { color: "#112233" }, () => edit.setTimelineBackground("#112233")],
+		["addFont", "font.add", { src: FONT }, () => edit.addFont(FONT)],
+		["addTrack", "track.add", { track: track(2), trackIndex: 1 }, () => edit.addTrack(1, track(2))],
+		["deleteTrack", "track.delete", { trackIndex: 1 }, () => edit.deleteTrack(1)]
+	])("%s runs %s", async (_, name, payload, call) => {
+		const run = jest.fn();
+		const before = state();
+		studio.actions.wrap(name, action => ({ ...action, run: given => [run(given), action.run(given)][1] }));
+
+		await call();
+		expect(run.mock.calls).toEqual([[payload]]);
+		expect(state()).not.toEqual(before);
+
+		const changed = state();
+		refuse(name);
+		await call();
+		expect([run.mock.calls.length, state()]).toEqual([1, changed]);
+	});
+
+	it("a value the format can't take still throws from the edit, and the action says why", async () => {
+		const [before, both] = [state(), { size: { width: 640, height: 360 }, resolution: "hd" }];
+		await expect(edit.setOutput(both)).rejects.toThrow(/mutually exclusive/);
+		await expect(edit.setOutputFps(7)).rejects.toThrow();
+		await expect(edit.setTimelineBackground("red")).rejects.toThrow();
+		await expect(edit.addTrack(0, { clips: [] })).rejects.toThrow();
+
+		const { actions } = studio;
+		expect(actions.can("output.set", both)).toBe("Give a size or a resolution, not both");
+		expect(actions.can("output.set", { size: { width: 640 } })).toMatch(/^size.height can't take this: /);
+		expect(actions.can("output.set", { quality: "high" })).toMatch(/quality/);
+		expect(await actions.run("output.set", {})).toBe("Give an output setting to change");
+		expect(actions.can("timeline.background", { color: "red" })).toBe('Give color as hex, such as "#ff8800"');
+		expect(actions.can("track.add", { track: { clips: [] } })).toMatch(/^clips can't take this: /);
+		expect(await actions.run("track.delete", { trackIndex: 5 })).toBe("No track at index 5");
+		expect([state(), edit.canUndo]).toEqual([before, false]);
+	});
+
+	it("output.set makes its changes as one undo step, which puts back what was missing", async () => {
+		const before = state();
+		expect(await studio.actions.run("output.set", { resolution: "sd", aspectRatio: "9:16", fps: 30, format: "gif" })).toBeUndefined();
+		const after = state();
+		expect(after[0]).toMatchObject({ output: { resolution: "sd", aspectRatio: "9:16", fps: 30, format: "gif" } });
+		expect([edit.getOutputSize(), heard.mock.calls]).toEqual([{ width: 576, height: 1024 }, [["setOutput"]]]);
+
+		await edit.undo();
+		expect(state()).toStrictEqual(before);
+		expect(edit.canUndo).toBe(false);
+		await edit.redo();
+		expect(state()).toStrictEqual(after);
+	});
+
+	it("a load isn't a person's change, so what refuses one lets the load through", async () => {
+		refuse("output.set");
+		refuse("timeline.background");
+		const next = config({ size: { width: 640, height: 360 }, fps: 30 }, "#112233");
+		await edit.loadEdit(next);
+		expect([edit.getEdit(), edit.getOutputSize(), edit.getTimelineBackground()]).toEqual([next, { width: 640, height: 360 }, "#112233"]);
+	});
+
+	it("are steps of a group, which one undo takes back and a refusal does too", async () => {
+		const before = state();
+		const steps = [
+			{ action: "font.add", payload: { src: FONT } },
+			{ action: "track.add", payload: { track: track(2) } },
+			{ action: "output.set", payload: { size: { width: 640, height: 360 }, fps: 30 } },
+			{ action: "timeline.background", payload: { color: "#112233" } }
+		];
+		expect(await studio.actions.group([...steps, { action: "track.delete", payload: { trackIndex: 9 } }])).toBe("track.delete: No track at index 9");
+		expect([state(), edit.canUndo]).toEqual([before, false]);
+
+		expect(await studio.actions.group([...steps, { action: "track.delete", payload: { trackIndex: 1 } }])).toBeUndefined();
+		expect(edit.getEdit().timeline).toEqual({ tracks: [track(2), track()], fonts: [{ src: FONT }], background: "#112233" });
+		await edit.undo();
+		expect([state(), edit.canUndo]).toEqual([before, false]);
+	});
+});

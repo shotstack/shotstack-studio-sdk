@@ -30,7 +30,8 @@ const colour: StudioPlugin = {
 					input.value = edit.getTimelineBackground();
 				};
 				show();
-				input.addEventListener("change", () => edit.setTimelineBackground(input.value));
+				// A plugin can refuse it, which puts the colour back
+				input.addEventListener("change", () => edit.setTimelineBackground(input.value).then(show));
 				// An undo changes the colour too
 				signal.addEventListener("abort", on("timeline:backgroundChanged", show));
 			}

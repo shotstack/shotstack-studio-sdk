@@ -12,7 +12,11 @@ export class CompositeCommand implements EditCommand {
 	async execute(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("CompositeCommand.execute: context is required");
 
-		for (const step of this.steps) await context.withoutPreviews(() => step.execute(context));
+		for (const step of this.steps) {
+			// Throws once another edit is loaded, which the next step would change
+			context.getDocument();
+			await context.withoutPreviews(() => step.execute(context));
+		}
 		return CommandSuccess();
 	}
 

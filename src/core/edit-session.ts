@@ -16,7 +16,6 @@ import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/a
 import { CompositeCommand } from "@core/commands/composite-command";
 import { CreateTrackAndMoveClipCommand } from "@core/commands/create-track-and-move-clip-command";
 import { DeleteClipCommand } from "@core/commands/delete-clip-command";
-import { DeleteTrackCommand } from "@core/commands/delete-track-command";
 import { FitClipsCommand } from "@core/commands/fit-clips-command";
 import { MoveClipCommand } from "@core/commands/move-clip-command";
 import { MoveClipWithMatteCommand } from "@core/commands/move-clip-with-matte-command";
@@ -65,6 +64,7 @@ import {
 	EditSchema,
 	EmptyableEditSchema,
 	HexColorSchema,
+	OutputChangeSchema,
 	ResolvedClipSchema,
 	TrackSchema,
 	type Clip,
@@ -128,6 +128,9 @@ import { InvalidAssetUrlError, extractClipUrls, extractTrackUrls } from "./url-v
 
 /** Internal type for clips with hydrated IDs during edit updates */
 type ClipWithId = Clip & { id?: string };
+
+/** What `output.set` changes */
+export type OutputChange = Parameters<Edit["setOutput"]>[0] & { destinations?: Destination[] };
 
 export interface Transaction {
 	/** Applies the updates as a preview. False when a plugin refuses them, leaving the clip as it was. */
@@ -1736,6 +1739,11 @@ export class Edit {
 	}
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
+		return this.byAction("track.add", { track, trackIndex: trackIdx }, () => TrackSchema.parse(track));
+	}
+
+	/** @internal */
+	public async insertTrack(trackIdx: number, track: Track): Promise<CommandResult> {
 		TrackSchema.parse(track);
 		const { document } = this;
 		const resume = this.resuming();
@@ -1773,6 +1781,11 @@ export class Edit {
 	 * Add a font to the timeline.
 	 */
 	public async addFont(src: string): Promise<void> {
+		await this.byAction("font.add", { src });
+	}
+
+	/** @internal */
+	public async insertFont(src: string): Promise<CommandResult> {
 		const { document } = this;
 		// A picker writes the family straight after, so a listed font, or one the edit has, waits on no check
 		const known = resolveGoogleFontUrl(this.extractFilenameFromUrl(src) ?? "") === src || document.getFonts().some(font => font.src === src);
@@ -1785,7 +1798,8 @@ export class Edit {
 			this.emitEditChanged("addFont");
 			return CommandSuccess();
 		};
-		await Promise.all([loading, resume(() => this.enqueue(write, document))]);
+		const [, written] = await Promise.all([loading, resume(() => this.enqueue(write, document))]);
+		return written;
 	}
 
 	/**
@@ -1840,12 +1854,12 @@ export class Edit {
 	 * Delete the track at `trackIdx` and all of its clips.
 	 *
 	 * Resolves with the command outcome: `success` when the track was removed, or `noop`
-	 * (with a `message`) when the deletion was refused — the timeline keeps at
-	 * least one track unless the edit has `allowEmpty`.
+	 * (with a `message`) when no track is there or the deletion was refused — the timeline
+	 * keeps at least one track unless the edit has `allowEmpty`.
 	 */
 	public deleteTrack(trackIdx: number): Promise<CommandResult> {
-		const command = new DeleteTrackCommand(trackIdx);
-		return this.executeCommand(command);
+		this.assertWritable();
+		return this.byAction("track.delete", { trackIndex: trackIdx });
 	}
 
 	/**
@@ -2092,6 +2106,13 @@ export class Edit {
 			const refused = this.getNewIdRefusal(newId);
 			return refused === undefined ? this.runCommand(command) : CommandNoop(refused);
 		}, document);
+	}
+
+	/** Runs the action behind a method, so that what refuses the action refuses the method too. `check` throws for a value that the action refuses in words. */
+	private async byAction(name: string, payload: unknown, check?: () => unknown): Promise<CommandResult> {
+		check?.();
+		const reason = await this.actions.run(name, payload);
+		return reason === undefined ? CommandSuccess() : CommandNoop(reason);
 	}
 
 	/** @internal Resolves once every change queued so far has landed and told its listeners */
@@ -2909,32 +2930,32 @@ export class Edit {
 		if (current() && newOutput?.size && (oldOutput?.size?.width !== newOutput.size.width || oldOutput?.size?.height !== newOutput.size.height)) {
 			const width = newOutput.size.width ?? this.size.width;
 			const height = newOutput.size.height ?? this.size.height;
-			await this.setOutputSize(width, height);
+			await this.changeOutput({ size: { width, height } });
 		}
 
 		if (current() && newOutput?.fps !== undefined && oldOutput?.fps !== newOutput.fps) {
-			await this.setOutputFps(newOutput.fps);
+			await this.changeOutput({ fps: newOutput.fps });
 		}
 
 		if (current() && newOutput?.format !== undefined && oldOutput?.format !== newOutput.format) {
-			await this.setOutputFormat(newOutput.format);
+			await this.changeOutput({ format: newOutput.format });
 		}
 
 		if (current() && newOutput?.destinations && JSON.stringify(oldOutput?.destinations) !== JSON.stringify(newOutput.destinations)) {
-			await this.setOutputDestinations(newOutput.destinations);
+			await this.changeOutput({ destinations: newOutput.destinations });
 		}
 
 		if (current() && newOutput?.resolution !== undefined && oldOutput?.resolution !== newOutput.resolution) {
-			await this.setOutputResolution(newOutput.resolution);
+			await this.changeOutput({ resolution: newOutput.resolution });
 		}
 
 		if (current() && newOutput?.aspectRatio !== undefined && oldOutput?.aspectRatio !== newOutput.aspectRatio) {
-			await this.setOutputAspectRatio(newOutput.aspectRatio);
+			await this.changeOutput({ aspectRatio: newOutput.aspectRatio });
 		}
 
 		const newBg = newEdit.timeline?.background;
 		if (current() && newBg && this.backgroundColor !== newBg) {
-			await this.setTimelineBackground(newBg);
+			await this.executeCommand(new SetTimelineBackgroundCommand(newBg));
 		}
 
 		// 2. Diff and update each clip
@@ -3488,9 +3509,29 @@ export class Edit {
 
 	// ─── Output Settings (delegated to OutputSettingsManager) ────────────────────
 
+	private setOutputBy(change: OutputChange): Promise<CommandResult> {
+		this.assertWritable();
+		return this.byAction("output.set", change, () => OutputChangeSchema.parse(change));
+	}
+
+	/** @internal As one undo step */
+	public async changeOutput(change: OutputChange): Promise<CommandResult> {
+		OutputChangeSchema.parse(change);
+		const { size, resolution, format, fps, aspectRatio, destinations } = change;
+		const steps: EditCommand[] = [
+			...(size ? [new SetOutputSizeCommand(size.width, size.height)] : []),
+			...(resolution !== undefined ? [new SetOutputResolutionCommand(resolution)] : []),
+			...(format !== undefined ? [new SetOutputFormatCommand(format)] : []),
+			...(fps !== undefined ? [new SetOutputFpsCommand(fps)] : []),
+			...(aspectRatio !== undefined ? [new SetOutputAspectRatioCommand(aspectRatio)] : []),
+			...(destinations ? [new SetOutputDestinationsCommand(destinations)] : [])
+		];
+		if (steps.length === 0) return CommandNoop("Give an output setting to change");
+		return this.executeCommand(steps.length === 1 ? steps[0] : new CompositeCommand(steps, "setOutput"));
+	}
+
 	public setOutputSize(width: number, height: number): Promise<CommandResult> {
-		const command = new SetOutputSizeCommand(width, height);
-		return this.executeCommand(command);
+		return this.setOutputBy({ size: { width, height } });
 	}
 
 	/** In pixels, whether the output names its size or a resolution */
@@ -3500,8 +3541,7 @@ export class Edit {
 	}
 
 	public setOutputFps(fps: number): Promise<CommandResult> {
-		const command = new SetOutputFpsCommand(fps);
-		return this.executeCommand(command);
+		return this.setOutputBy({ fps });
 	}
 
 	/** @internal */
@@ -3514,8 +3554,7 @@ export class Edit {
 	}
 
 	public setOutputFormat(format: string): Promise<CommandResult> {
-		const command = new SetOutputFormatCommand(format);
-		return this.executeCommand(command);
+		return this.setOutputBy({ format });
 	}
 
 	public getOutputFormat(): string {
@@ -3523,8 +3562,7 @@ export class Edit {
 	}
 
 	public setOutputDestinations(destinations: Destination[]): Promise<CommandResult> {
-		const command = new SetOutputDestinationsCommand(destinations);
-		return this.executeCommand(command);
+		return this.setOutputBy({ destinations });
 	}
 
 	public getOutputDestinations(): Destination[] {
@@ -3532,8 +3570,7 @@ export class Edit {
 	}
 
 	public setOutputResolution(resolution: string): Promise<CommandResult> {
-		const command = new SetOutputResolutionCommand(resolution);
-		return this.executeCommand(command);
+		return this.setOutputBy({ resolution });
 	}
 
 	public getOutputResolution(): string | undefined {
@@ -3541,8 +3578,7 @@ export class Edit {
 	}
 
 	public setOutputAspectRatio(aspectRatio: string): Promise<CommandResult> {
-		const command = new SetOutputAspectRatioCommand(aspectRatio);
-		return this.executeCommand(command);
+		return this.setOutputBy({ aspectRatio });
 	}
 
 	/**
@@ -3667,7 +3703,7 @@ export class Edit {
 	}
 
 	/**
-	 * Atomically apply multiple output settings.
+	 * Apply several output settings as one undo step.
 	 */
 	public async setOutput(options: {
 		size?: { width: number; height: number };
@@ -3682,12 +3718,7 @@ export class Edit {
 			);
 		}
 		const { size, resolution, format, fps, aspectRatio } = options;
-		const resume = this.resuming();
-		if (size) await this.setOutputSize(size.width, size.height);
-		if (resolution !== undefined) await resume(() => this.setOutputResolution(resolution));
-		if (format !== undefined) await resume(() => this.setOutputFormat(format));
-		if (fps !== undefined) await resume(() => this.setOutputFps(fps));
-		if (aspectRatio !== undefined) await resume(() => this.setOutputAspectRatio(aspectRatio));
+		await this.setOutputBy({ size, resolution, format, fps, aspectRatio });
 	}
 
 	public getOutputAspectRatio(): string | undefined {
@@ -3752,8 +3783,8 @@ export class Edit {
 	}
 
 	public setTimelineBackground(color: string): Promise<CommandResult> {
-		const command = new SetTimelineBackgroundCommand(color);
-		return this.executeCommand(command);
+		this.assertWritable();
+		return this.byAction("timeline.background", { color }, () => HexColorSchema.parse(color));
 	}
 
 	private setTimelineBackgroundInternal(color: string | undefined): void {

@@ -1,12 +1,15 @@
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
+import { DeleteTrackCommand } from "@core/commands/delete-track-command";
+import { SetTimelineBackgroundCommand } from "@core/commands/set-timeline-background-command";
 import type { CommandResult } from "@core/commands/types";
-import type { ClipMove, Edit, Layer, TimelineZoom } from "@core/edit-session";
+import type { ClipMove, Edit, Layer, OutputChange, TimelineZoom } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
 import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { deepMerge, getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
-import { ClipSchema, ResolvedClipSchema, type Clip, type ResolvedClip } from "@schemas";
+import { ClipSchema, HexColorSchema, OutputChangeSchema, ResolvedClipSchema, TrackSchema, type Clip, type ResolvedClip, type Track } from "@schemas";
+import type { ZodType } from "zod";
 
 import type { Action, KeyBinding } from "./actions";
 import { captionAction } from "./editing/captions";
@@ -52,6 +55,12 @@ function templateRefusal(edit: Edit, clipId: string, path: string, template: str
 	return typeof getNestedValue(data, path) === "string"
 		? undefined
 		: `${path} can't take text. Set a value with clip.set, or a merge field with merge.bind`;
+}
+
+/** Why the edit format refuses what is given */
+function formatRefusal(schema: ZodType, given: unknown): string | undefined {
+	const issue = schema.safeParse(given).error?.issues[0];
+	return issue && (issue.path.length ? `${issue.path.join(".")} can't take this: ${issue.message}` : issue.message);
 }
 
 const TIMING_WORDS = { start: ["auto"], length: ["auto", "end"] };
@@ -231,7 +240,24 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 				refused: unbindRefusal(clipId, path)
 			}))
 	});
+	add<OutputChange>("output.set", {
+		can: change => formatRefusal(OutputChangeSchema, change),
+		run: change => edit.changeOutput(change)
+	});
+	add<{ color: string }>("timeline.background", {
+		can: ({ color }) => (HexColorSchema.safeParse(color).success ? undefined : 'Give color as hex, such as "#ff8800"'),
+		run: ({ color }) => edit.executeEditCommand(new SetTimelineBackgroundCommand(color))
+	});
+	add<{ src: string }>("font.add", {
+		can: ({ src }) => (src ? undefined : "Give the URL of a font file as src"),
+		run: ({ src }) => edit.insertFont(src)
+	});
 	add("font.prune", { run: () => edit.pruneUnusedFonts() });
+	add<{ track: Track; trackIndex?: number }>("track.add", {
+		can: ({ track }) => formatRefusal(TrackSchema, track),
+		run: ({ track, trackIndex = 0 }) => edit.insertTrack(trackIndex, track)
+	});
+	add<{ trackIndex: number }>("track.delete", { run: ({ trackIndex }) => edit.executeEditCommand(new DeleteTrackCommand(trackIndex)) });
 	add("clip.copy", {
 		// Text selected anywhere on the page is the browser's to copy
 		can: () => (window.getSelection()?.isCollapsed === false ? "Text is selected" : needsClip()),

@@ -178,6 +178,18 @@ export const OutputFormatSchema = outputSchema.shape.format;
 export const OutputFpsSchema = outputSchema.shape.fps.unwrap(); // unwrap optional
 export const OutputResolutionSchema = outputSchema.shape.resolution;
 export const OutputAspectRatioSchema = outputSchema.shape.aspectRatio;
+/** Any of the settings, together */
+export const OutputChangeSchema = z
+	.strictObject({
+		size: sizeSchema.required(),
+		resolution: OutputResolutionSchema,
+		aspectRatio: OutputAspectRatioSchema,
+		format: OutputFormatSchema,
+		fps: OutputFpsSchema,
+		destinations: DestinationSchema.array()
+	})
+	.partial()
+	.refine(({ size, resolution }) => !size || !resolution, "Give a size or a resolution, not both");
 /** For an open edit that can have no tracks, or tracks with no clips. The edit format wants one of each. */
 export const EmptyableEditSchema = editSchema.extend({
 	timeline: timelineSchema.extend({
