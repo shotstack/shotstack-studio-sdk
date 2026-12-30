@@ -91,7 +91,7 @@ export function insertAction(edit: Edit): Action<Insertion> {
 
 	const plan = ({ clips, at = edit.playbackTime, clipIds }: Insertion): Additions | string => {
 		if (!clips.length) return "There is no clip to add";
-		if (!clips.every(clip => ClipSchema.safeParse(clip).success)) return "Not a clip";
+		if (!clips.every(clip => edit.check(ClipSchema, clip).success)) return "Not a clip";
 		if (clipIds && (clipIds.length !== clips.length || new Set(clipIds).size < clips.length)) return "Give each clip an id of its own";
 		const taken = clipIds?.map(id => edit.getNewIdRefusal(id)).find(Boolean);
 		if (taken) return taken;

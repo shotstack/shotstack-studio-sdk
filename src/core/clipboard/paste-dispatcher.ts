@@ -27,7 +27,7 @@ export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx:
 	});
 
 	if (action.type === "insert-track") {
-		ClipSchema.parse(clip);
+		edit.parse(ClipSchema, clip);
 		return edit.executeEditCommand(new AddTrackCommand(action.insertionIndex, { clips: [added] } as Track), newId);
 	}
 

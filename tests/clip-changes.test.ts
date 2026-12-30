@@ -141,12 +141,10 @@ describe("clip changes", () => {
 
 	it("says what a clip refuses without the schema's words, a long list or an id", async () => {
 		await open({ ...image(), asset: { type: "rich-text", text: "Hi" } } as Clip);
-		await studio.actions.run("merge.bind", { clipId, path: "transition.in", find: "MOVE", replace: "fade" });
 		const refused = (change: object, id = clipId) => studio.actions.run("clip.change", { clipId: id, change });
 
-		expect(await refused({ opacity: 0.5 })).toBe("transition.in holds a merge field, which it can't take. Take it off first");
-		await studio.actions.run("merge.unbind", { clipId, path: "transition.in" });
 		expect([
+			await refused({ transition: { in: "{{ MOVE }}" } }),
 			await refused({ opacity: 0.5 }),
 			await refused({ transition: { in: "wipeUp" } }),
 			await refused({ asset: { align: { horizontal: "justify" } } }),
@@ -156,6 +154,7 @@ describe("clip changes", () => {
 			await refused({ asset: { animation: { duration: 1 } } }),
 			await refused({ opacity: 1 }, "9b2f0c1e-0000-4000-8000-000000000000")
 		]).toEqual([
+			"transition.in needs a value for its merge field",
 			undefined,
 			"transition.in can't take this value",
 			"asset.align.horizontal can't take this value: choose left, center or right",

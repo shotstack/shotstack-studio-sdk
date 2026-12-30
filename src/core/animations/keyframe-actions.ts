@@ -115,7 +115,7 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 	const animatable = (clipId: string, path: string) => {
 		const clip = structuredClone(edit.getDocumentClipById(clipId) ?? edit.getResolvedClipById(clipId)) as ResolvedClip;
 		const tweens = [{ from: 0, to: 0, start: 0, length: 1, interpolation: "linear" as const }];
-		return ResolvedClipSchema.safeParse(deepMerge(clip, changeAt(edit, clipId, path, tweens) as Partial<ResolvedClip>)).success;
+		return edit.check(ResolvedClipSchema, deepMerge(clip, changeAt(edit, clipId, path, tweens) as Partial<ResolvedClip>)).success;
 	};
 
 	const refusal = ({ clipId, path, time }: KeyframeAt): string | undefined => {

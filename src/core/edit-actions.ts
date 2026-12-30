@@ -94,7 +94,7 @@ function templateRefusal(edit: Edit, clipId: string, path: string, template: str
 	if (path === "alias") return ALIAS_REFUSAL;
 	const clip = edit.getDocumentClipById(clipId);
 	const changed = deepMerge({ ...clip }, changeAt(edit, clipId, path, edit.resolveMergeFields(template)));
-	const { success, data, error } = ResolvedClipSchema.safeParse(changed);
+	const { success, data, error } = edit.check(ResolvedClipSchema, changed);
 	if (!success) return `${path} can't take this text: ${error.issues[0]?.message}`;
 	return typeof getNestedValue(data, path) === "string"
 		? undefined
@@ -395,7 +395,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			},
 			{ size: { width: 1080, height: 1920 } }
 		),
-		can: change => schemaRefusal(change, OutputChangeSchema, "The output"),
+		can: change => schemaRefusal(change, [], OutputChangeSchema, "The output"),
 		run: change => edit.changeOutput(change)
 	});
 	add<{ color: string }>("timeline.background", {
@@ -407,7 +407,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add<{ src: string }>("font.add", {
 		description: "Adds a font to the edit, for text to use by its family name.",
 		input: takes({ src: text("The URL of the font file") }, { src: "https://example.com/brand.ttf" }),
-		can: ({ src }) => (src ? schemaRefusal({ src }, FontSchema) : "Give the URL of a font file as src"),
+		can: ({ src }) => (src ? schemaRefusal({ src }, [], FontSchema) : "Give the URL of a font file as src"),
 		run: ({ src }) => edit.insertFont(src)
 	});
 	add("font.prune", {
@@ -423,7 +423,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			},
 			{ track: { clips: [{ asset: { type: "image", src: "https://example.com/logo.png" }, start: 0, length: 5 }] }, trackIndex: 0 }
 		),
-		can: ({ track }) => schemaRefusal(track, TrackSchema, "The track"),
+		can: ({ track }) => schemaRefusal(track, edit.getDocument()?.getMergeFields(), TrackSchema, "The track"),
 		run: ({ track, trackIndex = 0 }) => edit.insertTrack(trackIndex, track)
 	});
 	add<{ trackIndex: number }>("track.delete", {
@@ -524,7 +524,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 				clipId: "greeting"
 			}
 		),
-		can: ({ clip, clipId }) => (ClipSchema.safeParse(clip).success ? edit.getNewIdRefusal(clipId) : "Not a clip"),
+		can: ({ clip, clipId }) => (edit.check(ClipSchema, clip).success ? edit.getNewIdRefusal(clipId) : "Not a clip"),
 		run: ({ clip, trackIndex, start, clipId }) =>
 			edit.addClipFromJsonAs(clipId, clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
 	});

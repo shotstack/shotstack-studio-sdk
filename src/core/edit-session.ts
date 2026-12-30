@@ -45,7 +45,7 @@ import { parseFontFamily, resolveGoogleFontUrl } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumasForContent } from "@core/luma-pairing";
-import { keepPlaceholders, MergeFieldService } from "@core/merge";
+import { checkMerged, keepPlaceholders, MergeFieldService } from "@core/merge";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
@@ -113,7 +113,7 @@ import {
 	type StudioPlugin
 } from "./plugins";
 import { Registry } from "./registry";
-import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext } from "./resolver";
+import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext, typedMergeValue } from "./resolver";
 import {
 	type ClipState,
 	type ClipUpdate,
@@ -208,12 +208,18 @@ const previewOver = (current: unknown, start: unknown, preview: unknown): unknow
 	return Object.fromEntries(values.filter(([, value]) => value !== undefined));
 };
 
+/** A merge field's value as the schema reads it, which finds a number in text but not an on or off */
+const schemaValue = (value: string, path: string): string | boolean => {
+	const typed = typedMergeValue(value, path.split(".").at(-1));
+	return typeof typed === "boolean" ? typed : value;
+};
+
 /** The clip with the updates merged in at every depth. Where an asset of another type can't hold what the old one left, it's the asset as given. */
-const withUpdates = (clip: ResolvedClip, updates: Partial<Clip>): ResolvedClip => {
+const withUpdates = (edit: Edit, clip: ResolvedClip, updates: Partial<Clip>): ResolvedClip => {
 	// Cast to ResolvedClip - the timing resolver handles "auto"/"end" at runtime
 	const merged = deepMerge(structuredClone(clip), updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
 	const retyped = merged.asset?.type !== clip.asset?.type;
-	return retyped && !ResolvedClipSchema.safeParse(merged).success ? ({ ...merged, asset: updates.asset } as ResolvedClip) : merged;
+	return retyped && !edit.check(ResolvedClipSchema, merged).success ? ({ ...merged, asset: updates.asset } as ResolvedClip) : merged;
 };
 
 // ─── Edit Session Class ───────────────────────────────────────────────────────
@@ -425,7 +431,7 @@ export class Edit {
 		this.html5Prerender = html5Prerender;
 		this.allowEmpty = allowEmpty;
 		// Validate template eagerly so invalid configs fail at construction time
-		this.schema.parse(template);
+		this.parseEdit(template);
 
 		this.tracks = [];
 		this.playbackTime = sec(0);
@@ -513,10 +519,10 @@ export class Edit {
 		this.lastResolved = null;
 
 		// 2. Parse raw edit
-		const parsedEdit = this.schema.parse(rawEdit) as EditConfig;
+		this.parseEdit(rawEdit);
 
 		// 3. Load fonts
-		await Promise.all((parsedEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
+		await Promise.all((rawEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
 		if (!isCurrent()) return;
 
 		// 4. Resolve the document
@@ -696,7 +702,7 @@ export class Edit {
 	 */
 	public async loadEdit(edit: EditConfig): Promise<void> {
 		// Validate the incoming config before any mutations
-		this.schema.parse(edit);
+		this.parseEdit(edit);
 		// The schema passes an alias no clip has, which the resolver refuses
 		const incoming = new EditDocument(edit);
 		resolveDocument(incoming, {
@@ -903,7 +909,7 @@ export class Edit {
 			// Rendering generates a prompt again, with Shotstack's models only, so the result of another provider drops what generated it
 			const { prompt, model, options, ...file } = asset as Record<string, unknown>;
 			const finalConfig = { ...initialConfig, asset: keep ? asset : file } as ResolvedClip;
-			ResolvedClipSchema.parse(finalConfig);
+			this.parse(ResolvedClipSchema, finalConfig);
 			return new SetUpdatedClipCommand(initialConfig, finalConfig, {
 				trackIndex,
 				clipIndex,
@@ -1002,12 +1008,32 @@ export class Edit {
 		return move();
 	}
 
+	/** @internal Checks a clip or a track with the values of this edit's merge fields in it */
+	public check<T extends z.ZodType>(schema: T, given: unknown) {
+		return checkMerged(schema, given, this.document.getMergeFields());
+	}
+
+	/** @internal Throws what `check` finds */
+	public parse(schema: z.ZodType, given: unknown): void {
+		const { error } = this.check(schema, given);
+		if (error) throw error;
+	}
+
+	private checkEdit(edit: unknown) {
+		return checkMerged(this.schema, edit, getNestedValue(edit, "merge"));
+	}
+
+	private parseEdit(edit: unknown): void {
+		const { error } = this.checkEdit(edit);
+		if (error) throw error;
+	}
+
 	/**
 	 * Validates an edit configuration.
 	 * @internal
 	 */
 	public validateEdit(edit: unknown): { valid: boolean; errors: Array<{ path: string; message: string }> } {
-		const result = this.schema.safeParse(edit);
+		const result = this.checkEdit(edit);
 		if (result.success) return { valid: true, errors: [] };
 		return {
 			valid: false,
@@ -1203,7 +1229,7 @@ export class Edit {
 
 	/** @internal `newId` is the clip's own, picked by a caller */
 	public async addClipAs(newId: string | undefined, trackIdx: number, clip: Clip): Promise<CommandResult> {
-		ClipSchema.parse(clip);
+		this.parse(ClipSchema, clip);
 		const { document } = this;
 		const resume = this.resuming();
 		await this.preflightAssetUrls(extractClipUrls(clip));
@@ -1236,7 +1262,7 @@ export class Edit {
 
 	/** @internal */
 	public addClipFromJsonAs(newId: string | undefined, ...[clipOrJson, opts = {}]: Parameters<Edit["addClipFromJson"]>): Promise<CommandResult> {
-		const given = typeof clipOrJson === "string" ? tryParseClipJson(clipOrJson) : clipOrJson;
+		const given = typeof clipOrJson === "string" ? tryParseClipJson(clipOrJson, this.document.getMergeFields()) : clipOrJson;
 		if (!given) {
 			return Promise.reject(new Error("addClipFromJson: invalid clip JSON or schema validation failed"));
 		}
@@ -1266,7 +1292,7 @@ export class Edit {
 	public async addTracksFromJson(tracksOrJson: Track[] | Track | string, opts: { start?: Seconds } = {}): Promise<CommandResult> {
 		let tracks: Track[];
 		if (typeof tracksOrJson === "string") {
-			const parsed = tryParseTracksJson(tracksOrJson);
+			const parsed = tryParseTracksJson(tracksOrJson, this.document.getMergeFields());
 			if (!parsed) throw new Error("addTracksFromJson: invalid tracks JSON or schema validation failed");
 			tracks = parsed;
 		} else if (Array.isArray(tracksOrJson)) {
@@ -1752,12 +1778,12 @@ export class Edit {
 	}
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
-		return this.byAction("track.add", { track, trackIndex: trackIdx }, () => TrackSchema.parse(track));
+		return this.byAction("track.add", { track, trackIndex: trackIdx }, () => this.parse(TrackSchema, track));
 	}
 
 	/** @internal */
 	public async insertTrack(trackIdx: number, track: Track): Promise<CommandResult> {
-		TrackSchema.parse(track);
+		this.parse(TrackSchema, track);
 		const { document } = this;
 		const resume = this.resuming();
 		await this.preflightAssetUrls(extractTrackUrls(track));
@@ -1783,7 +1809,7 @@ export class Edit {
 				...planned.updates.map(({ id, updates }) => {
 					const { clip, trackIndex, clipIndex } = this.document.getClipById(id)!;
 					const was = structuredClone(clip) as ResolvedClip;
-					return new SetUpdatedClipCommand(was, withUpdates(was, updates), { trackIndex, clipIndex });
+					return new SetUpdatedClipCommand(was, withUpdates(this, was, updates), { trackIndex, clipIndex });
 				}),
 				...planned.adds
 			];
@@ -2034,11 +2060,11 @@ export class Edit {
 		{ updates, bindings, written }: { updates: Partial<Clip>; bindings?: Record<string, MergeFieldBinding | null>; written?: boolean }
 	): EditCommand | string {
 		const initialConfig = structuredClone(clip) as ResolvedClip;
-		const mergedConfig = withUpdates(initialConfig, updates);
+		const mergedConfig = withUpdates(this, initialConfig, updates);
 		if (!bindings && !written && same(initialConfig, mergedConfig)) return NOTHING_CHANGED;
 
 		// Validate the merged clip before applying
-		ResolvedClipSchema.parse(mergedConfig);
+		this.parse(ResolvedClipSchema, mergedConfig);
 		return new SetUpdatedClipCommand(initialConfig, mergedConfig, { trackIndex, clipIndex, bindings });
 	}
 
@@ -2773,7 +2799,7 @@ export class Edit {
 			if (!found) throw new Error(`Plugin "${plugin}" appended an update to clip "${id}", which isn't in the edit`);
 			const current = this.withoutPreviews(() => structuredClone(this.document.getClipById(id)!.clip)) as ResolvedClip;
 			// Copied here, as an update that can't be has to throw before its step is listed
-			const next = structuredClone(withUpdates(current, updates));
+			const next = structuredClone(withUpdates(this, current, updates));
 			if (!same(current, next)) {
 				const step = new SetUpdatedClipCommand(current, next, found);
 				// Listed first, as the resolver can refuse what it has written
@@ -2793,7 +2819,7 @@ export class Edit {
 
 	private assertClip(clipId: string, cause = ""): void {
 		const found = this.document.getClipById(clipId);
-		const parsed = found && ClipSchema.safeParse(stripInternalProperties(found.clip));
+		const parsed = found && this.check(ClipSchema, stripInternalProperties(found.clip));
 		if (!found || !parsed || parsed.success) return;
 		const [issue] = parsed.error.issues;
 		const path = ["timeline", "tracks", found.trackIndex, "clips", found.clipIndex, ...issue.path].join(".");
@@ -3906,7 +3932,7 @@ export class Edit {
 				const clipForValidation = structuredClone(lookup.clip) as Record<string, unknown>;
 				this.document.getClipBindings(clipId)?.forEach((binding, path) => {
 					if (!holdsBinding(getNestedValue(lookup.clip, path), binding)) return;
-					setNestedValue(clipForValidation, path, this.mergeFieldService.resolve(binding.placeholder, candidate));
+					setNestedValue(clipForValidation, path, schemaValue(this.mergeFieldService.resolve(binding.placeholder, candidate), path));
 				});
 
 				delete clipForValidation["id"];
@@ -3926,9 +3952,10 @@ export class Edit {
 		if (!clip) return true;
 
 		const testClip = structuredClone(clip) as Record<string, unknown>;
-		setNestedValue(testClip, propertyPath, value);
+		const given = schemaValue(value, propertyPath);
+		setNestedValue(testClip, propertyPath, given);
 		// Nothing is written at a path that leads out of the clip
-		if (getNestedValue(testClip, propertyPath) !== value) return false;
+		if (getNestedValue(testClip, propertyPath) !== given) return false;
 		delete testClip["id"];
 		return ClipSchema.safeParse(testClip).success;
 	}

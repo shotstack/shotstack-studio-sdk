@@ -12,4 +12,4 @@ export { toSerialized, fromSerialized } from "./types";
 export { MergeFieldService, MERGE_FIELD_PATTERN, MERGE_FIELD_TEST_PATTERN, keepPlaceholders } from "./merge-field-service";
 
 // Utility
-export { applyMergeFields } from "./merge-fields";
+export { applyMergeFields, checkMerged } from "./merge-fields";

@@ -28,7 +28,7 @@ export interface MergeFieldBinding {
 
 /** @internal Whether a property still follows the merge field bound to it. A drag writes over the value and leaves the binding, for an undo to find. */
 export function holdsBinding(value: unknown, { placeholder, resolvedValue }: MergeFieldBinding): boolean {
-	return value === placeholder || value === resolvedValue || value === typedMergeValue(resolvedValue);
+	return value === placeholder || String(value) === resolvedValue || value === typedMergeValue(resolvedValue);
 }
 
 export interface ClipLookupResult {

@@ -4,6 +4,12 @@
  * @internal
  */
 
+import { typedMergeValue } from "@core/resolver";
+import { getNestedValue, setNestedValue } from "@core/shared/utils";
+import { EditSchema } from "@schemas";
+import type { z } from "zod";
+
+import { MERGE_FIELD_TEST_PATTERN, MergeFieldService } from "./merge-field-service";
 import type { SerializedMergeField } from "./types";
 
 /**
@@ -49,4 +55,40 @@ function replaceMergeFieldsRecursive<T>(obj: T, fields: SerializedMergeField[]):
 export function applyMergeFields<T>(data: T, mergeFields: SerializedMergeField[]): T {
 	if (!mergeFields?.length) return data;
 	return replaceMergeFieldsRecursive(structuredClone(data), mergeFields);
+}
+
+/** Where a value is refused. One of several kinds is refused as each of them, at paths inside it. */
+const refusedPaths = (issue: z.core.$ZodIssue, under: PropertyKey[] = []): string[] => {
+	const path = [...under, ...issue.path];
+	const inside = issue.code === "invalid_union" ? issue.errors.flat().flatMap(within => refusedPaths(within, path)) : [];
+	return [path.join("."), ...inside];
+};
+
+/**
+ * @internal Checks a value as a render does, with the values of the `merge` fields in it. A placeholder that the schema takes stays, as its field can still be blank.
+ * `checked` is what the schema was given in the end, and `data` holds every placeholder. `filled` has those put in so far.
+ */
+export function checkMerged<T extends z.ZodType>(
+	schema: T,
+	checked: unknown,
+	merge: unknown,
+	filled: ReadonlyMap<string, string> = new Map()
+): z.ZodSafeParseResult<z.output<T>> & { checked: unknown } {
+	const result = schema.safeParse(checked);
+	const held = (result.error?.issues ?? [])
+		.flatMap(issue => refusedPaths(issue))
+		.map(path => [path, getNestedValue(checked, path)] as const)
+		.filter((at): at is [string, string] => !filled.has(at[0]) && typeof at[1] === "string" && MERGE_FIELD_TEST_PATTERN.test(at[1]));
+	if (!held.length) {
+		filled.forEach((placeholder, path) => setNestedValue(result.data, path, placeholder));
+		return { ...result, checked };
+	}
+	const fields = new MergeFieldService({ get: () => EditSchema.shape.merge.safeParse(merge).data, set: () => {} });
+	const next = structuredClone(checked);
+	held.forEach(([path, placeholder]) => {
+		// The resolver goes by a list's name for what is in it
+		const key = path.split(".").findLast(part => Number.isNaN(Number(part)));
+		setNestedValue(next, path, typedMergeValue(fields.resolve(placeholder), key));
+	});
+	return checkMerged(schema, next, merge, new Map([...filled, ...held]));
 }

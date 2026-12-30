@@ -41,10 +41,11 @@ export async function pasteFromClipboard(edit: Edit, isStopped: () => boolean): 
 	const text = await read(readSystemClipboardText);
 	if (isCancelled()) return undefined;
 	if (text) {
-		const clip = tryParseClipJson(text);
+		const merge = edit.getDocument()?.getMergeFields();
+		const clip = tryParseClipJson(text, merge);
 		if (clip) return attempt("clip JSON", () => resume(() => edit.addClipFromJson(clip, { start })));
 
-		const tracks = tryParseTracksJson(text);
+		const tracks = tryParseTracksJson(text, merge);
 		if (tracks) return attempt("tracks JSON", () => resume(() => edit.addTracksFromJson(tracks, { start })));
 
 		if (looksLikeSvg(text)) return attempt("SVG", () => resume(() => edit.addSvgClip(text, { start })));

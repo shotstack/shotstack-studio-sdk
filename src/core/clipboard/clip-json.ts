@@ -2,6 +2,7 @@
  * Clip JSON parse + serialise for OS-clipboard interop.
  */
 
+import { checkMerged } from "@core/merge";
 import { ClipSchema, TrackSchema, type Clip, type Track } from "@schemas";
 
 function tryJson(text: string): unknown {
@@ -46,17 +47,17 @@ function parseObjectJson(text: string): Record<string, unknown> | null {
  * Try to parse text as a Clip JSON. Returns null on parse error or schema
  * validation failure. Pure — no side effects.
  */
-export function tryParseClipJson(text: string): Clip | null {
+export function tryParseClipJson(text: string, merge?: unknown): Clip | null {
 	const obj = parseObjectJson(text);
 	if (!obj) return null;
-	const result = ClipSchema.safeParse(obj);
+	const result = checkMerged(ClipSchema, obj, merge);
 	return result.success ? (result.data as Clip) : null;
 }
 
 /**
  * Try to parse text as one or more Track JSONs.
  */
-export function tryParseTracksJson(text: string): Track[] | null {
+export function tryParseTracksJson(text: string, merge?: unknown): Track[] | null {
 	const parsed = tryParseJsonFlexible(text);
 	if (parsed === null) return null;
 
@@ -65,7 +66,7 @@ export function tryParseTracksJson(text: string): Track[] | null {
 
 	const tracks: Track[] = [];
 	for (const item of candidates) {
-		const result = TrackSchema.safeParse(item);
+		const result = checkMerged(TrackSchema, item, merge);
 		if (!result.success) return null;
 		tracks.push(result.data as Track);
 	}

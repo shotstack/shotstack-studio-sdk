@@ -41,7 +41,8 @@ export function captionAction(edit: Edit): Action<Captioning> {
 			offset: { x: 0, y: 0.05 }
 		};
 		return (
-			schemaRefusal(clip) ?? edit.getNewIdRefusal(newId) ?? { updates, adds: [new AddTrackCommand(0, { clips: [{ ...clip, id: newId } as Clip] })] }
+			schemaRefusal(clip, edit.getDocument()?.getMergeFields()) ??
+			edit.getNewIdRefusal(newId) ?? { updates, adds: [new AddTrackCommand(0, { clips: [{ ...clip, id: newId } as Clip] })] }
 		);
 	};
 

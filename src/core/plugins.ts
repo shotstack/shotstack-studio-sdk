@@ -534,7 +534,7 @@ export class PluginHost {
 					const clip = edit.getDocumentClipById(clipId);
 					// A plugin can pass on a whole clip it has read, id and all
 					const given = stripInternalProperties(updates as Clip);
-					if (clip && !ClipSchema.safeParse({ ...stripInternalProperties(clip), ...given }).success) return false;
+					if (clip && !edit.check(ClipSchema, { ...stripInternalProperties(clip), ...given }).success) return false;
 					return as(() => transaction.update(clipId, given));
 				},
 				commit: () => {

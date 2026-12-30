@@ -77,10 +77,14 @@ interface ClipLocation {
  * - Tries numeric conversion first (for timing, scale, offset, etc.)
  * - Falls back to string resolution (for text content)
  */
-const STRING_ONLY_KEYS = new Set(["text", "src", "prompt", "alias"]);
+const STRING_ONLY_KEYS = new Set(["text", "src", "prompt", "alias", "words"]);
+/** What is on or off in the edit format */
+const SWITCH =
+	/^(horizontal|vertical|wrap|transcode|newscaster|cache|repeat|mute|exclude|download|add|disable\w+|madeForKids|containsSyntheticMedia)$/;
 
 /** @internal A resolved merge value as the property at `key` takes it. */
-export function typedMergeValue(value: string, key?: string): string | number {
+export function typedMergeValue(value: string, key?: string): string | number | boolean {
+	if (/^(true|false)$/.test(value) && SWITCH.test(key ?? "")) return value === "true";
 	// Whole-string match: parseFloat would read a resolved "03 image of a cat" as 3
 	const num = value.trim() === "" || (key && STRING_ONLY_KEYS.has(key)) ? NaN : Number(value);
 	return Number.isFinite(num) ? num : value;
