@@ -99,8 +99,8 @@ export interface Facts {
 	named?: ClipRules["named"];
 }
 
-/** @internal How an action changes a clip */
-export interface ClipAction<Payload> {
+/** How an action changes a clip */
+interface ClipAction<Payload> {
 	description: string;
 	input: Schema;
 	/** The file whose length it depends on */
@@ -156,10 +156,6 @@ const withoutEmpty = (clip: Record<string, unknown>): Record<string, unknown> =>
 		])
 	);
 
-/** Without the keys that hold undefined, at every depth */
-const defined = (value: unknown): unknown =>
-	isObject(value) ? Object.fromEntries(Object.entries(value).flatMap(([key, part]) => (part === undefined ? [] : [[key, defined(part)]]))) : value;
-
 /** What an action does to one clip, or why it can't. `unread` is a file it depends on whose length isn't known yet. */
 type Step = { clipId: string; unread?: string } & ({ refused: string } | { refused?: undefined; change: Part<Clip>; next: Record<string, unknown> });
 
@@ -184,26 +180,28 @@ const OR = new Intl.ListFormat("en-AU", { type: "disjunction" });
 function wanted(issue: z.core.$ZodIssue): string | undefined {
 	if (issue.code === "too_big" && issue.origin === "number") return `${issue.maximum} at most`;
 	if (issue.code === "too_big" && issue.origin === "string") return `${issue.maximum} characters at most`;
-	if (issue.code === "too_small" && issue.origin === "number") return `${issue.minimum} at least`;
-	if (issue.code === "invalid_value" && issue.values.length <= 5) return `choose ${OR.format(issue.values.map(String))}`;
+	if (issue.code === "too_small" && issue.origin !== "string") return `${issue.minimum} at least`;
+	// One value alone is only the first of those it takes
+	if (issue.code === "invalid_value" && issue.values.length > 1 && issue.values.length <= 5) return `choose ${OR.format(issue.values.map(String))}`;
 	if (issue.code !== "invalid_format") return undefined;
 	// A number can also be a merge field, so the schema takes any text for a misspelt one
 	if (issue.pattern?.includes("\\{")) return "text has to be a merge field, such as {{ NAME }}";
 	return issue.pattern?.includes("#") ? "give a colour such as #ff8800" : undefined;
 }
 
-/** @internal Why the edit's schema refuses the clip */
-export function schemaRefusal(clip: Record<string, unknown>): string | undefined {
-	const { error } = ClipSchema.safeParse(clip);
+/** @internal Why the edit format refuses what is given */
+export function schemaRefusal(given: object, schema: z.ZodType = ClipSchema, name = "A clip"): string | undefined {
+	const { error } = schema.safeParse(given);
 	if (!error) return undefined;
 	const issue = deepest(error.issues[0]);
 	const path = issue.path.join(".");
+	if (issue.code === "custom" && !path) return issue.message;
 	if (issue.code === "unrecognized_keys") {
-		const owner = path === "asset" ? `This ${getNestedValue(clip, "asset.type")} clip` : path || "A clip";
+		const owner = path === "asset" ? `This ${getNestedValue(given, "asset.type")} clip` : path || name;
 		return `${owner} has no ${issue.keys[0]}`;
 	}
-	const value = getNestedValue(clip, path);
-	if (value === undefined) return `${path} is missing`;
+	const value = getNestedValue(given, path);
+	if (value === undefined) return `${path || name} is missing`;
 	if (/^\{\{\s*\w+\s*\}\}$/.test(String(value))) return `${path} holds a merge field, which it can't take. Take it off first`;
 	return [`${path} can't take this value`, wanted(issue)].filter(Boolean).join(": ");
 }
@@ -268,7 +266,7 @@ export function clipChanges(edit: Edit) {
 	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>, whole = false): Step => {
 		const laid = deepMerge({ ...kept }, change);
 		// An asset of another type refuses the old one's fields, even undefined
-		const next = keepPlaceholders(withoutEmpty(whole ? (defined(laid) as typeof laid) : laid), clip, kept);
+		const next = keepPlaceholders(withoutEmpty(whole ? JSON.parse(JSON.stringify(laid)) : laid), clip, kept);
 		const refused = schemaRefusal(next) ?? clashOf(clip, change) ?? lockOf(clip.id, clip, kept, change, next);
 		return refused ? { clipId: clip.id, refused } : { clipId: clip.id, change, next };
 	};

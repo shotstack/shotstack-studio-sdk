@@ -70,7 +70,7 @@ describe("the actions for the output, the fonts and the tracks", () => {
 
 	it("a value the format can't take still throws from the edit, and the action says why", async () => {
 		const [before, both] = [state(), { size: { width: 640, height: 360 }, resolution: "hd" }];
-		await expect(edit.setOutput(both)).rejects.toThrow(/mutually exclusive/);
+		await expect(edit.setOutput(both)).rejects.toThrow("Give a size or a resolution, not both");
 		await expect(edit.setOutputFps(7)).rejects.toThrow();
 		await expect(edit.setOutputFps(undefined as never)).rejects.toThrow();
 		await expect(edit.setTimelineBackground("red")).rejects.toThrow();
@@ -78,12 +78,13 @@ describe("the actions for the output, the fonts and the tracks", () => {
 
 		const { actions } = studio;
 		expect(actions.can("output.set", both)).toBe("Give a size or a resolution, not both");
-		expect(actions.can("output.set", { size: { width: 640 } })).toMatch(/^size.height can't take this: /);
-		expect(actions.can("output.set", { quality: "high" })).toMatch(/quality/);
+		expect(actions.can("output.set", { size: { width: 640 } })).toBe("size.height is missing");
+		expect(actions.can("output.set", { fps: 7 })).toBe("fps can't take this value");
+		expect(actions.can("output.set", { quality: "high" })).toBe("The output has no quality");
 		expect(actions.can("output.set", {})).toBe("Give an output setting to change");
-		expect(actions.can("font.add", { src: 5 })).toMatch(/^src can't take this: /);
+		expect(actions.can("font.add", { src: 5 })).toBe("src can't take this value");
 		expect(actions.can("timeline.background", { color: "red" })).toBe('Give color as hex, such as "#ff8800"');
-		expect(actions.can("track.add", { track: { clips: [] } })).toMatch(/^clips can't take this: /);
+		expect(actions.can("track.add", { track: { clips: [] } })).toBe("clips can't take this value: 1 at least");
 		expect(await actions.run("track.delete", { trackIndex: 5 })).toBe("No track at index 5");
 		expect([state(), edit.canUndo]).toEqual([before, false]);
 	});

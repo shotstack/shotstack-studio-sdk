@@ -11,7 +11,7 @@ export interface Fades {
 	out: number;
 }
 
-const round = (value: number) => Math.round(value * 1000) / 1000;
+export const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /** The volume of a sound this long that fades. It has no gaps, as keyframes need. */
 export function faded({ level, in: enters, out: leaves }: Fades, length: number): Volume {

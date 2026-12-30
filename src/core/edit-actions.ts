@@ -24,7 +24,6 @@ import {
 	type ResolvedClip,
 	type Track
 } from "@schemas";
-import type { ZodType } from "zod";
 
 import {
 	anyOf,
@@ -47,7 +46,7 @@ import {
 } from "./action-input";
 import type { Action, KeyBinding } from "./actions";
 import { captionAction } from "./editing/captions";
-import { type ClipChanges, clipChanges } from "./editing/clip-changes";
+import { type ClipChanges, clipChanges, schemaRefusal } from "./editing/clip-changes";
 import { cutAction, insertAction } from "./editing/cuts";
 import { closedTrackOf, secondsFrom0 } from "./editing/main-track";
 import { motionOf } from "./editing/motion";
@@ -100,12 +99,6 @@ function templateRefusal(edit: Edit, clipId: string, path: string, template: str
 	return typeof getNestedValue(data, path) === "string"
 		? undefined
 		: `${path} can't take text. Set a value with clip.set, or a merge field with merge.bind`;
-}
-
-/** Why the edit format refuses what is given */
-function formatRefusal(schema: ZodType, given: unknown): string | undefined {
-	const issue = schema.safeParse(given).error?.issues[0];
-	return issue && (issue.path.length ? `${issue.path.join(".")} can't take this: ${issue.message}` : issue.message);
 }
 
 const TIMING_WORDS = { start: ["auto"], length: ["auto", "end"] };
@@ -402,7 +395,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			},
 			{ size: { width: 1080, height: 1920 } }
 		),
-		can: change => formatRefusal(OutputChangeSchema, change),
+		can: change => schemaRefusal(change, OutputChangeSchema, "The output"),
 		run: change => edit.changeOutput(change)
 	});
 	add<{ color: string }>("timeline.background", {
@@ -414,7 +407,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add<{ src: string }>("font.add", {
 		description: "Adds a font to the edit, for text to use by its family name.",
 		input: takes({ src: text("The URL of the font file") }, { src: "https://example.com/brand.ttf" }),
-		can: ({ src }) => (src ? formatRefusal(FontSchema, { src }) : "Give the URL of a font file as src"),
+		can: ({ src }) => (src ? schemaRefusal({ src }, FontSchema) : "Give the URL of a font file as src"),
 		run: ({ src }) => edit.insertFont(src)
 	});
 	add("font.prune", {
@@ -430,7 +423,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			},
 			{ track: { clips: [{ asset: { type: "image", src: "https://example.com/logo.png" }, start: 0, length: 5 }] }, trackIndex: 0 }
 		),
-		can: ({ track }) => formatRefusal(TrackSchema, track),
+		can: ({ track }) => schemaRefusal(track, TrackSchema, "The track"),
 		run: ({ track, trackIndex = 0 }) => edit.insertTrack(trackIndex, track)
 	});
 	add<{ trackIndex: number }>("track.delete", {
@@ -650,7 +643,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 					const clip = onClosed();
 					const found = edit.getClipPositionById(clipId);
 					if (!clip || !found) return "This clip isn't on the main track";
-					const copy = { ...edit.asNewClip(clip as Clip), id: newId, start: sec(secondsFrom0(clip.start + clip.length)) } as ResolvedClip;
+					const copy = { ...edit.asNewClip(clip as Clip), id: newId, start: secondsFrom0(clip.start + clip.length) } as ResolvedClip;
 					return edit.getNewIdRefusal(newId) ?? { updates: [], adds: [new AddClipCommand(found.trackIndex, copy, found.clipIndex + 1)] };
 				});
 			})

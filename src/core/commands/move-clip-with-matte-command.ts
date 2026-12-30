@@ -1,10 +1,8 @@
-import { type Seconds, sec } from "@core/timing/types";
+import { secondsFrom0 } from "@core/editing/main-track";
+import { sec } from "@core/timing/types";
 
 import { MoveClipCommand } from "./move-clip-command";
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop, withoutSelects } from "./types";
-
-// Never below zero, so rounding dust around it can't leave a negative start or a negative zero
-const microseconds = (seconds: number): Seconds => sec(Math.max(0, Math.round(seconds * 1e6) / 1e6));
 
 /**
  * Compound command that runs `move`, which moves the clip with `clipId`, then takes each luma matte in `matteIds` onto the same track by
@@ -46,7 +44,7 @@ export class MoveClipWithMatteCommand implements EditCommand {
 				if (!at || !matteAt) throw new Error("clip not found after its move");
 				const to = Number(at.clip.start);
 				// The timeline pairs a matte with its clip by exact timing, so equal starts stay equal
-				const start = offsets[i] === 0 ? sec(to) : microseconds(to + offsets[i]);
+				const start = offsets[i] === 0 ? sec(to) : secondsFrom0(to + offsets[i]);
 				const isHeld = context.getEditSession().isStartHeld(matteId);
 				return new MoveClipCommand(matteAt.trackIndex, matteAt.clipIndex, at.trackIndex, isHeld ? undefined : start);
 			});

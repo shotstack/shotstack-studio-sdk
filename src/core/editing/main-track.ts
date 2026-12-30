@@ -3,6 +3,7 @@ import type { Edit } from "@core/edit-session";
 import type { Fit, Fits } from "@core/fits";
 import type { ResolvedClip, ResolvedEdit } from "@core/schemas";
 import { PENDING_END_LENGTH, runsToEnd } from "@core/timing/resolver";
+import { type Seconds, sec } from "@core/timing/types";
 
 /** The lowest track with pictures, by its place among the tracks from the top, with its clips in the order they play. Mattes aren't among them. */
 export interface MainTrack {
@@ -15,7 +16,7 @@ const CLOSED_UP = 0.001;
 const PICTURES = new Set(["image", "video", "svg"]);
 
 export const near = (a: number, b: number, within = TIME_EPSILON): boolean => Math.abs(a - b) <= within;
-export const secondsFrom0 = (seconds: number): number => Math.max(0, Math.round(seconds * 1e6) / 1e6);
+export const secondsFrom0 = (seconds: number): Seconds => sec(Math.max(0, Math.round(seconds * 1e6) / 1e6));
 
 export function mainTrackOf(edit: Edit, { timeline: { tracks } }: ResolvedEdit = edit.getResolvedEdit()): MainTrack | null {
 	const ignores = edit.clipRules.items().at(-1)?.ignores;

@@ -6,7 +6,8 @@ import { type Seconds, sec } from "@core/timing/types";
 import type { Clip, ResolvedClip, Tween } from "@schemas";
 
 import type { ClipActions, Facts, Part } from "./clip-changes";
-import { mainTrackOf } from "./main-track";
+import { round } from "./fades";
+import { closedTrackOf, secondsFrom0 } from "./main-track";
 
 /** In seconds, as at the timeline's own edges */
 const SHORTEST = 0.1;
@@ -16,7 +17,6 @@ const [SLOWEST, FASTEST] = [0.1, 10];
 const MILLISECOND = 0.001;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const round = (seconds: number) => Math.round(seconds * 1000) / 1000;
 const near = (a: number, b: number) => Math.abs(a - b) < MILLISECOND;
 
 interface Playing {
@@ -73,7 +73,7 @@ export function retimeLuma(luma: Player, clip: Player, start: Seconds, length: S
 	const endShift = start + length - clip.getEnd();
 
 	if (atStart) return { ...(start !== clip.getStart() && { start }), ...(atEnd && { length }) };
-	return atEnd && endShift !== 0 ? { start: sec(Math.max(0, Math.round((luma.getStart() + endShift) * 1e6) / 1e6)) } : {};
+	return atEnd && endShift !== 0 ? { start: secondsFrom0(luma.getStart() + endShift) } : {};
 }
 
 /** @internal */
@@ -103,7 +103,7 @@ export function lumaChanges(edit: Edit, clip: ResolvedClip, change: Part<Clip>, 
 /** @internal When the next clip on the track starts that this one doesn't play over. Its mattes and the clips that follow it with an "auto" start move along, and don't count. */
 export function startOfNext(edit: Edit, clip: ResolvedClip, facts: Facts): number {
 	const { trackIndex } = edit.getClipPositionById(clip.id)!;
-	if (edit.clipRules.items().at(-1)?.closed && mainTrackOf(edit)?.index === trackIndex) return Infinity;
+	if (closedTrackOf(edit)?.index === trackIndex) return Infinity;
 	const kept = edit.getDocument()!.getClipsInTrack(trackIndex);
 	const lumas = lumasOf(edit, clip.id).map(({ id }) => id);
 	const others = edit

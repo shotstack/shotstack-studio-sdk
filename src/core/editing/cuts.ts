@@ -5,7 +5,6 @@ import { AddTrackCommand } from "@core/commands/add-track-command";
 import type { Additions, Edit } from "@core/edit-session";
 import type { ResolvedClip } from "@core/schemas";
 import { autoLength, mediaSrc } from "@core/timing/resolver";
-import { sec } from "@core/timing/types";
 import { extractClipUrls } from "@core/url-validation";
 import { type Asset, type Clip, ClipSchema } from "@schemas";
 
@@ -108,7 +107,7 @@ export function insertAction(edit: Edit): Action<Insertion> {
 		const added = clips.map((clip, i) => {
 			const start = next;
 			if (!makesRoom) next += lengths[i];
-			return { ...clip, id: clipIds?.[i], start: sec(secondsFrom0(start)) } as Clip;
+			return { ...clip, id: clipIds?.[i], start: secondsFrom0(start) } as Clip;
 		});
 		const into = (track: number, place: number) => added.map((clip, i) => new AddClipCommand(track, clip as ResolvedClip, place + i));
 		if (!main) {
@@ -123,7 +122,7 @@ export function insertAction(edit: Edit): Action<Insertion> {
 		// An "auto" start goes by the clip before it in the list
 		const place = tracks[main.index].clips.findLastIndex(clip => near(endOf(clip), cut)) + 1;
 		return {
-			updates: following.map(({ id, start }) => ({ id: id!, updates: { start: sec(secondsFrom0(start + next - cut)) } })),
+			updates: following.map(({ id, start }) => ({ id: id!, updates: { start: secondsFrom0(start + next - cut) } })),
 			adds: into(main.index, place)
 		};
 	};

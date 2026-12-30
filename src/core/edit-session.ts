@@ -35,6 +35,7 @@ import { UpdateTextContentCommand } from "@core/commands/update-text-content-com
 import { drawOrder } from "@core/draw-order";
 import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
 import { EditFiles } from "@core/editing/files";
+import { isSeen } from "@core/editing/picture";
 import { hear, type Heard } from "@core/editing/sound";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
@@ -188,8 +189,6 @@ export type ClipMove =
 	| { kind: "track"; direction: -1 | 1 }
 	| { kind: "place"; start: number; trackIndex: number }
 	| { kind: "layer"; to: Layer; above?: number };
-
-const UNDRAWN = new Set([PlayerType.Luma, PlayerType.Audio, PlayerType.TextToSpeech]);
 
 /** What a gesture shows on its clips before it commits */
 interface Gesture {
@@ -1530,8 +1529,7 @@ export class Edit {
 		// The lumas go first, the last of them before the others, so only the content's index shifts
 		const lumaIndices = lumas.map(luma => track.indexOf(luma)).sort((a, b) => b - a);
 		const contentIdx = clipIdx - lumaIndices.filter(index => index < clipIdx).length;
-		const [first, ...rest] = [...lumaIndices, contentIdx].map(index => new DeleteClipCommand(trackIdx, index));
-		return this.runCommand(new CompositeCommand([first, ...rest]));
+		return this.runCommand(new CompositeCommand([...lumaIndices, contentIdx].map(index => new DeleteClipCommand(trackIdx, index))));
 	}
 
 	/**
@@ -1696,7 +1694,7 @@ export class Edit {
 			if (toTrack < 0) return { refused: "This clip is already on the top track" };
 			if (toTrack >= this.tracks.length) return { refused: "This clip is already on the bottom track" };
 		} else if (move.kind === "layer") {
-			if (UNDRAWN.has(player.playerType)) return { refused: "Only what shows has a layer" };
+			if (!isSeen(player.clipConfiguration)) return { refused: "Only what shows has a layer" };
 			const next = sameKind[sameKind.indexOf(player) + 1];
 			if (next?.clipId && this.document.getClipById(next.clipId)?.clip.start === "auto") {
 				return { refused: "The next clip starts when this one ends, so it can't change track" };
@@ -1713,7 +1711,7 @@ export class Edit {
 			const onward = up ? downwards.reverse() : downwards;
 			const passable = onward
 				.slice(onward.findIndex(({ other }) => other === player) + 1)
-				.filter(({ other, trackIndex }) => trackIndex < above && !UNDRAWN.has(other.playerType) && overlaps(other, start, player.getEnd()));
+				.filter(({ other, trackIndex }) => trackIndex < above && isSeen(other.clipConfiguration) && overlaps(other, start, player.getEnd()));
 			const past = passable.at(move.to === "front" || move.to === "back" ? -1 : 0)?.trackIndex;
 			if (past === undefined) return { refused: `This clip is already at the ${up ? "front" : "back"}` };
 			toTrack = up ? past - 1 : past + 1;
@@ -1781,7 +1779,7 @@ export class Edit {
 			const planned = plan();
 			if (typeof planned === "string") return CommandNoop(planned);
 			// They go first: what is added can name what they give, and it moves other clips and tracks along
-			const [first, ...rest] = [
+			const steps = [
 				...planned.updates.map(({ id, updates }) => {
 					const { clip, trackIndex, clipIndex } = this.document.getClipById(id)!;
 					const was = structuredClone(clip) as ResolvedClip;
@@ -1789,7 +1787,7 @@ export class Edit {
 				}),
 				...planned.adds
 			];
-			return this.runCommand(new CompositeCommand([first, ...rest]));
+			return this.runCommand(new CompositeCommand(steps));
 		});
 	}
 
@@ -2765,34 +2763,29 @@ export class Edit {
 		}
 	}
 
-	/** Runs an update as the command `updateClip` uses, onto `appended`. Returns whether it changed something. */
-	private async appendStep({ id, updates }: ClipUpdate, appended: EditCommand[]): Promise<boolean> {
-		const { trackIndex, clipIndex } = this.document.getClipById(id)!;
-		const current = this.withoutPreviews(() => structuredClone(this.document.getClipById(id)!.clip)) as ResolvedClip;
-		// Copied here, as an update that can't be has to throw before its step is listed
-		const next = structuredClone(withUpdates(current, updates));
-		if (same(current, next)) return false;
-		const step = new SetUpdatedClipCommand(current, next, { trackIndex, clipIndex });
-		// Listed first, as the resolver can refuse what it has written
-		appended.push(step);
-		const { status } = await this.withoutPreviews(() => step.execute(this.createCommandContext()));
-		if (status !== "success") appended.pop();
-		return status === "success";
-	}
-
-	/** Each update must leave its clip valid. Returns the plugins whose updates changed something. */
+	/** Runs each update as the command `updateClip` uses, onto `appended`. Each must leave its clip valid. Returns the plugins whose updates changed something. */
 	private async applyAppends(appends: ReadonlyArray<{ plugin: string; update: ClipUpdate }>, appended: EditCommand[]): Promise<Set<string>> {
 		const { document } = this;
 		const plugins = new Set<string>();
 		for (const { plugin, update } of appends) {
-			if (!this.document.getClipById(update.id))
-				throw new Error(`Plugin "${plugin}" appended an update to clip "${update.id}", which isn't in the edit`);
-			const changed = await this.appendStep(update, appended);
-			// The rest are for the edit before the one that is loaded
-			if (this.document !== document) return new Set();
-			if (changed) {
-				plugins.add(plugin);
-				this.withoutPreviews(() => this.assertClip(update.id, ` after an update from plugin "${plugin}"`));
+			const { id, updates } = update;
+			const found = this.document.getClipById(id);
+			if (!found) throw new Error(`Plugin "${plugin}" appended an update to clip "${id}", which isn't in the edit`);
+			const current = this.withoutPreviews(() => structuredClone(this.document.getClipById(id)!.clip)) as ResolvedClip;
+			// Copied here, as an update that can't be has to throw before its step is listed
+			const next = structuredClone(withUpdates(current, updates));
+			if (!same(current, next)) {
+				const step = new SetUpdatedClipCommand(current, next, found);
+				// Listed first, as the resolver can refuse what it has written
+				appended.push(step);
+				const { status } = await this.withoutPreviews(() => step.execute(this.createCommandContext()));
+				if (status !== "success") appended.pop();
+				// The rest are for the edit before the one that is loaded
+				if (this.document !== document) return new Set();
+				if (status === "success") {
+					plugins.add(plugin);
+					this.withoutPreviews(() => this.assertClip(id, ` after an update from plugin "${plugin}"`));
+				}
 			}
 		}
 		return plugins;
@@ -3742,11 +3735,6 @@ export class Edit {
 		fps?: number;
 		aspectRatio?: string;
 	}): Promise<void> {
-		if (options.size && options.resolution !== undefined) {
-			throw new Error(
-				"setOutput: `size` and `resolution` are mutually exclusive — pick one. Use `size` for custom dimensions or `resolution` for a preset (preview, mobile, sd, hd, 1080, 4k)."
-			);
-		}
 		const { size, resolution, format, fps, aspectRatio } = options;
 		const parts = { size: size ? { width: size.width, height: size.height } : undefined, resolution, format, fps, aspectRatio };
 		const change = Object.fromEntries(Object.entries(parts).filter(([, value]) => value !== undefined));
