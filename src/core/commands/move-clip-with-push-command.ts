@@ -37,11 +37,8 @@ export class MoveClipWithPushCommand implements EditCommand {
 
 		// Get clips in target track from document
 		const targetClips = doc.getClipsInTrack(this.toTrackIndex);
-		const startOf = ({ id, start }: Clip & { id?: string }): Seconds => {
-			// A merge field can stand in for the start, so read where the clip plays
-			const bound = id && context.getClipBinding(id, "start") ? context.getPlayerByClipId(id)?.getStart() : undefined;
-			return sec(Number(bound ?? (typeof start === "number" ? start : 0)));
-		};
+		// A word or a merge field can stand in for the start, so read where the clip plays
+		const startOf = ({ id }: Clip & { id?: string }): Seconds => sec(Number((id && context.getPlayerByClipId(id)?.getStart()) || 0));
 		const isInTheWay = (clip: Clip): boolean => clip.asset?.type !== "luma" && startOf(clip) >= this.newStart && startOf(clip) < newEnd;
 
 		// Each clip in the way takes the lumas that mask it along, wherever those start
