@@ -70,6 +70,7 @@ describe("the actions for the output, the fonts and the tracks", () => {
 		const [before, both] = [state(), { size: { width: 640, height: 360 }, resolution: "hd" }];
 		await expect(edit.setOutput(both)).rejects.toThrow(/mutually exclusive/);
 		await expect(edit.setOutputFps(7)).rejects.toThrow();
+		await expect(edit.setOutputFps(undefined as never)).rejects.toThrow();
 		await expect(edit.setTimelineBackground("red")).rejects.toThrow();
 		await expect(edit.addTrack(0, { clips: [] })).rejects.toThrow();
 
@@ -77,11 +78,23 @@ describe("the actions for the output, the fonts and the tracks", () => {
 		expect(actions.can("output.set", both)).toBe("Give a size or a resolution, not both");
 		expect(actions.can("output.set", { size: { width: 640 } })).toMatch(/^size.height can't take this: /);
 		expect(actions.can("output.set", { quality: "high" })).toMatch(/quality/);
-		expect(await actions.run("output.set", {})).toBe("Give an output setting to change");
+		expect(actions.can("output.set", {})).toBe("Give an output setting to change");
+		expect(actions.can("font.add", { src: 5 })).toMatch(/^src can't take this: /);
 		expect(actions.can("timeline.background", { color: "red" })).toBe('Give color as hex, such as "#ff8800"');
 		expect(actions.can("track.add", { track: { clips: [] } })).toMatch(/^clips can't take this: /);
 		expect(await actions.run("track.delete", { trackIndex: 5 })).toBe("No track at index 5");
 		expect([state(), edit.canUndo]).toEqual([before, false]);
+	});
+
+	it("setOutput takes a size with more in it, and nothing at all, and hands on what is given", async () => {
+		const run = jest.fn();
+		studio.actions.wrap("output.set", action => ({ ...action, run: given => [run(given), action.run(given)][1] }));
+		const square = { name: "Square", width: 1080, height: 1080 };
+
+		await edit.setOutput({ size: square, fps: undefined });
+		await edit.setOutput({});
+		expect(run.mock.calls).toStrictEqual([[{ size: { width: 1080, height: 1080 } }]]);
+		expect(edit.getOutputSize()).toEqual({ width: 1080, height: 1080 });
 	});
 
 	it("output.set makes its changes as one undo step, which puts back what was missing", async () => {

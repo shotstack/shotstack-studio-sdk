@@ -33,6 +33,7 @@ import {
 	tweenSchema,
 	cropSchema,
 	offsetSchema,
+	fontSchema,
 	transitionSchema,
 	transformationSchema,
 	destinationsSchema,
@@ -167,6 +168,7 @@ export {
 	tweenSchema as KeyframeSchema,
 	cropSchema as CropSchema,
 	offsetSchema as OffsetSchema,
+	fontSchema as FontSchema,
 	transitionSchema as TransitionSchema,
 	transformationSchema as TransformationSchema
 };
@@ -189,6 +191,7 @@ export const OutputChangeSchema = z
 		destinations: DestinationSchema.array()
 	})
 	.partial()
+	.refine(change => Object.values(change).some(value => value !== undefined), "Give an output setting to change")
 	.refine(({ size, resolution }) => !size || !resolution, "Give a size or a resolution, not both");
 /** For an open edit that can have no tracks, or tracks with no clips. The edit format wants one of each. */
 export const EmptyableEditSchema = editSchema.extend({

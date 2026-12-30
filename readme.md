@@ -185,7 +185,7 @@ await edit.setOutputFps(30);
 await edit.setOutputFormat("mp4");
 await edit.setOutputResolution("hd");
 await edit.setOutputAspectRatio("16:9");
-await edit.setOutput({ resolution: "sd", fps: 25 }); // One undo step
+await edit.setOutput({ resolution: "sd", fps: 25 }); // One undo step and one edit:changed
 await edit.setTimelineBackground("#000000");
 
 // Read state
@@ -765,7 +765,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.paste` reads the clipboard and pastes at the playhead. Run it from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clip with `clip.delete`, which refuses the timeline's last clip unless the edit has `allowEmpty`. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
-`output.set` changes the parts of the output it's given as one undo step, and leaves the rest. `setOutput()` and each `setOutput…()` run it, `setTimelineBackground()` runs `timeline.background`, `addFont()` runs `font.add`, and `addTrack()` and `deleteTrack()` run `track.add` and `track.delete`. So a wrapper that refuses the action refuses the call too, which then resolves `{ status: "noop", message }`, or to nothing for `setOutput()` and `addFont()`. A value the edit format can't take still makes the call reject. In a wrapper, run the action it was given: the edit's method would run the wrapper again. `setFonts()` and `loadEdit()` ask none of them.
+`output.set` changes the parts of the output it's given as one undo step, and leaves the rest. Several parts send one `edit:changed`, with the source `setOutput`. `setOutput()` and each `setOutput…()` run it, `setTimelineBackground()` runs `timeline.background`, `addFont()` runs `font.add`, and `addTrack()` and `deleteTrack()` run `track.add` and `track.delete`. So a wrapper that refuses the action refuses the call too, which then resolves `{ status: "noop", message }`, or to nothing for `setOutput()` and `addFont()`. A value the edit format can't take still makes the call reject. In a wrapper, run the action it was given: the edit's method would run the wrapper again. `setFonts()` and `loadEdit()` ask none of them.
 
 `clip.menu` is yours to add, and the timeline runs it with `{ clipId, x, y }` in client pixels for a right click on a clip and for the clip's menu button, which shows only while the action exists. An action has one owner, so a second `clip.menu` throws.
 

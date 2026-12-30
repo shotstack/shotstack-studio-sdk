@@ -23,7 +23,11 @@ export class CompositeCommand implements EditCommand {
 	async undo(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("CompositeCommand.undo: context is required");
 
-		for (const step of [...this.steps].reverse()) await context.withoutPreviews(() => step.undo?.(context));
+		for (const step of [...this.steps].reverse()) {
+			// Throws, as above
+			context.getDocument();
+			await context.withoutPreviews(() => step.undo?.(context));
+		}
 		return CommandSuccess();
 	}
 

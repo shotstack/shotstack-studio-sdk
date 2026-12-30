@@ -436,6 +436,27 @@ describe("a change for an edit that has gone by its turn", () => {
 		expect(edit.getEdit()).toEqual(config([clip(5), speech]));
 	});
 
+	it.each<[string, () => Promise<unknown>]>([
+		["several settings", () => edit.setOutput({ size: { width: 640, height: 360 }, fps: 12 })],
+		[
+			"a group",
+			() =>
+				edit.runGroup([
+					{ action: "output.set", payload: { size: { width: 640, height: 360 } } },
+					{ action: "output.set", payload: { fps: 12 } }
+				])
+		]
+	])("an undo of %s writes nothing into the edit that is loaded between two of them", async (_, change) => {
+		const next = config([clip(5), clip(6)], { output: { size: { width: 100, height: 100 }, format: "gif", fps: 30 } });
+		await load([clip(0)]);
+		await change();
+		const undone = edit.undo();
+		await edit.loadEdit(next);
+
+		expect(await undone).toEqual(OVERTAKEN);
+		expect([edit.getEdit(), edit.getOutputSize()]).toEqual([next, { width: 100, height: 100 }]);
+	});
+
 	it("leaves a clip alone that a load hasn't drawn yet, as it is nudged", async () => {
 		const next = config([clip(5), clip(6)]);
 		const withIds = config([{ ...clip(5), id: "five" } as Clip, clip(6)]);

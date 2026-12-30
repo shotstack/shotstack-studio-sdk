@@ -8,7 +8,17 @@ import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { deepMerge, getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
-import { ClipSchema, HexColorSchema, OutputChangeSchema, ResolvedClipSchema, TrackSchema, type Clip, type ResolvedClip, type Track } from "@schemas";
+import {
+	ClipSchema,
+	FontSchema,
+	HexColorSchema,
+	OutputChangeSchema,
+	ResolvedClipSchema,
+	TrackSchema,
+	type Clip,
+	type ResolvedClip,
+	type Track
+} from "@schemas";
 import type { ZodType } from "zod";
 
 import type { Action, KeyBinding } from "./actions";
@@ -249,7 +259,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		run: ({ color }) => edit.executeEditCommand(new SetTimelineBackgroundCommand(color))
 	});
 	add<{ src: string }>("font.add", {
-		can: ({ src }) => (src ? undefined : "Give the URL of a font file as src"),
+		can: ({ src }) => (src ? formatRefusal(FontSchema, { src }) : "Give the URL of a font file as src"),
 		run: ({ src }) => edit.insertFont(src)
 	});
 	add("font.prune", { run: () => edit.pruneUnusedFonts() });

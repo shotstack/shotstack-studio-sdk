@@ -2793,7 +2793,11 @@ export class Edit {
 			() =>
 				this.holdingEvents([], async () => {
 					const context = this.createCommandContext();
-					for (const step of [command, ...appended].reverse()) await this.withoutPreviews(() => step.undo?.(context));
+					for (const step of [command, ...appended].reverse()) {
+						// Throws once another edit is loaded, which the next step would change
+						context.getDocument();
+						await this.withoutPreviews(() => step.undo?.(context));
+					}
 				}),
 			() => {
 				// A matte gives its clip up as it turns into another kind
@@ -3516,7 +3520,6 @@ export class Edit {
 
 	/** @internal As one undo step */
 	public async changeOutput(change: OutputChange): Promise<CommandResult> {
-		OutputChangeSchema.parse(change);
 		const { size, resolution, format, fps, aspectRatio, destinations } = change;
 		const steps: EditCommand[] = [
 			...(size ? [new SetOutputSizeCommand(size.width, size.height)] : []),
@@ -3526,7 +3529,9 @@ export class Edit {
 			...(aspectRatio !== undefined ? [new SetOutputAspectRatioCommand(aspectRatio)] : []),
 			...(destinations ? [new SetOutputDestinationsCommand(destinations)] : [])
 		];
-		if (steps.length === 0) return CommandNoop("Give an output setting to change");
+		// A wrapper can take out all there was
+		if (steps.length === 0) return CommandNoop();
+		OutputChangeSchema.parse(change);
 		return this.executeCommand(steps.length === 1 ? steps[0] : new CompositeCommand(steps, "setOutput"));
 	}
 
@@ -3718,7 +3723,9 @@ export class Edit {
 			);
 		}
 		const { size, resolution, format, fps, aspectRatio } = options;
-		await this.setOutputBy({ size, resolution, format, fps, aspectRatio });
+		const parts = { size: size ? { width: size.width, height: size.height } : undefined, resolution, format, fps, aspectRatio };
+		const change = Object.fromEntries(Object.entries(parts).filter(([, value]) => value !== undefined));
+		if (Object.keys(change).length > 0) await this.setOutputBy(change);
 	}
 
 	public getOutputAspectRatio(): string | undefined {
