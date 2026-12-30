@@ -8,10 +8,10 @@ import type { z } from "zod";
 import { same } from "../transactions";
 
 import { PICTURE } from "./picture";
-import { startOfNext, TIMING } from "./timing";
+import { lumaChanges, startOfNext, TIMING } from "./timing";
 
 /** Some of it, at any depth. A list is given whole. */
-type Part<T> = T extends readonly unknown[] ? T : T extends object ? { [Key in keyof T]?: Part<T[Key]> } : T;
+export type Part<T> = T extends readonly unknown[] ? T : T extends object ? { [Key in keyof T]?: Part<T[Key]> } : T;
 
 /** What each action that `live` takes is given */
 export interface ClipActionPayloads {
@@ -144,48 +144,75 @@ export function clipChanges(edit: Edit) {
 			.find(Boolean);
 	};
 
+	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>): Step => {
+		const next: Record<string, unknown> = deepMerge({ ...kept }, change);
+		const refused = schemaRefusal(next) ?? lockOf(clip.id, clip, kept, change, next);
+		return refused ? { clipId: clip.id, refused } : { clipId: clip.id, change, next };
+	};
+
 	const plan = <Key extends Name>(name: Key, payload: ClipActionPayloads[Key]): Step[] => {
 		const { clipId: only, clipIds = [only] } = payload as { clipId: string; clipIds?: readonly string[] };
 		const { reads, refuses, change: changeOf } = CLIP_ACTIONS[name];
-		return clipIds.map(clipId => {
-			const clip = edit.getResolvedClipById(clipId);
-			const kept = edit.getDocument()?.getTemplateClip(clipId);
-			if (!clip || !kept) return { clipId, refused: `No clip with id ${clipId}` };
+		const find = (clipId: string) => ({ clip: edit.getResolvedClipById(clipId), kept: edit.getDocument()?.getTemplateClip(clipId) });
+		return clipIds.flatMap((clipId): Step[] => {
+			const { clip, kept } = find(clipId);
+			if (!clip || !kept) return [{ clipId, refused: `No clip with id ${clipId}` }];
 			const src = reads?.(clip, payload);
 			const lasts = src === undefined ? undefined : edit.files.knownLength(src);
 			const facts: Facts = {
 				kept,
 				lasts,
 				get nextStart() {
-					return startOfNext(edit, clipId);
+					return startOfNext(edit, clip, facts);
 				}
 			};
 			const refused = refuses?.(clip, payload, facts);
-			if (refused) return { clipId, refused };
+			if (refused) return [{ clipId, refused }];
 			const change = changeOf(clip, payload, facts);
-			const next: Record<string, unknown> = deepMerge({ ...kept }, change);
-			const held = schemaRefusal(next) ?? lockOf(clipId, clip, kept, change, next);
-			return held ? { clipId, refused: held } : { clipId, change, next, unread: lasts === undefined ? src : undefined };
+			const step = stepOf(clip, kept, change);
+			if (step.refused !== undefined) return [step];
+			// A matte that is one of the clips takes what was asked for it
+			const mattes = name in TIMING ? lumaChanges(edit, clip, change, facts).filter(({ id }) => !clipIds.includes(id)) : [];
+			return [
+				{ ...step, unread: lasts === undefined ? src : undefined },
+				...mattes.flatMap(matte => {
+					const found = find(matte.id);
+					return found.clip && found.kept ? [stepOf(found.clip, found.kept, matte.change)] : [];
+				})
+			];
 		});
 	};
 	const read = (steps: readonly Step[]) => steps.flatMap(({ unread }) => (unread === undefined ? [] : [edit.files.length(unread)]));
+
+	/** Runs that wait for their turn, whose changes show until then as previews do */
+	let waiting = 0;
 
 	return {
 		action: <Key extends Name>(name: Key): Action<ClipActionPayloads[Key]> => ({
 			can: payload => refusalOf(plan(name, payload)),
 			run: payload => {
-				const settle = (steps: readonly Step[]) => {
-					// What the file allows can be refused where `can` saw nothing to change
-					const refused = refusalOf(steps);
-					if (refused !== undefined) return refused;
-					const transaction = edit.beginTransaction();
-					take(transaction, steps);
-					return transaction.commit();
+				const settle = () => {
+					const change = () => {
+						const steps = plan(name, payload);
+						// What the file allows can be refused where `can` saw nothing to change
+						const refused = refusalOf(steps);
+						if (refused !== undefined) return refused;
+						const transaction = edit.beginTransaction();
+						take(transaction, steps);
+						const landing = transaction.commit();
+						waiting += 1;
+						return landing.finally(() => {
+							waiting -= 1;
+						});
+					};
+					// A run begins from what those before it leave, and with the previews off theirs would be too
+					return waiting ? change() : edit.withoutPreviews(change);
 				};
-				const steps = plan(name, payload);
-				const reading = read(steps);
+				const reading = read(plan(name, payload));
+				if (!reading.length) return settle();
+				const { signal } = edit.life;
 				// Only a run with a file to read waits, so that the others land in the order they were asked for
-				return reading.length ? Promise.all(reading).then<unknown>(() => settle(plan(name, payload))) : settle(steps);
+				return Promise.all(reading).then<unknown>(() => (signal.aborted ? "The edit has closed" : settle()));
 			}
 		}),
 		live: <Key extends Name>(name: Key, begin: () => Transaction): Live<ClipActionPayloads[Key]> => {

@@ -1,13 +1,16 @@
+import { TIME_EPSILON } from "@animations/keyframe-builder";
+import type { Player } from "@canvas/players/player";
 import type { Edit } from "@core/edit-session";
-import type { ResolvedClip, Tween } from "@schemas";
+import { type Seconds, sec } from "@core/timing/types";
+import type { Clip, ResolvedClip, Tween } from "@schemas";
 
-import type { ClipActions, Facts } from "./clip-changes";
+import type { ClipActions, Facts, Part } from "./clip-changes";
 
 /** In seconds, as at the timeline's own edges */
 const SHORTEST = 0.1;
 /** For a speed that follows from a length */
 const [SLOWEST, FASTEST] = [0.1, 10];
-/** Times are written in whole milliseconds */
+/** Less than this is no change */
 const MILLISECOND = 0.001;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -26,40 +29,85 @@ export const playingOf = ({ asset }: ResolvedClip): Playing => asset as Playing;
 export const playsFile = ({ asset: { type } }: ResolvedClip): boolean => type === "video" || type === "audio";
 const fileOf = (clip: ResolvedClip) => (playsFile(clip) ? playingOf(clip).src : undefined);
 
+const trimOf = (clip: ResolvedClip): number => playingOf(clip).trim ?? 0;
+/** How long a clip is whose length says "auto": to the end of its file, whatever the speed */
+const autoLength = ({ kept, lasts }: Facts, trim: number) => (kept.length === "auto" && lasts !== undefined ? lasts - trim : undefined);
 /** Which part of its file a clip plays, in the clip's own seconds */
-const partOf = (clip: ResolvedClip) => ({ trim: playingOf(clip).trim ?? 0, length: clip.length as number });
+const partOf = (clip: ResolvedClip, facts: Facts) => ({ trim: trimOf(clip), length: autoLength(facts, trimOf(clip)) ?? (clip.length as number) });
 
 const isAnimated = (clip: ResolvedClip) => Array.isArray(playingOf(clip).speed);
-/** A paused clip counts as one at its file's own speed */
-const rateOf = (clip: ResolvedClip): number => Number(playingOf(clip).speed) || 1;
+const speedOf = (clip: ResolvedClip): number => Number(playingOf(clip).speed ?? 1);
 
-/** How long the file is at the clip's speed. Until it has been read, the part in use is all there is to it. */
-const whole = (clip: ResolvedClip, lasts?: number) => (lasts === undefined ? partOf(clip).trim + clip.length : lasts / rateOf(clip));
+/** How long the file is at the clip's speed. A paused clip never gets to the end. */
+const whole = (clip: ResolvedClip, lasts: number) => (speedOf(clip) === 0 ? Infinity : lasts / speedOf(clip));
 
 /** @internal The longest a clip can be before its file ends, where that is known */
 export const roomOf = (clip: ResolvedClip, lasts?: number): number | undefined =>
-	lasts === undefined || isAnimated(clip) ? undefined : Math.max(SHORTEST, whole(clip, lasts) - partOf(clip).trim);
+	lasts === undefined || isAnimated(clip) || speedOf(clip) === 0 ? undefined : Math.max(SHORTEST, whole(clip, lasts) - trimOf(clip));
+
+/** How far a trim or a slip can go: to the end of the file, or of the part in use where that is later or the file hasn't been read */
+function endOf(clip: ResolvedClip, facts: Facts): number {
+	const { trim, length } = partOf(clip, facts);
+	return Math.max(trim + length, whole(clip, facts.lasts ?? 0));
+}
 
 /** What is new in the part a clip plays. A length that is a word stays one where it comes to the same. */
-function played(clip: ResolvedClip, { trim, length }: { trim: number; length: number }, { kept, lasts }: Facts) {
-	const was = partOf(clip);
-	// An "auto" length runs to the end of the file, whatever the speed
-	const comesTo = kept.length === "auto" && lasts !== undefined ? lasts - trim : was.length;
+function played(clip: ResolvedClip, { trim, length }: { trim: number; length: number }, facts: Facts) {
+	const was = partOf(clip, facts);
 	return {
-		...(!near(length, comesTo) && { length: round(length) }),
+		...(!near(length, autoLength(facts, trim) ?? was.length) && { length: round(length) }),
 		...(!near(trim, was.trim) && { asset: { trim: round(trim) } })
 	};
 }
 
-/** @internal When the next clip on the track starts that this one doesn't play over. Those that follow it with an "auto" start move along, and don't count. */
-export function startOfNext(edit: Edit, clipId: string): number {
-	const { trackIndex, clipIndex: at } = edit.getClipPositionById(clipId)!;
-	const track = edit.getResolvedEdit().timeline.tracks[trackIndex].clips;
-	const end = track[at].start + track[at].length;
+/**
+ * @internal What is new in a luma's timing when its clip gets another start and length. A luma over the whole clip takes the clip's,
+ * one at an end of it keeps its length and follows that end, and any other stays put.
+ */
+export function retimeLuma(luma: Player, clip: Player, start: Seconds, length: Seconds, fps: number): { start?: Seconds; length?: Seconds } {
+	const frame = 1 / fps - TIME_EPSILON;
+	const atStart = Math.abs(luma.getStart() - clip.getStart()) < frame;
+	const atEnd = Math.abs(luma.getEnd() - clip.getEnd()) < frame;
+	const endShift = start + length - clip.getEnd();
+
+	if (atStart) return { ...(start !== clip.getStart() && { start }), ...(atEnd && { length }) };
+	return atEnd && endShift !== 0 ? { start: sec(Math.max(0, Math.round((luma.getStart() + endShift) * 1e6) / 1e6)) } : {};
+}
+
+const lumasOf = (edit: Edit, clipId: string) => {
+	const player = edit.getPlayerByClipId(clipId);
+	return player ? edit.getLumasForClip(player).map(luma => ({ luma, player, id: luma.clipId! })) : [];
+};
+
+/** @internal What a change makes of the clip's mattes, by their ids */
+export function lumaChanges(edit: Edit, clip: ResolvedClip, change: Part<Clip>, facts: Facts): Array<{ id: string; change: Part<Clip> }> {
+	const asset = (change.asset ?? {}) as Playing;
+	const trim = asset.trim ?? trimOf(clip);
+	const length = (change.length as number | undefined) ?? autoLength(facts, trim) ?? clip.length;
+	// A speed counts the same trim in other seconds
+	const skipped = "speed" in asset ? 0 : trim - trimOf(clip);
+	return lumasOf(edit, clip.id).map(({ luma, player, id }) => {
+		if (near(length, clip.length)) return { id, change: {} };
+		const timing = retimeLuma(luma, player, player.getStart(), sec(length), edit.getOutputFps());
+		const cut = skipped !== 0 && timing.length !== undefined && luma.getStartTrim(skipped);
+		return { id, change: { ...timing, ...(cut && { asset: { trim: round(cut.trim) } }) } };
+	});
+}
+
+/** @internal When the next clip on the track starts that this one doesn't play over. Its mattes and the clips that follow it with an "auto" start move along, and don't count. */
+export function startOfNext(edit: Edit, clip: ResolvedClip, facts: Facts): number {
+	const { trackIndex } = edit.getClipPositionById(clip.id)!;
 	const kept = edit.getDocument()!.getClipsInTrack(trackIndex);
-	const following = kept.slice(at + 1).findIndex(({ start }) => start !== "auto");
-	const rest = following === -1 ? [] : track.slice(at + 1 + following);
-	return Math.min(...[...track.slice(0, at), ...rest].map(({ start }) => start).filter(start => start > end - MILLISECOND));
+	const lumas = lumasOf(edit, clip.id).map(({ id }) => id);
+	const others = edit
+		.getResolvedEdit()
+		.timeline.tracks[trackIndex].clips.map(({ id, start }, index) => ({ id, start, follows: kept[index].start === "auto" }))
+		.filter(({ id }) => !lumas.includes(id));
+	const at = others.findIndex(({ id }) => id === clip.id);
+	const following = others.slice(at + 1).findIndex(({ follows }) => !follows);
+	others.splice(at, 1 + (following === -1 ? others.length : following));
+	const end = clip.start + partOf(clip, facts).length;
+	return Math.min(...others.map(({ start }) => start).filter(start => start > end - MILLISECOND));
 }
 
 const ANIMATED = "This clip's speed changes as it plays";
@@ -72,19 +120,20 @@ const uncut = (clip: ResolvedClip): string | undefined => {
 export const TIMING: Pick<ClipActions, "clip.timing" | "clip.trim" | "clip.slip" | "clip.speed"> = {
 	"clip.timing": {
 		reads: fileOf,
-		change: (clip, { length = clip.length }, facts) =>
-			played(clip, { ...partOf(clip), length: Math.min(length, roomOf(clip, facts.lasts) ?? Infinity) }, facts)
+		change(clip, { length: asked }, facts) {
+			const { trim, length } = partOf(clip, facts);
+			const most = Math.max(length, roomOf(clip, facts.lasts) ?? Infinity);
+			return played(clip, { trim, length: asked === undefined ? length : clamp(asked, SHORTEST, most) }, facts);
+		}
 	},
 	"clip.trim": {
 		reads: fileOf,
 		refuses: (clip, payload) => ((payload as { time?: number }).time === undefined ? uncut(clip) : "Trim by some seconds or to a time, not both"),
 		change(clip, { edge, by = 0 }, facts) {
-			const { trim, length } = partOf(clip);
-			if (edge === "end") {
-				const most = Math.max(SHORTEST, whole(clip, facts.lasts) - trim);
-				return played(clip, { trim, length: clamp(length + by, SHORTEST, most) }, facts);
-			}
-			const to = clamp(trim + by, 0, trim + length - SHORTEST);
+			const { trim, length } = partOf(clip, facts);
+			const least = Math.min(SHORTEST, length);
+			if (edge === "end") return played(clip, { trim, length: clamp(length + by, least, endOf(clip, facts) - trim) }, facts);
+			const to = clamp(trim + by, 0, trim + length - least);
 			return played(clip, { trim: to, length: length + trim - to }, facts);
 		}
 	},
@@ -92,29 +141,32 @@ export const TIMING: Pick<ClipActions, "clip.timing" | "clip.trim" | "clip.slip"
 		reads: fileOf,
 		refuses: uncut,
 		change(clip, { by = 0 }, facts) {
-			const { trim, length } = partOf(clip);
-			return played(clip, { trim: clamp(trim + by, 0, Math.max(0, whole(clip, facts.lasts) - length)), length }, facts);
+			const { trim, length } = partOf(clip, facts);
+			return played(clip, { trim: clamp(trim + by, 0, endOf(clip, facts) - length), length }, facts);
 		}
 	},
 	"clip.speed": {
+		reads: fileOf,
 		refuses(clip) {
 			if (isAnimated(clip)) return ANIMATED;
 			return "duck" in clip.asset && clip.asset.duck ? "Turn off ducking to change speed" : undefined;
 		},
-		change(clip, payload, { kept, nextStart = Infinity }) {
-			const { speed, length } = payload as { speed?: number; length?: number };
-			const { trim } = partOf(clip);
-			const rate = rateOf(clip);
-			const fitting = length === undefined || near(length, clip.length) ? rate : clamp((clip.length * rate) / length, SLOWEST, FASTEST);
+		change(clip, payload, facts) {
+			const { speed, length: asked } = payload as { speed?: number; length?: number };
+			const { trim, length } = partOf(clip, facts);
+			const most = (facts.nextStart ?? Infinity) - clip.start;
+			// A paused clip counts as one at its file's own speed
+			const rate = speedOf(clip) || 1;
+			const fitting = asked === undefined || near(asked, length) ? rate : clamp((length * rate) / clamp(asked, SHORTEST, most), SLOWEST, FASTEST);
 			const to = speed ?? fitting;
 			// A clip that is paused stays as long as it is
 			const by = to ? rate / to : 1;
-			const next = Math.min(Math.max(SHORTEST, clip.length * by), nextStart - clip.start);
+			const next = Math.min(Math.max(SHORTEST, length * by), most);
 			// An "auto" length doesn't follow the speed, so it can't stay
-			const stays = by === 1 || kept.length === "end" || (kept.length !== "auto" && near(next, clip.length));
+			const stays = by === 1 || (facts.kept.length === "end" ? asked === undefined : facts.kept.length !== "auto" && near(next, length));
 			return {
-				...(!stays && { length: round(next) }),
-				asset: { speed: to === 1 ? undefined : to, ...(!near(trim * by, trim) && { trim: round(trim * by) }) }
+				...(!stays && { length: next }),
+				asset: { speed: to === 1 ? undefined : to, ...(by !== 1 && trim > 0 && { trim: trim * by }) }
 			};
 		}
 	}

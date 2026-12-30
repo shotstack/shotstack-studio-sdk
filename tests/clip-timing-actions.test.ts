@@ -24,6 +24,9 @@ const film = (start: Clip["start"], length: Clip["length"], more: Partial<VideoA
 	const { alias, ...asset } = more;
 	return { asset: { type: "video", src: FILM, ...asset }, start, length, ...(alias && { alias }) } as Clip;
 };
+/** A matte, from a still or from a video */
+const matte = (start: number, length: number, name = "still.jpg"): Clip =>
+	({ asset: { type: "luma", src: `https://example.com/${name}` }, start, length }) as Clip;
 const image = { asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 2 } as Clip;
 
 describe("clip timing actions", () => {
@@ -52,6 +55,12 @@ describe("clip timing actions", () => {
 		const { trim, speed } = asset as VideoAsset;
 		return { start, length, trim, speed };
 	};
+	/** Start, length and trim of each clip on the first track */
+	const row = () =>
+		edit.getEdit().timeline.tracks[0].clips.map(({ asset, start, length }) => {
+			const { trim } = asset as VideoAsset;
+			return trim === undefined ? [start, length] : [start, length, trim];
+		});
 	/** Runs an action on the first clip, then undoes it */
 	const after = async (name: string, payload: object) => {
 		const refused = await actions.run(name, { clipId, ...payload });
@@ -146,7 +155,7 @@ describe("clip timing actions", () => {
 	});
 
 	it("counts a file's length from when it is read, and goes no further than the part in use until then", async () => {
-		await open([film(0, 4, { trim: 2, speed: 2 })], [film(0, 4, { src: LOST, trim: 2 })]);
+		await open([film(0, 2, { trim: 2, speed: 2 })], [film(0, 4, { src: LOST, trim: 2 })]);
 		const lost = edit.getClipId(1, 0)!;
 		const { describe: describeClip } = studio.clips;
 		const trimming = actions.live("clip.trim");
@@ -157,7 +166,7 @@ describe("clip timing actions", () => {
 			setTimeout(resolve, 10);
 		});
 		pull();
-		expect([before, saved().length]).toEqual([[4, { file: { trim: 2, speed: 2 } }], 3]);
+		expect([before, saved().length]).toEqual([[2, { file: { trim: 2, speed: 2 } }], 3]);
 		expect(describeClip(clipId)).toEqual({ file: { trim: 2, speed: 2, lasts: 10, room: 3 } });
 		trimming.cancel();
 
@@ -194,5 +203,116 @@ describe("clip timing actions", () => {
 		await open([film(0, 4, { trim: "{{ TRIM }}" as never })]);
 		await actions.run("merge.set", { find: "TRIM", replace: "1" });
 		expect(await after("clip.slip", { by: 1 })).toBe("Merge field: {{ TRIM }}");
+	});
+
+	it("reads the file before it works out a speed, and leaves an edit that closed meanwhile alone", async () => {
+		const unread = async (more: Partial<VideoAsset> = {}, length: Clip["length"] = 4) => {
+			// A load reads the file of an "auto" clip itself
+			await open([film(0, 4, more)]);
+			if (length !== 4) await actions.run("clip.timing", { clipId, length });
+			expect([saved().length, edit.files.knownLength(FILM)]).toEqual([length, undefined]);
+		};
+		await unread({}, "auto");
+		expect(await after("clip.speed", { speed: 2 })).toEqual({ length: 5, speed: 2 });
+		await unread({}, "auto");
+		expect(await after("clip.speed", { length: 5 })).toEqual({ length: 5, speed: 2 });
+		await unread({ trim: 2 });
+		await Promise.all([actions.run("clip.slip", { clipId, by: 1 }), actions.run("clip.speed", { clipId, speed: 2 })]);
+		expect(saved()).toEqual({ start: 0, length: 2, trim: 1.5, speed: 2 });
+
+		// The clip still lasts as long as it did with the file before
+		await open([film(0, "auto", { src: LOST })], [film(0, 1)]);
+		await edit.files.length(FILM);
+		await actions.run("clip.set", { clipId, path: "asset.src", value: FILM });
+		expect(await after("clip.speed", { speed: 2 })).toEqual({ length: 5, speed: 2 });
+
+		await unread();
+		const changed = jest.fn();
+		edit.events.on("edit:changed", changed);
+		const running = actions.run("clip.slip", { clipId, by: 1 });
+		edit.dispose();
+		expect([await running, saved().trim, changed.mock.calls]).toEqual(["The edit has closed", undefined, []]);
+	});
+
+	it("plays the whole part in the length asked for, as far as the next clip lets it", async () => {
+		await open([film(0, 2, { trim: 1 }), film(4, 2)]);
+		expect(await after("clip.speed", { length: 8 })).toEqual({ length: 4, trim: 2, speed: 0.5 });
+		expect(await after("clip.speed", { length: -1 })).toEqual({ length: 0.2, trim: 0.1, speed: 10 });
+		// There and back, to the last digit
+		await actions.run("clip.speed", { clipId, speed: 3 });
+		await actions.run("clip.speed", { clipId, speed: 1 });
+		expect(saved()).toEqual({ start: 0, length: 2, trim: 1 });
+
+		await open([film(0, "end")], [film(0, 8)]);
+		await actions.run("clip.speed", { clipId, length: 4 });
+		expect(saved()).toEqual({ start: 0, length: 4, speed: 2 });
+	});
+
+	it("takes nothing from a clip that is past a limit already but what was asked", async () => {
+		await open([film(0, 12, { trim: 2 })], [film(0, 0.05, { trim: 1 })], [film(0, 4, { speed: 0 })]);
+		const [short, paused] = [1, 2].map(track => edit.getClipId(track, 0));
+		expect(await after("clip.trim", { edge: "end", by: -0.5 })).toEqual({ length: 11.5, trim: 2 });
+		expect(await after("clip.trim", { edge: "end", by: 1 })).toBe("Nothing changed");
+		expect(await after("clip.slip", { by: 1 })).toBe("Nothing changed");
+		expect(await after("clip.slip", { by: -1 })).toEqual({ length: 12, trim: 1 });
+		expect(await actions.run("clip.trim", { clipId: short, edge: "start", by: 0.01 })).toBe("Nothing changed");
+
+		await actions.run("clip.trim", { clipId: paused, edge: "end", by: 20 });
+		expect([saved(2).length, studio.clips.describe(paused!)]).toEqual([24, { file: { trim: 0, speed: 0, lasts: 10 } }]);
+
+		const timing = actions.live("clip.timing");
+		timing.show({ clipId, length: 0 });
+		expect(saved().length).toBe(0.1);
+		timing.cancel();
+		await actions.run("clip.timing", { clipIds: [clipId, short], length: 0 });
+		expect([saved().length, saved(1).length]).toEqual([0.1, 0.1]);
+	});
+
+	it("takes a clip's mattes along with its length", async () => {
+		// One over the whole clip, a wipe at each end, and a clip that follows the last of them
+		await open([film(1, 4, { trim: 2 }), matte(1, 4, "matte.mp4"), matte(1, 0.5), matte(4.5, 0.5), film("auto", 2)]);
+		const before = row();
+		const rows = async (name: string, payload: object) => {
+			await actions.run(name, { clipId, ...payload });
+			const changed = row();
+			await edit.undo();
+			expect(row()).toEqual(before);
+			return changed;
+		};
+		const [wipeIn, next] = [
+			[1, 0.5],
+			["auto", 2]
+		];
+		expect(await rows("clip.trim", { edge: "end", by: -1 })).toEqual([[1, 3, 2], [1, 3], wipeIn, [3.5, 0.5], next]);
+		const cut = [[1, 3, 3], [1, 3, 1], wipeIn, [3.5, 0.5], next];
+		expect(await rows("clip.trim", { edge: "start", by: 1 })).toEqual(cut);
+		expect(await rows("clip.speed", { speed: 0.5 })).toEqual([[1, 8, 4], [1, 8], wipeIn, [8.5, 0.5], next]);
+		expect(await rows("clip.timing", { clipIds: [clipId], length: 6 })).toEqual([[1, 6, 2], [1, 6], wipeIn, [6.5, 0.5], next]);
+		expect(await rows("clip.slip", { by: 1 })).toEqual([[1, 4, 3], ...before.slice(1)]);
+
+		const trimming = actions.live("clip.trim");
+		[2, 1].forEach(by => trimming.show({ clipId, edge: "start", by }));
+		expect(row()).toEqual(cut);
+		trimming.show({ clipId, edge: "start", by: 0 });
+		expect(row()).toEqual(before);
+		trimming.show({ clipId, edge: "start", by: 1 });
+		await trimming.commit();
+		expect(row()).toEqual(cut);
+		await edit.undo();
+		expect(row()).toEqual(before);
+	});
+
+	it("leaves another change that shows out of its own", async () => {
+		await open([film(0, 8)]);
+		const trim = (edge: "start" | "end", by: number) => actions.run("clip.trim", { clipId, edge, by });
+		const trimming = actions.live("clip.trim");
+		trimming.show({ clipId, edge: "end", by: -1 });
+		await trim("start", 1);
+		trimming.cancel();
+		expect(saved()).toEqual({ start: 0, length: 7, trim: 1 });
+		await edit.undo();
+
+		await Promise.all([1, 2, 3].map(() => trim("end", -1)));
+		expect(saved().length).toBe(5);
 	});
 });
