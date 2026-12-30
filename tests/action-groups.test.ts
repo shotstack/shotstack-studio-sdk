@@ -178,14 +178,15 @@ describe("a group of actions", () => {
 	});
 
 	it("is taken back when an action takes too long", async () => {
-		const steps = [set(first, "opacity", 0.5), { action: "acme.ask" }];
+		const trim = { action: "clip.trim", payload: { clipId: first, edge: "start", time: 1 } };
+		const steps = [set(first, "opacity", 0.5), trim, { action: "acme.ask" }];
 		const before = saved();
 		const answer = asking();
 		jest.useFakeTimers();
 		try {
 			const late = studio.actions.group([...steps, { action: "playback.play" }]);
 			await jest.advanceTimersByTimeAsync(34_000);
-			// What a person selects meanwhile stays selected
+			// What a person selects meanwhile stays selected, though a trim selects its clip again as it's undone
 			edit.selectClips([second]);
 			expect(clips()[0].opacity).toBe(0.5);
 			await jest.advanceTimersByTimeAsync(2_000);

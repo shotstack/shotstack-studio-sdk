@@ -89,7 +89,7 @@ import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command
 import { SetFontsCommand } from "./commands/set-fonts-command";
 import { SetMergeFieldCommand } from "./commands/set-merge-field-command";
 import { SetMergeValueCommand } from "./commands/set-merge-value-command";
-import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
+import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult, withoutSelects } from "./commands/types";
 import { addEditActions, changeAt } from "./edit-actions";
 import { EditDocument, holdsBinding } from "./edit-document";
 import type { ClipChanges, ClipRules } from "./editing/clip-changes";
@@ -2808,7 +2808,7 @@ export class Edit {
 		await this.inThisEdit(
 			() =>
 				this.holdingEvents([], async () => {
-					const context = this.createCommandContext();
+					const context = withoutSelects(this.createCommandContext());
 					for (const step of [command, ...appended].reverse()) {
 						// Throws once another edit is loaded, which the next step would change
 						context.getDocument();
