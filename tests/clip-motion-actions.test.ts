@@ -2,7 +2,7 @@ import { TransitionPresetBuilder } from "@animations/transition-preset-builder";
 import { Edit } from "@core/edit-session";
 import type { Motion } from "@core/editing/motion";
 import type { Studio } from "@core/plugins";
-import { type Clip, type ResolvedClip, TransitionSchema } from "@schemas";
+import { type Clip, ClipSchema, type ResolvedClip, TransitionSchema } from "@schemas";
 import * as pixi from "pixi.js";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -33,7 +33,10 @@ describe("clip.motion", () => {
 	const run = (payload: object) => studio.actions.run("clip.motion", { clipId, ...payload });
 	const motion = (id = clipId) => studio.clips.describe(id)?.motion;
 
-	afterEach(() => edit.dispose());
+	afterEach(() => {
+		edit.dispose();
+		jest.restoreAllMocks();
+	});
 
 	it("changes only the parts it gives", async () => {
 		await open(
@@ -79,6 +82,18 @@ describe("clip.motion", () => {
 		expect([saved(1), motion(picture), motion(sound)]).toEqual([image(), {}, null]);
 	});
 
+	it("takes all motion off any clip, and leaves an animation that isn't of a rich text's words", async () => {
+		const captions = { asset: { type: "rich-caption", src: "https://example.com/a.srt", animation: { style: "karaoke" } } };
+		jest.spyOn(globalThis, "fetch").mockResolvedValue(new Response(""));
+		jest.spyOn(console, "error").mockImplementation(); // No captions load here
+		const moving = { transition: { in: "fade" }, effect: "zoomIn" };
+		await open(image(moving), image({ ...captions, ...moving }));
+		const none = { in: null, out: null, slow: null, words: null };
+		const reasons = [await run(none), await run({ clipId: edit.getClipId(1, 0)!, ...none }), await run({ words: null })];
+
+		expect([reasons, saved(), saved(1)]).toEqual([[undefined, undefined, "Nothing changed"], image(), image(captions)]);
+	});
+
 	it("asks about each side by itself, and leaves no empty transition", async () => {
 		await open(image({ transition: { in: "fade" } }));
 		edit.use({
@@ -121,22 +136,24 @@ describe("clip.motion", () => {
 	});
 
 	it("reads each transition back as it was written, or leaves it alone", async () => {
-		await open(...NAMES.map(name => image({ transition: { in: name, out: name } })));
+		const effects = ClipSchema.shape.effect.unwrap().options;
+		const clips = NAMES.map((name, index) => image({ transition: { in: name, out: name }, effect: effects[index % effects.length] }));
+		await open(...clips);
 		const ids = NAMES.map((_, track) => edit.getClipId(track, 0)!);
+		const all = (payload: (index: number) => object) => Promise.all(ids.map((id, index) => run({ clipId: id, ...payload(index) })));
+		const now = () => ids.map((_, track) => saved(track));
 		const before = ids.map(id => motion(id)!);
-		expect(before.map(({ in: enters, out }, index) => [NAMES[index], !!enters, !!out])).toEqual(
-			NAMES.map(name => [name, name !== "none", name !== "none"])
+		expect(before.map(({ in: enters, out, slow }, index) => [NAMES[index], !!enters, !!out, !!slow])).toEqual(
+			NAMES.map(name => [name, name !== "none", name !== "none", true])
 		);
 
-		await Promise.all(ids.map((id, index) => run({ clipId: id, in: before[index].in })));
-		expect(NAMES.map((_, track) => saved(track).transition?.out)).toEqual(NAMES);
-		await Promise.all(ids.map((id, index) => run({ clipId: id, out: before[index].out })));
-		expect(ids.map(id => motion(id))).toEqual(before);
+		await all(index => before[index]);
+		expect(now()).toEqual(clips);
+		await all(() => ({ in: null }));
+		expect(now().map(({ transition }) => transition)).toEqual(NAMES.map(name => ({ out: name })));
 
-		// A shuffle turns about one of two corners, and we write one
-		const others = NAMES.filter(name => /^shuffle(RightTop|LeftTop|BottomLeft|TopLeft)/.test(name));
-		(["in", "out"] as const).forEach(side => {
-			expect(NAMES.filter((name, track) => saved(track).transition?.[side] !== name)).toEqual(others);
-		});
+		await all(() => ({ out: null, slow: null }));
+		await all(index => before[index]);
+		expect(ids.map(id => motion(id))).toEqual(before);
 	});
 });

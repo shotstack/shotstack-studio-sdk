@@ -82,9 +82,17 @@ export function readMotion(name: string | undefined, side: Side): Motion | undef
 /** @internal In seconds */
 export const lengthOf = ({ style, speed }: Motion): number => MOTIONS.transitions[style].seconds * (speed ? { slow: 2, fast: 0.5 }[speed] : 1);
 
-function writeMotion({ style, way = MOTIONS.transitions[style]?.ways[0], speed }: Motion, side: Side): string {
+function nameOf({ style, way = MOTIONS.transitions[style]?.ways[0], speed }: Motion, side: Side): string {
 	const to = way && style === "shuffle" ? SHUFFLES[way][side] : capital(way);
 	return `${style}${to}${style === "zoom" ? "" : capital(speed)}`;
+}
+
+/** The name of `motion`, or the one that the clip has where that reads as the same motion */
+function writeMotion(motion: Motion, side: Side, { transition }: Clip): string {
+	const name = nameOf(motion, side);
+	const was = transition?.[side];
+	const now = readMotion(was, side);
+	return was && now && nameOf(now, side) === name ? was : name;
 }
 
 const readSlow = (effect = ""): SlowMotion | undefined => {
@@ -126,15 +134,16 @@ export const MOTION: Pick<ClipActions, "clip.motion"> = {
 			const lost = [enters, leaves].find(motion => motion?.way && !MOTIONS.transitions[motion.style]?.ways.includes(motion.way));
 			return lost ? `This motion doesn't go ${lost.way}` : undefined;
 		},
-		change(_clip, { in: enters, out: leaves, slow, words }, { kept }) {
+		change({ asset }, { in: enters, out: leaves, slow, words }, { kept }) {
 			const transition = {
-				...(enters !== undefined && { in: enters ? writeMotion(enters, "in") : undefined }),
-				...(leaves !== undefined && { out: leaves ? writeMotion(leaves, "out") : undefined })
+				...(enters !== undefined && { in: enters ? writeMotion(enters, "in", kept) : undefined }),
+				...(leaves !== undefined && { out: leaves ? writeMotion(leaves, "out", kept) : undefined })
 			};
 			return {
 				...(Object.keys(transition).length && { transition }),
 				...(slow !== undefined && { effect: slow ? writeSlow(slow) : undefined }),
-				...(words !== undefined && { asset: { animation: words ? writeWords(wordsOf(kept), words) : undefined } })
+				// Captions and plain text have an `animation` of their own
+				...(words !== undefined && asset.type === "rich-text" && { asset: { animation: words ? writeWords(wordsOf(kept), words) : undefined } })
 			} as Part<Clip>;
 		}
 	}
