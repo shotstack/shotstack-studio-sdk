@@ -395,7 +395,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			},
 			{ size: { width: 1080, height: 1920 } }
 		),
-		can: change => schemaRefusal(change, [], OutputChangeSchema, "The output"),
+		can: change => schemaRefusal(change, null, OutputChangeSchema, "The output"),
 		run: change => edit.changeOutput(change)
 	});
 	add<{ color: string }>("timeline.background", {

@@ -437,7 +437,7 @@ export class Edit {
 		this.html5Prerender = html5Prerender;
 		this.allowEmpty = allowEmpty;
 		// Validate template eagerly so invalid configs fail at construction time
-		this.parseEdit(template);
+		this.parse(this.schema, template, template?.merge ?? []);
 
 		this.tracks = [];
 		this.playbackTime = sec(0);
@@ -521,7 +521,7 @@ export class Edit {
 		this.lastResolved = null;
 
 		// 2. Parse raw edit
-		this.parseEdit(rawEdit);
+		this.parse(this.schema, rawEdit);
 
 		// 3. Load fonts
 		await Promise.all((rawEdit.timeline.fonts ?? []).map(font => this.loadFont(this.resolveMergeFields(font.src))));
@@ -704,7 +704,7 @@ export class Edit {
 	 */
 	public async loadEdit(edit: EditConfig): Promise<void> {
 		// Validate the incoming config before any mutations
-		this.parseEdit(edit);
+		this.parse(this.schema, edit, edit?.merge ?? []);
 		// The schema passes an alias no clip has, which the resolver refuses
 		const incoming = new EditDocument(edit);
 		resolveDocument(incoming, {
@@ -1007,23 +1007,14 @@ export class Edit {
 		return move();
 	}
 
-	/** @internal Checks a clip or a track with the values of this edit's merge fields in it */
-	public check<T extends z.ZodType>(schema: T, given: unknown) {
-		return checkMerged(schema, given, this.document.getMergeFields());
+	/** @internal Checks a value with those of the `merge` fields in it, which are this edit's unless given */
+	public check<T extends z.ZodType>(schema: T, given: unknown, merge: unknown = this.document.getMergeFields()) {
+		return checkMerged(schema, given, merge);
 	}
 
 	/** @internal Throws what `check` finds */
-	public parse(schema: z.ZodType, given: unknown): void {
-		const { error } = this.check(schema, given);
-		if (error) throw error;
-	}
-
-	private checkEdit(edit: unknown) {
-		return checkMerged(this.schema, edit, getNestedValue(edit, "merge"));
-	}
-
-	private parseEdit(edit: unknown): void {
-		const { error } = this.checkEdit(edit);
+	public parse(schema: z.ZodType, given: unknown, merge?: unknown): void {
+		const { error } = this.check(schema, given, merge);
 		if (error) throw error;
 	}
 
@@ -1032,7 +1023,7 @@ export class Edit {
 	 * @internal
 	 */
 	public validateEdit(edit: unknown): { valid: boolean; errors: Array<{ path: string; message: string }> } {
-		const result = this.checkEdit(edit);
+		const result = this.check(this.schema, edit, getNestedValue(edit, "merge") ?? []);
 		if (result.success) return { valid: true, errors: [] };
 		return {
 			valid: false,

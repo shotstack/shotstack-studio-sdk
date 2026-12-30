@@ -189,7 +189,7 @@ function wanted(issue: z.core.$ZodIssue): string | undefined {
 	return issue.pattern?.includes("#") ? "give a colour such as #ff8800" : undefined;
 }
 
-/** @internal Why the edit format refuses what is given, with the values of the `merge` fields in it */
+/** @internal Why the edit format refuses what is given, with the values of the `merge` fields in it. Null takes none. */
 export function schemaRefusal(given: object, merge: unknown, schema: z.ZodType = ClipSchema, name = "A clip"): string | undefined {
 	const { error, checked } = checkMerged(schema, given, merge);
 	if (!error) return undefined;
@@ -202,7 +202,8 @@ export function schemaRefusal(given: object, merge: unknown, schema: z.ZodType =
 	}
 	const value = getNestedValue(checked, path);
 	if (value === undefined) return `${path || name} is missing`;
-	if (/^\{\{\s*\w+\s*\}\}$/.test(String(value))) return `${path} needs a value for its merge field`;
+	if (/^\{\{\s*\w+\s*\}\}$/.test(String(value)))
+		return `${path} ${merge === null ? "takes a value, not a merge field" : "needs a value for its merge field"}`;
 	return [`${path} can't take this value`, wanted(issue)].filter(Boolean).join(": ");
 }
 

@@ -83,7 +83,8 @@ export function checkMerged<T extends z.ZodType>(
 		filled.forEach((placeholder, path) => setNestedValue(result.data, path, placeholder));
 		return { ...result, checked };
 	}
-	const fields = new MergeFieldService({ get: () => EditSchema.shape.merge.safeParse(merge).data, set: () => {} });
+	const { data } = EditSchema.shape.merge.safeParse(merge);
+	const fields = new MergeFieldService({ get: () => data, set: () => {} });
 	const next = structuredClone(checked);
 	held.forEach(([path, placeholder]) => {
 		// The resolver goes by a list's name for what is in it

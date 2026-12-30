@@ -75,6 +75,26 @@ describe("merge fields on any value", () => {
 		expect(await studio.actions.run("clip.change", { clipId: edit.getClipId(0, 0)!, change: { fit: "{{ FIT }}" as "cover" } })).toBe(
 			"fit can't take this value: choose cover, contain, crop or none"
 		);
+		// It has a value, and the action takes none by name
+		expect(studio.actions.can("output.set", { format: "{{ FIT }}" })).toBe("format takes a value, not a merge field");
+	});
+
+	it("reads the fields once, however many values they fill", async () => {
+		await open(template({}, [image()]));
+		const reads = (count: number) => {
+			let read = 0;
+			const field = {
+				find: "FIT",
+				get replace() {
+					read += 1;
+					return "contain";
+				}
+			};
+			const clips = Array.from({ length: count }, (_, at) => image({ start: at * 2, fit: "{{ FIT }}" }));
+			expect(edit.validateEdit({ ...template({}, clips), merge: [field] }).valid).toBe(true);
+			return read;
+		};
+		expect(reads(5)).toBe(reads(1));
 	});
 
 	it("opens an edit whose fields are still blank", async () => {
