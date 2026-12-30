@@ -220,7 +220,7 @@ describe("merge fields on any value", () => {
 		expect([edit.getEdit().output.resolution, edit.getOutputSize().height]).toEqual(["{{ SIZE }}", 720]);
 	});
 
-	it("keeps the size it had while a field leaves none to draw", async () => {
+	it("is 1280 by 720 while a field leaves no size to draw", async () => {
 		const text = { asset: { type: "rich-text", text: "Hi" }, start: 0, length: 2 } as unknown as Clip;
 		const given = template({ WIDE: "", HIGH: 1080 }, [text], { output: { format: "mp4", size: { width: "{{ WIDE }}", height: "{{ HIGH }}" } } });
 		await open(given);
@@ -232,7 +232,11 @@ describe("merge fields on any value", () => {
 
 		expect(await sizesAt("")).toEqual(sizes(1280, 720));
 		expect(await sizesAt("1920")).toEqual(sizes(1920, 1080));
-		expect([await sizesAt(""), await sizesAt("abc"), await sizesAt("0")]).toEqual(Array(3).fill(sizes(1920, 1080)));
+		expect([await sizesAt(""), await sizesAt("abc"), await sizesAt("0")]).toEqual(Array(3).fill(sizes(1280, 720)));
 		expect(await sizesAt("640")).toEqual(sizes(640, 1080));
+
+		await edit.loadEdit(template({}, [text], { output: { format: "mp4", size: { width: 1080, height: 1920 } } }));
+		await edit.loadEdit(given);
+		expect(edit.getOutputSize()).toEqual({ width: 1280, height: 720 });
 	});
 });

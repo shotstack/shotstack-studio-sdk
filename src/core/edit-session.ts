@@ -243,8 +243,8 @@ export class Edit {
 	private readonly html5Prerender: NonNullable<EditOptions["html5Prerender"]>;
 	/** @internal */
 	public readonly allowEmpty: boolean;
-	/** @internal The last one stays while a merge field leaves the output's blank */
-	public size: Size = { width: 1280, height: 720 };
+	/** @internal */
+	public size: Size;
 	private backgroundColor: string;
 
 	// ─── Primary State ────────────────────────────────────────────────────────
@@ -1149,7 +1149,7 @@ export class Edit {
 		const { resolution, aspectRatio } = filled(this.document.getOutput());
 		const size = resolution ? calculateSizeFromPreset(resolution, aspectRatio) : filled(this.document.getSize());
 		return {
-			size: isDrawable(size) ? size : this.size,
+			size: isDrawable(size) ? size : { width: 1280, height: 720 },
 			backgroundColor: this.resolveMergeFields(this.document.getBackground() ?? "") || "#000000"
 		};
 	}
