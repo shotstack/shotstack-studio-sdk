@@ -581,6 +581,7 @@ export class EditDocument {
 			const list = keys.map((_, at) => keys.slice(0, at).join(".")).find(under => Array.isArray(getNestedValue(written, under)));
 			return list === undefined ? [] : [{ path, list, binding }];
 		});
+		if (!bound.length) return;
 		const template = this.templateOf(clip);
 		const shown = structuredClone(template);
 		bound.forEach(({ path, binding: { placeholder, resolvedValue } }) => {

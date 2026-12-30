@@ -94,6 +94,22 @@ describe.each([
 	});
 });
 
+it.each([
+	["the text it shows", "https://example.com/cy.jpg"],
+	["another field of its value", "{{ OTHER }}"]
+])("goes from its place in a list for %s, typed over it, and is back on undo", async (_, template) => {
+	const cy = "https://example.com/cy.jpg";
+	const path = "asset.options.imageUrls.0";
+	const clipId = await open({ FIELD: cy, OTHER: cy }, [{ asset: { ...image, prompt: "Hi", options: { imageUrls: ["{{ FIELD }}"] } } }]);
+	const seen = [await edit.actions.run("clip.template", { clipId, path, template }), both(path)];
+	await edit.undo();
+	seen.push(both(path));
+	await edit.redo();
+	await edit.actions.run("merge.set", { find: "FIELD", replace: "https://example.com/di.jpg" });
+
+	expect([...seen, both(path)]).toEqual([undefined, [template, cy], ["{{ FIELD }}", cy], [template, cy]]);
+});
+
 describe("a filter on a merge field", () => {
 	const glow = { type: "brightness", value: "{{ GLOW }}" };
 	const [bright, contrast] = ["brightness", "contrast"].map(type => ({ type, value: 0.5 }));

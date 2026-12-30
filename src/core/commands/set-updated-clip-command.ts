@@ -89,6 +89,9 @@ export class SetUpdatedClipCommand implements EditCommand {
 		const trackIndex = this.trackIndex >= 0 ? this.trackIndex : player.layer - 1;
 		const clipIndex = this.clipIndex >= 0 ? this.clipIndex : (context.getTracks()[trackIndex]?.indexOf(player) ?? -1);
 
+		// Off before the write, which puts the placeholder of a bound value back in a list
+		if (this.clipId) for (const path of Object.keys(this.bindings)) context.removeClipBinding(this.clipId, path);
+
 		// Replace all clip properties with the final configuration.
 		const configToApply = this.finalTemplate ?? this.storedFinalConfig ?? this.finalClipConfig;
 		if (configToApply) {
@@ -108,7 +111,6 @@ export class SetUpdatedClipCommand implements EditCommand {
 			for (const [to, binding] of movedBindings) context.setClipBinding(this.clipId, to, binding);
 			for (const [path, binding] of Object.entries(this.bindings)) {
 				if (binding) context.setClipBinding(this.clipId, path, binding);
-				else context.removeClipBinding(this.clipId, path);
 			}
 			this.finalTemplate ??= doc.getTemplateClip(this.clipId);
 		}
