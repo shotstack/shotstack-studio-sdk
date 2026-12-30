@@ -118,6 +118,7 @@ import {
 	type ClipUpdate,
 	type EditState,
 	type InstalledHooks,
+	type TransactionChange,
 	appendsOf,
 	changeSince,
 	readState,
@@ -262,7 +263,8 @@ export class Edit {
 	private canvas: Canvas | null = null;
 
 	// ─── Subsystems ──────────────────────────────────────────────────────────-
-	private timingManager!: TimingManager;
+	/** @internal */
+	public timingManager!: TimingManager;
 	/** @internal */
 	public readonly files: EditFiles;
 	private lumaMaskController: LumaMaskController;
@@ -461,6 +463,7 @@ export class Edit {
 		this.selectionManager = new SelectionManager(this);
 		this.timingManager = new TimingManager(this);
 		this.files = new EditFiles(this.timingManager);
+		this.clipRules.on(() => this.fitByRules());
 
 		this.setupIntentListeners();
 		this.setupGenerationListeners();
@@ -2693,6 +2696,14 @@ export class Edit {
 		}).catch(error => console.warn("A listener failed on a change outside the history:", error));
 	}
 
+	/** Which track is the main one goes by the rules, for the change after them too */
+	private fitByRules(): void {
+		this.enqueue(() => {
+			if (this.fits.has(this.lastStep)) this.readClips();
+			return CommandSuccess();
+		}).catch(error => console.warn("A listener failed on new rules for clips:", error));
+	}
+
 	/** Keeps how the clips fit together and how they sound. What is still due stays with what it was made for. */
 	private readClips(): void {
 		this.withoutPreviews(() => {
@@ -2715,6 +2726,7 @@ export class Edit {
 		appended: EditCommand[],
 		was: Map<string, Fit> | null
 	): Promise<string | null> {
+		let asked: TransactionChange | null = null;
 		for (let round = 0; ; round += 1) {
 			const updates = this.updatesDue(was);
 			if (updates.length > 0) {
@@ -2725,6 +2737,9 @@ export class Edit {
 			if (!before) return null;
 			this.withoutPreviews(() => fitsOf(this)).forEach((fit, id) => was?.set(id, fit));
 			const change = this.withoutPreviews(() => changeSince(before, readState(this.document), "commit"));
+			// What has to hold took all of it back that the plugins appended, and they would ask for the same again
+			if (same(asked, change)) return null;
+			asked = change;
 			const refusal = this.inHook(() => vetoOf(hooks, change));
 			if (refusal) return refusal;
 			const plugins = await this.applyAppends(

@@ -4,6 +4,7 @@
 import { Edit } from "@core/edit-session";
 import type { ClipRules } from "@core/editing/clip-changes";
 import type { Studio } from "@core/plugins";
+import type { ClipUpdate, TransactionChange } from "@core/transactions";
 import type { Clip } from "@schemas";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -75,6 +76,14 @@ describe("the main track", () => {
 		await open({ ignores: () => JSON.parse("{") }, ...tracks);
 		expect([main(), main(), logged.mock.calls.length]).toEqual([[2, ["logo"]], [2, ["logo"]], 1]);
 
+		let asked = 0;
+		const asksAgain = () => {
+			asked += 1;
+			return asked < 50_000 && studio.clips.mainTrack() !== null;
+		};
+		await open({ ignores: asksAgain }, three());
+		expect([main(), asked < 50_000]).toEqual([[0, ["a", "b", "c"]], true]);
+
 		await open({}, [audio("song", 0, 4)]);
 		expect(studio.clips.mainTrack()).toBeNull();
 	});
@@ -85,7 +94,8 @@ describe("the main track", () => {
 		["puts a new clip in front of the one that starts there", () => edit.addClip(0, image("n", 2, 4)), { a: 0, n: 2, b: 6, c: 9 }],
 		["takes a clip to where it's put", () => update("c", { start: 1 }), { a: 0, c: 2, b: 3 }],
 		["puts one that's put at another's start before it", () => update("c", { start: 0 }), { c: 0, a: 1, b: 3 }],
-		["keeps a clip's place as its start is trimmed", () => update("b", { start: 4, length: 1 }), { a: 0, b: 2, c: 3 }]
+		["keeps a clip's place as its start is trimmed", () => update("b", { start: 4, length: 1 }), { a: 0, b: 2, c: 3 }],
+		['counts an "end" clip that isn\'t last for the second a render gives it', () => update("a", { length: "end" }), { a: 0, b: 1, c: 4 }]
 	])("%s, as one undo step", async (_, change, expected) => {
 		await open({ closed: true }, three());
 		const before = edit.getEdit();
@@ -110,6 +120,25 @@ describe("the main track", () => {
 		await open({ closed: true }, [image("a", "auto", 4), image("b", "auto", 3), image("c", "auto", 1)]);
 		await edit.addClip(0, image("n", 0, 1));
 		expect(starts()).toEqual({ n: 0, a: 1, b: "5 auto", c: "8 auto" });
+
+		await open({ closed: true }, [luma("m", 0, 1), image("a", 0, 2), image("b", "auto", 3)]);
+		await update("a", { opacity: 0.5 });
+		expect(starts()).toEqual({ a: 0, m: 0, b: 2 });
+	});
+
+	it("undoes to the starts that were saved, where those were rounded or a word", async () => {
+		const length = 3.3333333;
+		await open({ closed: true }, [image("a", 0, length), image("b", 3.333, length), image("c", 6.667, 1)]);
+		const saved = edit.getEdit();
+		await update("a", { length: 5 });
+		await edit.undo();
+		expect([edit.getEdit(), edit.canUndo]).toEqual([saved, false]);
+
+		await open({ closed: true }, [image("a", 0, 5), image("b", "{{ AT }}", 1)]);
+		await update("a", { length: 2 });
+		edit.updateMergeFieldValueLive("AT", "6");
+		await edit.undo();
+		expect(starts()).toEqual({ a: 0, b: "6 {{ AT }}" });
 	});
 
 	it("takes along its mattes, and what starts over it while the rule says so", async () => {
@@ -129,6 +158,23 @@ describe("the main track", () => {
 		carries = false;
 		await update("a", { length: 4 });
 		expect(starts()).toMatchObject({ title: 3, wipe: 3, late: 5.5, b: 4, m: 6 });
+		await edit.undo();
+		carries = true;
+		const change = edit.beginTransaction();
+		change.update(idOf("title"), { start: 4 });
+		change.update(idOf("a"), { length: 4 });
+		await change.commit();
+		expect(starts()).toMatchObject({ title: 4, late: 7.5, b: 4 });
+	});
+
+	it("goes by rules that are set on an edit that is open already", async () => {
+		const carried = { closed: true, carries: () => true };
+		await open(carried, [image("title", 3, 1)], three(), [image("logo", 0, 9)]);
+		studio.clips.setRules({ ...carried, ignores: clip => nameOf(clip) === "logo" });
+		await update("a", { length: 4 });
+		expect(starts()).toEqual({ title: 5, a: 0, b: 4, c: 7, logo: 0 });
+		await update("c", { start: 4 });
+		expect(starts()).toMatchObject({ a: 0, c: 4, b: 5 });
 	});
 
 	it("shows the track closed up as a change is made, with no limit from the next clip", async () => {
@@ -160,13 +206,47 @@ describe("the main track", () => {
 		await update("a", { opacity: 0.5 });
 		expect(starts()).toEqual({ film: 0, a: 10 });
 
-		await open({ closed: true }, three());
+		await open({ closed: true, carries: () => true }, [image("title", 3, 1)], three());
 		readable = false;
-		await edit.addClip(0, video("film", 0, "auto"));
-		expect(starts()).toEqual({ film: 0, a: 3, b: 5, c: 8 });
+		await edit.addClip(1, video("film", 0, "auto"));
+		expect(starts()).toEqual({ title: 6, film: 0, a: 3, b: 5, c: 8 });
 		readable = true;
 		await edit.files.length("https://example.com/film.mp4");
-		expect(starts()).toEqual({ film: 0, a: 10, b: 12, c: 15 });
+		const late = { title: 13, film: 0, a: 10, b: 12, c: 15 };
+		expect(starts()).toEqual(late);
+		await edit.undo();
+		expect([starts(), edit.canUndo]).toEqual([{ title: 3, a: 0, b: 2, c: 5 }, false]);
+		await edit.redo();
+		expect(starts()).toEqual(late);
+	});
+
+	it("leaves what comes after a film that the edit came with and that can't be read", async () => {
+		readable = false;
+		const film = [image("p", 0, 2), video("film", 2, "auto"), image("n", "auto", 1), image("a", 10, 2), image("b", 12, 1)];
+		await open({ closed: true, carries: () => true }, [image("title", 7, 1), image("next", 5, 1)], film);
+		const saved = edit.getEdit().timeline.tracks;
+		await update("b", { opacity: 0.5 });
+		expect(edit.getEdit().timeline.tracks.map(({ clips }) => clips.map(({ start }) => start))).toEqual(
+			saved.map(({ clips }) => clips.map(({ start }) => start))
+		);
+		await update("p", { length: 1 });
+		expect(starts()).toEqual({ title: 6, next: 4, p: 0, film: 1, n: "4 auto", a: 9, b: 11 });
+		await edit.deleteClip(1, 3);
+		expect(starts()).toMatchObject({ film: 1, n: "4 auto", b: 9 });
+	});
+
+	it.each<[string, (change: TransactionChange) => ClipUpdate[]]>([
+		["an intro", () => [{ id: idOf("a"), updates: { start: 0.5 } }]],
+		["a clip held in place", () => [{ id: idOf("c"), updates: { start: 9, opacity: 0.5 } }]],
+		[
+			"starts on the half second",
+			({ clips }) => clips.map(({ id, after }) => ({ id, updates: { start: Math.round((after!.clip.start as number) * 2) / 2 } }))
+		]
+	])("wins from a plugin that asks for %s", async (_, append) => {
+		await open({ closed: true }, three());
+		studio.actions.onTransaction({ append });
+		expect((await update("a", { length: 4.2 })).status).toBe("success");
+		expect(starts()).toEqual({ a: 0, b: 4.2, c: 7.2 });
 		await edit.undo();
 		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
 	});

@@ -10,6 +10,8 @@ export interface MainTrack {
 	clips: ResolvedClip[];
 }
 
+/** Starts in a saved edit can be rounded to the millisecond */
+const CLOSED_UP = 0.001;
 const PICTURES = new Set(["image", "video", "svg"]);
 
 export const near = (a: number, b: number, within = TIME_EPSILON): boolean => Math.abs(a - b) <= within;
@@ -41,7 +43,8 @@ export function closingStarts(edit: Edit, resolved: ResolvedEdit, was: Fits, bac
 	const onMain = (id?: string) => (was.get(id!)?.onMain ? was.get(id!) : undefined);
 	// The track adds up as a render has it, where an "end" clip that isn't last counts for a second
 	const ending = edit.getTracks()[main.index]?.filter(runsToEnd) ?? [];
-	const lasts = (id: string, length: number) => (ending.some(({ clipId }) => clipId === id) ? PENDING_END_LENGTH : Math.max(0, length));
+	const lasts = (id: string, length: number) =>
+		ending.some(({ clipId }) => clipId === id) ? PENDING_END_LENGTH : Math.max(0, edit.timingManager.savedLength(id) ?? length);
 	// Where a clip is put, or where it was if only others have moved it
 	const places = new Map(
 		main.clips.map(clip => {
@@ -58,15 +61,16 @@ export function closingStarts(edit: Edit, resolved: ResolvedEdit, was: Fits, bac
 	let wasClosed = true;
 	order.forEach(({ id, start, length }, place) => {
 		const old = onMain(id);
-		wasClosed &&= !!old && near(old.start, end, 0.001);
+		wasClosed &&= !!old && near(old.start, end, CLOSED_UP);
 		if (old) {
-			end += lasts(id!, old.length);
-			moves.push({ from: old.start - TIME_EPSILON, to: old.start + old.length - TIME_EPSILON, by: at - old.start });
+			const lasted = lasts(id!, old.length);
+			end += lasted;
+			moves.push({ from: old.start - TIME_EPSILON, to: old.start + Math.max(old.length, lasted) - TIME_EPSILON, by: at - old.start });
 		}
 		const index = row.findIndex(clip => clip.id === id);
 		// A render adds up the lengths of all that is before an "auto" start on its track, mattes too
 		const follows = row[index - 1]?.id === order[place - 1]?.id && !row.slice(0, index).some(({ asset }) => asset.type === "luma");
-		if (wordOf(id) === "auto" ? !follows : !near(start, at)) starts.set(id!, secondsFrom0(at));
+		if (wordOf(id) === "auto" ? !follows : !near(start, at, CLOSED_UP)) starts.set(id!, secondsFrom0(at));
 		at += lasts(id!, length);
 	});
 	if (back && (!wasClosed || [...starts.keys()].some(id => edit.isStartHeld(id)))) return new Map();
@@ -77,7 +81,7 @@ export function closingStarts(edit: Edit, resolved: ResolvedEdit, was: Fits, bac
 			const old = was.get(id!);
 			if (!old || old.onMain || track === main.index || ["audio", "luma"].includes(asset.type)) return;
 			const by = moves.find(({ from, to }) => old.start >= from && old.start < to)?.by ?? 0;
-			if (near(by, 0) || (!back && !near(start, old.start)) || near(start, old.start + by) || edit.isStartHeld(id!)) return;
+			if ((!back && !near(start, old.start)) || near(start, old.start + by, CLOSED_UP) || edit.isStartHeld(id!)) return;
 			starts.set(id!, secondsFrom0(old.start + by));
 		})
 	);

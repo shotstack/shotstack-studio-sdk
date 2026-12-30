@@ -488,7 +488,8 @@ export class PluginHost {
 			return (...args: Args): Result | undefined => {
 				if (broken) return undefined;
 				const made = attempt(() => ({ result: call(...args) }));
-				broken = !made;
+				// A call made from within this one can have thrown
+				broken ||= !made;
 				return made?.result;
 			};
 		};

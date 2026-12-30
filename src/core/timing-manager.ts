@@ -2,7 +2,7 @@
  * TimingManager - Handles async timing resolution and propagation.
  */
 
-import type { Player } from "@canvas/players/player";
+import { type Player, PlayerType } from "@canvas/players/player";
 import { EditEvent, InternalEvent } from "@core/events/edit-events";
 import { toLoadUrl } from "@core/shared/utils";
 import { autoLength, calculateTimelineEnd, mediaSrc, probeMediaDuration, resolveAutoStart, resolveEndLength } from "@core/timing/resolver";
@@ -26,8 +26,8 @@ export class TimingManager {
 	/** Set while load creates its players, since load resolves once they have all loaded */
 	loading = false;
 
-	/** The files that couldn't be read as the edit loaded, by the clips whose length they are */
-	private unread = new Map<string, string>();
+	/** The files that couldn't be read as the edit loaded, by the clips whose length they are, and how long each plays until the next clip */
+	private unread = new Map<string, { src: string; lasts?: number }>();
 
 	private readonly offPlayerLoaded: () => void;
 
@@ -48,13 +48,27 @@ export class TimingManager {
 
 	/** Keeps which "auto" lengths of a loaded edit are still a stand-in */
 	noteUnread(): void {
-		const clips = this.edit.getTracks().flat();
-		this.unread = new Map(
-			clips.flatMap(clip => {
+		this.unread.clear();
+		this.edit.getTracks().forEach(track => {
+			let next: number | undefined;
+			const fromLast = [...track].sort((a, b) => b.getStart() - a.getStart());
+			fromLast.forEach(clip => {
 				const src = autoSrc(clip);
-				return src !== undefined && !this.mediaDurations.has(src) ? [[clip.clipId!, src]] : [];
-			})
-		);
+				const isUnread = src !== undefined && !this.mediaDurations.has(src);
+				const lasts = isUnread && next !== undefined ? next - clip.getStart() : undefined;
+				if (isUnread) this.unread.set(clip.clipId!, { src, lasts });
+				if (clip.playerType === PlayerType.Luma) return;
+				// An "auto" start goes by the stand-in for the length before it
+				next = next !== undefined && clip.getTimingIntent().start === "auto" ? next - (lasts ?? clip.getLength()) : clip.getStart();
+			});
+		});
+	}
+
+	/** How long an "auto" clip that the edit came with was saved to play, while its file can't be read */
+	savedLength(clipId: string): number | undefined {
+		const { src, lasts } = this.unread.get(clipId) ?? {};
+		const clip = this.edit.getDocument()?.getClipById(clipId)?.clip;
+		return src && !this.mediaDurations.has(src) && clip?.length === "auto" && mediaSrc(clip.asset) === src ? lasts : undefined;
 	}
 
 	private recordDuration(src: string, duration: number): void {
@@ -70,7 +84,7 @@ export class TimingManager {
 		// The length is known by then, so its asker isn't told
 		try {
 			// The edit was saved with this length, so it's no change
-			if (followers.some(({ clipId }) => this.unread.get(clipId!) === src)) this.edit.forgetMoved(src);
+			if (followers.some(({ clipId }) => this.unread.get(clipId!)?.src === src)) this.edit.forgetMoved(src);
 			this.edit.resolve();
 			this.edit.fitLate();
 			this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });
