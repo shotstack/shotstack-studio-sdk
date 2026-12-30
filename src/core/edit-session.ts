@@ -2136,6 +2136,7 @@ export class Edit {
 			for (const { action, payload } of steps) {
 				if (group.refused !== undefined) return group.refused;
 				current = action;
+				if (!outer) group.goesOn();
 				const reason = await resume(() => this.withoutPreviews(() => this.actions.run(action, payload)));
 				if (reason !== undefined && reason !== NOTHING_CHANGED) return `${action}: ${reason}`;
 				changed ||= reason === undefined;

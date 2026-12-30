@@ -22,9 +22,9 @@ describe("a group of actions", () => {
 	const saved = () => edit.getEdit({ includeIds: true });
 	const clips = () => edit.getEdit().timeline.tracks.flatMap(track => track.clips);
 	const set = (clipId: string, path: string, value: unknown) => ({ action: "clip.set", payload: { clipId, path, value } });
-	const tick = () =>
-		new Promise(resolve => {
-			setTimeout(resolve);
+	const tick = (ms = 0) =>
+		new Promise<void>(resolve => {
+			setTimeout(resolve, ms);
 		});
 	/** An action of the plugin's that waits for a server, then changes the first clip */
 	const asking = (): (() => void) => {
@@ -189,9 +189,7 @@ describe("a group of actions", () => {
 
 			studio.actions.add("acme.poll", {
 				run: async () => {
-					await new Promise(resolve => {
-						setTimeout(resolve, 10_000);
-					});
+					await tick(10_000);
 					await studio.actions.run("clip.set", { clipId: first, path: "scale", value: 0.4 });
 					await studio.actions.run("acme.poll");
 				}
@@ -202,6 +200,12 @@ describe("a group of actions", () => {
 			expect(await Promise.race([idle, "Still going"])).toBe("Still going");
 			await jest.advanceTimersByTimeAsync(2_000);
 			expect(await Promise.race([idle, "Still going"])).toBe("acme.poll took too long, so nothing changed");
+
+			// Each action has the whole time
+			studio.actions.add("acme.wait", { run: () => tick(20_000) });
+			const long = studio.actions.group([{ action: "acme.wait" }, { action: "acme.wait" }]);
+			await jest.advanceTimersByTimeAsync(41_000);
+			expect(await Promise.race([long, "Still going"])).toBeUndefined();
 		} finally {
 			jest.useRealTimers();
 		}

@@ -25,7 +25,7 @@ export class ChangeGroup {
 
 	constructor(private readonly tooLong: () => string) {}
 
-	/** Starts its time again */
+	/** Starts the time of the action under way, again if it has changed something */
 	goesOn(): void {
 		clearTimeout(this.timer);
 		if (!this.over) this.timer = setTimeout(() => this.end(this.tooLong()), LIMIT_MS);
@@ -50,7 +50,6 @@ export class ChangeGroup {
 
 	/** Runs all its steps. Resolves to why it was refused. */
 	async run(steps: () => Promise<string | undefined>): Promise<string | undefined> {
-		this.goesOn();
 		try {
 			await Promise.race([this.part(steps), this.stopped]);
 			return this.refused;
