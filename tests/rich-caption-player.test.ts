@@ -257,7 +257,7 @@ function createMockEdit(overrides: Partial<Record<string, unknown>> = {}): Edit 
 		getFontMetadata: jest.fn().mockReturnValue(new Map()),
 		getFontUrlByFamilyAndWeight: jest.fn().mockReturnValue(null),
 		getFontUrlByName: jest.fn().mockReturnValue(null),
-		getDocument: jest.fn().mockReturnValue({ getOutput: () => ({ size: { width: 1920, height: 1080 } }) }),
+		getResolvedEdit: jest.fn().mockReturnValue({ output: { size: { width: 1920, height: 1080 } } }),
 		getEdit: jest.fn().mockReturnValue({
 			output: { size: { width: 1920, height: 1080 } },
 			timeline: { fonts: [] }
@@ -768,7 +768,7 @@ describe("RichCaptionPlayer", () => {
 
 		it("sizes a clip without dimensions from the current output size", () => {
 			const output: { size?: Size } = { size: { width: 1000, height: 500 } };
-			const edit = createMockEdit({ getDocument: () => ({ getOutput: () => output }) });
+			const edit = createMockEdit({ getResolvedEdit: () => ({ output }) });
 			const clip = createClip(createAsset());
 			delete (clip as Record<string, unknown>)["width"];
 			delete (clip as Record<string, unknown>)["height"];

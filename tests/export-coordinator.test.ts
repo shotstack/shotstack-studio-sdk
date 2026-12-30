@@ -82,10 +82,9 @@ function createHarness() {
 		totalDuration: 1,
 		size: { ...SIZE },
 		tracks: [] as Array<Array<{ clipId: string; needsResolution: boolean }>>,
-		getEdit: jest.fn(() => ({ output: { fps: 2 } as { fps: number; mute?: boolean } })),
 		getOutputFormat: jest.fn(() => "mp4"),
 		getOutputFps: jest.fn(() => 2),
-		getResolvedEdit: () => ({ timeline: { tracks: [] }, output: { format: "mp4" } }),
+		getResolvedEdit: jest.fn(() => ({ timeline: { tracks: [] }, output: { format: "mp4" } as { format: string; mute?: boolean } })),
 		getFontUrlByFamilyAndWeight: () => null,
 		whenSettled: jest.fn(() => Promise.resolve()),
 		inTurn: <T>(run: () => Promise<T>) => run(),
@@ -411,7 +410,7 @@ describe("output settings", () => {
 
 	it("mixes no audio and adds no audio track for a muted output", async () => {
 		const { exporter, edit } = createHarness();
-		edit.getEdit.mockReturnValue({ output: { fps: 2, mute: true } });
+		edit.getResolvedEdit.mockReturnValue({ timeline: { tracks: [] }, output: { format: "mp4", mute: true } });
 		mockRenderMix.mockResolvedValue({ duration: 1 });
 
 		await exporter.exportBlob();
@@ -432,7 +431,7 @@ describe("output settings", () => {
 		expect((error as ExportError).issues?.map(issue => issue.code)).toEqual(["browser"]);
 		expect(mockRenderMix).not.toHaveBeenCalled();
 
-		edit.getEdit.mockReturnValue({ output: { fps: 2, mute: true } });
+		edit.getResolvedEdit.mockReturnValue({ timeline: { tracks: [] }, output: { format: "mp4", mute: true } });
 		await expect(exporter.exportBlob()).resolves.toBeInstanceOf(Blob);
 		exporter.dispose();
 	});

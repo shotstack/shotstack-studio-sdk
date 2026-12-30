@@ -327,8 +327,11 @@ describe("a refused load", () => {
 
 	it("leaves the soundtrack alone when the clips never went", async () => {
 		const next = config([clip(0, { opacity: 0.5 }), clip(1)]);
-		next.timeline.background = "{{ NOT_A_COLOUR }}";
-		await expect(edit.loadEdit(next)).rejects.toThrow();
+		next.timeline.background = "#222222";
+		jest.spyOn(edit as unknown as { setTimelineBackgroundInternal: () => void }, "setTimelineBackgroundInternal").mockImplementationOnce(() => {
+			throw new Error("fails");
+		});
+		await expect(edit.loadEdit(next)).rejects.toThrow("fails");
 		edit.play();
 		tick();
 

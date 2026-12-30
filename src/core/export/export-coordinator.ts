@@ -363,7 +363,7 @@ export class ExportCoordinator {
 			bitrate: exportBitrate(size),
 			frames: Math.ceil(this.edit.totalDuration * fps),
 			frameDuration: 1 / fps, // seconds per frame
-			muted: this.edit.getEdit().output?.mute === true
+			muted: this.edit.getResolvedEdit().output?.mute === true
 		};
 	}
 }

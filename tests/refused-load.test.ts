@@ -89,13 +89,16 @@ it("a load refused part way puts back what it had changed, and tells of the edit
 	const viewport = jest.fn();
 	edit.getInternalEvents().on(InternalEvent.ViewportSizeChanged, viewport);
 
-	// The size is set by the time the background is refused, as its setter takes colours alone
+	// The size is set by the time the background fails
+	jest.spyOn(edit as unknown as { setTimelineBackgroundInternal: () => void }, "setTimelineBackgroundInternal").mockImplementationOnce(() => {
+		throw new Error("fails");
+	});
 	const next = changed((clips, { timeline, output }) => {
 		Object.assign(clips[1]!, { start: 4 });
 		Object.assign(output, { size: { width: 720, height: 1280 } });
-		Object.assign(timeline, { background: "{{ FADE }}" });
+		Object.assign(timeline, { background: "#222222" });
 	});
-	await expect(edit.loadEdit(next)).rejects.toThrow();
+	await expect(edit.loadEdit(next)).rejects.toThrow("fails");
 
 	expect(state()).toStrictEqual(before);
 	expect(viewport).toHaveBeenLastCalledWith({ width: 1280, height: 720, backgroundColor: "#111111" });

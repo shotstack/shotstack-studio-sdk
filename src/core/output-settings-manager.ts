@@ -82,8 +82,8 @@ export class OutputSettingsManager {
 
 			const events = this.edit.getInternalEvents();
 			if (fps !== kept.fps) events.emit(EditEvent.OutputFpsChanged, { fps: this.getFps() });
-			if (resolution !== kept.resolution) events.emit(EditEvent.OutputResolutionChanged, { resolution: kept.resolution });
-			if (aspectRatio !== kept.aspectRatio) events.emit(EditEvent.OutputAspectRatioChanged, { aspectRatio: kept.aspectRatio });
+			if (resolution !== kept.resolution) events.emit(EditEvent.OutputResolutionChanged, { resolution: resolved.resolution });
+			if (aspectRatio !== kept.aspectRatio) events.emit(EditEvent.OutputAspectRatioChanged, { aspectRatio: resolved.aspectRatio });
 			if (!same(destinations, kept.destinations)) events.emit(EditEvent.OutputDestinationsChanged, { destinations: this.getDestinations() });
 			if (size.width === this.edit.size.width && size.height === this.edit.size.height) return;
 			this.edit.size = size;

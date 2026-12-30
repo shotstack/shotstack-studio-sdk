@@ -45,7 +45,7 @@ import { parseFontFamily, resolveGoogleFontUrl } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumasForContent } from "@core/luma-pairing";
-import { checkMerged, keepPlaceholders, MergeFieldService } from "@core/merge";
+import { checkMerged, keepPlaceholders, MERGE_FIELD_TEST_PATTERN, MergeFieldService } from "@core/merge";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
@@ -93,7 +93,7 @@ import { SetMergeValueCommand } from "./commands/set-merge-value-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult, withoutSelects } from "./commands/types";
 import { addEditActions, changeAt } from "./edit-actions";
 import { EditDocument, holdsBinding } from "./edit-document";
-import type { ClipChanges, ClipRules } from "./editing/clip-changes";
+import { type ClipChanges, type ClipRules, schemaRefusal } from "./editing/clip-changes";
 import { type EditorState, EditorStateStore } from "./editor-state";
 import { AssetGenerator, type ClipGenerationState } from "./generation/asset-generator";
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
@@ -113,7 +113,13 @@ import {
 	type StudioPlugin
 } from "./plugins";
 import { Registry } from "./registry";
-import { resolve as resolveDocument, resolveClip as resolveClipById, type SingleClipContext, typedMergeValue } from "./resolver";
+import {
+	resolve as resolveDocument,
+	resolveClip as resolveClipById,
+	resolveMergeFieldsIn,
+	type SingleClipContext,
+	typedMergeValue
+} from "./resolver";
 import {
 	type ClipState,
 	type ClipUpdate,
@@ -439,11 +445,11 @@ export class Edit {
 		this.isPlaying = false;
 
 		this.document = new EditDocument(template);
-
-		const resolution = this.document.getResolution();
-		const aspectRatio = this.document.getAspectRatio();
-		this.backgroundColor = this.document.getBackground() ?? "#000000";
-		this.size = resolution ? calculateSizeFromPreset(resolution, aspectRatio) : this.document.getSize();
+		this.mergeFieldService = new MergeFieldService({
+			get: () => this.document.getMergeFields(),
+			set: fields => this.document.setMergeFields(fields)
+		});
+		({ size: this.size, backgroundColor: this.backgroundColor } = this.frame);
 
 		this.assetLoader = new AssetLoader();
 		this.internalEvents = new EventEmitter();
@@ -463,10 +469,6 @@ export class Edit {
 			emitCompleted: clipId => this.internalEvents.emit(EditEvent.ClipGenerationCompleted, { clipId }),
 			emitFailed: (clipId, error) => this.internalEvents.emit(EditEvent.ClipGenerationFailed, { clipId, error }),
 			emitStatusChanged: clipId => this.internalEvents.emit(InternalEvent.GenerationStatusChanged, { clipId })
-		});
-		this.mergeFieldService = new MergeFieldService({
-			get: () => this.document.getMergeFields(),
-			set: fields => this.document.setMergeFields(fields)
 		});
 		this.duckLevels = new DuckLevelService(this.internalEvents);
 		this.internalEvents.on(InternalEvent.Resolved, this.onResolvedForDucking);
@@ -522,7 +524,7 @@ export class Edit {
 		this.parseEdit(rawEdit);
 
 		// 3. Load fonts
-		await Promise.all((rawEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
+		await Promise.all((rawEdit.timeline.fonts ?? []).map(font => this.loadFont(this.resolveMergeFields(font.src))));
 		if (!isCurrent()) return;
 
 		// 4. Resolve the document
@@ -754,10 +756,7 @@ export class Edit {
 			this.commandIndex = -1;
 			this.isBatchingEvents = false;
 
-			const resolution = this.document.getResolution();
-			const aspectRatio = this.document.getAspectRatio();
-			this.size = resolution ? calculateSizeFromPreset(resolution, aspectRatio) : this.document.getSize();
-			this.backgroundColor = this.document.getBackground() ?? "#000000";
+			({ size: this.size, backgroundColor: this.backgroundColor } = this.frame);
 
 			this.updateCanvasForSize();
 			this.clearClips();
@@ -805,8 +804,8 @@ export class Edit {
 		if (this.soundtrack) this.disposeClip(this.soundtrack);
 		this.soundtrack = null;
 
-		const soundtrack = this.document.getSoundtrack();
-		if (!soundtrack) return;
+		const soundtrack = resolveMergeFieldsIn(this.document.getSoundtrack(), this.mergeFieldService);
+		if (!soundtrack?.src) return;
 
 		this.soundtrack = this.createPlayerFromAssetType({
 			id: generateUuid(),
@@ -1141,6 +1140,7 @@ export class Edit {
 	 */
 	public resolve(): ResolvedEdit {
 		this.lastResolved = this.computeResolved();
+		this.followFrame();
 		// Every deletion comes through here, an undone add included
 		const { focusedClip } = this.editorState.get();
 		if (focusedClip && !this.document.getClipById(focusedClip)) this.blurClip();
@@ -1149,6 +1149,30 @@ export class Edit {
 		this.internalEvents.emit(InternalEvent.Resolved, { edit: this.lastResolved });
 
 		return this.lastResolved;
+	}
+
+	/** The size and the background, with merge fields filled in */
+	private get frame(): { size: Size; backgroundColor: string } {
+		const filled = <T>(value: T): T => resolveMergeFieldsIn(value, this.mergeFieldService);
+		const { resolution, aspectRatio } = filled(this.document.getOutput());
+		return {
+			size: resolution ? calculateSizeFromPreset(resolution, aspectRatio) : filled(this.document.getSize()),
+			backgroundColor: this.resolveMergeFields(this.document.getBackground() ?? "") || "#000000"
+		};
+	}
+
+	/** Shows a merge field's new value in the size or the background */
+	private followFrame(): void {
+		const { size, backgroundColor } = this.frame;
+		const isResized = !same(size, this.size);
+		const isRecoloured = backgroundColor !== this.backgroundColor;
+		if (!isResized && !isRecoloured) return;
+		Object.assign(this, { size, backgroundColor });
+		this.internalEvents.emit(InternalEvent.ViewportSizeChanged, { ...size, backgroundColor });
+		if (isRecoloured) this.internalEvents.emit(EditEvent.TimelineBackgroundChanged, { color: backgroundColor });
+		if (!isResized) return;
+		this.internalEvents.emit(InternalEvent.ViewportNeedsZoomToFit);
+		this.internalEvents.emit(EditEvent.OutputResized, size);
 	}
 
 	/** @internal Resolve a single clip and update its player. */
@@ -2926,6 +2950,12 @@ export class Edit {
 			return true;
 		}
 
+		// A merge field new to the output or the background = structural (a step would write its value)
+		const was = { ...this.document.getOutput(), background: this.document.getBackground() };
+		const isNewField = ([key, value]: [string, unknown]) =>
+			MERGE_FIELD_TEST_PATTERN.test(JSON.stringify(value)) && !same(value, was[key as keyof typeof was]);
+		if (Object.entries({ ...newEdit.output, background: newEdit.timeline.background }).some(isNewField)) return true;
+
 		// Fonts changed = structural (requires re-loading fonts)
 		if (JSON.stringify(this.document.getFonts()) !== JSON.stringify(newEdit.timeline.fonts ?? [])) {
 			return true;
@@ -3002,7 +3032,7 @@ export class Edit {
 			await this.changeOutput({ aspectRatio: newOutput.aspectRatio });
 		}
 
-		const newBg = newEdit.timeline?.background;
+		const newBg = this.resolveMergeFields(newEdit.timeline?.background ?? "");
 		if (current() && newBg && this.backgroundColor !== newBg) {
 			await this.executeCommand(new SetTimelineBackgroundCommand(newBg));
 		}
@@ -3773,7 +3803,7 @@ export class Edit {
 
 	/** @internal */
 	public getTimelineFonts(): Array<{ src: string }> {
-		return this.document.getFonts();
+		return resolveMergeFieldsIn(this.document.getFonts(), this.mergeFieldService);
 	}
 
 	/**
@@ -3836,12 +3866,12 @@ export class Edit {
 	}
 
 	private setTimelineBackgroundInternal(color: string | undefined): void {
-		if (color !== undefined) HexColorSchema.parse(color);
-
-		this.backgroundColor = color ?? "#000000";
+		// An undo can put a placeholder back
+		if (color !== undefined && !this.mergeFieldService.isMergeFieldTemplate(color)) HexColorSchema.parse(color);
 
 		// Sync with document layer
 		this.document.setBackground(color);
+		this.backgroundColor = this.frame.backgroundColor;
 
 		this.internalEvents.emit(InternalEvent.ViewportSizeChanged, {
 			width: this.size.width,
@@ -3906,7 +3936,7 @@ export class Edit {
 	public changeMergeValue(fieldName: string, value: string | null): Promise<CommandResult> {
 		this.assertWritable();
 		return this.enqueue(() => {
-			const refused = value === null ? null : this.validateMergeFieldValue(fieldName, value);
+			const refused = this.validateMergeFieldValue(fieldName, value);
 			return refused ? CommandNoop(refused) : this.runCommand(new SetMergeValueCommand(fieldName, value));
 		});
 	}
@@ -3917,11 +3947,16 @@ export class Edit {
 	 * against ClipSchema — the same Zod schema used at load time.
 	 * @internal
 	 */
-	public validateMergeFieldValue(fieldName: string, value: string): string | null {
+	public validateMergeFieldValue(fieldName: string, value: string | null): string | null {
 		return this.withoutPreviews(() => this.mergeValueRefusal(fieldName, value));
 	}
 
-	private mergeValueRefusal(fieldName: string, value: string): string | null {
+	private mergeValueRefusal(fieldName: string, value: string | null): string | null {
+		const others = (this.document.getMergeFields() ?? []).filter(({ find }) => find !== fieldName);
+		const settings = { output: this.document.getOutput(), timeline: { ...this.document.getTimeline(), tracks: [] } };
+		const refused = schemaRefusal(settings, value === null ? others : [...others, { find: fieldName, replace: value }], EmptyableEditSchema);
+		// A field that goes leaves its value in the clips
+		if (refused || value === null) return refused ?? null;
 		const candidate = { name: fieldName, defaultValue: value };
 		const clipIds = new Set(this.mergeFieldService.bindingsOf(this.document, fieldName).map(([clipId]) => clipId));
 		for (const clipId of clipIds) {

@@ -678,7 +678,7 @@ export class RichCaptionPlayer extends Player {
 
 	public override getSize(): Size {
 		// An output size set alongside a resolution preset differs from edit.size, which follows the preset.
-		const outputSize = this.edit.getDocument()?.getOutput().size;
+		const outputSize = this.edit.getResolvedEdit()?.output.size;
 		return {
 			width: this.clipConfiguration.width || outputSize?.width || this.edit.size.width,
 			height: this.clipConfiguration.height || outputSize?.height || this.edit.size.height

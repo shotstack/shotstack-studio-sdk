@@ -175,7 +175,7 @@ function createMockEdit(fontUrlsByKey: Record<string, string>): Edit {
 		getFontMetadata: jest.fn().mockReturnValue(new Map<string, { baseFamilyName: string; weight: number }>()),
 		getFontUrlByFamilyAndWeight: jest.fn().mockImplementation((family: string, weight: number) => fontUrlsByKey[`${family}|${weight}`] ?? null),
 		getFontUrlByName: jest.fn().mockReturnValue(null),
-		getDocument: jest.fn().mockReturnValue({ getOutput: () => ({ size: { width: 1280, height: 720 } }) }),
+		getResolvedEdit: jest.fn().mockReturnValue({ output: { size: { width: 1280, height: 720 } } }),
 		getEdit: jest.fn().mockReturnValue({
 			output: { size: { width: 1280, height: 720 } },
 			timeline: { fonts: fontUrls.map(src => ({ src })) }

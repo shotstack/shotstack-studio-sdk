@@ -333,7 +333,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add<{ find: string }>("merge.remove", {
 		description: "Takes a merge field out of the edit; clips that use it keep the value they show.",
 		input: takes({ find: text(FIELD) }, { find: "NAME" }),
-		can: ({ find }) => (mergeValue(find) === undefined ? `No merge field "${find}"` : undefined),
+		can: ({ find }) => (mergeValue(find) === undefined ? `No merge field "${find}"` : (edit.validateMergeFieldValue(find, null) ?? undefined)),
 		run: ({ find }) => edit.changeMergeValue(find, null)
 	});
 	// Both are asked again when the change's turn comes, as the ones ahead of it can change the property or the field

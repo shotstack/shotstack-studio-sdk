@@ -77,7 +77,7 @@ interface ClipLocation {
  * - Tries numeric conversion first (for timing, scale, offset, etc.)
  * - Falls back to string resolution (for text content)
  */
-const STRING_ONLY_KEYS = new Set(["text", "src", "prompt", "alias", "words"]);
+const STRING_ONLY_KEYS = new Set(["text", "src", "prompt", "alias", "words", "resolution", "scaleTo"]);
 /** What is on or off in the edit format */
 const SWITCH =
 	/^(horizontal|vertical|wrap|transcode|newscaster|cache|repeat|mute|exclude|download|add|disable\w+|madeForKids|containsSyntheticMedia)$/;
@@ -95,7 +95,8 @@ function startedAt(clip: InternalClip, { starts }: ResolveContext): InternalClip
 	return start === undefined ? clip : { ...clip, start: sec(start) };
 }
 
-function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldService): InternalClip {
+/** @internal A copy of anything in an edit with its merge fields filled in */
+export function resolveMergeFieldsIn<T>(given: T, mergeFields: MergeFieldService): T {
 	function processValue(value: unknown, key?: string): unknown {
 		if (typeof value === "string" && mergeFields.isMergeFieldTemplate(value)) {
 			return typedMergeValue(mergeFields.resolve(value), key);
@@ -113,7 +114,7 @@ function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldSer
 		return value;
 	}
 
-	return processValue(structuredClone(clip)) as InternalClip;
+	return processValue(structuredClone(given)) as T;
 }
 
 /**
@@ -264,7 +265,7 @@ function topologicalSort(dependencies: Map<string, Set<string>>, allClipIds: str
 /**
  * Resolve a single clip's timing using alias values.
  * This is called after topological sorting ensures dependencies are resolved first.
- * Note: Merge fields should be resolved via resolveMergeFieldsInClip() BEFORE calling this.
+ * Note: Merge fields should be resolved via resolveMergeFieldsIn() BEFORE calling this.
  */
 function resolveClipWithAliases(
 	clip: InternalClip,
@@ -397,7 +398,7 @@ export function resolveClip(document: EditDocument, clipId: string, context: Sin
 	const internalClip = clip as InternalClip;
 
 	// 2. Pre-process merge fields in entire clip
-	const processedClip = startedAt(resolveMergeFieldsInClip(internalClip, context.mergeFields), context);
+	const processedClip = startedAt(resolveMergeFieldsIn(internalClip, context.mergeFields), context);
 
 	// 3. Resolve the single clip using alias-aware logic
 	const resolvedAliases = context.resolvedAliases ?? new Map();
@@ -466,7 +467,7 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 			const { clip, trackIndex, clipIndex } = clipInfo;
 
 			// Pre-process merge fields in entire clip
-			const processedClip = startedAt(resolveMergeFieldsInClip(clip, context.mergeFields), context);
+			const processedClip = startedAt(resolveMergeFieldsIn(clip, context.mergeFields), context);
 
 			// An "auto" clip depends on the clip before it, which is resolved by its turn
 			const previous = resolvedClipsByPosition.get(`${trackIndex}-${clipIndex - 1}`);
@@ -515,12 +516,9 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 		})
 	}));
 
-	return {
-		timeline: {
-			background: document.getBackground(),
-			tracks,
-			fonts: document.getFonts()
-		},
-		output: document.getOutput()
-	};
+	const { background, fonts, output } = resolveMergeFieldsIn(
+		{ background: document.getBackground(), fonts: document.getFonts(), output: document.getOutput() },
+		context.mergeFields
+	);
+	return { timeline: { background, tracks, fonts }, output };
 }
