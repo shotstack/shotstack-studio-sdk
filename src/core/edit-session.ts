@@ -2851,10 +2851,15 @@ export class Edit {
 		if (asset && "src" in asset && typeof asset.src === "string") {
 			// Visual players load under the cache-busted URL; other assets under the raw src
 			const key = ["image", "video", "image-to-video"].includes(asset.type) ? toLoadUrl(asset.src) : asset.src;
-			const safeToUnload = this.assetLoader.decrementRef(key);
-			if (safeToUnload && pixi.Assets.cache.has(key)) {
-				pixi.Assets.unload(key);
-			}
+			this.releaseAsset(key);
+		}
+	}
+
+	/** @internal Lets go of one load of an asset, and unloads it once nothing else holds it */
+	public releaseAsset(key: string): void {
+		const safeToUnload = this.assetLoader.decrementRef(key);
+		if (safeToUnload && pixi.Assets.cache.has(key)) {
+			pixi.Assets.unload(key);
 		}
 	}
 

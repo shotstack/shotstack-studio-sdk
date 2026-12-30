@@ -64,12 +64,24 @@ function sourceOffsetAt({ sourceOffsets }: AnimatedSpeed, time: number): number 
 	return sourceOffsets[index] + (sourceOffsets[next] - sourceOffsets[index]) * (position - index);
 }
 
+/** Each player owns its own video element and texture */
+function releaseVideo(texture: pixi.Texture<pixi.VideoSource>): void {
+	const video = texture.source?.resource;
+	if (video) {
+		video.pause();
+		video.src = "";
+		video.load();
+	}
+	texture.destroy(true);
+}
+
 export class VideoPlayer extends Player {
 	private texture: pixi.Texture<pixi.VideoSource> | null;
 	private wholeTexture: pixi.Texture<pixi.VideoSource> | null;
 	private sprite: pixi.Sprite | null;
 	private placeholder: pixi.Graphics | null;
 	private isPlaying: boolean;
+	private loads = 0;
 
 	private volumeKeyframeBuilder: KeyframeBuilder;
 	private animatedSpeed: AnimatedSpeed | null;
@@ -259,6 +271,8 @@ export class VideoPlayer extends Player {
 	}
 
 	private async loadVideo(): Promise<void> {
+		this.loads += 1;
+		const load = this.loads;
 		const videoAsset = this.clipConfiguration.asset as VideoAsset;
 		const { src } = videoAsset;
 		if (!src) {
@@ -276,6 +290,11 @@ export class VideoPlayer extends Player {
 		// Use unique loader to create independent video element per player
 		// This prevents conflicts when multiple clips use the same video source
 		const texture = await this.edit.assetLoader.loadVideoUnique(this.clipId ? `${this.clipId}:${loadUrl}` : loadUrl, loadOptions);
+		// The file changed as this one loaded, and the load that followed shows it
+		if (load !== this.loads) {
+			if (texture) releaseVideo(texture);
+			return;
+		}
 
 		if (!texture || !(texture.source instanceof pixi.VideoSource)) {
 			throw new Error(`Invalid video source '${src}'.`);
@@ -316,7 +335,9 @@ export class VideoPlayer extends Player {
 					if (settled) return;
 					settled = true;
 					cleanup();
-					reject(new Error("Video decoding failed"));
+					// A video let go for a later file reports an error too
+					if (load === this.loads) reject(new Error("Video decoding failed"));
+					else resolve();
 				};
 				deadline = setTimeout(fail, MEDIA_LOAD_DEADLINE_MS);
 				video.addEventListener("loadeddata", settle);
@@ -342,20 +363,13 @@ export class VideoPlayer extends Player {
 	}
 
 	private disposeVideo(): void {
-		if (this.texture?.source?.resource) {
-			this.texture.source.resource.pause();
-			// Release video resource - each player owns its own video element
-			this.texture.source.resource.src = "";
-			this.texture.source.resource.load();
-		}
 		if (this.sprite) {
 			this.contentContainer.removeChild(this.sprite);
 			this.sprite.destroy();
 			this.sprite = null;
 		}
-		// Destroy the texture since we own it (created via loadVideoUnique)
 		if (this.texture) {
-			this.texture.destroy(true);
+			releaseVideo(this.texture);
 			this.texture = null;
 			this.wholeTexture = null;
 		}

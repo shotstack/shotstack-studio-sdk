@@ -13,6 +13,7 @@ export class ImagePlayer extends Player {
 	private wholeTexture: pixi.Texture<pixi.ImageSource> | null;
 	private sprite: pixi.Sprite | null;
 	private placeholder: pixi.Graphics | null;
+	private loads = 0;
 
 	constructor(edit: Edit, clipConfiguration: ResolvedClip) {
 		super(edit, clipConfiguration, PlayerType.Image);
@@ -98,6 +99,8 @@ export class ImagePlayer extends Player {
 	}
 
 	private async loadTexture(): Promise<void> {
+		this.loads += 1;
+		const load = this.loads;
 		const imageAsset = this.clipConfiguration.asset as ImageAsset;
 		const { src } = imageAsset;
 		if (!src) {
@@ -108,6 +111,11 @@ export class ImagePlayer extends Player {
 		const loadUrl = toLoadUrl(src);
 		const loadOptions: pixi.UnresolvedAsset = { src: loadUrl, crossorigin: "anonymous", data: {} };
 		const texture = await this.edit.assetLoader.load<pixi.Texture<pixi.ImageSource>>(loadUrl, loadOptions);
+		// The file changed as this one loaded, and the load that followed shows it
+		if (load !== this.loads) {
+			if (texture) this.edit.releaseAsset(loadUrl);
+			return;
+		}
 
 		if (!(texture?.source instanceof pixi.ImageSource)) {
 			if (texture) {

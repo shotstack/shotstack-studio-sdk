@@ -14,17 +14,19 @@ jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-ass
 const SIZE = { width: 640, height: 360 };
 const picture = () => new pixi.Texture({ source: new pixi.ImageSource({ resource: { ...SIZE } as unknown as ImageBitmap, ...SIZE }) });
 
-const video = () => {
+const video = (readyState = 4) => {
 	const element = document.createElement("video");
-	Object.defineProperties(element, { readyState: { value: 4 }, videoWidth: { value: SIZE.width }, videoHeight: { value: SIZE.height } });
+	Object.defineProperties(element, { readyState: { value: readyState }, videoWidth: { value: SIZE.width }, videoHeight: { value: SIZE.height } });
 	element.pause = () => {};
-	element.load = () => {};
+	element.play = () => new Promise(() => {});
+	// A browser reports the empty file of a video that is let go
+	element.load = () => setTimeout(() => element.dispatchEvent(new Event("error")));
 	return new pixi.Texture({ source: new pixi.VideoSource({ resource: element, autoLoad: false, autoPlay: false, ...SIZE }) });
 };
 
 const sprite = (edit: Edit) => (edit.getPlayerClip(0, 0) as unknown as { sprite: pixi.Sprite }).sprite;
 
-describe.each(["image", "video"] as const)("changing the crop of a clip: %s", type => {
+describe.each(["image", "video"] as const)("changing the crop or the file of a clip: %s", type => {
 	let edit: Edit;
 	let load: jest.Mock;
 	const asset = (crop?: object, more?: object) => ({ type, src: "https://example.com/a", ...(crop && { crop }), ...more });
@@ -75,6 +77,41 @@ describe.each(["image", "video"] as const)("changing the crop of a clip: %s", ty
 		await change(asset({ left: 0.5 }, type === "video" ? { volume: 0.5 } : { prompt: "a dog" }));
 
 		expect(sprite(edit).texture).toBe(cut);
+	});
+
+	it("shows the latest file, whatever lands after it", async () => {
+		await open({ asset: asset() });
+		const landings: Array<(texture: pixi.Texture | null) => void> = [];
+		load.mockImplementation(
+			() =>
+				new Promise(resolve => {
+					landings.push(resolve);
+				})
+		);
+		const next = (name: string) => change({ type, src: `https://example.com/${name}` });
+		const land = (index: number, texture: pixi.Texture | null) => {
+			landings[index](texture);
+			return new Promise<void>(resolve => {
+				setTimeout(resolve);
+			});
+		};
+		const [late, latest] = [0, 1].map(() => (type === "image" ? picture() : video()));
+
+		await next("b");
+		await next("c");
+		await next("d");
+		await land(2, type === "image" ? picture() : video(1));
+		await next("e");
+		await land(3, latest);
+		await land(1, late);
+		await land(0, null);
+
+		const player = edit.getPlayerClip(0, 0)!;
+		const drawn = player.getContentContainer().children.map(child => child === sprite(edit) && sprite(edit).texture.source === latest.source);
+		expect([drawn, player.loadError]).toEqual([[true], null]);
+		// Each video is its player's own, and pictures are shared
+		if (type === "video") expect(late.destroyed).toBe(true);
+		else expect(edit.assetLoader.decrementRef).toHaveBeenCalledWith(expect.stringContaining("example.com/c"));
 	});
 
 	it("fills a fixed frame as a fresh load does", async () => {
