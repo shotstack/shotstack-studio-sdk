@@ -313,8 +313,10 @@ export class Edit {
 	/** The last load begun that hasn't failed */
 	private begunLoad: Promise<void> | null = null;
 	private lastResolved: ResolvedEdit | null = null;
-	/** The gestures with previews on their clips, the oldest first, and the edit each one last wrote to */
+	/** The gestures with previews on their clips, each on top of those before it, and the edit each one last wrote to */
 	private readonly gestures = new Map<Gesture, EditDocument>();
+	/** Those that are committed and wait their turn, in the order they land */
+	private readonly landing = new Set<Gesture>();
 	private previewsLifted = false;
 
 	/**
@@ -1933,24 +1935,37 @@ export class Edit {
 
 	/** Runs a change when its turn comes, unless the edit it was made for has gone by then */
 	private enqueue(change: () => CommandResult | Promise<CommandResult>, document = this.document, own?: Gesture): Promise<CommandResult> {
-		return this.commandQueue.enqueue(() => (this.document === document ? this.withoutPreviews(change, own) : CommandNoop(OVERTAKEN)));
+		return this.commandQueue.enqueue(() => (this.document === document ? this.withoutPreviews(change, { own }) : CommandNoop(OVERTAKEN)));
 	}
 
 	/**
 	 * @internal Runs a change on the clips as they are without what gestures preview, so that its undo steps hold none of it.
 	 * What the change does after waiting needs this again. `own` is the gesture that the change commits.
+	 * A change that will be queued itself is worked out `afterLanding`: on the clips as those that are committed leave them.
 	 */
-	public withoutPreviews<T>(change: () => T, own?: Gesture): T {
+	public withoutPreviews<T>(change: () => T, { own, afterLanding = false }: { own?: Gesture; afterLanding?: boolean } = {}): T {
 		const inThisEdit = (): Gesture[] => [...this.gestures.keys()].filter(gesture => this.gestures.get(gesture) === this.document);
 		const lifted = inThisEdit();
 		if (this.previewsLifted || lifted.every(gesture => gesture === own)) return change();
 		this.previewsLifted = true;
 		// The newer one began on top of the older one's preview
 		[...lifted].reverse().forEach(gesture => gesture.lift());
+		const gone: Gesture[] = [];
+		const putBack = (gestures: Gesture[]): void => {
+			gone.push(...gestures.filter(gesture => gesture.putBack()));
+		};
 		try {
+			if (afterLanding) putBack([...this.landing]);
 			return change();
 		} finally {
-			const gone = inThisEdit().filter(gesture => gesture.putBack());
+			// What lands first goes under what lands later, and what is open on top
+			const all = inThisEdit();
+			const layers = [...[...this.landing].filter(gesture => all.includes(gesture)), ...all.filter(gesture => !this.landing.has(gesture))];
+			layers.forEach(gesture => {
+				this.gestures.delete(gesture);
+				this.gestures.set(gesture, this.document);
+			});
+			putBack(layers);
 			this.previewsLifted = false;
 			this.updateTotalDuration();
 			if (gone.length) this.onceKept(() => this.emitEditChanged("rollback:setUpdatedClip"));
@@ -2154,7 +2169,7 @@ export class Edit {
 					if (this.previewsLifted) gesture.lift();
 					return taken;
 				};
-				return shared ? this.withoutPreviews(step) : step();
+				return shared ? this.withoutPreviews(step, { afterLanding: true }) : step();
 			},
 			commit: () => {
 				this.assertWritable();
@@ -2167,6 +2182,7 @@ export class Edit {
 				const snappedBack = (): void => {
 					if (this.document === document) this.emitEditChanged("rollback:setUpdatedClip");
 				};
+				this.landing.add(gesture);
 				const turn = async (): Promise<CommandResult> => {
 					this.gestures.delete(gesture);
 					const gone = gesture.putBack();
@@ -2200,7 +2216,10 @@ export class Edit {
 					return CommandNoop(error instanceof Error ? error.message : String(error));
 				});
 				// Its turn never comes in an edit that has gone
-				committed.finally(() => this.gestures.delete(gesture));
+				committed.finally(() => {
+					this.landing.delete(gesture);
+					this.gestures.delete(gesture);
+				});
 				return committed;
 			},
 			cancel: () => {

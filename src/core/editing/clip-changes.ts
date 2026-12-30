@@ -183,30 +183,23 @@ export function clipChanges(edit: Edit) {
 	};
 	const read = (steps: readonly Step[]) => steps.flatMap(({ unread }) => (unread === undefined ? [] : [edit.files.length(unread)]));
 
-	/** Runs that wait for their turn, whose changes show until then as previews do */
-	let waiting = 0;
-
 	return {
 		action: <Key extends Name>(name: Key): Action<ClipActionPayloads[Key]> => ({
 			can: payload => refusalOf(plan(name, payload)),
 			run: payload => {
-				const settle = () => {
-					const change = () => {
-						const steps = plan(name, payload);
-						// What the file allows can be refused where `can` saw nothing to change
-						const refused = refusalOf(steps);
-						if (refused !== undefined) return refused;
-						const transaction = edit.beginTransaction();
-						take(transaction, steps);
-						const landing = transaction.commit();
-						waiting += 1;
-						return landing.finally(() => {
-							waiting -= 1;
-						});
-					};
-					// A run begins from what those before it leave, and with the previews off theirs would be too
-					return waiting ? change() : edit.withoutPreviews(change);
-				};
+				const settle = () =>
+					edit.withoutPreviews(
+						() => {
+							const steps = plan(name, payload);
+							// What the file allows can be refused where `can` saw nothing to change
+							const refused = refusalOf(steps);
+							if (refused !== undefined) return refused;
+							const transaction = edit.beginTransaction();
+							take(transaction, steps);
+							return transaction.commit();
+						},
+						{ afterLanding: true }
+					);
 				const reading = read(plan(name, payload));
 				if (!reading.length) return settle();
 				const { signal } = edit.life;
@@ -226,17 +219,20 @@ export function clipChanges(edit: Edit) {
 			return {
 				// Written with the previews off too, so that another change showing in the same field is put back beside this one
 				show: payload =>
-					edit.withoutPreviews(() => {
-						refused = edit.actions.can(name, payload);
-						if (refused !== undefined) return;
-						// `can` is a wrapper's to answer, so it can pass what the plan refuses
-						const steps = plan(name, payload);
-						refused = refusalOf(steps);
-						if (refused !== undefined) return;
-						if (!open) read(steps);
-						open ??= begin();
-						take(open, steps, fields);
-					}),
+					edit.withoutPreviews(
+						() => {
+							refused = edit.actions.can(name, payload);
+							if (refused !== undefined) return;
+							// `can` is a wrapper's to answer, so it can pass what the plan refuses
+							const steps = plan(name, payload);
+							refused = refusalOf(steps);
+							if (refused !== undefined) return;
+							if (!open) read(steps);
+							open ??= begin();
+							take(open, steps, fields);
+						},
+						{ afterLanding: true }
+					),
 				commit: async () => {
 					const ended = end();
 					return ended.open ? reasonOf(await ended.open.commit()) : ended.refused;

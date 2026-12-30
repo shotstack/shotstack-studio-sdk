@@ -316,6 +316,54 @@ describe("clip timing actions", () => {
 		expect(saved().length).toBe(5);
 	});
 
+	it("begins from the changes that are committed and wait their turn, and from no others", async () => {
+		const trim = (edge: "start" | "end", by: number) => actions.run("clip.trim", { clipId, edge, by });
+		/** What is left of an 8 s clip once changes begun behind another in the queue have landed, and once each is undone */
+		const behind = async (change: () => Array<Promise<unknown>>, undos: number) => {
+			await open([film(0, 8)]);
+			await edit.files.length(FILM);
+			await Promise.all([edit.changesMade(), ...change()]);
+			const { length, trim: skipped, speed } = saved();
+			await Array.from({ length: undos }).reduce<Promise<unknown>>(before => before.then(() => edit.undo()), Promise.resolve());
+			expect([saved(), edit.canUndo]).toEqual([{ start: 0, length: 8 }, false]);
+			return [length, skipped, speed];
+		};
+		const live = (name: "clip.speed" | "clip.timing" | "clip.trim", payload: object) => {
+			const changing = actions.live(name);
+			changing.show({ clipId, ...payload } as never);
+			return changing;
+		};
+
+		expect(await behind(() => [live("clip.speed", { speed: 2 }).commit(), trim("end", -1)], 2)).toEqual([3, undefined, 2]);
+		const byHand = (length: number) => {
+			const transaction = actions.beginTransaction();
+			transaction.update(clipId, { length: length as never });
+			return transaction.commit();
+		};
+		expect(await behind(() => [byHand(7), trim("end", -1)], 2)).toEqual([6, undefined, undefined]);
+		// Back to what it was before the one that waits
+		expect(await behind(() => [byHand(7), byHand(8)], 2)).toEqual([8, undefined, undefined]);
+		const shorter = () => live("clip.trim", { edge: "end", by: -1 }).commit();
+		expect(await behind(() => [shorter(), shorter()], 2)).toEqual([6, undefined, undefined]);
+
+		// The one begun first is committed last
+		const crossed = () => {
+			const [last, first] = [6, 5].map(length => live("clip.timing", { length }));
+			return [first.commit(), last.commit(), trim("end", -1)];
+		};
+		expect(await behind(crossed, 3)).toEqual([5, undefined, undefined]);
+
+		// Two that are open meanwhile in the same field, one begun before the runs and one between them
+		const beside = () => {
+			const showing = [live("clip.trim", { edge: "end", by: -4 })];
+			const first = trim("start", 1);
+			showing.push(live("clip.trim", { edge: "end", by: -5 }));
+			const runs = [first, trim("start", 1)];
+			return [...runs, Promise.all(runs).then(() => showing.forEach(trimming => trimming.cancel()))];
+		};
+		expect(await behind(beside, 2)).toEqual([6, 2, undefined]);
+	});
+
 	it("refuses a clip's change where its matte can't follow", async () => {
 		await open([film(0, 4), { ...matte(0, 4), length: "{{ LENGTH }}" as never }]);
 		await actions.run("merge.set", { find: "LENGTH", replace: "4" });
