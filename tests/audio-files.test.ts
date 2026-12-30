@@ -81,7 +81,7 @@ describe("a clip's sound", () => {
 	const heard = () => playing().map(nameOf);
 	const landed = () =>
 		new Promise<void>(resolve => {
-			setTimeout(resolve, 200);
+			setTimeout(resolve, 80);
 		});
 
 	async function open(...clips: Partial<Clip>[]): Promise<void> {
@@ -152,5 +152,24 @@ describe("a clip's sound", () => {
 		expect(heard()).toEqual(["quick"]);
 		const alive = made().filter(({ status }) => status !== "unloaded");
 		expect([...new Set(alive.map(nameOf))]).toEqual(["quick"]);
+	});
+
+	it.each<[string, () => unknown]>([
+		["its clip changes file", () => edit.updateClip(0, 0, file("b"))],
+		["the edit closes", () => edit.dispose()]
+	])("is fetched once, and told as no failure, when %s as it loads", async (_, drop) => {
+		await open(file("a"));
+		const warned = jest.spyOn(console, "warn").mockImplementation();
+		await edit.updateClip(0, 0, file("slow"));
+		await drop();
+		await landed();
+
+		expect(
+			made()
+				.map(nameOf)
+				.filter(name => name === "slow")
+		).toEqual(["slow"]);
+		const { status } = edit.assetLoader.loadTracker.registry["https://example.com/slow.mp3"];
+		expect([status === "failed", warned.mock.calls]).toEqual([false, []]);
 	});
 });

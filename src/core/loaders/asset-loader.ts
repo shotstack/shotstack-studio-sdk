@@ -107,6 +107,7 @@ export class AssetLoader {
 				resolvedAsset = await Promise.race([pixiLoad, timeout]);
 				// A Howl has one volume, speed and position, so each clip gets its own. Pixi's keeps the file decoded for them.
 				if (resolvedAsset instanceof Howl) {
+					if (!AssetLoader.users.get(identifier)?.has(clip)) return null;
 					resolvedAsset = (await new AudioLoadParser().load(pixi.path.toAbsolute(identifier))) as TResolvedAsset;
 				}
 			}
