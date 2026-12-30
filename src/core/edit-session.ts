@@ -1750,10 +1750,11 @@ export class Edit {
 		await this.preflightAssetUrls(extractTrackUrls(track));
 
 		// Single atomic command — track + all its clips in one undo step.
-		const result = await resume(() => this.executeCommand(new AddTrackCommand(trackIdx, track), document));
+		const command = new AddTrackCommand(trackIdx, track);
+		const result = await resume(() => this.executeCommand(command, document));
 
 		// Auto-link caption clips with unresolved alias sources
-		if (result.status === "success") await resume(() => this.autoLinkCaptionSources(trackIdx, track.clips));
+		if (result.status === "success") await resume(() => this.autoLinkCaptionSources(command.trackIdx, track.clips));
 
 		return result;
 	}

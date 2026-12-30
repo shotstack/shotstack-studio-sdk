@@ -14,7 +14,8 @@ interface InternalClip extends Clip {
 export class AddTrackCommand implements EditCommand {
 	readonly name = "addTrack";
 
-	private readonly trackIdx: number;
+	/** Once it has run, where the track is */
+	trackIdx: number;
 	private readonly preparedTrack?: Track;
 
 	constructor(trackIdx: number, track?: Track) {
@@ -37,6 +38,7 @@ export class AddTrackCommand implements EditCommand {
 		const doc = context.getDocument();
 		if (!doc) throw new Error("AddTrackCommand.execute: document is required");
 
+		this.trackIdx = Math.min(Math.max(this.trackIdx, 0), doc.getTrackCount());
 		doc.addTrack(this.trackIdx, this.preparedTrack);
 
 		context.resolve();

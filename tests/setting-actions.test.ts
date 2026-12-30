@@ -111,6 +111,33 @@ describe("the actions for the output, the fonts and the tracks", () => {
 		expect(state()).toStrictEqual(after);
 	});
 
+	it.each([
+		["past the last one", 9, 2, 2],
+		["before the first one", -1, 2, 0],
+		["past none", 1, 0, 0]
+	])("a track added %s lands beside it, and is taken back", async (_, trackIndex, tracks, lands) => {
+		edit.dispose();
+		edit = new Edit({ ...config(), timeline: { tracks: [track(0), track(1)].slice(0, tracks) } }, { allowEmpty: true });
+		await edit.load();
+		studio = edit.use<Studio>({ name: "acme", setup: given => given });
+		const added = jest.fn();
+		edit.events.on("track:added", ({ trackIndex: at }) => added(at));
+		const before = state();
+		const adding = { action: "track.add", payload: { track: track(5), trackIndex } };
+
+		expect(await studio.actions.group([adding, { action: "acme.none" }])).toMatch(/Unknown action/);
+		expect(state()).toEqual(before);
+
+		expect(await studio.actions.group([adding])).toBeUndefined();
+		const after = state();
+		expect([edit.getEdit().timeline.tracks[lands], edit.getEdit().timeline.tracks.length]).toEqual([track(5), tracks + 1]);
+		expect(added.mock.calls).toEqual([[lands]]);
+		await edit.undo();
+		expect(state()).toEqual(before);
+		await edit.redo();
+		expect(state()).toEqual(after);
+	});
+
 	it("a load isn't a person's change, so what refuses one lets the load through", async () => {
 		refuse("output.set");
 		refuse("timeline.background");
