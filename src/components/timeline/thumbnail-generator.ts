@@ -15,29 +15,16 @@ interface CachedThumbnail {
 export class ThumbnailGenerator {
 	private cache = new Map<string, CachedThumbnail>();
 	private pendingRequests = new Map<string, Promise<CachedThumbnail | null>>();
-	private videoPool = new Map<string, HTMLVideoElement>();
-	private extractionCanvas: HTMLCanvasElement | null = null;
-	private extractionContext: CanvasRenderingContext2D | null = null;
+	private videoPool = new Map<string, Promise<HTMLVideoElement | null>>();
+	/** The last frame asked for of each video, which can only show one time at once, so the next waits for it */
+	private lastFrames = new WeakMap<HTMLVideoElement, Promise<CachedThumbnail | null>>();
+	private disposed = false;
 
-	private readonly thumbnailHeight = 72; // Match video track height
 	private readonly maxCacheSize = 50;
 
-	constructor() {
-		this.initCanvas();
-	}
-
-	private initCanvas(): void {
-		this.extractionCanvas = document.createElement("canvas");
-		this.extractionCanvas.height = this.thumbnailHeight;
-		this.extractionContext = this.extractionCanvas.getContext("2d", {
-			willReadFrequently: false,
-			alpha: false
-		});
-	}
-
-	/** Generate a single thumbnail at the trim point */
-	async generateThumbnail(videoSrc: string, trim: number): Promise<CachedThumbnail | null> {
-		const cacheKey = `${videoSrc}|${trim}`;
+	/** Generate a single thumbnail at `time`, as high as a video track unless told otherwise */
+	async generateThumbnail(videoSrc: string, time: number, height = 72): Promise<CachedThumbnail | null> {
+		const cacheKey = `${videoSrc}|${time}|${height}`;
 
 		const cached = this.cache.get(cacheKey);
 		if (cached) return cached;
@@ -45,7 +32,7 @@ export class ThumbnailGenerator {
 		const pending = this.pendingRequests.get(cacheKey);
 		if (pending) return pending;
 
-		const promise = this.extractThumbnail(videoSrc, trim, cacheKey);
+		const promise = this.extractThumbnail(videoSrc, time, height, cacheKey);
 		this.pendingRequests.set(cacheKey, promise);
 
 		try {
@@ -55,43 +42,43 @@ export class ThumbnailGenerator {
 		}
 	}
 
-	private async extractThumbnail(videoSrc: string, trim: number, cacheKey: string): Promise<CachedThumbnail | null> {
-		try {
-			const video = await this.getOrLoadVideo(videoSrc);
-			if (!video) return null;
+	private async extractThumbnail(videoSrc: string, time: number, height: number, cacheKey: string): Promise<CachedThumbnail | null> {
+		if (this.disposed) return null;
+		const loading = this.videoPool.get(videoSrc) ?? this.loadVideo(videoSrc);
+		this.videoPool.set(videoSrc, loading);
+		const video = await loading;
 
-			const aspectRatio = video.videoWidth / video.videoHeight;
-			const thumbnailWidth = Math.round(this.thumbnailHeight * aspectRatio);
-
-			if (this.extractionCanvas) {
-				this.extractionCanvas.width = thumbnailWidth;
-				this.extractionCanvas.height = this.thumbnailHeight;
-			}
-
-			const dataUrl = await this.extractFrame(video, trim, thumbnailWidth);
-			if (!dataUrl) return null;
-
-			const result: CachedThumbnail = { dataUrl, thumbnailWidth };
-
-			this.enforceMaxCacheSize();
-			this.cache.set(cacheKey, result);
-
-			return result;
-		} catch {
+		const frame = video && (this.lastFrames.get(video) ?? Promise.resolve()).then(() => this.extractFrame(video, time, height));
+		if (frame) this.lastFrames.set(video, frame);
+		const result = await frame;
+		if (!result) {
+			// The next request loads the video again
+			if (this.videoPool.get(videoSrc) === loading) this.videoPool.delete(videoSrc);
 			return null;
 		}
+
+		this.enforceMaxCacheSize();
+		this.cache.set(cacheKey, result);
+
+		return result;
 	}
 
-	private async extractFrame(video: HTMLVideoElement, time: number, width: number): Promise<string | null> {
-		if (!this.extractionContext || !this.extractionCanvas) return null;
+	private async extractFrame(video: HTMLVideoElement, time: number, height: number): Promise<CachedThumbnail | null> {
+		// A sound loads too, with nothing to show
+		if (!video.videoWidth) return null;
 
 		try {
 			await this.seekToTime(video, time);
 
-			this.extractionContext.drawImage(video, 0, 0, width, this.thumbnailHeight);
+			const canvas = document.createElement("canvas");
+			canvas.width = Math.round((height * video.videoWidth) / video.videoHeight);
+			canvas.height = height;
+			const context = canvas.getContext("2d", { alpha: false });
+			if (!context) return null;
+			context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
 			// Use JPEG for smaller data URLs
-			return this.extractionCanvas.toDataURL("image/jpeg", 0.7);
+			return { dataUrl: canvas.toDataURL("image/jpeg", 0.7), thumbnailWidth: canvas.width };
 		} catch {
 			return null;
 		}
@@ -102,7 +89,7 @@ export class ThumbnailGenerator {
 			// Clamp to video duration
 			const clampedTime = Math.max(0, Math.min(time, video.duration || 0));
 
-			if (Math.abs(video.currentTime - clampedTime) < 0.05) {
+			if (Math.abs(video.currentTime - clampedTime) < 0.01) {
 				resolve();
 				return;
 			}
@@ -127,16 +114,9 @@ export class ThumbnailGenerator {
 		});
 	}
 
-	private async getOrLoadVideo(src: string): Promise<HTMLVideoElement | null> {
-		// Return cached video element
-		const cached = this.videoPool.get(src);
-		if (cached && cached.readyState >= 2) {
-			return cached;
-		}
-
+	private async loadVideo(src: string): Promise<HTMLVideoElement | null> {
 		const elementSrc = await toVideoElementSrc(toLoadUrl(src));
 
-		// Load new video
 		return new Promise(resolve => {
 			const video = document.createElement("video");
 			video.crossOrigin = "anonymous";
@@ -152,7 +132,6 @@ export class ThumbnailGenerator {
 				if (cleanedUp) return;
 				cleanedUp = true;
 				cleanup();
-				this.videoPool.set(src, video);
 				resolve(video);
 			};
 
@@ -175,12 +154,7 @@ export class ThumbnailGenerator {
 				if (cleanedUp) return;
 				cleanedUp = true;
 				cleanup();
-				if (video.readyState >= 2) {
-					this.videoPool.set(src, video);
-					resolve(video);
-				} else {
-					resolve(null);
-				}
+				resolve(video.readyState >= 2 ? video : null);
 			}, 10000);
 
 			video.addEventListener("loadeddata", onLoaded);
@@ -211,16 +185,16 @@ export class ThumbnailGenerator {
 
 	/** Clear all caches and release video elements */
 	dispose(): void {
+		this.disposed = true;
 		this.cache.clear();
 		this.pendingRequests.clear();
 
-		for (const video of this.videoPool.values()) {
-			video.src = "";
-			video.load();
+		for (const loading of this.videoPool.values()) {
+			loading.then(video => {
+				video?.removeAttribute("src");
+				video?.load();
+			});
 		}
 		this.videoPool.clear();
-
-		this.extractionCanvas = null;
-		this.extractionContext = null;
 	}
 }

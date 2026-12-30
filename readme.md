@@ -1069,6 +1069,22 @@ Two more calls read one clip. Each gives a copy, or null for a clip that isn't i
 
 `timeline.setRulerFormat(format)` labels the timeline's ruler from `format(seconds, fps)`, such as ``(seconds, fps) => `${Math.round(seconds * fps)}f` `` for frames, until the plugin goes. The format set last wins. It runs once for each label when the zoom, the length, the frame rate or the format changes, up to 1,801 times for a ten-minute edit at full zoom, so keep it cheap. Labels are text, at least 75 pixels apart. A format that throws or returns anything but a string is logged once and dropped, and the ruler goes back to the format before it. The time shown during a drag stays in seconds.
 
+### Reading files
+
+`files` reads a picture, a video or a sound by its URL, whether or not a clip uses it. Each call resolves to undefined for a file the page can't read, such as one whose server sends no CORS headers, and the next call tries it again.
+
+```typescript
+const drawWave = async (studio: Studio, src: string, box: HTMLElement) => {
+  const wave = await studio.files.wave(src);
+  if (wave) box.innerHTML = `<svg viewBox="0 0 ${wave.points} 2" preserveAspectRatio="none"><path d="${wave.path}"/></svg>`;
+};
+```
+
+- `length(src)` gives a video's or a sound's length in seconds. A file is measured once, for this and for clips whose length is `"auto"`.
+- `size(src)` gives a picture's or a video's own `width` and `height`, whatever a clip crops.
+- `frame(src, { time, height })` gives a video's picture at `time` as a data URL, `height` pixels high. Ask for a strip's frames all at once: they share one `<video>`, and each resolves as it is drawn.
+- `wave(src)` gives a sound's shape, with up to 20 points a second and 4,000 in all, and its `length`. It downloads and decodes the whole file, once.
+
 ### Fonts
 
 `edit.addFont(src)` adds a font to the edit, and `fonts` reads what the editor knows of them.

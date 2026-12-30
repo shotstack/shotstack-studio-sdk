@@ -5,6 +5,7 @@ import type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from ".
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
 import type { ClipActionPayloads, Live } from "./editing/clip-changes";
+import type { StudioFiles } from "./editing/files";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
@@ -263,6 +264,8 @@ export interface Studio {
 	on<K extends keyof EditEventMap>(event: K, listener: Listener<EditEventMap[K]>): () => void;
 	readonly state: StudioEditorState;
 	readonly fonts: StudioFonts;
+	/** Reads a file by its URL, on a clip or not */
+	readonly files: StudioFiles;
 	/** Resolves once every asset has loaded and every resized clip has redrawn, those that start while it waits included */
 	whenSettled(): Promise<void>;
 	/** `whenSettled()`, pictures and exports each call `wait` and hold until it ends or the plugin goes. It can change the edit, but mustn't wait for any of the three. */
@@ -514,6 +517,12 @@ export class PluginHost {
 				metadata: () => structuredClone(edit.getFontMetadata()),
 				supportsBold: clipId => edit.supportsBold(clipId),
 				on: listener => untilGivenBack(() => edit.getInternalEvents().on(InternalEvent.FontCapabilitiesChanged, logged<void>(listener)))
+			},
+			files: {
+				length: src => edit.files.length(src),
+				size: async src => structuredClone(await edit.files.size(src)),
+				frame: (src, options) => edit.files.frame(src, options),
+				wave: async src => structuredClone(await edit.files.wave(src))
 			},
 			whenSettled: () => edit.whenSettled(),
 			waitFor: wait => {

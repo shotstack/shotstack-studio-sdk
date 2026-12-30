@@ -60,27 +60,36 @@ export function autoLength(asset: Asset, durations?: ReadonlyMap<string, number>
 // ─── Legacy Resolution Functions ──────────────────────────────────────────────
 // These still access tracks directly. Prefer resolveTimingIntent with explicit context.
 
-export function probeMediaDuration(src: string, deadlineMs = MEDIA_LOAD_DEADLINE_MS): Promise<number | null | "timeout"> {
+/** What `read` finds in a file's media element once its metadata is there. Null for a file that fails to load. */
+export function probeMedia<Found>(
+	src: string,
+	read: (media: HTMLVideoElement) => Found,
+	deadlineMs = MEDIA_LOAD_DEADLINE_MS
+): Promise<Found | null | "timeout"> {
 	return new Promise(resolve => {
 		const video = document.createElement("video");
 		let deadline: ReturnType<typeof setTimeout>;
-		const finish = (duration: number | null | "timeout"): void => {
+		const finish = (found: Found | null | "timeout"): void => {
 			clearTimeout(deadline);
 			video.onloadedmetadata = null;
 			video.onerror = null;
-			if (duration === "timeout") {
+			if (found === "timeout") {
 				video.removeAttribute("src");
 				video.load();
 			}
-			resolve(duration);
+			resolve(found);
 		};
 		deadline = setTimeout(() => finish("timeout"), deadlineMs);
 		video.preload = "metadata";
 		video.crossOrigin = "anonymous";
-		video.onloadedmetadata = () => finish(video.duration);
+		video.onloadedmetadata = () => finish(read(video));
 		video.onerror = () => finish(null);
 		video.src = toLoadUrl(src);
 	});
+}
+
+export function probeMediaDuration(src: string, deadlineMs?: number): Promise<number | null | "timeout"> {
+	return probeMedia(src, ({ duration }) => duration, deadlineMs);
 }
 
 export function resolveAutoStart(trackIndex: number, clipIndex: number, tracks: Player[][]): Seconds {

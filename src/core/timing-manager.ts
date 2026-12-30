@@ -17,6 +17,9 @@ export class TimingManager {
 	/** Measured media durations by src, so every resolve gives an "auto" length its media's duration */
 	readonly mediaDurations = new Map<string, number>();
 
+	/** The probes under way by src, so that all who ask at once share one */
+	private readonly probes = new Map<string, Promise<number | null | "timeout">>();
+
 	/** Set while load creates its players, since load resolves once they have all loaded */
 	loading = false;
 
@@ -34,7 +37,11 @@ export class TimingManager {
 	private recordSourceDuration(player: Player): void {
 		const src = mediaSrc(player.clipConfiguration.asset);
 		const duration = player.getSourceDuration();
-		if (src === undefined || duration === null || this.mediaDurations.has(src)) return;
+		if (src !== undefined && duration !== null && Number.isFinite(duration)) this.recordDuration(src, duration);
+	}
+
+	private recordDuration(src: string, duration: number): void {
+		if (this.mediaDurations.has(src)) return;
 		this.mediaDurations.set(src, duration);
 		if (this.loading) return;
 
@@ -42,6 +49,29 @@ export class TimingManager {
 		if (!this.edit.getTracks().some(track => track.some(follows))) return;
 		this.edit.resolve();
 		this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });
+	}
+
+	/** How long a file lasts in seconds, or undefined when it can't be read. "auto" lengths on it take what this finds. */
+	async measure(src: string): Promise<number | undefined> {
+		if (!this.mediaDurations.has(src)) {
+			const duration = await this.probe(src);
+			if (typeof duration === "number") this.recordDuration(src, duration);
+		}
+		return this.mediaDurations.get(src);
+	}
+
+	private probe(src: string, deadlineMs?: number): Promise<number | null | "timeout"> {
+		const begun = this.probes.get(src);
+		if (begun) return begun;
+		const probe = probeMediaDuration(src, deadlineMs)
+			.then(async duration => {
+				if (typeof duration !== "number" || Number.isFinite(duration)) return duration;
+				// A recording made in the browser doesn't say how long it is
+				return (await this.edit.files.wave(src))?.length ?? null;
+			})
+			.finally(() => this.probes.delete(src));
+		this.probes.set(src, probe);
+		return probe;
 	}
 
 	// ─── Full Resolution ─────────────────────────────────────────────────────
@@ -53,9 +83,9 @@ export class TimingManager {
 		if (src !== undefined && !this.mediaDurations.has(src)) {
 			const loadKey = asset.type === "video" && clipId ? `${clipId}:${toLoadUrl(src)}` : src;
 			const loadFailed = player && this.edit.assetLoader.loadTracker.registry?.[loadKey]?.status === "failed";
-			const duration = await probeMediaDuration(src, loadFailed ? 5000 : undefined);
+			const duration = await this.probe(src, loadFailed ? 5000 : undefined);
 			const indices = player && this.edit.findClipIndices(player);
-			if (typeof duration === "number" && !Number.isNaN(duration) && (!player || indices)) {
+			if (typeof duration === "number" && (!player || indices)) {
 				this.mediaDurations.set(src, duration);
 			}
 			if (duration === "timeout" && !loadFailed && player && indices) {

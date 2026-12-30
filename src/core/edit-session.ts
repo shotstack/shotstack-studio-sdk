@@ -34,6 +34,7 @@ import { type TimingUpdateParams, UpdateClipTimingCommand } from "@core/commands
 import { UpdateTextContentCommand } from "@core/commands/update-text-content-command";
 import { drawOrder } from "@core/draw-order";
 import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
+import { EditFiles } from "@core/editing/files";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
@@ -235,6 +236,8 @@ export class Edit {
 
 	// ─── Subsystems ──────────────────────────────────────────────────────────-
 	private timingManager!: TimingManager;
+	/** @internal */
+	public readonly files: EditFiles;
 	private lumaMaskController: LumaMaskController;
 	private playerReconciler: PlayerReconciler;
 	private assetGenerator: AssetGenerator;
@@ -412,6 +415,7 @@ export class Edit {
 		this.outputSettings = new OutputSettingsManager(this);
 		this.selectionManager = new SelectionManager(this);
 		this.timingManager = new TimingManager(this);
+		this.files = new EditFiles(this.timingManager);
 
 		this.setupIntentListeners();
 		this.setupGenerationListeners();
@@ -575,6 +579,7 @@ export class Edit {
 		this.lumaMaskController.dispose();
 		this.playerReconciler.dispose();
 		this.timingManager.dispose();
+		this.files.dispose();
 
 		for (const cmd of this.commandHistory) cmd.dispose?.();
 		this.commandHistory = [];

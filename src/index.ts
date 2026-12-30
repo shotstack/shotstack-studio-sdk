@@ -16,6 +16,7 @@ export type { GenerationStatus } from "@core/generation/generation-status";
 export type { GenerationModelCatalogueResponse, GenerationModelDefinition } from "@core/generation/model-catalogue";
 export type { Clip, EditConfig, ResolvedClip } from "@core/schemas";
 export type { EditEventMap } from "@core/events/edit-events";
+export type { StudioFiles } from "@core/editing/files";
 export type { Layout, LayoutStudio, OpenEditor, OpenStudioOptions } from "@core/open-studio";
 export type { PendingCaptures } from "@core/pending-captures";
 export type { EditOptions, Transaction } from "@core/edit-session";

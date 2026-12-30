@@ -1598,7 +1598,7 @@ describe("loading clips with auto length", () => {
 			await loading;
 			expect(edit.getTracks()[0].map(clip => clip.getLength())).toEqual([3, 3, 3, 3]);
 			expect(failed.mock.calls.map(([event]) => event.clipIndex)).toEqual([0, 1, 2, 3]);
-			expect(media.removeAttribute).toHaveBeenCalledTimes(4);
+			expect(media.removeAttribute).toHaveBeenCalledTimes(sources === "shared" ? 1 : 4);
 			expect(jest.getTimerCount()).toBe(0);
 		} finally {
 			audioSources.forEach(audioSrc => {
