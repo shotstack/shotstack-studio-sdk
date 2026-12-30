@@ -332,6 +332,7 @@ export class PlayerReconciler {
 		if (isPendingAiAsset(player.clipConfiguration.asset) !== isPendingAiAsset(clip.asset)) return "recreate";
 
 		let changed = false;
+		let redraws = false;
 		const currentTrackIndex = player.layer - 1;
 
 		// Check timing changes
@@ -344,7 +345,7 @@ export class PlayerReconciler {
 				start: clip.start,
 				length: clip.length
 			});
-			player.reconfigureAfterRestore();
+			redraws = true;
 			changed = true;
 		}
 
@@ -358,16 +359,19 @@ export class PlayerReconciler {
 
 		// Check asset changes (property updates within same asset type)
 		if (this.assetChanged(player.clipConfiguration.asset, clip.asset)) {
-			this.updateAsset(player, clip.asset);
+			redraws = this.updateAsset(player, clip.asset) || redraws;
 			changed = true;
 		}
 
 		// Check other clip configuration changes (position, offset, fit, opacity, etc.)
 		if (this.clipPropertiesChanged(player.clipConfiguration, clip)) {
 			this.updateClipProperties(player, clip);
+			redraws = true;
 			changed = true;
 		}
 
+		// This throws for a clip that can't play. The one put back then needs all of its parts in place first.
+		if (redraws) player.reconfigureAfterRestore();
 		return changed;
 	}
 
@@ -404,8 +408,6 @@ export class PlayerReconciler {
 				}
 			}
 		}
-
-		player.reconfigureAfterRestore();
 	}
 
 	/**
@@ -428,8 +430,9 @@ export class PlayerReconciler {
 
 	/**
 	 * Update player's asset and trigger reload if the asset content changed.
+	 * Returns false when it reloads, which reconfigures the player too.
 	 */
-	private updateAsset(player: Player, newAsset: ResolvedClip["asset"]): void {
+	private updateAsset(player: Player, newAsset: ResolvedClip["asset"]): boolean {
 		const oldAsset = player.clipConfiguration.asset;
 
 		// eslint-disable-next-line no-param-reassign -- Intentional player state update
@@ -441,12 +444,12 @@ export class PlayerReconciler {
 				.then(() => this.loadFile(player))
 				.catch(error => this.reloadFailed(player, error));
 			this.trackLoad(player, loaded);
-		} else {
-			const oldCrop = (oldAsset as { crop?: unknown })?.crop;
-			const newCrop = (newAsset as { crop?: unknown })?.crop;
-			if (JSON.stringify(oldCrop) !== JSON.stringify(newCrop)) player.recrop();
-			player.reconfigureAfterRestore();
+			return false;
 		}
+		const oldCrop = (oldAsset as { crop?: unknown })?.crop;
+		const newCrop = (newAsset as { crop?: unknown })?.crop;
+		if (JSON.stringify(oldCrop) !== JSON.stringify(newCrop)) player.recrop();
+		return true;
 	}
 
 	/** Loads the file the player's clip has settled on, unless the player shows it or is loading it */

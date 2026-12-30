@@ -89,6 +89,47 @@ describe("clip sounds", () => {
 		expect([fades(level), refaded(level, 3, 2)]).toEqual([{ level: 0.5, in: 0, out: 0 }, undefined]);
 	});
 
+	it("joins the fades of a clip too short for both, ends the last with the clip, and reads them back", () => {
+		const wrong: string[] = [];
+		const near = (one: number, other: number) => Math.abs(one - other) < 0.0011;
+		[
+			[1, 1],
+			[2, 2],
+			[1, 3],
+			[1.2, 0.7]
+		].forEach(([enters, leaves]) =>
+			[0.001, 1 / 30, 1 / 3].forEach(step => {
+				for (let index = Math.ceil(0.1 / step); index * step < 5; index += 1) {
+					const length = index * step;
+					const parts = faded({ level: 0.8, in: enters, out: leaves }, length) as Exclude<Volume, number>;
+					const stops = parts.map(part => part.start! + part.length!);
+					const joined = parts.every(({ start }, part) => Math.abs(start! - (stops[part - 1] ?? 0)) < 1e-6);
+					const by = Math.min(1, length / (enters + leaves));
+					const found = fades(parts);
+					const read = found?.level === 0.8 && near(found.in, enters * by) && near(found.out, leaves * by);
+					if (!joined || !near(stops.at(-1)!, length) || !read) wrong.push(`${enters} and ${leaves} in ${length}`);
+				}
+			})
+		);
+		expect(wrong.slice(0, 5)).toEqual([]);
+		expect(faded(made, 0)).toBe(0.8);
+	});
+
+	it("shortens a clip to less than its fades take, and leaves nothing of a change it refuses", async () => {
+		const both = { level: 0.8, in: 1, out: 1 };
+		await open([song({ volume: faded(both, 10) })]);
+		expect(await run("clip.trim", { edge: "end", by: -9.133 })).toBeUndefined();
+		expect([kept()[1], shown()]).toEqual([0.867, [saved().volume]]);
+		await edit.undo();
+
+		const before = [edit.getEdit(), shown()];
+		const crossing = [0, 1].map(start => ({ from: 0, to: 1, start, length: 2 }));
+		const refused = edit.updateClip(0, 0, { length: 5, asset: { ...song().asset, volume: crossing } as Clip["asset"] });
+		await expect(refused).rejects.toThrow("Overlapping keyframes detected.");
+		expect([edit.getEdit(), shown()]).toEqual(before);
+		expect([await run("clip.timing", { length: 6 }), kept(), shown()]).toEqual([undefined, [both, 6], [saved().volume]]);
+	});
+
 	it("ends a fade out with its clip still when the clip's length changes, in the same undo step", async () => {
 		const early = faded(made, 6);
 		// The second runs to the end of the others, and the third fades out before its own
@@ -122,6 +163,19 @@ describe("clip sounds", () => {
 			{ ...made, out: 0 },
 			{ ...made, in: 0 }
 		]);
+	});
+
+	it("ends the fade of a sound that lasts to the end with it, once either edge of the last clip is trimmed to a time", async () => {
+		const leaving = { level: 0.8, in: 0, out: 3 };
+		const films = [film(6), { ...film(8), start: 6 } as Clip];
+		await open([song({ volume: faded(leaving, 14) }, "end")], films);
+		await actions.run("clip.trim", { clipId: edit.getClipId(1, 1)!, edge: "start", time: 11 });
+		expect([kept(), shown()[0]]).toEqual([[leaving, 14], saved().volume]);
+
+		await open([song({ volume: 0.8 }, "end")], films);
+		await actions.run("clip.trim", { clipId: edit.getClipId(1, 1)!, edge: "end", time: 10 });
+		await run("clip.fade", { out: 3 });
+		expect([kept(), shown()[0]]).toEqual([[leaving, 10], saved().volume]);
 	});
 
 	it("keeps a fade out at the end beside a plugin that does the same, and through what others append", async () => {
