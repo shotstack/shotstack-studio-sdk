@@ -1,5 +1,6 @@
 import type { Edit } from "@core/edit-session";
 
+import { colorIn } from "./color";
 import { type Motion, motionOf, type SlowMotion, type WordMotion } from "./motion";
 import { fadesOf, isHeard, isMuted } from "./sound";
 import { playingOf, playsFile, roomOf } from "./timing";
@@ -27,6 +28,8 @@ export interface ClipDescription {
 	} | null;
 	/** Null for a clip that can't be seen */
 	motion: { in?: Motion; out?: Motion; slow?: SlowMotion; words?: WordMotion } | null;
+	/** Of words, or of a drawing that has only one. Null for other clips, and for words that don't say. */
+	color: string | null;
 }
 
 /** @internal */
@@ -35,14 +38,14 @@ export function describeClip(edit: Edit, clipId: string): ClipDescription | null
 	if (!clip) return null;
 	const fades = fadesOf(clip);
 	const sound = isHeard(clip) ? { muted: isMuted(clip), ...(fades && { volume: fades.level, fadeIn: fades.in, fadeOut: fades.out }) } : null;
-	const motion = motionOf(clip);
-	if (!playsFile(clip)) return { file: null, sound, motion };
+	const seen = { motion: motionOf(clip), color: colorIn(clip.asset) ?? null };
+	if (!playsFile(clip)) return { file: null, sound, ...seen };
 	const { src, trim = 0, speed = 1 } = playingOf(clip);
 	const lasts = src === undefined ? undefined : edit.files.knownLength(src);
 	const room = roomOf(clip, lasts);
 	return {
 		file: { trim, ...(typeof speed === "number" && { speed }), ...(lasts !== undefined && { lasts }), ...(room !== undefined && { room }) },
 		sound,
-		motion
+		...seen
 	};
 }

@@ -8,6 +8,7 @@ import type { z } from "zod";
 
 import { same } from "../transactions";
 
+import { type Adjustment, type Filter, LOOK, type TextStyle } from "./look";
 import { type Motion, MOTION, type SlowMotion, type WordMotion } from "./motion";
 import { PICTURE } from "./picture";
 import { type Heard, SOUND } from "./sound";
@@ -42,6 +43,22 @@ export interface ClipActionPayloads {
 	"clip.duck": { clipId: string; under?: readonly string[]; volume?: number };
 	/** A part that isn't given stays, and null takes it off. `words` are a rich text's, and what isn't given of them stays too. */
 	"clip.motion": { clipId: string; in?: Motion | null; out?: Motion | null; slow?: SlowMotion | null; words?: Partial<WordMotion> | null };
+	/** Puts these before the clip's own filters, in place of the named look there. Null for none. */
+	"clip.filter": { clipId: string; filters: readonly Filter[] | null };
+	/** One of the clip's own filters, or several put back to where they change nothing. One that does nothing leaves, unless it `stays` for a keyframe. */
+	"clip.adjust": ({ clipId: string; value: number; stays?: boolean } & Adjustment) | { clipId: string; reset: readonly Adjustment[] };
+	/** Of words, or of a drawing that has only one */
+	"clip.color": { clipId: string; color: string };
+	/** One look of words in place of another. The font and size stay, unless the look has its own. */
+	"clip.style": { clipId: string; style: TextStyle };
+	/** All of a look, or `only` a part of it. `from` is a clip's id, or a clip as it once was. */
+	"clip.copyLook": { clipIds: readonly string[]; from: string | Clip; only?: "text" | "motion" | "adjustments" };
+}
+
+/** What a layout knows of its clips and the edit format can't say */
+export interface ClipRules {
+	/** How many of a clip's first filters are a named look, which `clip.filter` replaces. None by default. */
+	named?(filters: readonly Filter[]): number;
 }
 
 /** A change that follows a control, such as a slider, and settles as one undo step */
@@ -65,6 +82,9 @@ export interface Facts {
 	heard?: Heard;
 	/** What other clips name a clip by. Undefined for one that isn't in the edit. */
 	aliasOf?(clipId: string): string | undefined;
+	/** Another clip, as the edit keeps it */
+	other?(clipId: string): Clip | null | undefined;
+	named?: ClipRules["named"];
 }
 
 /** @internal How an action changes a clip */
@@ -75,6 +95,8 @@ export interface ClipAction<Payload> {
 	names?(payload: Payload): readonly string[];
 	/** Why it can't, worded for people */
 	refuses?(clip: ResolvedClip, payload: Payload, facts: Facts): string | undefined;
+	/** What it gives takes the place of the clip's own fields, each with all that is in it. */
+	whole?: true;
 	/** Only what is new, which is laid over the clip key by key. `can` calls this too, with a payload that can lack what isn't chosen yet. */
 	change(clip: ResolvedClip, payload: Payload, facts: Facts): Part<Clip>;
 }
@@ -89,8 +111,13 @@ const CLIP_ACTIONS: ClipActions = {
 	...PICTURE,
 	...TIMING,
 	...SOUND,
-	...MOTION
+	...MOTION,
+	...LOOK
 };
+
+/** What to lay over `was`, key by key, to be left with `next` alone */
+const instead = (was: unknown, next: unknown): unknown =>
+	isObject(was) && isObject(next) ? Object.fromEntries(Object.keys({ ...was, ...next }).map(key => [key, instead(was[key], next[key])])) : next;
 
 /** The clip without the fields that a change left nothing in */
 const withoutEmpty = (clip: Record<string, unknown>): Record<string, unknown> =>
@@ -212,7 +239,7 @@ export function clipChanges(edit: Edit) {
 
 	const plan = <Key extends Name>(name: Key, payload: ClipActionPayloads[Key]): Step[] => {
 		const { clipId: only, clipIds = [only] } = payload as { clipId: string; clipIds?: readonly string[] };
-		const { reads, names, refuses, change: changeOf } = CLIP_ACTIONS[name];
+		const { reads, names, refuses, whole, change: changeOf } = CLIP_ACTIONS[name];
 		const find = (clipId: string) => ({ clip: edit.getResolvedClipById(clipId), kept: edit.getDocument()?.getTemplateClip(clipId) });
 		return clipIds.flatMap((clipId): Step[] => {
 			const { clip, kept } = find(clipId);
@@ -229,11 +256,16 @@ export function clipChanges(edit: Edit) {
 				aliasOf: id => {
 					const named = find(id).kept;
 					return named ? (named.alias ?? freeAlias(edit, id)) : undefined;
-				}
+				},
+				other: id => find(id).kept,
+				named: edit.clipRules.items().at(-1)?.named
 			};
 			const refused = refuses?.(clip, payload, facts);
 			if (refused) return [{ clipId, refused }];
-			const change = changeOf(clip, payload, facts);
+			const made = changeOf(clip, payload, facts);
+			const change = whole
+				? Object.fromEntries(Object.entries(made).map(([field, value]) => [field, instead(kept[field as keyof Clip], value)]))
+				: made;
 			const step = stepOf(clip, kept, change);
 			if (step.refused !== undefined) return [step];
 			const named = (names?.(payload) ?? []).filter(id => !find(id).kept?.alias).map(id => ({ id, change: { alias: freeAlias(edit, id) } }));

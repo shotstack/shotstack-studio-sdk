@@ -4,9 +4,10 @@ import type { Container } from "pixi.js";
 import type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
-import type { ClipActionPayloads, Live } from "./editing/clip-changes";
+import type { ClipActionPayloads, ClipRules, Live } from "./editing/clip-changes";
 import { type ClipDescription, describeClip } from "./editing/describe";
 import type { StudioFiles } from "./editing/files";
+import type { Filter } from "./editing/look";
 import { MOTIONS, type StudioMotion } from "./editing/motion";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
@@ -298,6 +299,8 @@ export interface Studio {
 		template(clipId: string): Clip | null;
 		/** What a toolbar shows of the clip, worked out from its fields and its file. A change still being made counts. */
 		describe(clipId: string): ClipDescription | null;
+		/** Tells our actions what the edit format can't say. The rules set last hold, until their plugin goes. */
+		setRules(rules: ClipRules): void;
 		/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
 		drag(press: PointerEvent, clip: Clip): void;
 		readonly keyframes: StudioKeyframes;
@@ -584,6 +587,15 @@ export class PluginHost {
 				resolved: clipId => structuredClone(edit.getResolvedClipById(clipId)),
 				template: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
 				describe: clipId => describeClip(edit, clipId),
+				setRules: rules => {
+					const named = untilThrows((filters: readonly Filter[]): number => {
+						const count = rules.named ? rules.named(structuredClone(filters)) : 0;
+						if (!Number.isInteger(count) || count < 0 || count > filters.length)
+							throw new RangeError(`A clip with ${filters.length} filters can't have ${count} in its named look`);
+						return count;
+					});
+					whileInstalled(() => edit.clipRules.add({ named: filters => named(filters) ?? 0 }));
+				},
 				drag: (press, clip) => dragClip(edit, press, clip, signal),
 				keyframes: {
 					get: (clipId, path) => edit.keyframes.get(clipId, path),

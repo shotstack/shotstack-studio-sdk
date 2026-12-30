@@ -18,6 +18,7 @@ export type { Clip, EditConfig, ResolvedClip } from "@core/schemas";
 export type { EditEventMap } from "@core/events/edit-events";
 export type { ClipDescription } from "@core/editing/describe";
 export type { StudioFiles } from "@core/editing/files";
+export type { Adjustment, Filter, TextStyle } from "@core/editing/look";
 export type { Motion, SlowMotion, StudioMotion, WordMotion } from "@core/editing/motion";
 export type { Layout, LayoutStudio, OpenEditor, OpenStudioOptions } from "@core/open-studio";
 export type { PendingCaptures } from "@core/pending-captures";
@@ -46,7 +47,7 @@ export type {
 } from "@core/plugins";
 export type { FontInfo } from "@core/fonts/google-fonts";
 export type { EditorState } from "@core/editor-state";
-export type { ClipActionPayloads, Live } from "@core/editing/clip-changes";
+export type { ClipActionPayloads, ClipRules, Live } from "@core/editing/clip-changes";
 export type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
 export type { OfferedPanel, PluginPanel } from "@core/panels";
 export type { ClipChange, ClipUpdate, TransactionChange, TransactionHooks } from "@core/transactions";

@@ -307,6 +307,11 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add("clip.fade", changes.action("clip.fade"));
 	add("clip.duck", changes.action("clip.duck"));
 	add("clip.motion", changes.action("clip.motion"));
+	add("clip.filter", changes.action("clip.filter"));
+	add("clip.adjust", changes.action("clip.adjust"));
+	add("clip.color", changes.action("clip.color"));
+	add("clip.style", changes.action("clip.style"));
+	add("clip.copyLook", changes.action("clip.copyLook"));
 	add<{ clipId: string }>("clip.duplicate", {
 		can: ({ clipId }) => atClip(clipId, () => undefined),
 		run: ({ clipId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index))
