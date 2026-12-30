@@ -384,6 +384,14 @@ describe("actions", () => {
 			expect(offset()).toEqual(before);
 		});
 
+		it("moves a clip no further than asked while a transition or a slow pan has it elsewhere", async () => {
+			await edit.updateClipById(clipId, { transition: { in: "slideRight" }, effect: "slideUp", offset: { x: 0.1, y: 0 } });
+
+			await edit.actions.run("clip.move", { clipId, x: 192, y: 0 });
+
+			expect(offset()).toEqual({ x: expect.closeTo(0.2), y: expect.closeTo(0) });
+		});
+
 		it("takes an arrow key on a clip whose position is keyframed, moving neither the clip nor the playhead", async () => {
 			const keyframe = edit.beginTransaction();
 			keyframe.update(clipId, { offset: { x: [{ from: 0, to: 0.1, start: 0, length: 1 }], y: 0 } });

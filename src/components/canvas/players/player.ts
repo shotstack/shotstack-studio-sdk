@@ -684,6 +684,19 @@ export abstract class Player extends Entity {
 		};
 	}
 
+	/** @internal What `read` gives where the clip is by its own values, without the transition or slow effect that is under way */
+	public atRest<T>(read: () => T): T {
+		const { clipConfiguration } = this;
+		try {
+			this.clipConfiguration = { ...clipConfiguration, transition: undefined, effect: undefined };
+			this.configureKeyframes();
+			return read();
+		} finally {
+			this.clipConfiguration = clipConfiguration;
+			this.configureKeyframes();
+		}
+	}
+
 	/**
 	 * Calculate the new offset position after moving by a pixel delta.
 	 * Returns the new offset without mutating player state.
@@ -691,7 +704,7 @@ export abstract class Player extends Entity {
 	 * @internal
 	 */
 	public calculateMoveOffset(deltaX: number, deltaY: number): { x: number; y: number } {
-		const currentPos = this.getPosition();
+		const currentPos = this.atRest(() => this.getPosition());
 		const newAbsolutePos = { x: currentPos.x + deltaX, y: currentPos.y + deltaY };
 
 		const relativePos = absoluteToRelative(this.edit.size, this.getSize(), this.clipConfiguration.position ?? "center", newAbsolutePos);
