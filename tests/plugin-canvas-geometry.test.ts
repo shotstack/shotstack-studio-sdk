@@ -7,6 +7,7 @@ import type { Canvas } from "@canvas/shotstack-canvas";
 import type { Edit, Transaction } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
 import type { ClipFrame, Studio } from "@core/plugins";
+import { sec } from "@core/timing/types";
 import type { Clip } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -279,6 +280,19 @@ describe("our selection handles", () => {
 		pointer("pointerup", 820, 470, pointerType);
 
 		expect([context.state.get().selection, offset(id)]).toEqual([[id], { x: 0.125, y: expect.closeTo(-100 / 720) }]);
+	});
+
+	it("move a clip as far as it's dragged while a transition has it elsewhere", async () => {
+		await mount();
+		const id = await add({ transition: { in: "slideRight" }, effect: "slideUp" });
+		edit.seek(sec(0.25));
+		frames(canvas, 1);
+		const { x, y } = edit.getClipFrame(id)!;
+		drag([x, y], [x + 50, y + 60]);
+		pointer("pointermove", x + 137, y + 100);
+		pointer("pointerup", x + 137, y + 100);
+
+		expect(offset(id)).toEqual({ x: expect.closeTo(137 / 1280, 4), y: expect.closeTo(-100 / 720, 4) });
 	});
 
 	it("take a press on the part a skew pushes out of the clip's box", async () => {

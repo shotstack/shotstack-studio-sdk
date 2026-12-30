@@ -42,6 +42,7 @@ describe("SelectionHandles hit zones", () => {
 				run: async (action: string, { clipId }: { clipId: string | null }) => action === "canvas.click" && (clipId === null ? dismissed : clicked)()
 			},
 			editorState,
+			getPlayerByClipId: () => ({ atRest: (read: () => unknown) => read() }),
 			getClipFrame: () => ({
 				...centre,
 				width,

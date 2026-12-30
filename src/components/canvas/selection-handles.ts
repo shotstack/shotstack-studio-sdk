@@ -175,6 +175,8 @@ export class SelectionHandles {
 	private isHovering = false;
 	private isDragging = false;
 	private dragOffset: Vector = { x: 0, y: 0 };
+	/** How far a transition or a slow effect had the clip from its own place as the drag began */
+	private dragLead: Vector = { x: 0, y: 0 };
 
 	private scaleDirection: ScaleDirection | null = null;
 	private edgeDragDirection: EdgeDirection | null = null;
@@ -772,6 +774,8 @@ export class SelectionHandles {
 		this.activePointerId = event.pointerId;
 		const point = this.toLayer(event);
 		this.dragOffset = { x: point.x - frame.x, y: point.y - frame.y };
+		const rest = this.edit.getPlayerByClipId(this.selectedClipId!)!.atRest(() => this.getFrame()!);
+		this.dragLead = { x: frame.x - rest.x, y: frame.y - rest.y };
 	}
 
 	private handleDrag(event: pixi.FederatedPointerEvent): void {
@@ -812,8 +816,9 @@ export class SelectionHandles {
 
 		// Convert snapped visual position back to logical space for offset calculation
 		const pivot = { x: frame.pivotX, y: frame.pivotY };
-		const snappedLogicalPosition = visualToLogical(snapResult.position, pivot, { x: frame.scaleX, y: frame.scaleY });
-		const updatedRelative = absoluteToRelative(output, frame, this.getClip()?.position ?? "center", snappedLogicalPosition);
+		const { x, y } = visualToLogical(snapResult.position, pivot, { x: frame.scaleX, y: frame.scaleY });
+		const own = { x: x - this.dragLead.x, y: y - this.dragLead.y };
+		const updatedRelative = absoluteToRelative(output, frame, this.getClip()?.position ?? "center", own);
 
 		this.moved = true;
 		this.write({ offset: { x: updatedRelative.x, y: updatedRelative.y } });
