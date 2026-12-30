@@ -10,6 +10,19 @@ import { TRACK_HEIGHTS } from "@timeline/timeline.types";
 
 import mountTimeline, { shape } from "./helpers/mount-timeline";
 
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
+
+// jsdom loads no media: any film lasts 10 seconds
+Object.defineProperties(HTMLVideoElement.prototype, {
+	src: {
+		set(this: HTMLVideoElement) {
+			setTimeout(() => this.dispatchEvent(new Event("loadedmetadata")));
+		}
+	},
+	duration: { value: 10 }
+});
+const FILM = { type: "video", src: "https://example.com/film.mp4" } as Clip["asset"];
+
 const PIXELS_PER_SECOND = 50;
 const ROW_HEIGHT = TRACK_HEIGHTS["shape"];
 
@@ -20,6 +33,7 @@ describe("clips that follow the one before", () => {
 	/** A clip that lasts to the end, over three that follow each other */
 	beforeEach(async () => {
 		jest.spyOn(console, "warn").mockImplementation(); // Pixi's deprecations
+		jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation();
 		const clip = (start: Clip["start"], length: Clip["length"]): Clip => ({ ...shape(0), start, length });
 		({ edit } = await mountTimeline([{ clips: [clip(0, "end")] }, { clips: [clip(0, 4), clip("auto", 2), clip("auto", 1)] }]));
 		edit.use({
@@ -55,7 +69,8 @@ describe("clips that follow the one before", () => {
 		["`clip.trim` to a time", () => studio.actions.run("clip.trim", { clipId: first(), edge: "end", time: 1 }), 1],
 		["`updateClipTiming`", () => edit.updateClipTiming(1, 0, { length: sec(6) }), 6],
 		["a drag of its right edge", () => drag(0, 2, "right"), 6],
-		["a drag of its left edge", () => drag(0, 1, "left"), 3, 1]
+		["a drag of its left edge", () => drag(0, 1, "left"), 3, 1],
+		["a film in its place, as long as it lasts", () => edit.updateClip(1, 0, { asset: FILM, length: "auto" }), 10]
 	])("read where they play after %s, undone and redone", async (_, change, length, start = 0) => {
 		const end = start + length;
 		const before = times();
@@ -67,6 +82,15 @@ describe("clips that follow the one before", () => {
 		const undone = times();
 		await edit.redo();
 		expect([changed, undone, times()]).toEqual([after, before, after]);
+	});
+
+	it("keep their places as one is shown as another type, so that a length set next is its own", async () => {
+		await edit.updateClip(1, 1, { start: 4 });
+		const preview = edit.beginTransaction();
+		preview.update(first(), { asset: FILM });
+		preview.cancel();
+		await edit.updateClipTiming(1, 0, { length: sec(3) });
+		expect(times()).toEqual(["0+7", "0+3 4+2 6+1"]);
 	});
 
 	it("make room for one dropped between them, until that is undone", async () => {

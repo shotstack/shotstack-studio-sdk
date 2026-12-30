@@ -53,7 +53,7 @@ import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import { findCaptionSource, ensureClipAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, generateUuid, getNestedValue, isObject, nextFrame, setNestedValue, toLoadUrl } from "@core/shared/utils";
-import { autoLength, calculateTimelineEnd, mediaSrc, resolveAutoStart } from "@core/timing/resolver";
+import { calculateTimelineEnd, mediaSrc, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
 import type { Size } from "@layouts/geometry";
@@ -1105,7 +1105,9 @@ export class Edit {
 		// Two kinds of clip go by where this one ends: the next with an "auto" start, and any with an "end" length
 		const next = track[clipIndex + 1];
 		const nextMoves = next?.getTimingIntent().start === "auto" && next.getStart() !== resolveAutoStart(trackIndex, clipIndex + 1, this.tracks);
-		if (nextMoves || (player.getEnd() !== end && this.tracks.flat().some(other => other.getTimingIntent().length === "end"))) this.resolve();
+		const endMoves = player.getEnd() !== end && this.tracks.flat().some(other => other.getTimingIntent().length === "end");
+		// A new player is last on its track until a resolve puts it in its place
+		if (updated === "recreate" || nextMoves || endMoves) this.resolve();
 
 		return updated !== false;
 	}
@@ -3030,16 +3032,8 @@ export class Edit {
 		await this.timingManager.measureAutoLength(clip.clipConfiguration.asset);
 		this.withoutPreviews(() => {
 			// Over that wait the clip can go, be trimmed, be given a length, or be given another file, which is measured for itself
-			const indices = this.findClipIndices(clip);
-			const intent = clip.getTimingIntent();
-			if (!indices || intent.length !== "auto" || mediaSrc(clip.clipConfiguration.asset) !== src) return;
+			if (!this.findClipIndices(clip) || clip.getTimingIntent().length !== "auto" || mediaSrc(clip.clipConfiguration.asset) !== src) return;
 
-			const start = intent.start === "auto" ? resolveAutoStart(indices.trackIndex, indices.clipIndex, this.tracks) : clip.getStart();
-			const length = autoLength(clip.clipConfiguration.asset, this.timingManager.mediaDurations);
-			clip.setResolvedTiming({ start, length });
-			clip.reconfigureAfterRestore();
-			this.propagateTimingChanges(indices.trackIndex, indices.clipIndex);
-			// The clips that follow show their fades at the ends they get
 			this.resolve();
 		});
 	}
