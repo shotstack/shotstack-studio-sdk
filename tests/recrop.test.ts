@@ -1,0 +1,118 @@
+/**
+ * @jest-environment jsdom
+ */
+import { Edit } from "@core/edit-session";
+import type { Clip } from "@schemas";
+import * as pixi from "pixi.js";
+
+import { frames, mountStudio } from "./helpers/studio-canvas";
+
+// earcut is ESM-only, which jest cannot require
+jest.mock("earcut", () => ({ __esModule: true, default: () => [] }));
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
+
+const SIZE = { width: 640, height: 360 };
+const picture = () => new pixi.Texture({ source: new pixi.ImageSource({ resource: { ...SIZE } as unknown as ImageBitmap, ...SIZE }) });
+
+const video = () => {
+	const element = document.createElement("video");
+	Object.defineProperties(element, { readyState: { value: 4 }, videoWidth: { value: SIZE.width }, videoHeight: { value: SIZE.height } });
+	element.pause = () => {};
+	element.load = () => {};
+	return new pixi.Texture({ source: new pixi.VideoSource({ resource: element, autoLoad: false, autoPlay: false, ...SIZE }) });
+};
+
+const sprite = (edit: Edit) => (edit.getPlayerClip(0, 0) as unknown as { sprite: pixi.Sprite }).sprite;
+
+describe.each(["image", "video"] as const)("changing the crop of a clip: %s", type => {
+	let edit: Edit;
+	let load: jest.Mock;
+	const asset = (crop?: object, more?: object) => ({ type, src: "https://example.com/a", ...(crop && { crop }), ...more });
+	const change = (next: object) => edit.updateClip(0, 0, { asset: next } as Partial<Clip>);
+
+	async function open(clip: object): Promise<void> {
+		edit = new Edit({
+			timeline: { tracks: [{ clips: [{ start: 0, length: 2, ...clip } as Clip] }] },
+			output: { format: "mp4", size: { width: 1280, height: 720 } }
+		});
+		load = (type === "image" ? edit.assetLoader.load : (edit.assetLoader.loadVideoUnique = jest.fn())) as jest.Mock;
+		load.mockImplementation(async () => (type === "image" ? picture() : video()));
+		await edit.load();
+	}
+
+	afterEach(() => edit.dispose());
+
+	it("draws the new crop from the picture already loaded", async () => {
+		await open({ asset: asset() });
+		const { source } = sprite(edit).texture;
+
+		await change(asset({ left: 0.5 }));
+		const first = sprite(edit).texture;
+		expect(first.frame).toMatchObject({ x: 320, y: 0, width: 320, height: 360 });
+		expect(edit.getPlayerClip(0, 0)!.getSize()).toEqual({ width: 320, height: 360 });
+
+		await change(asset({ left: 0, top: 0.5 }));
+		expect(sprite(edit).texture.frame).toMatchObject({ x: 0, y: 180, width: 640, height: 180 });
+		expect(sprite(edit).texture.source).toBe(source);
+		expect(first.destroyed).toBe(true);
+		expect(source.destroyed).toBe(false);
+		expect(load).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows the whole picture once the crop is taken off", async () => {
+		await open({ asset: asset({ left: 0.5 }) });
+
+		await change(asset(undefined, { crop: undefined }));
+
+		expect(sprite(edit).texture.frame).toMatchObject({ x: 0, y: 0, ...SIZE });
+		expect(load).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not cut again for a change of volume or the like", async () => {
+		await open({ asset: asset({ left: 0.5 }) });
+		const cut = sprite(edit).texture;
+
+		await change(asset({ left: 0.5 }, type === "video" ? { volume: 0.5 } : { prompt: "a dog" }));
+
+		expect(sprite(edit).texture).toBe(cut);
+	});
+
+	it("fills a fixed frame as a fresh load does", async () => {
+		const framed = { width: 400, height: 400, fit: "contain" };
+		await open({ asset: asset({ left: 0.5 }), ...framed });
+		edit.getPlayerClip(0, 0)!.applyPlayheadState();
+		const fresh = { x: sprite(edit).scale.x, y: sprite(edit).scale.y };
+		edit.dispose();
+
+		await open({ asset: asset(), ...framed });
+		await change(asset({ left: 0.5 }));
+		edit.getPlayerClip(0, 0)!.applyPlayheadState();
+
+		expect({ x: sprite(edit).scale.x, y: sprite(edit).scale.y }).toEqual(fresh);
+	});
+});
+
+describe("a luma mask over a cropped picture", () => {
+	it("takes the new size of the picture it masks", async () => {
+		const clip = (type: string) => ({ asset: { type, src: `https://example.com/${type}` }, start: 0, length: 2 }) as Clip;
+		const { edit, canvas } = await mountStudio();
+		await edit.loadEdit({
+			timeline: { tracks: [{ clips: [clip("luma"), clip("image")] }] },
+			output: { format: "mp4", size: { width: 1280, height: 720 } }
+		});
+		const content = () => edit.getPlayerClip(0, 1)!;
+		const mask = () =>
+			content()
+				.getContainer()
+				.children.find(child => child instanceof pixi.Sprite) as pixi.Sprite;
+		frames(canvas, 1);
+		expect(mask().width).toBe(100);
+
+		await edit.updateClip(0, 1, { asset: { ...clip("image").asset, crop: { left: 0.5 } } } as Partial<Clip>);
+		frames(canvas, 1);
+
+		expect(mask().width).toBe(50);
+		canvas.dispose();
+		edit.dispose();
+	});
+});

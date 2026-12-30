@@ -447,6 +447,9 @@ export class PlayerReconciler {
 				});
 			this.trackLoad(player, loaded);
 		} else {
+			const oldCrop = (oldAsset as { crop?: unknown })?.crop;
+			const newCrop = (newAsset as { crop?: unknown })?.crop;
+			if (JSON.stringify(oldCrop) !== JSON.stringify(newCrop)) player.recrop();
 			player.reconfigureAfterRestore();
 		}
 	}

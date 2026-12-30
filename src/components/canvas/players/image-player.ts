@@ -4,11 +4,13 @@ import { type Size } from "@layouts/geometry";
 import { type ResolvedClip, type ImageAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
+import { cropTexture } from "./crop-texture";
 import { createPlaceholderGraphic } from "./placeholder-graphic";
 import { Player, PlayerType } from "./player";
 
 export class ImagePlayer extends Player {
 	private texture: pixi.Texture<pixi.ImageSource> | null;
+	private wholeTexture: pixi.Texture<pixi.ImageSource> | null;
 	private sprite: pixi.Sprite | null;
 	private placeholder: pixi.Graphics | null;
 
@@ -16,6 +18,7 @@ export class ImagePlayer extends Player {
 		super(edit, clipConfiguration, PlayerType.Image);
 
 		this.texture = null;
+		this.wholeTexture = null;
 		this.sprite = null;
 		this.placeholder = null;
 	}
@@ -87,6 +90,16 @@ export class ImagePlayer extends Player {
 		}
 	}
 
+	public override recrop(): void {
+		const previous = this.texture;
+		if (!previous || !this.wholeTexture) return;
+
+		this.texture = cropTexture(this.wholeTexture, (this.clipConfiguration.asset as ImageAsset).crop);
+		if (this.sprite) this.sprite.texture = this.texture;
+		if (previous !== this.wholeTexture) previous.destroy();
+		this.applyFixedDimensions();
+	}
+
 	private async loadTexture(): Promise<void> {
 		const imageAsset = this.clipConfiguration.asset as ImageAsset;
 		const { src } = imageAsset;
@@ -108,7 +121,8 @@ export class ImagePlayer extends Player {
 		}
 
 		this.clearPlaceholder();
-		this.texture = this.createCroppedTexture(texture);
+		this.wholeTexture = texture;
+		this.texture = cropTexture(texture, (this.clipConfiguration.asset as ImageAsset).crop);
 		this.sprite = new pixi.Sprite(this.texture);
 		this.contentContainer.addChild(this.sprite);
 
@@ -126,6 +140,7 @@ export class ImagePlayer extends Player {
 		// DON'T destroy the texture - it's managed by Assets
 		// The unloadClipAssets() method handles proper cleanup via Assets.unload()
 		this.texture = null;
+		this.wholeTexture = null;
 	}
 
 	private clearPlaceholder(): void {
@@ -138,29 +153,5 @@ export class ImagePlayer extends Player {
 
 	public override supportsEdgeResize(): boolean {
 		return true;
-	}
-
-	private createCroppedTexture(texture: pixi.Texture<pixi.ImageSource>): pixi.Texture<pixi.ImageSource> {
-		const imageAsset = this.clipConfiguration.asset as ImageAsset;
-
-		if (!imageAsset.crop) {
-			return texture;
-		}
-
-		const originalWidth = texture.width;
-		const originalHeight = texture.height;
-
-		const left = Math.floor((imageAsset.crop?.left ?? 0) * originalWidth);
-		const right = Math.floor((imageAsset.crop?.right ?? 0) * originalWidth);
-		const top = Math.floor((imageAsset.crop?.top ?? 0) * originalHeight);
-		const bottom = Math.floor((imageAsset.crop?.bottom ?? 0) * originalHeight);
-
-		const x = left;
-		const y = top;
-		const width = originalWidth - left - right;
-		const height = originalHeight - top - bottom;
-
-		const crop = new pixi.Rectangle(x, y, width, height);
-		return new pixi.Texture({ source: texture.source, frame: crop });
 	}
 }

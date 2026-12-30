@@ -6,6 +6,7 @@ import { type Size } from "@layouts/geometry";
 import { type ResolvedClip, type VideoAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
+import { cropTexture } from "./crop-texture";
 import { createPlaceholderGraphic } from "./placeholder-graphic";
 import { Player, PlayerType } from "./player";
 
@@ -65,6 +66,7 @@ function sourceOffsetAt({ sourceOffsets }: AnimatedSpeed, time: number): number 
 
 export class VideoPlayer extends Player {
 	private texture: pixi.Texture<pixi.VideoSource> | null;
+	private wholeTexture: pixi.Texture<pixi.VideoSource> | null;
 	private sprite: pixi.Sprite | null;
 	private placeholder: pixi.Graphics | null;
 	private isPlaying: boolean;
@@ -80,6 +82,7 @@ export class VideoPlayer extends Player {
 		super(edit, clipConfiguration, PlayerType.Video);
 
 		this.texture = null;
+		this.wholeTexture = null;
 		this.sprite = null;
 		this.placeholder = null;
 		this.isPlaying = false;
@@ -248,6 +251,16 @@ export class VideoPlayer extends Player {
 		this.animatedSpeed = createAnimatedSpeed(videoAsset.speed, this.getLength());
 	}
 
+	public override recrop(): void {
+		const previous = this.texture;
+		if (!previous || !this.wholeTexture) return;
+
+		this.texture = cropTexture(this.wholeTexture, (this.clipConfiguration.asset as VideoAsset).crop);
+		if (this.sprite) this.sprite.texture = this.texture;
+		if (previous !== this.wholeTexture) previous.destroy();
+		this.applyFixedDimensions();
+	}
+
 	private async loadVideo(): Promise<void> {
 		const videoAsset = this.clipConfiguration.asset as VideoAsset;
 		const { src } = videoAsset;
@@ -276,7 +289,8 @@ export class VideoPlayer extends Player {
 		// Fix alpha channel rendering for WebM VP9 videos (PixiJS 8 auto-detection is buggy)
 		texture.source.alphaMode = "no-premultiply-alpha";
 
-		this.texture = this.createCroppedTexture(texture);
+		this.wholeTexture = texture;
+		this.texture = cropTexture(texture, (this.clipConfiguration.asset as VideoAsset).crop);
 
 		// Ensure the video has at least one decoded frame before adding to render tree
 		// This prevents WebGL errors when GPU tries to upload uninitialized texture data
@@ -346,6 +360,7 @@ export class VideoPlayer extends Player {
 		if (this.texture) {
 			this.texture.destroy(true);
 			this.texture = null;
+			this.wholeTexture = null;
 		}
 	}
 
@@ -410,34 +425,5 @@ export class VideoPlayer extends Player {
 		if (!this.texture?.source?.resource) return 0;
 		// Both currentTime and getSourceTime() are in source-media seconds
 		return Math.abs(this.texture.source.resource.currentTime - this.getSourceTime());
-	}
-
-	private createCroppedTexture(texture: pixi.Texture<pixi.VideoSource>): pixi.Texture<pixi.VideoSource> {
-		const videoAsset = this.clipConfiguration.asset as VideoAsset;
-
-		if (!videoAsset.crop) {
-			return texture;
-		}
-
-		const originalWidth = texture.width;
-		const originalHeight = texture.height;
-
-		// Guard against uninitialized textures - skip cropping until GPU upload completes
-		if (originalWidth <= 0 || originalHeight <= 0) {
-			return texture;
-		}
-
-		const left = Math.floor((videoAsset.crop?.left ?? 0) * originalWidth);
-		const right = Math.floor((videoAsset.crop?.right ?? 0) * originalWidth);
-		const top = Math.floor((videoAsset.crop?.top ?? 0) * originalHeight);
-		const bottom = Math.floor((videoAsset.crop?.bottom ?? 0) * originalHeight);
-
-		const x = left;
-		const y = top;
-		const width = originalWidth - left - right;
-		const height = originalHeight - top - bottom;
-
-		const crop = new pixi.Rectangle(x, y, width, height);
-		return new pixi.Texture({ source: texture.source, frame: crop });
 	}
 }

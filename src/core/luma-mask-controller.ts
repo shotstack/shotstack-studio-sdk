@@ -15,6 +15,8 @@ interface ActiveLumaMask {
 	maskTexture: pixi.RenderTexture;
 	tempContainer: pixi.Container;
 	contentClip: Player;
+	width: number;
+	height: number;
 }
 
 interface PendingMaskCleanup {
@@ -193,7 +195,7 @@ export class LumaMaskController {
 
 		contentClip.getContainer().addChild(maskSprite);
 
-		this.activeLumaMasks.push({ lumaPlayer, maskSprite, maskTexture, tempContainer, contentClip });
+		this.activeLumaMasks.push({ lumaPlayer, maskSprite, maskTexture, tempContainer, contentClip, width, height });
 		this.applyPlayingMask(contentClip);
 	}
 
@@ -280,8 +282,9 @@ export class LumaMaskController {
 				const contentClip = findContentForLuma(trackClips, lumaPlayer, this.getContentClipIdForLuma);
 				let existingMask = this.activeLumaMasks.find(m => m.lumaPlayer === lumaPlayer);
 
-				// A relation or timing change can move a luma to a different clip
-				if (existingMask && existingMask.contentClip !== contentClip) {
+				// A relation or timing change can move a luma to a different clip, and a crop can resize the one it masks
+				const size = contentClip?.getSize();
+				if (existingMask && (existingMask.contentClip !== contentClip || existingMask.width !== size?.width || existingMask.height !== size.height)) {
 					this.cleanupForPlayer(lumaPlayer);
 					existingMask = undefined;
 				}

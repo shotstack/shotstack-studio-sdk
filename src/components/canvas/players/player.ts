@@ -171,6 +171,9 @@ export abstract class Player extends Entity {
 		// Default: no-op. Override in ImagePlayer, VideoPlayer, etc.
 	}
 
+	/** Cut the loaded picture to the asset's crop */
+	public recrop(): void {}
+
 	protected configureKeyframes() {
 		const length = this.getLength();
 		const config = this.clipConfiguration;
