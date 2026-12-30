@@ -342,10 +342,7 @@ export class Edit {
 			return;
 		}
 		const live = new Set<string>();
-		for (const track of this.getResolvedEdit().timeline.tracks)
-			for (const { id, asset } of track.clips)
-				// Without a prompt there is no generation to have failed. One under way goes on, as a live change can bring the prompt back.
-				if (isAiAsset(asset) || this.assetGenerator.getState(id)?.status !== "failed") live.add(id);
+		for (const track of this.getResolvedEdit().timeline.tracks) for (const clip of track.clips) live.add(clip.id);
 		this.assetGenerator.abortMissing(live);
 	};
 
@@ -818,8 +815,8 @@ export class Edit {
 	 * A generation failure resolves and surfaces as a `clip:generationFailed` event. Removing
 	 * the clip, reloading the edit or disposing it resolves writing nothing, and no completed
 	 * or failed event follows the `clip:generationStarted` already emitted. Clearing the prompt
-	 * writes nothing either, but completes. A second call while one is in flight for the same
-	 * clip is ignored.
+	 * writes nothing either, but the event still follows. A second call while one is in flight
+	 * for the same clip is ignored.
 	 */
 	public generateClip(clipId: string): Promise<void> {
 		return this.assetGenerator.generate(clipId);
@@ -870,12 +867,12 @@ export class Edit {
 	}
 
 	/**
-	 * Transient generation state for a clip, or undefined when idle. Not part of the
-	 * edit: never saved, never undone, cleared on reload.
+	 * Transient generation state for a clip, or undefined when idle or without a prompt.
+	 * Not part of the edit: never saved, never undone, cleared on reload.
 	 * @internal
 	 */
 	public getClipGenerationState(clipId: string): ClipGenerationState | undefined {
-		return this.assetGenerator.getState(clipId);
+		return isAiAsset(this.getResolvedClipById(clipId)?.asset) ? this.assetGenerator.getState(clipId) : undefined;
 	}
 
 	/**

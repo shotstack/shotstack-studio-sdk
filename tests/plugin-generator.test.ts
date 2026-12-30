@@ -18,6 +18,7 @@ let edit: Edit;
 let clipId: string;
 
 const HARBOUR = "https://cdn.example.com/harbour.png";
+const MINE = { type: "image", src: "https://example.com/mine.png" } as const;
 
 async function load(asset: object = { type: "image", prompt: "A harbour at dusk", model: "fast" }): Promise<void> {
 	edit = new Edit({
@@ -88,22 +89,41 @@ describe("a plugin's generator", () => {
 		expect(edit.getEdit()).toEqual(before);
 	});
 
-	it("leaves alone a file that was put in while it was at work, or after it failed", async () => {
+	it("leaves alone a file that was put in while it was at work", async () => {
 		await load();
-		const mine = { type: "image", src: "https://example.com/mine.png" };
-		const asset = () => edit.getEdit().timeline.tracks[0].clips[0].asset;
 		const { actions } = edit.use({ name: "acme-bar", setup: given => given });
-		const generate = jest.fn().mockResolvedValueOnce({ url: HARBOUR }).mockRejectedValueOnce(new Error("No credits"));
-		edit.use(provider("acme-generator", { generate }));
+		edit.use(provider("acme-generator", { generate: async () => ({ url: HARBOUR }) }));
 
-		await Promise.all([edit.generateClip(clipId), actions.run("clip.replace", { clipId, ...mine })]);
-		expect([asset(), edit.getClipGenerationState(clipId)]).toEqual([mine, undefined]);
+		await Promise.all([edit.generateClip(clipId), actions.run("clip.replace", { clipId, ...MINE })]);
+		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).toEqual(MINE);
+	});
+
+	it("shows on a clip only while the clip has a prompt", async () => {
+		await load();
+		const { actions, generation } = edit.use({ name: "acme-bar", setup: given => given });
+		let fail!: (reason: Error) => void;
+		const generate = () =>
+			new Promise<never>((_resolve, reject) => {
+				fail = reject;
+			});
+		edit.use(provider("acme-generator", { generate }));
+		const heard: unknown[] = [];
+		generation.on(id => heard.push(generation.clipState(id!)?.status));
+
+		const making = edit.generateClip(clipId);
+		await actions.run("clip.replace", { clipId, ...MINE });
+		expect([generation.clipState(clipId), actions.can("clip.split", { clipId, time: 1 })]).toEqual([undefined, undefined]);
+		fail(new Error("No credits"));
+		await making;
+		expect([generation.clipState(clipId), heard]).toEqual([undefined, ["generating", undefined]]);
 
 		await edit.undo();
-		await edit.generateClip(clipId);
-		expect(edit.getClipGenerationState(clipId)).toEqual({ status: "failed", error: "No credits" });
-		await actions.run("clip.replace", { clipId, ...mine });
-		expect(edit.getClipGenerationState(clipId)).toBeUndefined();
+		expect(generation.clipState(clipId)).toEqual({ status: "failed", error: "No credits" });
+		const trying = actions.live("clip.replace");
+		trying.show({ clipId, ...MINE });
+		expect(generation.clipState(clipId)).toBeUndefined();
+		trying.cancel();
+		expect(generation.clipState(clipId)?.status).toBe("failed");
 	});
 
 	it("turns a generative type into a plain asset", async () => {

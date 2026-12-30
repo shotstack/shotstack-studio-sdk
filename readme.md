@@ -328,7 +328,7 @@ gone on reload. Deleting a clip mid-generation aborts its request via the `signa
 A prompt is the only thing that makes a clip generate. Add one to a plain `image`, `video`
 or `audio` asset to make it generative; clear it and the clip keeps its current `src`,
 which is how you hold on to a result you want. A generation under way still runs to its
-end, but its file isn't written to a clip that has no prompt by then.
+end, but a clip without a prompt doesn't take its file, or show that it runs or has failed.
 
 Generation is content-addressed, so the same prompt, model and options resolve to the same
 asset on every render. A generator that does not go through Shotstack's own generation
@@ -1219,10 +1219,10 @@ const generateButton: StudioPlugin = {
 ```
 
 - `models(type)` gives the catalogue's models for `"image"`, `"video"` or `"audio"`, or an empty list when it has none of that type. It is undefined while the generator has no catalogue, so there is nothing to choose from. Each model lists the `options` Studio can show and names the rest under `unsupported`. A model that requires one of those is left out until the generator has settings.
-- `clipState(clipId)` gives `{ status: "generating" }`, or `{ status: "failed", error }` once a generation fails. It is undefined for any other clip.
+- `clipState(clipId)` gives `{ status: "generating" }`, or `{ status: "failed", error }` once a generation fails. It is undefined for any other clip, and while a clip has no prompt.
 - `status(clipId)` gives the note the generator wrote for the selected clip, and undefined for the rest.
 - `openSettings(clipId)` opens the generator's settings on the clip and its model. It returns false when nothing opens. Ask `hasSettings()` before you show a button for it.
-- `on(listener)` runs `listener` when any of these may have changed, with the clip's id, or with none when the generator or its settings changed. One generation can run it a few times, as the note is asked for again once the result lands.
+- `on(listener)` runs `listener` when any of these may have changed, with the clip's id, or with none when the generator or its settings changed. One generation can run it a few times, as the note is asked for again once the result lands. A prompt that is put on a clip or taken off is a change to the edit: listen for `"edit:changed"` too.
 
 ## API Reference
 
