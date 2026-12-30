@@ -628,6 +628,17 @@ describe("transactions", () => {
 			expect(edit.canUndo).toBe(false);
 		});
 
+		it("commits with a plugin's reason when it refused every step, until a step it takes", async () => {
+			edit.use(watching("lock", { veto: ({ clips }) => (clips.length ? "Locked by the brand" : undefined) }));
+			const [refused, returned] = [edit.beginTransaction(), edit.beginTransaction()];
+			refused.update(ids[0], { opacity: 0.2 });
+			returned.update(ids[0], { opacity: 0.2 });
+			returned.update(ids[0], { opacity: 1 });
+
+			await expect(refused.commit()).resolves.toEqual({ status: "noop", message: "Locked by the brand" });
+			await expect(returned.commit()).resolves.toEqual({ status: "noop", message: "Nothing changed" });
+		});
+
 		it("cancels every touched clip back to where it started", async () => {
 			const transaction = edit.beginTransaction();
 			transaction.update(ids[0], { opacity: 0.2 });

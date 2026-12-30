@@ -2027,6 +2027,8 @@ export class Edit {
 		const initial = new Map<string, ClipState>();
 		const shown = new Map<string, ResolvedClip | null>();
 		const written = new Map<string, Set<string>>();
+		/** Why the last step wasn't taken */
+		let refusal: string | null = null;
 		let open = true;
 		/** The clips without the previews and with them, while they are off */
 		let lifted: [starts: ReadonlyMap<string, ClipState>, previews: ReadonlyMap<string, ClipState>] | null = null;
@@ -2115,21 +2117,22 @@ export class Edit {
 				Object.keys(updates).forEach(key => keys.add(key));
 				const found = this.document.getClipById(clipId);
 				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, kept);
-				let refused = false;
+				refusal = null;
 				try {
 					show(clipId);
 					if (hooks.length > 0) {
 						const state = readState(this.document, new Set(initial.keys()));
-						refused = Boolean(this.inHook(() => vetoOf(hooks, changeSince({ ...state, clips: startStates() }, state, "preview"))));
+						refusal = this.inHook(() => vetoOf(hooks, changeSince({ ...state, clips: startStates() }, state, "preview")));
 					}
 				} catch (error) {
-					refused = true;
+					refusal = error instanceof Error ? error.message : String(error);
 					// UI input handlers call this, so what the edit can't resolve or a plugin throws refuses the preview and goes no further
 					console.warn("Snapped back a change the edit refused:", error);
 				}
-				if (refused) restore(previous, clipId);
+				const taken = refusal === null;
+				if (!taken) restore(previous, clipId);
 				if (this.previewsLifted) gesture.lift();
-				return !refused;
+				return taken;
 			},
 			commit: () => {
 				this.assertWritable();
@@ -2161,7 +2164,7 @@ export class Edit {
 							await Promise.resolve();
 							snappedBack();
 						}
-						return CommandNoop("Nothing changed");
+						return CommandNoop(refusal ?? "Nothing changed");
 					}
 					const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), {
 						applied: states
