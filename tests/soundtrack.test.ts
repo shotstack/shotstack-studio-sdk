@@ -13,9 +13,10 @@ pixi.deprecation.quiet = true;
 // jsdom plays no sound
 jest.mock("howler", () => ({
 	Howler: { ctx: { state: "running" }, usingWebAudio: true },
-	Howl: function SilentHowl(this: Sound) {
+	Howl: function SilentHowl(this: Sound, { src }: { src: string }) {
 		const say = (call: string) => () => this.calls.push(call);
 		Object.assign(this, {
+			src,
 			calls: [],
 			at: 0,
 			level: 1,
@@ -40,7 +41,7 @@ jest.mock("howler", () => ({
 	}
 }));
 
-type Sound = Howl & { calls: string[]; at: number; level: number };
+type Sound = Howl & { src: string; calls: string[]; at: number; level: number };
 const MUSIC = "https://example.com/music.mp3";
 const OTHER = "https://example.com/other.mp3";
 /** Never loads */
@@ -66,8 +67,9 @@ let load: jest.SpyInstance;
 
 const fetched = async (src: string): Promise<Sound | null> => {
 	if (!src.endsWith(".mp3") || src === BROKEN) return null;
-	return sounds[sounds.push(new Howl({ src: [] }) as Sound) - 1];
+	return sounds[sounds.push(new Howl({ src }) as Sound) - 1];
 };
+const unloaded = ({ calls }: Sound) => calls.includes("unload");
 const tick = () => edit.update(1, 16 as Parameters<Edit["update"]>[1]);
 /** The sources the export would mix */
 const mixed = () => edit.getPlayers().flatMap(({ clipConfiguration: { asset } }) => (asset.type === "audio" ? [asset.src] : []));
@@ -81,6 +83,10 @@ beforeEach(async () => {
 	sounds = [];
 	edit = new Edit(config([clip(0), clip(1)]));
 	load = jest.spyOn(edit.assetLoader, "load").mockImplementation(fetched as never);
+	// Pixi's cache unloads what no clip holds, and these sounds never went through it
+	jest.spyOn(Edit.prototype, "releaseAsset").mockImplementation(src => {
+		sounds.find(sound => sound.src === src && !unloaded(sound))?.unload();
+	});
 	await edit.load();
 });
 
@@ -148,7 +154,7 @@ it("goes when an edit without one is loaded", async () => {
 	edit.play();
 	tick();
 
-	expect(sounds.map(sound => sound.calls.at(-1))).toEqual(["unload"]);
+	expect(sounds.map(unloaded)).toEqual([true]);
 	expect(mixed()).toEqual([]);
 });
 
@@ -169,7 +175,7 @@ it("goes when the edit is disposed", async () => {
 
 	edit.dispose();
 
-	expect(sounds.map(sound => sound.calls.at(-1))).toEqual(["unload"]);
+	expect(sounds.map(unloaded)).toEqual([true]);
 	expect(edit.getPlayers()).toEqual([]);
 });
 
@@ -214,7 +220,7 @@ it.each([EditEvent.PlaybackPause, InternalEvent.ViewportSizeChanged, EditEvent.D
 		edit.getInternalEvents().on(event, go);
 		await edit.loadEdit(config([clip(0)], OTHER));
 
-		expect([sounds.map(sound => sound.calls.at(-1)), kinds()]).toEqual([["unload"], []]);
+		expect([sounds.map(unloaded), kinds()]).toEqual([[true], []]);
 	}
 );
 

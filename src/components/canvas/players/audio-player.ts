@@ -13,6 +13,10 @@ import { Player, PlayerType } from "./player";
 export class AudioPlayer extends Player {
 	private audioResource: howler.Howl | null;
 	private isPlaying: boolean;
+	private loads = 0;
+	private loadedSrc: string | null = null;
+	/** Howler's id for what this clip plays of the sound */
+	private playId: number | undefined;
 
 	private volumeKeyframeBuilder: KeyframeBuilder | undefined;
 	private effectiveVolume: Keyframe[] | number = 1;
@@ -31,29 +35,7 @@ export class AudioPlayer extends Player {
 	public override async load(): Promise<void> {
 		await super.load();
 
-		const audioClipConfiguration = this.clipConfiguration.asset as AudioAsset;
-
-		const identifier = audioClipConfiguration.src;
-		if (!identifier) {
-			// Prompt-bearing assets route to pending placeholder players — reaching here without a src is invalid data
-			throw new Error("Audio asset has no src to load.");
-		}
-		const loadOptions: pixi.UnresolvedAsset = { src: identifier, parser: AudioLoadParser.Name };
-		const audioResource = await this.edit.assetLoader.load<howler.Howl>(identifier, loadOptions);
-
-		const isValidAudioSource = audioResource instanceof howler.Howl;
-		if (!isValidAudioSource) {
-			throw new Error(`Invalid audio source '${audioClipConfiguration.src}'.`);
-		}
-
-		this.audioResource = audioResource;
-
-		// Create volume keyframes after timing is resolved (not in constructor)
-		this.rebuildVolumeKeyframeBuilder();
-
-		// Set initial volume immediately so the Howl never sits at the default of 1.0
-		this.audioResource.volume(this.getVolume());
-
+		await this.loadSound();
 		this.configureKeyframes();
 
 		// dispose() can run during the awaits above; subscribing after it would never be undone.
@@ -86,7 +68,7 @@ export class AudioPlayer extends Player {
 				this.audioResource.volume(this.getVolume());
 				this.audioResource.rate(speed);
 				if (isContextRunning) this.audioResource.seek(sourceTime);
-				this.audioResource.play();
+				this.playId = this.audioResource.play();
 			}
 
 			if (isContextRunning && this.audioResource.volume() !== this.getVolume()) {
@@ -127,11 +109,7 @@ export class AudioPlayer extends Player {
 		events.off(InternalEvent.Resolved, this.rebuildDuckedVolume);
 		events.off(InternalEvent.DuckLevelsChanged, this.rebuildDuckedVolume);
 
-		if (this.audioResource) {
-			this.audioResource.stop();
-			this.audioResource.unload();
-		}
-		this.audioResource = null;
+		this.stopSound();
 		this.volumeKeyframeBuilder = undefined;
 
 		super.dispose();
@@ -139,29 +117,49 @@ export class AudioPlayer extends Player {
 
 	/** Reload the audio asset when asset.src changes (e.g., merge field update or loadEdit) */
 	public override async reloadAsset(): Promise<void> {
-		if (this.audioResource) {
-			this.audioResource.stop();
-			this.audioResource.unload();
-		}
-		this.audioResource = null;
-		this.isPlaying = false;
+		this.stopSound();
+		if (this.loadedSrc) this.edit.releaseAsset(this.loadedSrc);
+		this.loadedSrc = null;
 		this.syncTimer = 0;
 
-		const audioAsset = this.clipConfiguration.asset as AudioAsset;
-		const { src } = audioAsset;
+		await this.loadSound();
+	}
+
+	private async loadSound(): Promise<void> {
+		this.loads += 1;
+		const load = this.loads;
+		const { src } = this.clipConfiguration.asset as AudioAsset;
 		if (!src) {
+			// Prompt-bearing assets route to pending placeholder players — reaching here without a src is invalid data
 			throw new Error("Audio asset has no src to load.");
 		}
 		const loadOptions: pixi.UnresolvedAsset = { src, parser: AudioLoadParser.Name };
 		const audioResource = await this.edit.assetLoader.load<howler.Howl>(src, loadOptions);
+		// The file changed as this one loaded, and the load that followed plays it
+		if (load !== this.loads) {
+			if (audioResource) this.edit.releaseAsset(src);
+			return;
+		}
 
 		if (!(audioResource instanceof howler.Howl)) {
-			throw new Error(`Invalid audio source '${audioAsset.src}'.`);
+			throw new Error(`Invalid audio source '${src}'.`);
 		}
 
 		this.audioResource = audioResource;
+		this.loadedSrc = src;
+
+		// Create volume keyframes after timing is resolved (not in constructor)
 		this.rebuildVolumeKeyframeBuilder();
+
+		// Set initial volume immediately so the Howl never sits at the default of 1.0
 		this.audioResource.volume(this.getVolume());
+	}
+
+	/** Clips of one file share its sound, so only what this clip plays of it stops. The edit unloads it once no clip holds it. */
+	private stopSound(): void {
+		if (this.isPlaying) this.audioResource?.stop(this.playId);
+		this.audioResource = null;
+		this.isPlaying = false;
 	}
 
 	public override reconfigureAfterRestore(): void {
