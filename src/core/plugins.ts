@@ -460,20 +460,18 @@ export class PluginHost {
 					console.error(`[${name}]`, error);
 				}
 			};
-		/** The group that an action or a wrapper of this plugin is running in */
-		let stepOf: ChangeGroup | null = null;
+		/** The groups that actions and wrappers of this plugin are running in, one for each run */
+		const stepsOf: ChangeGroup[] = [];
 		// What one calls through `studio` once it has waited is still part of the step
-		const as = <Result>(call: () => Result): Result => edit.within(edit.entered ?? (stepOf?.over ? null : stepOf), call);
+		const as = <Result>(call: () => Result): Result => edit.within(edit.entered ?? stepsOf.findLast(({ over }) => !over) ?? null, call);
 		const inStep = <Payload>(action: Action<Payload>): Action<Payload> => ({
 			button: action.button,
 			can: payload => action.can?.(payload),
 			run: payload => {
-				if (!edit.entered) return action.run(payload);
-				const outer = stepOf;
-				stepOf = edit.entered;
-				return Promise.resolve(action.run(payload)).finally(() => {
-					stepOf = outer;
-				});
+				const group = edit.entered;
+				if (!group) return action.run(payload);
+				stepsOf.push(group);
+				return (async () => action.run(payload))().finally(() => stepsOf.splice(stepsOf.indexOf(group), 1));
 			}
 		});
 		const attempt = <Result>(call: () => Result): Result | undefined => {

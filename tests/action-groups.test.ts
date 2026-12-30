@@ -137,6 +137,30 @@ describe("a group of actions", () => {
 		expect([clips(), edit.canUndo]).toEqual([[image(0), image(5)], false]);
 	});
 
+	it("keeps what a wrapper runs, and what two actions of one plugin write, after they have waited", async () => {
+		const other = setup("other");
+		let answer = () => {};
+		const server = new Promise<void>(resolve => {
+			answer = resolve;
+		});
+		other.actions.add("other.fade", {
+			run: async (clipId: string) => {
+				await (clipId === first ? tick() : server);
+				await other.edit.updateClipById(clipId, { opacity: 0.5 });
+			}
+		});
+		studio.actions.add("acme.fadeBoth", { run: () => Promise.all([first, second].map(id => studio.actions.run("other.fade", id))) });
+		other.actions.wrap("clip.flip", action => ({ ...action, run: payload => tick().then(() => action.run(payload)) }));
+
+		const flip = { action: "clip.flip", payload: { clipId: first, axis: "horizontal" } };
+		const group = studio.actions.group([flip, { action: "acme.fadeBoth" }]);
+		setTimeout(answer, 50);
+		expect(await group).toBeUndefined();
+		expect(clips()).toMatchObject([{ opacity: 0.5, transform: { flip: { horizontal: true } } }, { opacity: 0.5 }]);
+		await edit.undo();
+		expect([clips(), edit.canUndo]).toEqual([[image(0), image(5)], false]);
+	});
+
 	it("is taken back when an action takes too long", async () => {
 		const steps = [set(first, "opacity", 0.5), { action: "acme.ask" }];
 		const before = saved();
