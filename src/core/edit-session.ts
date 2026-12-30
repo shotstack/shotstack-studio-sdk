@@ -258,7 +258,7 @@ export class Edit {
 	/** @internal */
 	public generationSettings?: PluginGenerator["onSettings"];
 	/** @internal */
-	public readonly actions = new Actions(() => this.resuming());
+	public readonly actions = new Actions();
 	/** @internal */
 	public readonly editorState = new EditorStateStore();
 

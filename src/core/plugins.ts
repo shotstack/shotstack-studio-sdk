@@ -563,7 +563,14 @@ export class PluginHost {
 			},
 			actions: {
 				add: (action, definition) => whileInstalled(() => actions.add(action, inStep(definition))),
-				wrap: (action, wrapper) => whileInstalled(() => actions.wrap(action, (given: Parameters<typeof wrapper>[0]) => inStep(wrapper(given)))),
+				wrap: (action, wrapper) =>
+					whileInstalled(() =>
+						actions.wrap(action, (given: Parameters<typeof wrapper>[0]) => {
+							// It can wait before it runs what it was given
+							const resume = edit.resuming();
+							return inStep(wrapper({ ...given, run: payload => resume(() => given.run(payload)) }));
+						})
+					),
 				bindKey: (key, ...bindings) =>
 					whileInstalled(() =>
 						actions.bindKey(

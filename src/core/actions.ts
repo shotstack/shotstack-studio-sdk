@@ -81,11 +81,6 @@ export function reasonOf(result: unknown): string | undefined {
 
 /** @internal Entries with an empty owner are ours, and replacing them never warns. Its listeners hear an action come or go. */
 export class Actions extends Listeners {
-	/** `resuming` keeps what a run calls after a wait in the group it's a step of */
-	constructor(private readonly resuming: () => <T>(call: () => T) => T = () => call => call()) {
-		super();
-	}
-
 	private readonly actions = new Map<string, Action<unknown>>();
 	private readonly wrappers = new Map<string, Registry<ActionWrapper<unknown>>>();
 	private readonly chords = new Map<string, Chord>();
@@ -173,12 +168,8 @@ export class Actions extends Listeners {
 
 	private resolve(name: string): Action<unknown> | undefined {
 		const action = this.actions.get(name);
-		if (!action) return undefined;
-		const resume = this.resuming();
-		// A wrapper can wait before it runs this
-		const own: Action<unknown> = { ...action, can: payload => action.can?.(payload), run: payload => resume(() => action.run(payload)) };
 		// The first wrapper installed ends up outermost, so wrappers run in install order
-		return (this.wrappers.get(name)?.items() ?? []).reduceRight((inner, wrapper) => wrapper(inner), own);
+		return action && (this.wrappers.get(name)?.items() ?? []).reduceRight((inner, wrapper) => wrapper(inner), action);
 	}
 
 	/** A run that fails is logged, and still takes the key or gesture. */
