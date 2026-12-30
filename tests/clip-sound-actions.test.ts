@@ -84,6 +84,12 @@ describe("clip sounds", () => {
 
 		const eased = volume.map(part => ({ ...part, interpolation: "bezier" as const }));
 		expect([fades([{ from: 0, to: 1, start: 1, length: 1 }]), fades(eased), refaded(eased, 5, 3)]).toEqual([undefined, undefined, undefined]);
+		// The schema takes a time as text, which would join the other where they are added up
+		const typed = [
+			[{ ...volume[0], length: "0.4" }, ...volume.slice(1)],
+			[...volume.slice(0, -1), { ...volume.at(-1), start: "4" }]
+		] as unknown as Volume[];
+		expect(typed.map(fades)).toEqual([undefined, undefined]);
 		// What a split leaves before the fade out
 		const level = [{ from: 0.5, to: 0.5, start: 0, length: 3, interpolation: "linear" as const }];
 		expect([fades(level), refaded(level, 3, 2)]).toEqual([{ level: 0.5, in: 0, out: 0 }, undefined]);

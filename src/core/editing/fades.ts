@@ -37,11 +37,12 @@ export function fades(volume: Volume): Fades | undefined {
 	if (typeof volume === "number") return { level: volume, in: 0, out: 0 };
 	const [first, last] = [volume[0], volume.at(-1)];
 	const level = Number(first?.from) || Number(first?.to);
-	const straight = volume.every(({ from, to, start, length: lasts = 0, interpolation = "linear", easing }, index) => {
-		const follows = Math.abs(start! - ends(volume.slice(0, index))) < 0.01;
+	const straight = volume.every(({ from, to, start, length: lasts, interpolation = "linear", easing }, index) => {
+		const timed = typeof start === "number" && typeof lasts === "number" && lasts > 0;
+		const follows = timed && Math.abs(start - ends(volume.slice(0, index))) < 0.01;
 		const rises = from === 0 && index === 0;
 		const drops = to === 0 && index === volume.length - 1;
-		return follows && lasts > 0 && (rises || from === level) && (drops || to === level) && interpolation === "linear" && !easing;
+		return follows && (rises || from === level) && (drops || to === level) && interpolation === "linear" && !easing;
 	});
 	return straight && level > 0 ? { level, in: first.from === 0 ? first.length! : 0, out: last!.to === 0 ? last!.length! : 0 } : undefined;
 }
