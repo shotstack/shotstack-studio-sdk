@@ -1,3 +1,4 @@
+import { lengthOf, readMotion } from "@core/editing/motion";
 import { type ResolvedClip } from "@schemas";
 
 import { type PresetPoint } from "./keyframe-builder";
@@ -25,7 +26,6 @@ export type RelativeTransitionKeyframeSet = {
 	out: TransitionKeyframeSet;
 };
 
-type ParsedTransition = { name: string; speed: string | undefined };
 type Curve = PresetPoint["interpolation"];
 
 // The render's shuffles swing the clip about a point well outside it: [degrees, origin x, origin y].
@@ -41,21 +41,7 @@ const SHUFFLES: Record<string, [number, number, number]> = {
 };
 
 export class TransitionPresetBuilder {
-	private readonly clipConfiguration: ResolvedClip;
-	private readonly inPreset: ParsedTransition;
-	private readonly outPreset: ParsedTransition;
-
-	constructor(clipConfiguration: ResolvedClip) {
-		this.clipConfiguration = clipConfiguration;
-
-		this.inPreset = this.parseTransition(clipConfiguration.transition?.in);
-		this.outPreset = this.parseTransition(clipConfiguration.transition?.out);
-	}
-
-	private parseTransition(value: string | undefined): ParsedTransition {
-		const [name, speed] = (value ?? "").split(/(Slow|Fast)/);
-		return { name, speed };
-	}
+	constructor(private readonly clipConfiguration: ResolvedClip) {}
 
 	public buildRelative(): RelativeTransitionKeyframeSet {
 		return {
@@ -82,13 +68,14 @@ export class TransitionPresetBuilder {
 
 	private buildTransitionKeyframes(direction: "in" | "out"): TransitionKeyframeSet {
 		const keyframes = this.createEmptyKeyframeSet();
-		const transitionValue = direction === "in" ? this.clipConfiguration.transition?.in : this.clipConfiguration.transition?.out;
+		const transition = this.clipConfiguration.transition?.[direction] ?? "";
+		const motion = readMotion(transition, direction);
 
-		if (!transitionValue) return keyframes;
+		if (!motion) return keyframes;
 
-		const length = this.getPresetLength(direction);
+		const length = lengthOf(motion);
+		const transitionName = transition.replace(/Slow|Fast/, "");
 		const start = direction === "in" ? 0 : this.clipConfiguration.length - length;
-		const transitionName = this.getPresetName(direction);
 		const isIn = direction === "in";
 		const edgeTime = isIn ? 0 : this.clipConfiguration.length;
 		const innerTime = isIn ? length : start;
@@ -161,26 +148,5 @@ export class TransitionPresetBuilder {
 		}
 
 		return keyframes;
-	}
-
-	private getPresetName(direction: "in" | "out"): string {
-		return direction === "in" ? this.inPreset.name : this.outPreset.name;
-	}
-
-	private getPresetLength(direction: "in" | "out"): number {
-		const { name, speed } = direction === "in" ? this.inPreset : this.outPreset;
-
-		if (name === "zoom") return 0.4;
-
-		// Matches the render: slides and carousels take half as long as other transitions at every speed.
-		const base = name.startsWith("slide") || name.startsWith("carousel") ? 0.5 : 1;
-		switch (speed) {
-			case "Slow":
-				return base * 2;
-			case "Fast":
-				return base / 2;
-			default:
-				return base;
-		}
 	}
 }

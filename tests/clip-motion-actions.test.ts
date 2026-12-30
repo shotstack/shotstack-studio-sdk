@@ -1,0 +1,142 @@
+import { TransitionPresetBuilder } from "@animations/transition-preset-builder";
+import { Edit } from "@core/edit-session";
+import type { Motion } from "@core/editing/motion";
+import type { Studio } from "@core/plugins";
+import { type Clip, type ResolvedClip, TransitionSchema } from "@schemas";
+import * as pixi from "pixi.js";
+
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
+jest.mock("@shotstack/shotstack-canvas", () => jest.requireActual("./helpers/idle-text-engine"));
+
+// Pixi reports the plain text that stands in for rich text as deprecated
+pixi.deprecation.quiet = true;
+
+type Side = "in" | "out";
+const NAMES = TransitionSchema.shape.in.unwrap().options;
+const image = (more: object = {}) => ({ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 5, ...more }) as Clip;
+const words = (animation: object) => image({ asset: { type: "rich-text", text: "Hi", animation } });
+
+describe("clip.motion", () => {
+	let edit: Edit;
+	let studio: Studio;
+	/** The first clip */
+	let clipId: string;
+
+	async function open(...clips: Clip[]): Promise<void> {
+		edit?.dispose();
+		edit = new Edit({ timeline: { tracks: clips.map(clip => ({ clips: [clip] })) }, output: { size: { width: 1920, height: 1080 }, format: "mp4" } });
+		await edit.load();
+		clipId = edit.getClipId(0, 0)!;
+		studio = edit.use<Studio>({ name: "acme-motions", setup: given => given });
+	}
+	const saved = (track = 0) => edit.getEdit().timeline.tracks[track].clips[0];
+	const run = (payload: object) => studio.actions.run("clip.motion", { clipId, ...payload });
+	const motion = (id = clipId) => studio.clips.describe(id)?.motion;
+
+	afterEach(() => edit.dispose());
+
+	it("changes only the parts it gives", async () => {
+		await open(
+			words({ preset: "shift", direction: "up", duration: 2 }),
+			image(),
+			image({ asset: { type: "audio", src: "https://example.com/a.mp3" } })
+		);
+		await run({ in: { style: "slide", way: "left", speed: "fast" }, out: null });
+		expect(saved()).toEqual({ ...words({ preset: "shift", direction: "up", duration: 2 }), transition: { in: "slideLeftFast" } });
+
+		await run({ words: { preset: "typewriter" }, slow: { style: "slide", way: "up" } });
+		expect(saved()).toEqual({ ...words({ preset: "typewriter", duration: 2 }), transition: { in: "slideLeftFast" }, effect: "slideUp" });
+		expect(motion()).toEqual({
+			in: { style: "slide", way: "left", speed: "fast" },
+			slow: { style: "slide", way: "up" },
+			words: { preset: "typewriter", duration: 2 }
+		});
+
+		// A style goes its first way unless told, and a zoom goes no way and at one speed
+		const moving = studio.actions.live("clip.motion");
+		moving.show({ clipId, in: { style: "wipe", speed: "slow" }, slow: { style: "slide" } });
+		moving.show({ clipId, in: { style: "zoom", speed: "slow" }, out: { style: "wipe" }, slow: { style: "zoomIn", way: "left", speed: "slow" } });
+		await moving.commit();
+		expect(saved()).toMatchObject({ transition: { in: "zoom", out: "wipeLeft" }, effect: "zoomInSlow" });
+
+		await run({ in: null, out: null, slow: null, words: null });
+		expect([saved(), motion()]).toEqual([image({ asset: { type: "rich-text", text: "Hi" } }), {}]);
+
+		const [picture, sound] = [1, 2].map(track => edit.getClipId(track, 0)!);
+		expect([
+			await run({ clipId: picture, words: { preset: "shift" } }),
+			await run({ words: { duration: 1 } }),
+			await run({ in: { style: "wipe", way: "up" } }),
+			await run({ clipId: sound, in: { style: "fade" } }),
+			await run({ clipId: picture, in: null })
+		]).toEqual([
+			"Only words can move by the letter",
+			"Choose how the words move first",
+			"This motion doesn't go up",
+			"Only what shows can move",
+			"Nothing changed"
+		]);
+		expect([saved(1), motion(picture), motion(sound)]).toEqual([image(), {}, null]);
+	});
+
+	it("asks about each side by itself, and leaves no empty transition", async () => {
+		await open(image({ transition: { in: "fade" } }));
+		edit.use({
+			name: "acme-lock",
+			setup: ({ actions }) =>
+				actions.wrap<{ path: string }>("clip.set", next => ({
+					...next,
+					can: payload => (payload.path === "transition.in" ? "The template fixes how it enters" : next.can?.(payload))
+				}))
+		});
+		expect([await run({ in: { style: "zoom" } }), await run({ in: null }), await run({ out: { style: "reveal" } })]).toEqual([
+			"The template fixes how it enters",
+			"The template fixes how it enters",
+			undefined
+		]);
+		expect(saved().transition).toEqual({ in: "fade", out: "reveal" });
+
+		await run({ out: null });
+		edit.removePlugin("acme-lock");
+		await run({ in: null });
+		expect(saved()).toEqual(image());
+	});
+
+	it("gives each transition the seconds that the preview plays", async () => {
+		await open(image());
+		const played = (name: string, side: Side) => {
+			const phase = new TransitionPresetBuilder({ ...image(), id: "a", transition: { [side]: name } } as ResolvedClip).buildRelative()[side];
+			const times = Object.values(phase).flatMap(points => (Array.isArray(points) ? points.map(({ time }) => time) : []));
+			return Math.max(...times) - Math.min(...times);
+		};
+		const given = (name: string) => {
+			const [, style, speed] = /^([a-z]+).*?(Slow|Fast)?$/.exec(name)!;
+			const { seconds } = studio.motion.transitions[style as Motion["style"]];
+			return seconds * (speed ? { Slow: 2, Fast: 0.5 }[speed]! : 1);
+		};
+		const moving = NAMES.filter(name => name !== "none");
+		(["in", "out"] as const).forEach(side => {
+			expect(moving.map(name => [name, played(name, side)])).toEqual(moving.map(name => [name, expect.closeTo(given(name))]));
+		});
+	});
+
+	it("reads each transition back as it was written, or leaves it alone", async () => {
+		await open(...NAMES.map(name => image({ transition: { in: name, out: name } })));
+		const ids = NAMES.map((_, track) => edit.getClipId(track, 0)!);
+		const before = ids.map(id => motion(id)!);
+		expect(before.map(({ in: enters, out }, index) => [NAMES[index], !!enters, !!out])).toEqual(
+			NAMES.map(name => [name, name !== "none", name !== "none"])
+		);
+
+		await Promise.all(ids.map((id, index) => run({ clipId: id, in: before[index].in })));
+		expect(NAMES.map((_, track) => saved(track).transition?.out)).toEqual(NAMES);
+		await Promise.all(ids.map((id, index) => run({ clipId: id, out: before[index].out })));
+		expect(ids.map(id => motion(id))).toEqual(before);
+
+		// A shuffle turns about one of two corners, and we write one
+		const others = NAMES.filter(name => /^shuffle(RightTop|LeftTop|BottomLeft|TopLeft)/.test(name));
+		(["in", "out"] as const).forEach(side => {
+			expect(NAMES.filter((name, track) => saved(track).transition?.[side] !== name)).toEqual(others);
+		});
+	});
+});

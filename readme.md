@@ -721,6 +721,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.mute`                                                           | `{ clipIds, on }`                                                                                          |                                                                                                 |
 | `clip.fade`                                                           | `{ clipId, in?, out? }` in seconds, 0 for none                                                             |                                                                                                 |
 | `clip.duck`                                                           | `{ clipId, under?, volume? }`, `under` a list of clip ids                                                  |                                                                                                 |
+| `clip.motion`                                                         | `{ clipId, in?, out?, slow?, words? }`, as `in: { style: "slide", way: "left" }`, null for none            |                                                                                                 |
 | `clip.stepFrame`, `clip.stepTrack`                                    | `{ clipId, direction }`, -1 for earlier or the track above                                                 |                                                                                                 |
 | `clip.layer`                                                          | `{ clipId, to, above? }`, to `"forward"`, `"backward"`, `"front"` or `"back"`, above a track's index       |                                                                                                 |
 | `clip.change`                                                         | `{ clipId, change }`, as `change: { opacity: 0.5 }`                                                        |                                                                                                 |
@@ -773,7 +774,15 @@ Four more set how a clip sounds. They ask `clip.set` too, and each is one undo s
 
 A render takes no speed, no volume keyframes and no duck beside the format's `mute`, and no speed or volume keyframes beside a duck. The actions that `actions.live` takes refuse a change that brings two of them together.
 
-`actions.live(name)` has `clip.change`, `clip.flip`, `clip.crop`, `clip.trim`, `clip.slip`, `clip.speed`, `clip.timing`, `clip.volume`, `clip.mute`, `clip.fade` or `clip.duck` follow a control:
+`clip.motion` sets how a clip moves, in one undo step. A part you leave out stays, and null takes it off:
+
+- `in` and `out` are how the clip comes and goes: `{ style, way?, speed? }`. A style that has ways goes its first without a `way`, and is refused one it doesn't go. `speed` is `"slow"` or `"fast"`, and normal without one. A zoom has one speed.
+- `slow` lasts as long as the clip: `"zoomIn"`, `"zoomOut"` or `"slide"` as the `style`, with a `way` for a slide.
+- `words` is how a rich text's words come in, in the edit format's own `animation` fields. Give one to change just that. A field that the preset has no use for is dropped.
+
+`studio.motion` has what a picker needs to offer them. `transitions` gives the `ways` each style goes and the `seconds` it takes at normal speed, twice that when slow and half when fast. `words` gives each preset's `ways`, whether it can go `byWord`, and whether it is `timed`, so takes a `duration`. What to call them is up to you.
+
+`actions.live(name)` has `clip.change`, `clip.flip`, `clip.crop`, `clip.trim`, `clip.slip`, `clip.speed`, `clip.timing`, `clip.volume`, `clip.mute`, `clip.fade`, `clip.duck` or `clip.motion` follow a control:
 
 ```typescript
 const cropping = actions.live("clip.crop");
@@ -1095,7 +1104,7 @@ Three more calls read one clip. Each gives a copy, or null for a clip that isn't
 
 - `clips.resolved(clipId)` gives the clip as it plays: `start` and `length` in seconds, and merge fields filled with their values. Read it to draw or measure.
 - `clips.template(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
-- `clips.describe(clipId)` gives what a toolbar shows and the fields alone don't say. `file` is null unless the clip plays a video or a sound. It holds the `trim`, the `speed`, how long the whole file `lasts`, and the `room`: the longest the clip can be. The last two are there once the file has been read, as `files.length(src)` does. `sound` is null for a clip that makes none. It holds the `volume`, whether the clip is `muted`, and `fadeIn` and `fadeOut` in seconds. Where the volume moves in another way than a fade, only `muted` is there.
+- `clips.describe(clipId)` gives what a toolbar shows and the fields alone don't say. `file` is null unless the clip plays a video or a sound. It holds the `trim`, the `speed`, how long the whole file `lasts`, and the `room`: the longest the clip can be. The last two are there once the file has been read, as `files.length(src)` does. `sound` is null for a clip that makes none. It holds the `volume`, whether the clip is `muted`, and `fadeIn` and `fadeOut` in seconds. Where the volume moves in another way than a fade, only `muted` is there. `motion` is null for a clip that can't be seen. It holds `in`, `out`, `slow` and `words` as `clip.motion` takes them, each only where the clip has one.
 
 `timeline.clipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
 

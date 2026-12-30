@@ -188,9 +188,9 @@ describe("clip timing actions", () => {
 		expect(changing).toEqual(Array(3).fill("This clip's speed changes as it plays"));
 		expect(actions.can("clip.trim", { clipId: imageId, ...by })).toBe("Only a video or a sound can be trimmed");
 		expect(actions.can("clip.speed", { clipId: imageId })).toBe("This image clip has no speed");
-		expect([studio.clips.describe(clipId)?.file, studio.clips.describe(imageId), studio.clips.describe("none")]).toEqual([
+		expect([studio.clips.describe(clipId)?.file, studio.clips.describe(imageId)?.file, studio.clips.describe("none")]).toEqual([
 			{ trim: 0 },
-			{ file: null, sound: null },
+			null,
 			null
 		]);
 

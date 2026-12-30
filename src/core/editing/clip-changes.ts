@@ -8,6 +8,7 @@ import type { z } from "zod";
 
 import { same } from "../transactions";
 
+import { type Motion, MOTION, type SlowMotion, type WordMotion } from "./motion";
 import { PICTURE } from "./picture";
 import { type Heard, SOUND } from "./sound";
 import { lumaChanges, startOfNext, TIMING } from "./timing";
@@ -39,6 +40,8 @@ export interface ClipActionPayloads {
 	"clip.fade": { clipId: string; in?: number; out?: number };
 	/** Plays lower while the clips with these ids play. An empty list takes the duck off. `volume` is the level then, below the clip's own. */
 	"clip.duck": { clipId: string; under?: readonly string[]; volume?: number };
+	/** A part that isn't given stays, and null takes it off. `words` are a rich text's, and what isn't given of them stays too. */
+	"clip.motion": { clipId: string; in?: Motion | null; out?: Motion | null; slow?: SlowMotion | null; words?: Partial<WordMotion> | null };
 }
 
 /** A change that follows a control, such as a slider, and settles as one undo step */
@@ -85,8 +88,18 @@ const CLIP_ACTIONS: ClipActions = {
 	"clip.change": { change: (_clip, { change = {} }) => stripInternalProperties(change as Clip) },
 	...PICTURE,
 	...TIMING,
-	...SOUND
+	...SOUND,
+	...MOTION
 };
+
+/** The clip without the fields that a change left nothing in */
+const withoutEmpty = (clip: Record<string, unknown>): Record<string, unknown> =>
+	Object.fromEntries(
+		Object.entries(clip).map(([field, value]) => [
+			field,
+			isObject(value) && Object.values(value).every(part => part === undefined) ? undefined : value
+		])
+	);
 
 /** What an action does to one clip, or why it can't. `unread` is a file it depends on whose length isn't known yet. */
 type Step = { clipId: string; unread?: string } & ({ refused: string } | { refused?: undefined; change: Part<Clip>; next: Record<string, unknown> });
@@ -179,7 +192,7 @@ export function clipChanges(edit: Edit) {
 	};
 
 	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>): Step => {
-		const next: Record<string, unknown> = deepMerge({ ...kept }, change);
+		const next = withoutEmpty(deepMerge({ ...kept }, change));
 		const refused = schemaRefusal(next) ?? clashOf(clip, change) ?? lockOf(clip.id, clip, kept, change, next);
 		return refused ? { clipId: clip.id, refused } : { clipId: clip.id, change, next };
 	};
