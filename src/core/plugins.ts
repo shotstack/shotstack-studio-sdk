@@ -108,7 +108,16 @@ export interface StudioActions {
 	/** Has an action follow a control, such as a slider. Removing the plugin cancels one still open. */
 	live<Name extends keyof ClipActionPayloads>(name: Name): Live<ClipActionPayloads[Name]>;
 	/** Every action, ours included, in the order added */
-	list(): readonly { name: string; button?: ActionButton }[];
+	list(): readonly {
+		name: string;
+		button?: ActionButton;
+		/** One sentence. Left out by a plugin that gives none. */
+		description?: string;
+		/** The payload, as a JSON Schema. Left out where there is none, or where a plugin gives none. */
+		input?: object;
+		/** The keys bound to it now, as `bindKey` takes them */
+		keys: readonly string[];
+	}[];
 	/** Hears each action added or removed, until the returned call */
 	on(listener: () => void): () => void;
 }
@@ -469,6 +478,8 @@ export class PluginHost {
 		const as = <Result>(call: () => Result): Result => edit.within(edit.entered ?? stepsOf.findLast(({ over }) => !over) ?? null, call);
 		const inStep = <Payload>(action: Action<Payload>): Action<Payload> => ({
 			button: action.button,
+			description: action.description,
+			input: action.input,
 			can: payload => action.can?.(payload),
 			run: payload => {
 				const group = edit.entered;

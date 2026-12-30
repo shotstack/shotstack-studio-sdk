@@ -1,4 +1,5 @@
-import type { Clip, ResolvedClip, RichTextAsset } from "@schemas";
+import { choice, ID, number, object, orNull, takes } from "@core/action-input";
+import { type Clip, type ResolvedClip, type RichTextAsset, RichTextAnimationSchema } from "@schemas";
 
 import type { ClipActions, Part } from "./clip-changes";
 import type { ClipDescription } from "./describe";
@@ -9,7 +10,10 @@ export type WordMotion = NonNullable<RichTextAsset["animation"]>;
 const WAYS = ["left", "right", "up", "down"] as const;
 type Way = (typeof WAYS)[number];
 type Side = "in" | "out";
-type Speed = "slow" | "fast";
+/** How much longer each takes than normal */
+const SPEEDS = { slow: 2, fast: 0.5 };
+type Speed = keyof typeof SPEEDS;
+const SLOW = ["zoomIn", "zoomOut", "slide"] as const;
 
 /** How a clip comes in or goes out */
 export interface Motion {
@@ -22,7 +26,7 @@ export interface Motion {
 
 /** A zoom or a pan as long as the clip */
 export interface SlowMotion {
-	style: "zoomIn" | "zoomOut" | "slide";
+	style: (typeof SLOW)[number];
 	/** Of a slide, which goes left without one */
 	way?: Way;
 	speed?: Speed;
@@ -80,7 +84,7 @@ export function readMotion(name: string | undefined, side: Side): Motion | undef
 }
 
 /** @internal In seconds */
-export const lengthOf = ({ style, speed }: Motion): number => MOTIONS.transitions[style].seconds * (speed ? { slow: 2, fast: 0.5 }[speed] : 1);
+export const lengthOf = ({ style, speed }: Motion): number => MOTIONS.transitions[style].seconds * (speed ? SPEEDS[speed] : 1);
 
 function nameOf({ style, way = MOTIONS.transitions[style]?.ways[0], speed }: Motion, side: Side): string {
 	const to = way && style === "shuffle" ? SHUFFLES[way][side] : capital(way);
@@ -127,6 +131,41 @@ export function motionOf(clip: ResolvedClip): ClipDescription["motion"] {
 /** @internal */
 export const MOTION: Pick<ClipActions, "clip.motion"> = {
 	"clip.motion": {
+		description: "Sets how a clip comes in, goes out and moves as it plays: a part left out stays as it is, and null takes it off.",
+		input: takes(
+			{
+				clipId: ID,
+				"in?": orNull(
+					object({
+						style: choice(Object.keys(MOTIONS.transitions)),
+						"way?": choice(
+							WAYS,
+							"The way it moves, so left comes in from the right; left by default. A wipe goes only left or right, and a fade, zoom or reveal no way."
+						),
+						"speed?": choice(Object.keys(SPEEDS), "Normal when left out, and always for a zoom")
+					})
+				),
+				"out?": orNull({ type: "object", description: "With the style, way and speed of in, and left goes out to the left" }),
+				"slow?": orNull(
+					object(
+						{ style: choice(SLOW), "way?": choice(WAYS, "For a slide; left by default"), "speed?": choice(Object.keys(SPEEDS)) },
+						"A slow zoom or pan for as long as the clip plays"
+					)
+				),
+				"words?": orNull(
+					object(
+						{
+							"preset?": choice(Object.keys(MOTIONS.words)),
+							"duration?": number("Seconds; movingLetters has none"),
+							"style?": choice(RichTextAnimationSchema.shape.style.unwrap().options, "ascend and movingLetters go only by the character"),
+							"direction?": choice(WAYS, "ascend goes only up or down, and typewriter and fadeIn have none")
+						},
+						"How the text of a rich-text clip comes in, letter by letter or word by word. It needs a preset at first, and what is left out later stays."
+					)
+				)
+			},
+			{ clipId: "photo", in: { style: "slide", way: "left" }, out: { style: "fade" } }
+		),
 		refuses(clip, { in: enters, out: leaves, words }, { kept }) {
 			if (!isSeen(clip)) return "Only what shows can move";
 			if (words && clip.asset.type !== "rich-text") return "Only words can move by the letter";

@@ -12,7 +12,11 @@ import {
 	ClipSchema,
 	FontSchema,
 	HexColorSchema,
+	OutputAspectRatioSchema,
 	OutputChangeSchema,
+	OutputFormatSchema,
+	OutputFpsSchema,
+	OutputResolutionSchema,
 	ResolvedClipSchema,
 	TrackSchema,
 	type Clip,
@@ -21,6 +25,25 @@ import {
 } from "@schemas";
 import type { ZodType } from "zod";
 
+import {
+	anyOf,
+	choice,
+	CLIP,
+	flag,
+	ID,
+	IN_VIDEO,
+	list,
+	NEW_ID,
+	NO_GAPS,
+	number,
+	object,
+	orNull,
+	PATH,
+	START,
+	takes,
+	text,
+	UNITS
+} from "./action-input";
 import type { Action, KeyBinding } from "./actions";
 import { captionAction } from "./editing/captions";
 import { type ClipChanges, clipChanges } from "./editing/clip-changes";
@@ -32,11 +55,18 @@ import { isInsideClip } from "./editing/split-plan";
 import { lumasOf } from "./editing/timing";
 import type { StudioActions } from "./plugins";
 
-type Place = "start" | "end" | "clipStart" | "clipEnd";
+const PLACES = ["start", "end", "clipStart", "clipEnd"] as const;
+type Place = (typeof PLACES)[number];
 
 const FRAME = 1 / 60;
 const ZOOM_STEP = 1.2;
 const LAYERS: readonly Layer[] = ["forward", "backward", "front", "back"];
+const ZOOMS = ["in", "out", "fit"] as const;
+
+const SAME_PATH = "A path as in clip.set, such as asset.text";
+const FIELD = "The field's name, without braces";
+const TOP = "0 is the top track, which shows over the others";
+const COLOR = "As #rrggbb";
 
 const panOf = (clip: ResolvedClip) => motionOf(clip)?.slow?.way;
 
@@ -85,14 +115,20 @@ function timingRefusal(path: "start" | "length", value: unknown): string | undef
 	return `${path} can't be ${value}: give seconds from 0, or ${words.map(word => `"${word}"`).join(" or ")}`;
 }
 
-/** One action for two payloads: `one` takes those that `fits`, and `other` the rest */
+/** One action for two payloads: `one` takes those that `fits`, and `other` the rest. What each says of itself is listed with its payload. */
 function either<One extends object, Other extends object>(
+	description: string,
 	fits: (payload: One | Other) => boolean,
 	one: Action<One>,
 	other: Action<Other>
 ): Action<One | Other> {
 	const of = (payload: One | Other) => (fits(payload) ? one : other) as Action<One | Other>;
-	return { can: payload => of(payload).can?.(payload), run: payload => of(payload).run(payload) };
+	return {
+		description,
+		input: anyOf([other, one].map(form => ({ ...form.input, description: form.description }))),
+		can: payload => of(payload).can?.(payload),
+		run: payload => of(payload).run(payload)
+	};
 }
 
 type Several = { clipIds: readonly string[] };
@@ -128,16 +164,38 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	};
 	const refusal = ({ action, payload }: { action: string; payload: object }) => actions.can(action, payload);
 
-	add("playback.toggle", { can: needsContent, run: () => (edit.isPlaying ? edit.pause() : edit.play()) });
-	add("playback.play", { can: needsContent, run: () => edit.play() });
-	add("playback.pause", { run: () => edit.pause() });
-	add("playback.stop", { run: () => edit.stop() });
+	add("playback.toggle", {
+		description: "Plays the video, or pauses it if it's playing.",
+		can: needsContent,
+		run: () => (edit.isPlaying ? edit.pause() : edit.play())
+	});
+	add("playback.play", {
+		description: "Plays the video from the playhead.",
+		can: needsContent,
+		run: () => edit.play()
+	});
+	add("playback.pause", {
+		description: "Pauses the video.",
+		run: () => edit.pause()
+	});
+	add("playback.stop", {
+		description: "Pauses the video and puts the playhead at the start.",
+		run: () => edit.stop()
+	});
 	add<{ from: number; to: number }>("playback.range", {
+		description: "Plays a part of the video, then puts the playhead back where it was.",
+		input: takes({ from: number(IN_VIDEO, 0), to: number(IN_VIDEO) }, { from: 2, to: 5 }),
 		can: ({ from, to }) => needsContent() ?? (from < to ? undefined : "Choose a start before the end"),
 		run: ({ from, to }) => edit.playRange(from, to)
 	});
-	add<number>("playhead.step", { run: seconds => edit.seek(sec(edit.playbackTime + seconds)) });
+	add<number>("playhead.step", {
+		description: "Moves the playhead from where it is, and pauses the video; for an exact time, first run playhead.goTo with start.",
+		input: { ...number("Seconds, and below 0 to go back"), examples: [5] },
+		run: seconds => edit.seek(sec(edit.playbackTime + seconds))
+	});
 	add<Place>("playhead.goTo", {
+		description: "Moves the playhead and pauses the video.",
+		input: { ...choice(PLACES, "The start or end of the video, or of the clip selected last"), examples: ["start"] },
 		can: place => (place === "clipStart" || place === "clipEnd" ? needsClip() : undefined),
 		run: place => {
 			const clip = selected()?.player;
@@ -146,6 +204,11 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		}
 	});
 	add<{ clipId: string; x: number; y: number }>("clip.move", {
+		description: "Moves a clip in the picture by a distance from where it is.",
+		input: takes(
+			{ clipId: ID, x: number("Pixels of the output, to the right"), y: number("Pixels of the output, down") },
+			{ clipId: "title", x: 100, y: -50 }
+		),
 		can: ({ clipId }) => {
 			const offset = edit.getResolvedClipById(clipId)?.offset;
 			// A move writes a plain position over an animated or bound one
@@ -154,6 +217,11 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		run: ({ clipId, x, y }) => edit.moveOnCanvas(clipId, () => ({ x, y }))
 	});
 	add<{ clipId: string; to: Edge }>("clip.align", {
+		description: "Lines a clip up with an edge or the middle of the picture.",
+		input: takes(
+			{ clipId: ID, to: choice(EDGES, "center is the middle from left to right, and middle the one from top to bottom") },
+			{ clipId: "title", to: "bottom" }
+		),
 		can: ({ clipId, to }) => {
 			const clip = edit.getResolvedClipById(clipId);
 			if (!clip) return "This clip isn't in the edit";
@@ -172,6 +240,11 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			})
 	});
 	add<{ clipId: string; path: string; value?: unknown; template?: string }>("clip.set", {
+		description: "Sets one property of a clip, in place of all it held, keyframes included.",
+		input: takes(
+			{ clipId: ID, path: text(PATH), "value?": { description: `${UNITS} Without a value the property is taken off.` } },
+			{ clipId: "photo", path: "scale", value: 0.5 }
+		),
 		can: ({ clipId, path, template }) => {
 			// Nothing is written at a path that leads out of the clip
 			const written = {};
@@ -187,12 +260,29 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		}
 	});
 	add<{ clipId: string; path: string; template: string }>("clip.template", {
+		description: "Writes text with merge fields in it to a property that holds text.",
+		input: takes(
+			{ clipId: ID, path: text(SAME_PATH), template: text("With fields as {{ NAME }}, each added first with merge.set") },
+			{ clipId: "title", path: "asset.text", template: "Hello {{ NAME }}" }
+		),
 		can: ({ clipId, path, template }) =>
 			atClip(clipId, () => actions.can("clip.set", { clipId, path, template }) ?? templateRefusal(edit, clipId, path, template)),
 		run: ({ clipId, path, template }) => atClip(clipId, (track, index) => edit.updateClipTemplate(track, index, path, template))
 	});
 	type Timing = { clipId: string; start?: number | "auto"; length?: number | "auto" | "end" };
 	const retime: Action<Timing> = {
+		description: "One clip: give a start, a length or both.",
+		input: takes(
+			{
+				clipId: ID,
+				"start?": anyOf([number(START, 0), choice(TIMING_WORDS.start, "Right after the clip before it on its track")]),
+				"length?": anyOf([
+					number("Seconds; without a start beside it, no longer than its file", 0),
+					choice(TIMING_WORDS.length, "auto for as long as its file, end for up to the end of the video")
+				])
+			},
+			{ clipId: "photo", start: 7, length: 5 }
+		),
 		can: ({ clipId, ...timing }) =>
 			atClip(clipId, () => {
 				const given = (["start", "length"] as const).filter(path => timing[path] !== undefined);
@@ -203,8 +293,10 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			atClip(clipId, (track, index) => edit.updateClipTiming(track, index, { start: asSeconds(start), length: asSeconds(length) }))
 	};
 	const onlySeconds = (payload: Partial<Timing>) => isSeveral(payload) || (payload.start === undefined && typeof payload.length === "number");
-	add("clip.timing", either(onlySeconds, changes.action("clip.timing"), retime));
+	add("clip.timing", either("Sets when clips start or how long they last.", onlySeconds, changes.action("clip.timing"), retime));
 	add<{ x: number; y: number }>("clip.nudge", {
+		description: "Moves the clip selected last in the picture, as clip.move does.",
+		input: takes({ x: number("Pixels of the output, to the right"), y: number("Pixels of the output, down") }, { x: 10, y: 0 }),
 		can: needsClip,
 		// A refused move still takes the key, so the arrows don't seek with a locked clip selected
 		run: ({ x, y }) => {
@@ -213,18 +305,23 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		}
 	});
 	const deleteOne: Action<{ clipId: string }> = {
+		description: "One clip.",
+		input: takes({ clipId: ID }, { clipId: "photo" }),
 		can: ({ clipId }) => atClip(clipId, (track, index) => (edit.canDeleteClip(track, index) ? undefined : DELETE_DISABLED_REASON)),
 		run: ({ clipId }) => edit.deleteClipById(clipId)
 	};
 	const deleteSeveral: Action<Several> = {
+		description: "Several, as one undo step.",
+		input: takes({ clipIds: list(ID) }, { clipIds: ["title", "photo"] }),
 		can: ({ clipIds }) => {
 			const leaves = edit.allowEmpty || new Set([...clipIds, ...mattesOf(clipIds)]).size < edit.getDocument()!.getClipCount();
 			return forEach("clip.delete", clipIds).map(refusal).find(Boolean) ?? (leaves ? undefined : "Can't delete every clip on the timeline");
 		},
 		run: ({ clipIds }) => edit.runGroup(forEach("clip.delete", clipIds))
 	};
-	add("clip.delete", either(isSeveral, deleteSeveral, deleteOne));
+	add("clip.delete", either("Deletes clips and their luma mattes.", isSeveral, deleteSeveral, deleteOne));
 	add("selection.delete", {
+		description: "Deletes the selected clips and their luma mattes.",
 		can: needsClip,
 		run: () => {
 			const { selection } = edit.editorState.get();
@@ -234,10 +331,14 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		}
 	});
 	add<{ find: string; replace: string }>("merge.set", {
+		description: "Adds a merge field, or changes its value wherever clips use it.",
+		input: takes({ find: text(FIELD), replace: text("Its value, as text for a number too") }, { find: "NAME", replace: "Jane" }),
 		can: ({ find, replace }) => edit.validateMergeFieldValue(find, replace) ?? undefined,
 		run: ({ find, replace }) => edit.changeMergeValue(find, replace)
 	});
 	add<{ find: string }>("merge.remove", {
+		description: "Takes a merge field out of the edit; clips that use it keep the value they show.",
+		input: takes({ find: text(FIELD) }, { find: "NAME" }),
 		can: ({ find }) => (mergeValue(find) === undefined ? `No merge field "${find}"` : undefined),
 		run: ({ find }) => edit.changeMergeValue(find, null)
 	});
@@ -251,6 +352,16 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	};
 	const unbindRefusal = (clipId: string, path: string) => (edit.getMergeFieldForProperty(clipId, path) ? undefined : `${path} holds no merge field`);
 	add<{ clipId: string; path: string; find: string; replace?: string }>("merge.bind", {
+		description: "Has a merge field fill a property of a clip, in place of what it holds.",
+		input: takes(
+			{
+				clipId: ID,
+				path: text(SAME_PATH),
+				find: text(FIELD),
+				"replace?": text("The value of a new field, as text; leave it out for a field the edit has")
+			},
+			{ clipId: "photo", path: "asset.src", find: "PHOTO", replace: "https://example.com/house.jpg" }
+		),
 		can: ({ clipId, path, find, replace }) => {
 			const existing = mergeValue(find);
 			const value = replace ?? existing;
@@ -267,6 +378,8 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		}
 	});
 	add<{ clipId: string; path: string }>("merge.unbind", {
+		description: "Takes the merge field off a property of a clip, which keeps the value it shows, and out of the edit if no other clip uses it.",
+		input: takes({ clipId: ID, path: text(SAME_PATH) }, { clipId: "title", path: "asset.text" }),
 		can: ({ clipId, path }) => unbindRefusal(clipId, path),
 		run: ({ clipId, path }) =>
 			edit.changeMergeBinding(clipId, path, null, () => ({
@@ -276,24 +389,56 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			}))
 	});
 	add<OutputChange>("output.set", {
+		description: "Changes the settings of the output that are given, and leaves the others.",
+		input: takes(
+			{
+				"size?": object({ width: number(), height: number() }, "In pixels, in place of a resolution: give one or the other"),
+				"resolution?": choice(OutputResolutionSchema.unwrap().options, "In place of a size"),
+				"aspectRatio?": choice(OutputAspectRatioSchema.unwrap().options, "The shape of a resolution; beside a size it changes nothing"),
+				"format?": choice(OutputFormatSchema.options),
+				"fps?": choice(OutputFpsSchema.options.map(({ value }) => value)),
+				"destinations?": list({ type: "object" }, "Where renders are sent, as in Shotstack's edit format")
+			},
+			{ size: { width: 1080, height: 1920 } }
+		),
 		can: change => formatRefusal(OutputChangeSchema, change),
 		run: change => edit.changeOutput(change)
 	});
 	add<{ color: string }>("timeline.background", {
+		description: "Sets the colour behind all clips.",
+		input: takes({ color: text(COLOR) }, { color: "#ff8800" }),
 		can: ({ color }) => (HexColorSchema.safeParse(color).success ? undefined : 'Give color as hex, such as "#ff8800"'),
 		run: ({ color }) => edit.executeEditCommand(new SetTimelineBackgroundCommand(color))
 	});
 	add<{ src: string }>("font.add", {
+		description: "Adds a font to the edit, for text to use by its family name.",
+		input: takes({ src: text("The URL of the font file") }, { src: "https://example.com/brand.ttf" }),
 		can: ({ src }) => (src ? formatRefusal(FontSchema, { src }) : "Give the URL of a font file as src"),
 		run: ({ src }) => edit.insertFont(src)
 	});
-	add("font.prune", { run: () => edit.pruneUnusedFonts() });
+	add("font.prune", {
+		description: "Takes out the Google fonts that no clip uses, which edit.undo doesn't bring back.",
+		run: () => edit.pruneUnusedFonts()
+	});
 	add<{ track: Track; trackIndex?: number }>("track.add", {
+		description: "Adds a track of new clips.",
+		input: takes(
+			{
+				track: object({ clips: list({ type: "object" }, "At least one, each as for clip.add") }),
+				"trackIndex?": number(`${TOP}, and where it goes by default`)
+			},
+			{ track: { clips: [{ asset: { type: "image", src: "https://example.com/logo.png" }, start: 0, length: 5 }] }, trackIndex: 0 }
+		),
 		can: ({ track }) => formatRefusal(TrackSchema, track),
 		run: ({ track, trackIndex = 0 }) => edit.insertTrack(trackIndex, track)
 	});
-	add<{ trackIndex: number }>("track.delete", { run: ({ trackIndex }) => edit.executeEditCommand(new DeleteTrackCommand(trackIndex)) });
+	add<{ trackIndex: number }>("track.delete", {
+		description: "Deletes a track and all its clips.",
+		input: takes({ trackIndex: number(TOP) }, { trackIndex: 1 }),
+		run: ({ trackIndex }) => edit.executeEditCommand(new DeleteTrackCommand(trackIndex))
+	});
 	add("clip.copy", {
+		description: "Copies the clip selected last to the clipboard.",
 		// Text selected anywhere on the page is the browser's to copy
 		can: () => (window.getSelection()?.isCollapsed === false ? "Text is selected" : needsClip()),
 		run: () => {
@@ -303,6 +448,8 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	});
 	let reading: { signal?: AbortSignal; life: AbortSignal; paste: Promise<CommandResult | void> } | null = null;
 	add<{ signal?: AbortSignal } | void>("clip.paste", {
+		description: "Pastes the clipboard at the playhead, which browsers allow only on a click or a key.",
+		input: takes({ "signal?": { description: "An AbortSignal that stops it, from code only" } }, {}),
 		run: payload => {
 			// A key held down pastes once, though not into an edit loaded again since
 			if (reading && !reading.signal?.aborted && !reading.life.aborted) return reading.paste;
@@ -316,12 +463,20 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			});
 		}
 	});
-	add<{ clipIds: readonly string[] }>("selection.set", { run: ({ clipIds }) => edit.selectClips(clipIds) });
+	add<{ clipIds: readonly string[] }>("selection.set", {
+		description: "Selects these clips and no others.",
+		input: takes({ clipIds: list(ID, "The last counts as the clip selected last, and an empty list selects none") }, { clipIds: ["film", "photo"] }),
+		run: ({ clipIds }) => edit.selectClips(clipIds)
+	});
 	add<{ id: string | null }>("canvasTool.use", {
+		description: "Switches what presses on the picture do.",
+		input: takes({ id: orNull(text("A tool of a plugin, as plugin-name:tool-id, or null to select and move clips")) }, { id: null }),
 		can: ({ id }) => (id === null || edit.canvasTools.items().some(tool => tool.id === id) ? undefined : `No canvas tool "${id}"`),
 		run: ({ id }) => edit.editorState.set({ canvasTool: id })
 	});
 	add<TimelineZoom>("timeline.zoom", {
+		description: "Zooms the view of the timeline.",
+		input: { ...anyOf([choice(ZOOMS, "fit shows the whole video"), number("Pixels of the screen for each second", 10, 200)]), examples: ["fit"] },
 		can: zoom => {
 			const timeline = edit.zoomTargets.items().at(-1);
 			return timeline ? timeline.can?.(zoom) : "No timeline is loaded";
@@ -329,14 +484,18 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		run: zoom => edit.zoomTargets.items().at(-1)?.run(zoom)
 	});
 	add<{ on: boolean }>("timeline.snap", {
+		description: "Sets whether clips snap to others as they're dragged on the timeline.",
+		input: takes({ on: flag() }, { on: false }),
 		can: snap => (typeof snap?.on === "boolean" ? undefined : "Give on as true or false"),
 		run: ({ on }) => edit.editorState.set({ snapping: on })
 	});
 	add<"in" | "out" | "fit" | number>("canvas.zoom", {
+		description: "Zooms the view of the picture, and nothing in the video.",
+		input: { ...anyOf([choice(ZOOMS, "fit shows the whole picture"), number("1 is the output's own size", 0.1, 4)]), examples: ["fit"] },
 		can: zoom => {
 			// The edit keeps a canvas that is disposed, and that has no frame
 			if (!edit.getCanvas()?.getFrame()) return "No canvas is loaded";
-			if (zoom !== "in" && zoom !== "out" && zoom !== "fit" && !Number.isFinite(zoom)) return 'The zoom is "in", "out", "fit" or a scale';
+			if (!ZOOMS.some(word => word === zoom) && !Number.isFinite(zoom)) return 'The zoom is "in", "out", "fit" or a scale';
 			return undefined;
 		},
 		run: zoom => {
@@ -348,9 +507,29 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			} else canvas?.zoomBy(zoom === "in" ? ZOOM_STEP : 1 / ZOOM_STEP);
 		}
 	});
-	add("edit.undo", { run: () => edit.undo() });
-	add("edit.redo", { run: () => edit.redo() });
+	add("edit.undo", {
+		description: "Takes back the last change to the edit.",
+		run: () => edit.undo()
+	});
+	add("edit.redo", {
+		description: "Makes the change again that edit.undo took back last.",
+		run: () => edit.redo()
+	});
 	add<{ clip: Clip; trackIndex?: number; start?: number; clipId?: string }>("clip.add", {
+		description: "Adds a new clip, on a new track on top where its track has another clip at that time.",
+		input: takes(
+			{
+				clip: { type: "object", description: CLIP },
+				"trackIndex?": number(`${TOP}; by default the track of the clip selected last, or the top one`),
+				"start?": number(`${IN_VIDEO}, in place of the clip's own, which it needs all the same`, 0),
+				"clipId?": NEW_ID
+			},
+			{
+				clip: { asset: { type: "rich-text", text: "Hello", font: { size: 80, color: "#ffffff" } }, start: 6, length: 5 },
+				trackIndex: 0,
+				clipId: "greeting"
+			}
+		),
 		can: ({ clip, clipId }) => (ClipSchema.safeParse(clip).success ? edit.getNewIdRefusal(clipId) : "Not a clip"),
 		run: ({ clip, trackIndex, start, clipId }) =>
 			edit.addClipFromJsonAs(clipId, clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
@@ -361,10 +540,14 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	type Placing = { clipId: string; start: number; trackIndex?: number };
 	const place = ({ start, trackIndex }: Placing, from: number): ClipMove => ({ kind: "place", start, trackIndex: trackIndex ?? from });
 	add<Placing>("clip.place", {
+		description: "Moves a clip to another time, and to another track if one is given, unless another clip is in the way.",
+		input: takes({ clipId: ID, start: number(START, 0), "trackIndex?": number(`${TOP}; the clip's own by default`) }, { clipId: "photo", start: 12 }),
 		can: placing => atClip(placing.clipId, (track, index) => edit.getMoveRefusal(track, index, place(placing, track))) ?? undefined,
 		run: placing => atClip(placing.clipId, (track, index) => edit.moveClipWithMatte(track, index, place(placing, track)))
 	});
 	const splitOne: Action<{ clipId: string; time?: number }> = {
+		description: "One clip.",
+		input: takes({ clipId: ID, "time?": number(`${IN_VIDEO}, within the clip; the playhead by default`) }, { clipId: "film", time: 3 }),
 		can: ({ clipId, time }) => atClip(clipId, (track, index) => edit.getSplitRefusal(track, index, time)) ?? undefined,
 		run: ({ clipId, time }) => atClip(clipId, (track, index) => edit.splitClip(track, index, time))
 	};
@@ -377,30 +560,58 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		return forEach("clip.split", under, { time });
 	};
 	const splitSeveral: Action<Cuts> = {
+		description: "Several, as one undo step: those that play at that time are cut, and the others stay whole.",
+		input: takes({ clipIds: list(ID), "time?": number(`${IN_VIDEO}; the playhead by default`) }, { clipIds: ["film", "title"], time: 3 }),
 		can: cuts => {
 			const refused = splitsUnder(cuts).map(refusal);
 			return refused.includes(undefined) ? undefined : (refused[0] ?? "Move the playhead over one of these clips");
 		},
 		run: cuts => edit.runGroup(splitsUnder(cuts).filter(split => refusal(split) === undefined))
 	};
-	add("clip.split", either(isSeveral, splitSeveral, splitOne));
+	add("clip.split", either("Cuts clips in two, of which the first keeps the id.", isSeveral, splitSeveral, splitOne));
 	const trimTo: Action<{ clipId: string; edge: "start" | "end"; time?: number }> = {
+		description: `To a time within the clip. Trimmed at its start, the clip then begins at that time, except ${NO_GAPS}.`,
+		input: takes(
+			{ clipId: ID, edge: choice(["start", "end"]), "time?": number(`${IN_VIDEO}; the playhead by default`) },
+			{ clipId: "photo", edge: "end", time: 10 }
+		),
 		can: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.getTrimRefusal(track, index, edge, time)) ?? undefined,
 		run: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.trimClipToPlayhead(track, index, edge, time))
 	};
 	add(
 		"clip.trim",
-		either(payload => "by" in payload, changes.action("clip.trim"), trimTo)
+		either(
+			"Moves the start or the end of a clip, so that less of it plays, or more.",
+			payload => "by" in payload,
+			changes.action("clip.trim"),
+			trimTo
+		)
 	);
 	type Step = { clipId: string; direction: -1 | 1 };
-	const stepping = (kind: "nudge" | "track") => ({
+	const stepping = (kind: "nudge" | "track", description: string, ways: string): Action<Step> => ({
+		description,
+		input: takes({ clipId: ID, direction: choice([-1, 1], ways) }, { clipId: "photo", direction: -1 }),
 		can: ({ clipId, direction }: Step) => atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind, direction })) ?? undefined,
 		run: ({ clipId, direction }: Step) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind, direction }))
 	});
-	add<Step>("clip.stepFrame", stepping("nudge"));
-	add<Step>("clip.stepTrack", stepping("track"));
+	add<Step>("clip.stepFrame", stepping("nudge", "Moves a clip one frame along its track.", "-1 is earlier, and 1 later"));
+	add<Step>(
+		"clip.stepTrack",
+		stepping("track", "Moves a clip to the next track, at the same time, unless another clip is in the way.", "-1 is up, and 1 down")
+	);
 	const overMain = () => closedTrackOf(edit)?.index;
 	add<{ clipId: string; to: Layer; above?: number }>("clip.layer", {
+		description: "Takes a clip over or under others that show at the same time, and leaves when it plays.",
+		input: takes(
+			{
+				clipId: ID,
+				to: choice(LAYERS, "forward and backward pass the next one, front and back all of them"),
+				"above?": number(
+					"The index of a track to stay over, where 0 is the top one; by default the main track, if the layout keeps that without gaps"
+				)
+			},
+			{ clipId: "title", to: "back" }
+		),
 		can: ({ clipId, to, above = overMain() }) =>
 			LAYERS.includes(to)
 				? (atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind: "layer", to, above })) ?? undefined)
@@ -425,6 +636,8 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add("clip.copyLook", changes.action("clip.copyLook"));
 	add("caption.add", captionAction(edit));
 	add<{ clipId: string; newId?: string }>("clip.duplicate", {
+		description: "Copies a clip to right after its end, on a new track on top where another clip is in the way.",
+		input: takes({ clipId: ID, "newId?": NEW_ID }, { clipId: "photo", newId: "photo-2" }),
 		can: ({ clipId, newId }) => atClip(clipId, () => edit.getNewIdRefusal(newId)),
 		run: ({ clipId, newId }) =>
 			atClip(clipId, (track, index) => {
@@ -434,17 +647,26 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			})
 	});
 	add<{ clipId: string }>("clip.open", {
+		description: "Does what a double-click on the clip does, which the layout and its plugins decide.",
+		input: takes({ clipId: ID }, { clipId: "title" }),
 		run: ({ clipId }) => {
 			const player = edit.getPlayerByClipId(clipId);
 			if (player) edit.getInternalEvents().emit(InternalEvent.CanvasClipDoubleClicked, { player });
 		}
 	});
 	add<{ clipId: string }>("clip.focus", {
+		description: "Highlights a clip on the timeline without selecting it.",
+		input: takes({ clipId: ID }, { clipId: "photo" }),
 		can: ({ clipId }) => atClip(clipId, () => undefined),
 		run: ({ clipId }) => atClip(clipId, (track, index) => edit.focusClip(track, index))
 	});
-	add("clip.blur", { run: () => edit.blurClip() });
+	add("clip.blur", {
+		description: "Takes off the highlight of clip.focus.",
+		run: () => edit.blurClip()
+	});
 	add<{ clipId: string | null }>("canvas.click", {
+		description: "Does what a click on the picture does: selects a clip, or none.",
+		input: takes({ clipId: orNull(text("Null for a click beside the clips, which clears the selection")) }, { clipId: "photo" }),
 		can: ({ clipId }) => (clipId === null ? undefined : atClip(clipId, () => undefined)),
 		run: ({ clipId }) => {
 			if (clipId === null) {

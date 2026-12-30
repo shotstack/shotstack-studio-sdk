@@ -36,10 +36,10 @@ describe("buttons and panels from a plugin", () => {
 
 		edit.use({ name: "acme", setup: studio => studio.actions.add("acme.blur", { run: () => {}, button }) });
 		edit.use({ name: "other", setup: studio => studio.actions.wrap("acme.blur", action => ({ run: action.run })) });
-		expect(buttons()).toEqual([{ name: "acme.blur", button }]);
+		expect(buttons()).toEqual([{ name: "acme.blur", button, keys: [] }]);
 		edit.removePlugin("acme");
 
-		expect(heard).toEqual([[{ name: "acme.blur", button }], []]);
+		expect(heard).toEqual([[{ name: "acme.blur", button, keys: [] }], []]);
 	});
 
 	it("draws a panel until it is closed", () => {

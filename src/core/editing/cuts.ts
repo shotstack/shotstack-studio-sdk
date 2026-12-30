@@ -1,3 +1,4 @@
+import { ID, IN_VIDEO, list, NEW_ID, number, object, orNull, takes } from "@core/action-input";
 import type { Action } from "@core/actions";
 import { AddClipCommand } from "@core/commands/add-clip-command";
 import { AddTrackCommand } from "@core/commands/add-track-command";
@@ -51,6 +52,17 @@ export function cutAction(edit: Edit): Action<CutChange> {
 			{ action: "clip.motion", payload: { clipId: after, in: motion } }
 		]);
 	return {
+		description: "Sets the motion where one clip of the main track meets the next: the way out of the one and the way in of the other.",
+		input: takes(
+			{
+				"cuts?": list(
+					object({ before: ID, after: ID }),
+					"Each by the ids of the clip that ends there and the clip that starts there; all by default"
+				),
+				motion: orNull({ type: "object", description: "With the style, way and speed of in of clip.motion, and null takes it off" })
+			},
+			{ cuts: [{ before: "film", after: "beach" }], motion: { style: "fade" } }
+		),
 		can: change => {
 			const now = cutsOf(edit);
 			const { cuts = now } = change;
@@ -111,6 +123,19 @@ export function insertAction(edit: Edit): Action<Insertion> {
 	};
 
 	return {
+		description: "Puts new clips into the main track, the lowest one with an image, a video or an SVG, and makes the clips after them start later.",
+		input: takes(
+			{
+				clips: list({ type: "object" }, "In the order to play, each as for clip.add; a clip needs its start, but it isn't used"),
+				"at?": number(`${IN_VIDEO}; they go in at 0 or at the end of a clip there, whichever is nearest; the playhead by default`, 0),
+				"clipIds?": list(NEW_ID, "One for each clip, in the same order")
+			},
+			{
+				clips: [{ asset: { type: "image", src: "https://example.com/logo.png" }, start: 0, length: 2 }],
+				at: 6,
+				clipIds: ["logo"]
+			}
+		),
 		can: insertion => {
 			const planned = plan(insertion);
 			return typeof planned === "string" ? planned : undefined;

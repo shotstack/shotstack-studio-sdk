@@ -1,5 +1,6 @@
 import type { CommandResult } from "./commands/types";
 import { Listeners } from "./listeners";
+import type { StudioActions } from "./plugins";
 import { Registry } from "./registry";
 
 /** How a layout shows an action it has never heard of. `icon` is SVG markup. One for a clip runs with `{ clipIds }`, the clips selected. */
@@ -11,6 +12,10 @@ export interface ActionButton {
 
 export interface Action<Payload = void> {
 	button?: ActionButton;
+	/** What it does, in one sentence, for whoever reads it in `actions.list()` */
+	description?: string;
+	/** What `run` takes, as a JSON Schema with a payload that works in its `examples`. It refuses nothing: `can` does. */
+	input?: object;
 	/** Return a reason to refuse. Buttons and handles ask often, so keep it cheap and change nothing. */
 	can?(payload: Payload): string | void;
 	run(payload: Payload): unknown;
@@ -97,8 +102,15 @@ export class Actions extends Listeners {
 		};
 	}
 
-	list(): { name: string; button?: ActionButton }[] {
-		return [...this.actions].map(([name, { button }]) => ({ name, ...(button && { button: { ...button } }) }));
+	list(): ReturnType<StudioActions["list"]> {
+		const bound = [...this.chords].flatMap(([key, { stack }]) => (topOf(stack)?.value ?? []).map(({ action }) => ({ action, key })));
+		return [...this.actions].map(([name, { button, description, input }]) => ({
+			name,
+			...(button && { button: { ...button } }),
+			...(description && { description }),
+			...(input && { input: JSON.parse(JSON.stringify(input)) as object }),
+			keys: [...new Set(bound.filter(({ action }) => action === name).map(({ key }) => key))]
+		}));
 	}
 
 	/** @internal */

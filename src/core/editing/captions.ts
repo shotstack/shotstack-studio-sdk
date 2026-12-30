@@ -1,3 +1,4 @@
+import { ID, NEW_ID, takes } from "@core/action-input";
 import type { Action } from "@core/actions";
 import { AddTrackCommand } from "@core/commands/add-track-command";
 import type { Additions, Edit } from "@core/edit-session";
@@ -45,6 +46,16 @@ export function captionAction(edit: Edit): Action<Captioning> {
 	};
 
 	return {
+		description: "Adds captions of what is said in a video or a sound, on a new track on top.",
+		input: takes(
+			{
+				clipId: ID,
+				"look?": { type: "object", description: "As the style of clip.style; the size of the font is worked out for you" },
+				"newId?": NEW_ID
+			},
+			{ clipId: "voice", look: { font: { color: "#ffff00" }, animation: { style: "karaoke" } }, newId: "captions" }
+		),
+
 		can: payload => {
 			const planned = plan(payload);
 			return typeof planned === "string" ? planned : undefined;

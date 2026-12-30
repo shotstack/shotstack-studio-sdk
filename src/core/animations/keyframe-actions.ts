@@ -1,3 +1,4 @@
+import { choice, ID, IN_CLIP, number, takes, text } from "@core/action-input";
 import { changeAt, lockReason } from "@core/edit-actions";
 import type { Edit } from "@core/edit-session";
 import { EditEvent } from "@core/events/edit-events";
@@ -44,6 +45,9 @@ const DEFAULTS: Record<string, number> = {
 	"asset.volume": 1,
 	"asset.speed": 1
 };
+
+const NUMBER = text("A path as in clip.set to a number, such as scale, offset.x or transform.rotate.angle");
+const AT = number("When the keyframe is, in seconds from the start of the clip", 0);
 
 /** @internal Every edit's keyframe actions, on any number a clip can animate, and the reads plugins see keyframes through */
 export function addKeyframeActions(edit: Edit): EditKeyframes {
@@ -133,6 +137,12 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 	};
 
 	actions.add<KeyframeAt & { value?: number }>("keyframe.add", {
+		description:
+			"Adds a keyframe to a number of a clip, which changes over time once it has two, added one after the other, and stays at the last one's value after that.",
+		input: takes(
+			{ clipId: ID, path: NUMBER, time: number(IN_CLIP, 0), "value?": number("In the units of clip.set. By default what shows at that time.") },
+			{ clipId: "photo", path: "scale", time: 2, value: 1.5 }
+		),
 		can: at => refusal(at) ?? (at.value === undefined || Number.isFinite(at.value) ? undefined : "A keyframe's value is a number"),
 		run: async at => {
 			const { clipId, path } = at;
@@ -159,11 +169,18 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 		return ["keyframe.add", { ...at, time: time ?? Math.max(0, Math.min(edit.playbackTime - start, length)) }];
 	};
 	actions.add<Setting>("keyframe.set", {
+		description: "Sets a number of a clip: at one time where it has keyframes, and for the whole clip where it has none.",
+		input: takes(
+			{ clipId: ID, path: NUMBER, value: number("In the units of clip.set"), "time?": number(`${IN_CLIP}; the playhead by default`, 0) },
+			{ clipId: "photo", path: "opacity", value: 0.5, time: 2 }
+		),
 		can: payload => actions.can(...setting(payload)),
 		run: payload => actions.run(...setting(payload))
 	});
 
 	actions.add<KeyframeAt>("keyframe.remove", {
+		description: "Removes a keyframe; when only one is left, its value holds for the whole clip.",
+		input: takes({ clipId: ID, path: NUMBER, time: AT }, { clipId: "photo", path: "opacity", time: 1 }),
 		can: at => {
 			const refused = refusal(at);
 			if (refused) return refused;
@@ -185,6 +202,11 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 	});
 
 	actions.add<KeyframeAt & { to: number }>("keyframe.move", {
+		description: "Moves a keyframe to another time.",
+		input: takes(
+			{ clipId: ID, path: NUMBER, time: AT, to: number("Where to, counted in the same way", 0) },
+			{ clipId: "photo", path: "opacity", time: 1, to: 2 }
+		),
 		can: at => {
 			const refused = refusal(at) ?? refusal({ ...at, time: at.to });
 			if (refused) return refused;
@@ -212,6 +234,11 @@ export function addKeyframeActions(edit: Edit): EditKeyframes {
 	});
 
 	actions.add<KeyframeAt & { easing?: Keyframe["easing"] }>("keyframe.ease", {
+		description: "Sets how a number gets from a keyframe to the next one.",
+		input: takes(
+			{ clipId: ID, path: NUMBER, time: AT, "easing?": choice(TweenSchema.shape.easing.unwrap().options, "At an even speed when left out") },
+			{ clipId: "photo", path: "opacity", time: 0, easing: "easeOut" }
+		),
 		can: at => {
 			const refused = refusal(at);
 			if (refused) return refused;

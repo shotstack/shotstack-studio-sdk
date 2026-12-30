@@ -1,3 +1,4 @@
+import { choice, ID, number, object, orNull, takes, text } from "@core/action-input";
 import { NOTHING_CHANGED } from "@core/actions";
 import type { Edit } from "@core/edit-session";
 import type { ClipFrame } from "@core/plugins";
@@ -24,6 +25,7 @@ export type Edge = (typeof EDGES)[number];
 export const isAcross = (way: string): boolean => ["left", "center", "right"].includes(way);
 
 const FILES = ["image", "video", "audio"];
+const SHARE = number(undefined, 0, 1);
 
 /** @internal How far a clip is from an edge of the frame, or its middle, by the box around the clip as it's turned. Or why it can't go there. */
 export function toEdge(frame: ClipFrame, { width, height }: Size, to: Edge): Vector | string {
@@ -44,10 +46,28 @@ export function toEdge(frame: ClipFrame, { width, height }: Size, to: Edge): Vec
 /** @internal */
 export const PICTURE: Pick<ClipActions, "clip.flip" | "clip.crop" | "clip.replace"> = {
 	"clip.flip": {
+		description: "Flips a clip over, or back if it's flipped that way already.",
+		input: takes(
+			{ clipId: ID, axis: choice(["horizontal", "vertical"], "horizontal swaps left and right") },
+			{ clipId: "photo", axis: "horizontal" }
+		),
 		refuses: clip => (isSeen(clip) && clip.asset.type !== "rich-caption" ? undefined : "This clip can't be flipped"),
 		change: (clip, { axis }) => (axis ? { transform: { flip: { [axis]: clip.transform?.flip?.[axis] === true ? undefined : true } } } : {})
 	},
 	"clip.crop": {
+		description: "Cuts the sides off an image or a video.",
+		input: takes(
+			{
+				clipId: ID,
+				crop: orNull(
+					object(
+						{ "left?": SHARE, "right?": SHARE, "top?": SHARE, "bottom?": SHARE },
+						"The share of the picture cut off each side, such as 0.25 for a quarter. A side left out stays as it is, and null takes the crop off."
+					)
+				)
+			},
+			{ clipId: "photo", crop: { left: 0.25 } }
+		),
 		refuses: ({ asset: { type } }) => (type === "image" || type === "video" ? undefined : "Only a picture or a video can be cropped"),
 		change(_clip, { crop }, { kept }) {
 			const given = Object.entries(crop ?? {}).flatMap(([side, share]) => (share === undefined ? [] : [[side, Math.round(share * 10000) / 10000]]));
@@ -56,6 +76,12 @@ export const PICTURE: Pick<ClipActions, "clip.flip" | "clip.crop" | "clip.replac
 		}
 	},
 	"clip.replace": {
+		description:
+			"Puts another file in a clip's place, played from its beginning, and keeps the clip's start, position and look, and its length unless the file is shorter.",
+		input: takes(
+			{ clipId: ID, type: choice(FILES, "Of the new file, at the URL src. A sound can only take the place of a sound."), src: text() },
+			{ clipId: "photo", type: "video", src: "https://example.com/beach.mp4" }
+		),
 		whole: true,
 		reads: (_clip, { type, src }) => (type === "image" ? undefined : src),
 		refuses({ asset }, { type }, { captioned }) {

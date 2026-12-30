@@ -1,3 +1,4 @@
+import { flag, ID, list, number, takes, text } from "@core/action-input";
 import type { AudioAsset, Clip, ResolvedClip } from "@schemas";
 
 import type { ClipActions, Part } from "./clip-changes";
@@ -91,6 +92,8 @@ export function hear(
 /** @internal */
 export const SOUND: Pick<ClipActions, "clip.volume" | "clip.mute" | "clip.fade" | "clip.duck"> = {
 	"clip.volume": {
+		description: "Sets how loud a clip is, and keeps its fades.",
+		input: takes({ clipId: ID, volume: number("0 is silent, and 1 as loud as the file", 0, 1) }, { clipId: "music", volume: 0.5 }),
 		refuses: clip => {
 			if (!isHeard(clip)) return SILENT;
 			return fadesOf(clip) ? undefined : "Remove the volume's keyframes to set one volume";
@@ -103,6 +106,8 @@ export const SOUND: Pick<ClipActions, "clip.volume" | "clip.mute" | "clip.fade" 
 		}
 	},
 	"clip.mute": {
+		description: "Silences clips, or gives them back the volume they had.",
+		input: takes({ clipIds: list(ID), on: flag() }, { clipIds: ["film", "music"], on: true }),
 		refuses: clip => (isHeard(clip) ? undefined : SILENT),
 		change(clip, { on }, { heard }) {
 			if (on) return { asset: { volume: 0, ...dip(clip, 0) } as Part<Clip["asset"]> };
@@ -112,6 +117,15 @@ export const SOUND: Pick<ClipActions, "clip.volume" | "clip.mute" | "clip.fade" 
 		}
 	},
 	"clip.fade": {
+		description: "Fades the sound of a clip in or out, as clip.motion does its picture.",
+		input: takes(
+			{
+				clipId: ID,
+				"in?": number("Seconds that it takes at the start, 0 for none. Left out, it stays as it is.", 0),
+				"out?": number("The same at the end", 0)
+			},
+			{ clipId: "music", in: 1, out: 3 }
+		),
 		refuses(clip, given) {
 			if (!isHeard(clip)) return SILENT;
 			if (isMuted(clip)) return "Turn the sound on to fade it";
@@ -130,6 +144,15 @@ export const SOUND: Pick<ClipActions, "clip.volume" | "clip.mute" | "clip.fade" 
 		}
 	},
 	"clip.duck": {
+		description: "Plays a sound lower while other clips play, such as music under a voice.",
+		input: takes(
+			{
+				clipId: text("The sound that gets lower, an audio clip"),
+				"under?": list(ID, "All the clips it gets lower for. Left out, they stay, and an empty list ends it."),
+				"volume?": number("Its volume meanwhile, less than its own. One is chosen for you by default.", 0, 1)
+			},
+			{ clipId: "music", under: ["voice"], volume: 0.2 }
+		),
 		names: ({ under = [] }) => under,
 		refuses(clip, { under, volume }, { aliasOf }) {
 			const { volume: level = 1, speed = 1, duck } = soundOf(clip);

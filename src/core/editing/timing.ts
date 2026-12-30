@@ -1,5 +1,6 @@
 import { TIME_EPSILON } from "@animations/keyframe-builder";
 import type { Player } from "@canvas/players/player";
+import { anyOf, choice, ID, list, NO_GAPS, number, takes } from "@core/action-input";
 import type { Edit } from "@core/edit-session";
 import { type Seconds, sec } from "@core/timing/types";
 import type { Clip, ResolvedClip, Tween } from "@schemas";
@@ -125,6 +126,8 @@ const uncut = (clip: ResolvedClip): string | undefined => {
 /** @internal */
 export const TIMING: Pick<ClipActions, "clip.timing" | "clip.trim" | "clip.slip" | "clip.speed"> = {
 	"clip.timing": {
+		description: "Several clips: each lasts this long, or until its file ends.",
+		input: takes({ clipIds: list(ID), length: number("Seconds", 0) }, { clipIds: ["photo", "title"], length: 5 }),
 		reads: fileOf,
 		refuses: (_clip, { length }) => (length === undefined || length >= 0 ? undefined : `length can't be ${length}: give seconds from 0`),
 		change(clip, { length: asked }, facts) {
@@ -134,6 +137,15 @@ export const TIMING: Pick<ClipActions, "clip.timing" | "clip.trim" | "clip.slip"
 		}
 	},
 	"clip.trim": {
+		description: "By some seconds, for a video or a sound. Trimmed at its start, it begins when it did, from later in its file.",
+		input: takes(
+			{
+				clipId: ID,
+				edge: choice(["start", "end"]),
+				by: number("2 at the start and -2 at the end both take 2 seconds off")
+			},
+			{ clipId: "film", edge: "end", by: -2 }
+		),
 		reads: fileOf,
 		refuses: (clip, payload) => ((payload as { time?: number }).time === undefined ? uncut(clip) : "Trim by some seconds or to a time, not both"),
 		change(clip, { edge, by = 0 }, facts) {
@@ -145,6 +157,11 @@ export const TIMING: Pick<ClipActions, "clip.timing" | "clip.trim" | "clip.slip"
 		}
 	},
 	"clip.slip": {
+		description: "Plays another part of the file of a video or a sound; the clip keeps its start and length.",
+		input: takes(
+			{ clipId: ID, by: number("Seconds of the clip to go on, or back below 0: at double speed, 1 goes 2 seconds on in the file") },
+			{ clipId: "film", by: 1.5 }
+		),
 		reads: fileOf,
 		refuses: uncut,
 		change(clip, { by = 0 }, facts) {
@@ -153,6 +170,11 @@ export const TIMING: Pick<ClipActions, "clip.timing" | "clip.trim" | "clip.slip"
 		}
 	},
 	"clip.speed": {
+		description: `Plays the same part of a file faster or slower, which makes the clip shorter or longer, up to the next clip on its track, which moves along only if its start is auto, or ${NO_GAPS}.`,
+		input: anyOf([
+			takes({ clipId: ID, speed: number("2 is twice as fast, and 0.5 half as fast", 0, 10) }, { clipId: "film", speed: 2 }),
+			takes({ clipId: ID, length: number("Seconds for the clip to last, in place of a speed", 0) }, { clipId: "film", length: 3 })
+		]),
 		reads: fileOf,
 		refuses: clip => (isAnimated(clip) ? ANIMATED : undefined),
 		change(clip, payload, facts) {

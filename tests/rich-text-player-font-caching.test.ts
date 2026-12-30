@@ -108,6 +108,7 @@ jest.mock("@core/fonts/font-config", () => ({
 }));
 
 jest.mock("@schemas", () => ({
+	...jest.requireActual("@schemas"),
 	RichTextAssetSchema: {
 		safeParse: jest.fn().mockImplementation((asset: unknown) => ({
 			success: true,

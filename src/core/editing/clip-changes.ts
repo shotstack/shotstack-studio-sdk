@@ -1,3 +1,4 @@
+import { ID, type Schema, takes } from "@core/action-input";
 import { type Action, NOTHING_CHANGED, reasonOf } from "@core/actions";
 import type { Edit, Transaction } from "@core/edit-session";
 import { keepPlaceholders } from "@core/merge";
@@ -100,6 +101,8 @@ export interface Facts {
 
 /** @internal How an action changes a clip */
 export interface ClipAction<Payload> {
+	description: string;
+	input: Schema;
 	/** The file whose length it depends on */
 	reads?(clip: ResolvedClip, payload: Payload): string | undefined;
 	/** The clips it names by their aliases. One without an alias gets it in the same undo step, as a saved edit has no ids. */
@@ -117,8 +120,22 @@ type Name = keyof ClipActionPayloads;
 export type ClipActions = { [Key in Name]: ClipAction<ClipActionPayloads[Key]> };
 
 const CLIP_ACTIONS: ClipActions = {
-	// A whole clip that was read has an id
-	"clip.change": { change: (_clip, { change = {} }) => stripInternalProperties(change as Clip) },
+	"clip.change": {
+		description: "Changes some properties of a clip, and leaves the rest of it.",
+		input: takes(
+			{
+				clipId: ID,
+				change: {
+					type: "object",
+					description:
+						"Only what is new, as a clip of Shotstack's edit format has it, in the units of clip.set. Give a list whole. To take a property off, run clip.set without a value."
+				}
+			},
+			{ clipId: "photo", change: { opacity: 0.5, offset: { x: 0.2, y: -0.1 } } }
+		),
+		// A whole clip that was read has an id
+		change: (_clip, { change = {} }) => stripInternalProperties(change as Clip)
+	},
 	...PICTURE,
 	...TIMING,
 	...SOUND,
@@ -305,6 +322,8 @@ export function clipChanges(edit: Edit) {
 
 	return {
 		action: <Key extends Name>(name: Key): Action<ClipActionPayloads[Key]> => ({
+			description: CLIP_ACTIONS[name].description,
+			input: CLIP_ACTIONS[name].input,
 			can: payload => refusalOf(plan(name, payload)),
 			run: payload => {
 				const settle = () =>

@@ -1,4 +1,5 @@
-import type { Clip, ResolvedClip, RichCaptionAsset, RichTextAsset } from "@schemas";
+import { anyOf, choice, flag, ID, list, number, object, orNull, takes, text } from "@core/action-input";
+import { type Clip, FilterSchema, type ResolvedClip, type RichCaptionAsset, type RichTextAsset } from "@schemas";
 
 import type { ClipActions, Facts, Part } from "./clip-changes";
 import { colorIn, isColor, painted } from "./color";
@@ -55,10 +56,47 @@ const TEXT = ["font", "style", "stroke", "shadow", "background", "border", "padd
 /** @internal */
 export const LOOK: Pick<ClipActions, "clip.filter" | "clip.adjust" | "clip.color" | "clip.style" | "clip.copyLook"> = {
 	"clip.filter": {
+		description: "Puts a look made of filters on a clip, before the filters it has and in place of its older filter property.",
+		input: takes(
+			{
+				clipId: ID,
+				filters: orNull(
+					list(
+						object(
+							{ type: choice(FilterSchema.options.map(({ shape }) => shape.type.options[0])) },
+							"With its values beside the type, as for clip.adjust. rgbSplit has x and y, from -1 to 1, and negative has none."
+						),
+						"In a layout that tells a look from other filters, a new one takes the place of the last, and null removes it. To set all the filters of a clip, run clip.set with the path filters."
+					)
+				)
+			},
+			{ clipId: "photo", filters: [{ type: "saturation", value: 0 }] }
+		),
 		refuses: clip => (isSeen(clip) ? undefined : "Only what shows can have a filter"),
 		change: (_clip, { filters }, facts) => ({ filters: listed([...(filters ?? []), ...parts(facts.kept, facts)[1]]), filter: undefined })
 	},
 	"clip.adjust": {
+		description: "Changes one value of how a clip looks, such as its contrast, or puts some back.",
+		input: anyOf([
+			takes(
+				{
+					clipId: ID,
+					type: choice(Object.keys(RESTS)),
+					"key?": text(
+						"Which of its values. A grade needs one: exposure, temperature, tint, highlights, shadows or vibrance. A blur has value, x and y, and a sharpen value and radius, with value by default."
+					),
+					value: number(
+						"brightness and grade -1 to 1 (exposure -4 to 4), contrast and saturation 0 to 4 with 1 for no change, hue in degrees, sharpen 0 to 40 (radius 0 to 10), blur 0 to 100 pixels, pixelate 0 to 1"
+					),
+					"stays?": flag("Keeps the filter at a value that does nothing, to add keyframes to")
+				},
+				{ clipId: "photo", type: "contrast", value: 1.2 }
+			),
+			takes(
+				{ clipId: ID, reset: list(object({ type: choice(Object.keys(RESTS)), "key?": text() }), "Those to put back to no change") },
+				{ clipId: "photo", reset: [{ type: "contrast" }, { type: "grade", key: "tint" }] }
+			)
+		]),
 		refuses: clip => (isSeen(clip) ? undefined : "Only what shows can be adjusted"),
 		change(_clip, payload, facts) {
 			const [look, own] = parts(facts.kept, facts);
@@ -67,6 +105,8 @@ export const LOOK: Pick<ClipActions, "clip.filter" | "clip.adjust" | "clip.color
 		}
 	},
 	"clip.color": {
+		description: "Colours the text of a clip, or a drawing that has only one colour.",
+		input: takes({ clipId: ID, color: text("As #rrggbb") }, { clipId: "title", color: "#ff8800" }),
 		refuses(clip, { color }) {
 			if (!isWritten(clip) && !colorIn(clip.asset)) return "This clip has no single colour";
 			return isColor(color) ? undefined : "Give a colour such as #ff8800";
@@ -87,6 +127,21 @@ export const LOOK: Pick<ClipActions, "clip.filter" | "clip.adjust" | "clip.color
 		}
 	},
 	"clip.style": {
+		description: "Gives text or captions another look, in place of the outline, shadow and background they had.",
+		input: takes(
+			{
+				clipId: ID,
+				style: {
+					type: "object",
+					description:
+						"Any of font, style, stroke, shadow, background and padding, as in a rich-text asset of Shotstack's edit format, and active and animation for captions. What font leaves out stays, such as its family and size. Captions lose their style, active and animation unless they're given again."
+				}
+			},
+			{
+				clipId: "title",
+				style: { font: { color: "#ffffff", weight: 700 }, shadow: { offsetX: 2, offsetY: 2, blur: 4, color: "#000000", opacity: 0.6 } }
+			}
+		),
 		whole: true,
 		refuses: clip => (isWritten(clip) ? undefined : "Only words have a style"),
 		change(clip, { style: look = {} }, { kept }) {
@@ -104,6 +159,15 @@ export const LOOK: Pick<ClipActions, "clip.filter" | "clip.adjust" | "clip.color
 		}
 	},
 	"clip.copyLook": {
+		description: "Gives clips the look of another one of their kind: text, captions, or images, videos and drawings.",
+		input: takes(
+			{
+				clipIds: list(ID, "The clips that change"),
+				from: { type: ["string", "object"], description: "The id of the clip to copy from, or a whole clip of the edit format" },
+				"only?": choice(["text", "motion", "adjustments"], "Just this part, where adjustments are what clip.adjust sets")
+			},
+			{ clipIds: ["film"], from: "photo" }
+		),
 		whole: true,
 		refuses(clip, { from }, facts) {
 			const source = sourceOf(from, facts);
