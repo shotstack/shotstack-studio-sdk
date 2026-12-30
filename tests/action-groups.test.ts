@@ -88,13 +88,18 @@ describe("a group of actions", () => {
 		studio.actions.add("acme.fail", { run: () => Promise.reject(new Error("The server is down")) });
 		const gone = { action: "clip.delete", payload: { clipId: first } };
 		const state = () => [saved(), studio.state.get().selection, edit.canUndo, edit.canRedo];
+		const heard: unknown[] = [];
+		edit.events.on("edit:changed", ({ source }) => heard.push([source, ...state()]));
 
 		const flip = { action: "clip.flip", payload: { clipId: second, axis: "horizontal" } };
+		expect(await studio.actions.group([flip])).toBe("clip.flip: This clip is locked");
+		expect(heard).toEqual([]);
 		expect(await studio.actions.group([gone, flip])).toBe("clip.flip: This clip is locked");
 		expect(state()).toEqual([before, [first], false, true]);
 
 		await expect(studio.actions.group([gone, { action: "acme.fail" }])).rejects.toThrow("The server is down");
 		expect(state()).toEqual([before, [first], false, true]);
+		expect(heard).toEqual(Array(2).fill(["rollback:group", before, [first], false, true]));
 
 		await edit.redo();
 		expect(clips()[0].scale).toBe(0.5);

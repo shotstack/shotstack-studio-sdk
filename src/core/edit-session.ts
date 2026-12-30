@@ -2147,6 +2147,8 @@ export class Edit {
 			this.group = null;
 			await this.rollBack(command, appended, mattes, kept, held, group.picked ? undefined : held);
 			this.heard = heard;
+			// Its steps were on screen
+			if (group.made.length > 0) this.emitEditChanged("rollback:group");
 		};
 		this.group = group;
 		let refusal: string | null | undefined;
