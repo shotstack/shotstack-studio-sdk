@@ -2,25 +2,25 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 
 export class SetOutputAspectRatioCommand implements EditCommand {
 	readonly name = "setOutputAspectRatio";
-	private previousAspectRatio?: string;
+	private putBack?: () => void;
 
 	constructor(private aspectRatio: string) {}
 
 	execute(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetOutputAspectRatioCommand requires context");
-		this.previousAspectRatio = context.getOutputAspectRatio();
+		this.putBack = context.keepOutput();
 		context.setOutputAspectRatio(this.aspectRatio);
 		return CommandSuccess();
 	}
 
 	undo(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetOutputAspectRatioCommand requires context");
-		if (this.previousAspectRatio === undefined) return CommandNoop("No previous aspect ratio stored");
-		context.setOutputAspectRatio(this.previousAspectRatio);
+		if (!this.putBack) return CommandNoop("No previous output stored");
+		this.putBack();
 		return CommandSuccess();
 	}
 
 	dispose(): void {
-		this.previousAspectRatio = undefined;
+		this.putBack = undefined;
 	}
 }

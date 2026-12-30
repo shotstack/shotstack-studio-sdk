@@ -2889,19 +2889,16 @@ export class Edit {
 			propagateTimingChanges: (trackIndex, startFromClipIndex) => this.propagateTimingChanges(trackIndex, startFromClipIndex),
 			resolveClipAutoLength: clip => this.resolveClipAutoLength(clip),
 			getMergeFields: () => this.mergeFieldService,
-			getOutputSize: () => this.outputSettings.getSize(),
+			keepOutput: () => this.outputSettings.keep(),
 			setOutputSize: (width, height) => this.outputSettings.setSize(width, height),
 			getOutputFps: () => this.outputSettings.getFps(),
 			setOutputFps: fps => this.outputSettings.setFps(fps),
 			getOutputFormat: () => this.outputSettings.getFormat(),
 			setOutputFormat: format => this.outputSettings.setFormat(format),
-			getOutputResolution: () => this.outputSettings.getResolution(),
 			setOutputResolution: resolution => this.outputSettings.setResolution(resolution),
-			getOutputAspectRatio: () => this.outputSettings.getAspectRatio(),
 			setOutputAspectRatio: aspectRatio => this.outputSettings.setAspectRatio(aspectRatio),
 			getOutputDestinations: () => this.outputSettings.getDestinations(),
 			setOutputDestinations: destinations => this.outputSettings.setDestinations(destinations),
-			getTimelineBackground: () => this.getTimelineBackground(),
 			setTimelineBackground: color => this.setTimelineBackgroundInternal(color),
 			getDocument: sameDocument,
 			getDocumentTrack: trackIdx => this.document?.getTrack(trackIdx) ?? null,
@@ -3566,10 +3563,10 @@ export class Edit {
 		return this.executeCommand(command);
 	}
 
-	private setTimelineBackgroundInternal(color: string): void {
-		HexColorSchema.parse(color);
+	private setTimelineBackgroundInternal(color: string | undefined): void {
+		if (color !== undefined) HexColorSchema.parse(color);
 
-		this.backgroundColor = color;
+		this.backgroundColor = color ?? "#000000";
 
 		// Sync with document layer
 		this.document.setBackground(color);
@@ -3580,7 +3577,7 @@ export class Edit {
 			backgroundColor: this.backgroundColor
 		});
 
-		this.internalEvents.emit(EditEvent.TimelineBackgroundChanged, { color });
+		this.internalEvents.emit(EditEvent.TimelineBackgroundChanged, { color: this.backgroundColor });
 		// Note: emitEditChanged is handled by executeCommand
 	}
 

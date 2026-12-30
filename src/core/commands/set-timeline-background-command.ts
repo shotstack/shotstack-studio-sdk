@@ -1,4 +1,4 @@
-import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess, CommandNoop } from "./types";
+import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "./types";
 
 export class SetTimelineBackgroundCommand implements EditCommand {
 	readonly name = "setTimelineBackground";
@@ -8,14 +8,13 @@ export class SetTimelineBackgroundCommand implements EditCommand {
 
 	execute(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetTimelineBackgroundCommand requires context");
-		this.previousColor = context.getTimelineBackground();
+		this.previousColor = context.getDocument()?.getBackground();
 		context.setTimelineBackground(this.color);
 		return CommandSuccess();
 	}
 
 	undo(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetTimelineBackgroundCommand requires context");
-		if (this.previousColor === undefined) return CommandNoop("No previous color stored");
 		context.setTimelineBackground(this.previousColor);
 		return CommandSuccess();
 	}

@@ -75,20 +75,18 @@ export type CommandContext = {
 	getMergeFields(): MergeFieldService;
 
 	// Output settings
-	getOutputSize(): { width: number; height: number };
+	/** What puts every output setting back as it is, as setting one can clear another */
+	keepOutput(): () => void;
 	setOutputSize(width: number, height: number): void;
 	getOutputFps(): number;
 	setOutputFps(fps: number): void;
 	getOutputFormat(): string;
 	setOutputFormat(format: string): void;
-	getOutputResolution(): string | undefined;
 	setOutputResolution(resolution: string): void;
-	getOutputAspectRatio(): string | undefined;
 	setOutputAspectRatio(aspectRatio: string): void;
 	getOutputDestinations(): Destination[];
 	setOutputDestinations(destinations: Destination[]): void;
-	getTimelineBackground(): string;
-	setTimelineBackground(color: string): void;
+	setTimelineBackground(color: string | undefined): void;
 
 	// Document access
 	getDocument(): EditDocument | null;

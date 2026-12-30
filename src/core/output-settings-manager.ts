@@ -68,6 +68,28 @@ export function calculateSizeFromPreset(resolution: string, aspectRatio: string 
 export class OutputSettingsManager {
 	constructor(private readonly edit: Edit) {}
 
+	/** What puts every setting back as it is, as setting one can clear another */
+	keep(): () => void {
+		const { size } = this.edit;
+		const kept = structuredClone(this.edit.getDocument()!.getOutput());
+		const resolved = structuredClone(this.edit.getResolvedEdit().output);
+		return () => {
+			const doc = this.edit.getDocument()!;
+			const { fps, resolution, aspectRatio } = doc.getOutput();
+			doc.setOutput(kept);
+			this.edit.getResolvedEdit().output = resolved;
+
+			const events = this.edit.getInternalEvents();
+			if (fps !== kept.fps) events.emit(EditEvent.OutputFpsChanged, { fps: this.getFps() });
+			if (resolution !== kept.resolution) events.emit(EditEvent.OutputResolutionChanged, { resolution: kept.resolution });
+			if (aspectRatio !== kept.aspectRatio) events.emit(EditEvent.OutputAspectRatioChanged, { aspectRatio: kept.aspectRatio });
+			if (size.width === this.edit.size.width && size.height === this.edit.size.height) return;
+			this.edit.size = size;
+			this.edit.updateCanvasForSize();
+			events.emit(EditEvent.OutputResized, size);
+		};
+	}
+
 	// ─── Size ─────────────────────────────────────────────────────────────────
 
 	/**

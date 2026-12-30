@@ -489,4 +489,33 @@ describe("Output Resolution and AspectRatio", () => {
 			});
 		});
 	});
+
+	describe("undo of a setting the edit had none of", () => {
+		const custom = { size: { width: 1920, height: 1080 } };
+		const preset = { resolution: "hd", aspectRatio: "9:16" };
+		it.each<[string, EditConfig["output"] | object, (on: Edit) => Promise<unknown>, string, object]>([
+			["a size", preset, on => on.setOutputSize(800, 600), EditEvent.OutputResolutionChanged, { resolution: "hd" }],
+			["a resolution", custom, on => on.setOutputResolution("sd"), EditEvent.OutputResized, custom.size],
+			["an aspect ratio", custom, on => on.setOutputAspectRatio("1:1"), EditEvent.OutputAspectRatioChanged, { aspectRatio: undefined }],
+			["the fps", custom, on => on.setOutputFps(30), EditEvent.OutputFpsChanged, { fps: 25 }],
+			["a background", custom, on => on.setTimelineBackground("#112233"), EditEvent.TimelineBackgroundChanged, { color: "#000000" }]
+		])("puts back %s", async (_, output, change, event, told) => {
+			const { timeline } = createMinimalEdit();
+			edit = new Edit({ timeline, output: { format: "mp4", ...output } } as EditConfig);
+			await edit.load();
+			const state = () => structuredClone([edit.getEdit(), edit.getResolvedEdit().output, edit.size, edit.getTimelineBackground()]);
+			const before = state();
+			await change(edit);
+			const changed = state();
+			const heard = jest.fn();
+			edit.events.on(event as "output:resized", heard);
+
+			await edit.undo();
+			expect(state()).toStrictEqual(before);
+			expect(heard).toHaveBeenCalledWith(told);
+
+			await edit.redo();
+			expect(state()).toStrictEqual(changed);
+		});
+	});
 });

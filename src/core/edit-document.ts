@@ -443,8 +443,9 @@ export class EditDocument {
 	/**
 	 * Set timeline background color
 	 */
-	setBackground(color: string): void {
-		this.data.timeline.background = color;
+	setBackground(color: string | undefined): void {
+		if (color === undefined) delete this.data.timeline.background;
+		else this.data.timeline.background = color;
 	}
 
 	/**
@@ -481,6 +482,10 @@ export class EditDocument {
 	}
 
 	// ─── Output Mutations ─────────────────────────────────────────────────────
+
+	setOutput(output: Edit["output"]): void {
+		this.data.output = ingest(output);
+	}
 
 	/**
 	 * Set output size

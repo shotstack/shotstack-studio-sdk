@@ -2,25 +2,25 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 
 export class SetOutputFpsCommand implements EditCommand {
 	readonly name = "setOutputFps";
-	private previousFps?: number;
+	private putBack?: () => void;
 
 	constructor(private fps: number) {}
 
 	execute(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetOutputFpsCommand requires context");
-		this.previousFps = context.getOutputFps();
+		this.putBack = context.keepOutput();
 		context.setOutputFps(this.fps);
 		return CommandSuccess();
 	}
 
 	undo(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetOutputFpsCommand requires context");
-		if (this.previousFps === undefined) return CommandNoop("No previous FPS stored");
-		context.setOutputFps(this.previousFps);
+		if (!this.putBack) return CommandNoop("No previous output stored");
+		this.putBack();
 		return CommandSuccess();
 	}
 
 	dispose(): void {
-		this.previousFps = undefined;
+		this.putBack = undefined;
 	}
 }
