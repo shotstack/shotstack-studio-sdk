@@ -88,6 +88,24 @@ describe("a plugin's generator", () => {
 		expect(edit.getEdit()).toEqual(before);
 	});
 
+	it("leaves alone a file that was put in while it was at work, or after it failed", async () => {
+		await load();
+		const mine = { type: "image", src: "https://example.com/mine.png" };
+		const asset = () => edit.getEdit().timeline.tracks[0].clips[0].asset;
+		const { actions } = edit.use({ name: "acme-bar", setup: given => given });
+		const generate = jest.fn().mockResolvedValueOnce({ url: HARBOUR }).mockRejectedValueOnce(new Error("No credits"));
+		edit.use(provider("acme-generator", { generate }));
+
+		await Promise.all([edit.generateClip(clipId), actions.run("clip.replace", { clipId, ...mine })]);
+		expect([asset(), edit.getClipGenerationState(clipId)]).toEqual([mine, undefined]);
+
+		await edit.undo();
+		await edit.generateClip(clipId);
+		expect(edit.getClipGenerationState(clipId)).toEqual({ status: "failed", error: "No credits" });
+		await actions.run("clip.replace", { clipId, ...mine });
+		expect(edit.getClipGenerationState(clipId)).toBeUndefined();
+	});
+
 	it("turns a generative type into a plain asset", async () => {
 		await load({ type: "text-to-speech", text: "Hello", voice: "Joanna" });
 		edit.use(provider("acme-generator", { generate: async () => ({ url: HARBOUR }) }));

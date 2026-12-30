@@ -152,6 +152,7 @@ export interface EditOptions {
 
 /** Why a change to an edit that has gone comes to nothing */
 const OVERTAKEN = "Another edit was loaded";
+const PROMPT_GONE = "The clip has no prompt any more";
 
 // Strict, so a misspelt option fails like an invalid template instead of being ignored.
 const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
@@ -341,7 +342,10 @@ export class Edit {
 			return;
 		}
 		const live = new Set<string>();
-		for (const track of this.getResolvedEdit().timeline.tracks) for (const clip of track.clips) live.add(clip.id);
+		for (const track of this.getResolvedEdit().timeline.tracks)
+			for (const { id, asset } of track.clips)
+				// Without a prompt there is no generation to have failed. One under way goes on, as a live change can bring the prompt back.
+				if (isAiAsset(asset) || this.assetGenerator.getState(id)?.status !== "failed") live.add(id);
 		this.assetGenerator.abortMissing(live);
 	};
 
@@ -813,8 +817,9 @@ export class Edit {
 	 * Rejects only when no generator is registered or the clip has nothing to generate from.
 	 * A generation failure resolves and surfaces as a `clip:generationFailed` event. Removing
 	 * the clip, reloading the edit or disposing it resolves writing nothing, and no completed
-	 * or failed event follows the `clip:generationStarted` already emitted. A second call while
-	 * one is in flight for the same clip is ignored.
+	 * or failed event follows the `clip:generationStarted` already emitted. Clearing the prompt
+	 * writes nothing either, but completes. A second call while one is in flight for the same
+	 * clip is ignored.
 	 */
 	public generateClip(clipId: string): Promise<void> {
 		return this.assetGenerator.generate(clipId);
@@ -823,6 +828,7 @@ export class Edit {
 	private async applyGeneratedSrc(clipId: string, url: string, keep = this.generator?.keepPrompt): Promise<void> {
 		if (!this.document.getClipById(clipId)) return;
 		const result = await this.changeClip(clipId, ({ clip, trackIndex, clipIndex }) => {
+			if (!isAiAsset(clip.asset)) return PROMPT_GONE;
 			const initialConfig = structuredClone(clip) as ResolvedClip;
 			const migration = migrateLegacyGeneratedAsset(initialConfig.asset, url);
 			const asset = migration?.asset ?? { ...initialConfig.asset, src: url };
@@ -836,7 +842,7 @@ export class Edit {
 				bindingPathMoves: keep ? migration?.bindingPathMoves : undefined
 			});
 		});
-		if (result.status === "success") return;
+		if (result.status === "success" || result.message === PROMPT_GONE) return;
 		// A load that keeps the clip keeps its generation going, and one that doesn't has ended it
 		if (result.message === OVERTAKEN && this.assetGenerator.getState(clipId)) await this.applyGeneratedSrc(clipId, url, keep);
 		else throw new Error(result.message ?? "Could not apply the generated asset");

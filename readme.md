@@ -326,8 +326,9 @@ Generation state is transient: it is never saved to the edit, never part of undo
 gone on reload. Deleting a clip mid-generation aborts its request via the `signal`.
 
 A prompt is the only thing that makes a clip generate. Add one to a plain `image`, `video`
-or `audio` asset to make it generative; clear it and the clip keeps its current `src` and
-stops generating, which is how you hold on to a result you want.
+or `audio` asset to make it generative; clear it and the clip keeps its current `src`,
+which is how you hold on to a result you want. A generation under way still runs to its
+end, but its file isn't written to a clip that has no prompt by then.
 
 Generation is content-addressed, so the same prompt, model and options resolve to the same
 asset on every render. A generator that does not go through Shotstack's own generation
