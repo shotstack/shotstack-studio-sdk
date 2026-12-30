@@ -2165,7 +2165,7 @@ export class Edit {
 		const events: Array<() => void> = [];
 		const { signal } = this.life;
 		const takeBack = async (): Promise<void> => {
-			// Out of the group, so that `lastStep` is the history's again. A load waits for the group until they are undone.
+			// Out of the group, as fades follow the lengths at the `lastStep`. A load waits for the group until they are undone.
 			const steps = group.made.splice(0);
 			try {
 				await this.rollBack(new CompositeCommand(steps, "group"), appended, mattes, kept, held, group.picked ? undefined : held);

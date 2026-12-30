@@ -105,6 +105,15 @@ describe("a group of actions", () => {
 
 		await edit.redo();
 		expect(clips()[0].scale).toBe(0.5);
+
+		// A sound that one had cut short has its fade where it was
+		const volume = [
+			{ from: 1, to: 1, start: 0, length: 4 },
+			{ from: 1, to: 0, start: 4, length: 1 }
+		];
+		await edit.loadEdit(config({ asset: { type: "audio", src: "https://example.com/a.mp3", volume }, start: 0, length: 8 } as Clip));
+		await studio.actions.group([set(edit.getClipId(0, 0)!, "length", 5), { action: "nope" }]);
+		expect(edit.getResolvedEdit().timeline.tracks[0].clips[0].asset).toMatchObject({ volume });
 	});
 
 	it("goes on past an action with nothing to change, and says so when none had", async () => {
@@ -190,7 +199,7 @@ describe("a group of actions", () => {
 			studio.actions.add("acme.poll", {
 				run: async () => {
 					await tick(10_000);
-					await studio.actions.run("clip.set", { clipId: first, path: "scale", value: 0.4 });
+					await studio.actions.group([set(first, "scale", 0.4)]);
 					await studio.actions.run("acme.poll");
 				}
 			});
