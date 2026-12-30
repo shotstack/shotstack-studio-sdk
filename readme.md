@@ -754,6 +754,8 @@ All four read the file's length first where nothing has yet, and a file that can
 
 A matte follows its clip's length in the same undo step. One over the whole clip takes the new length, and a video one skips as much more of its file as a trim at the start does. One that only ends with the clip still does, as long as before. A change is refused where a merge field or a plugin keeps the matte from following.
 
+A fade out made of volume keyframes ends with its clip, whatever changes the clip's length: an action, the timeline, `updateClip()`, or another clip that an `"end"` length follows. Both are one undo step. A file whose length is read late is no change to the edit: the fade plays at the new end from then on, and the next change writes it there. This goes for a volume that fades in, out or both in straight lines from and to 0, with one level between them. One that moves in another way stays as it is, and so does one that doesn't end with its clip.
+
 `clip.change` lays `change` over the clip at every depth, and takes off a value set to `undefined`, as `updateClip()` does. `clip.flip` turns a clip over, or back. `clip.crop` cuts a picture or a video, and a side you leave out stays as it is. All three, and the four above, ask `clip.set` about each path they change, so a wrapper that refuses a path keeps their changes out too. They refuse to write over a merge field, or to take off a crop or a list with one inside. Text is the exception: give `asset.text` with its placeholders.
 
 `actions.live(name)` has `clip.change`, `clip.flip`, `clip.crop`, `clip.trim`, `clip.slip`, `clip.speed` or `clip.timing` follow a control:

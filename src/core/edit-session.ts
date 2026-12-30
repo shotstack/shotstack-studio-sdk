@@ -34,6 +34,7 @@ import { type TimingUpdateParams, UpdateClipTimingCommand } from "@core/commands
 import { UpdateTextContentCommand } from "@core/commands/update-text-content-command";
 import { drawOrder } from "@core/draw-order";
 import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
+import { refaded, type Volume } from "@core/editing/fades";
 import { EditFiles } from "@core/editing/files";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
@@ -317,6 +318,8 @@ export class Edit {
 	private readonly gestures = new Map<Gesture, EditDocument>();
 	/** Those that are committed and wait their turn, in the order they land */
 	private readonly landing = new Set<Gesture>();
+	/** How long each clip was when its volume was made to fit: in the edit as it was loaded, and after each command that an undo can go back to */
+	private readonly lengths = new WeakMap<EditDocument | EditCommand, ReadonlyMap<string, number>>();
 	private previewsLifted = false;
 
 	/**
@@ -942,10 +945,31 @@ export class Edit {
 	}
 
 	private computeResolved(): ResolvedEdit {
-		return resolveDocument(this.document, {
+		const resolved = resolveDocument(this.document, {
 			mergeFields: this.mergeFieldService,
 			mediaDurations: this.timingManager.mediaDurations
 		});
+		resolved.timeline.tracks.forEach(({ clips }) => clips.forEach(clip => this.showFades(clip)));
+		return resolved;
+	}
+
+	private get lastStep(): EditDocument | EditCommand {
+		return this.commandHistory[this.commandIndex] ?? this.document;
+	}
+
+	/** The volume with its fades at the ends of a clip whose length isn't what it was, or undefined where they are there */
+	private volumeDue(clipId: string, length: number, was: number | undefined): Volume | undefined {
+		if (was === undefined || was === length) return undefined;
+		const { volume } = (this.document.getTemplateClip(clipId)?.asset ?? {}) as { volume?: Volume };
+		return Array.isArray(volume) ? refaded(volume, was, length) : undefined;
+	}
+
+	/** Previews and late files change lengths without a step in the history, so what `settle` writes with the next one shows before that. */
+	private showFades(clip: ResolvedClip): void {
+		// A loaded edit keeps the volumes it comes with
+		const was = this.isBatchingEvents ? undefined : this.lengths.get(this.lastStep)?.get(clip.id!);
+		const volume = this.volumeDue(clip.id!, clip.length, was);
+		if (volume) Object.assign(clip.asset, { volume });
 	}
 
 	/** @internal */
@@ -1059,6 +1083,7 @@ export class Edit {
 		if (!result) {
 			return false;
 		}
+		this.showFades(result.resolved);
 
 		// Update lastResolved cache with the newly resolved clip (keeps cache in sync)
 		if (this.lastResolved) {
@@ -1726,7 +1751,7 @@ export class Edit {
 				() => command.undo!(context),
 				() => {
 					this.mergeFieldService.refreshBindings(this.document);
-					this.commandIndex -= 1;
+					this.backTo(this.commandIndex - 1);
 
 					this.internalEvents.emit(EditEvent.EditUndo, { command: command.name });
 					this.emitEditChanged(`undo:${command.name}`);
@@ -1753,7 +1778,7 @@ export class Edit {
 				() => command.execute(context),
 				() => {
 					this.mergeFieldService.refreshBindings(this.document);
-					this.commandIndex = nextIndex;
+					this.backTo(nextIndex);
 
 					this.internalEvents.emit(EditEvent.EditRedo, { command: command.name });
 					this.emitEditChanged(`redo:${command.name}`);
@@ -1762,6 +1787,13 @@ export class Edit {
 			return result ?? CommandNoop(OVERTAKEN);
 		});
 	}
+
+	private backTo(index: number): void {
+		this.commandIndex = index;
+		// Which fades are due goes by the lengths kept with the step
+		this.resolve();
+	}
+
 	/** True when there is a command to undo (the history pointer is not before the first command). */
 	public get canUndo(): boolean {
 		return this.commandIndex >= 0;
@@ -2256,6 +2288,7 @@ export class Edit {
 		const kept = document.clone();
 		const mattes = new Map(this.lumaContentRelations);
 		const held = this.editorState.get();
+		const lengths = new Map(history && !this.isBatchingEvents ? this.lengths.get(this.lastStep) : []);
 		let result = CommandSuccess();
 		try {
 			if (!applied) result = await (events ? this.holdingEvents(events, execute) : execute());
@@ -2275,7 +2308,8 @@ export class Edit {
 		let refusal: string | null = null;
 		try {
 			applied?.forEach((_, clipId) => this.assertClip(clipId));
-			if (before && events) refusal = await this.holdingEvents(events, () => this.runHooks(hooks, before, appended));
+			const settle = () => this.settle(hooks, before, appended, lengths);
+			if (before || this.updatesDue(lengths).length > 0) refusal = await (events ? this.holdingEvents(events, settle) : settle());
 			// The events of a drag's commit go out once the previews of the others are back
 			else if (this.previewsLifted) await Promise.resolve();
 		} catch (error) {
@@ -2348,9 +2382,48 @@ export class Edit {
 		}
 	}
 
-	/** Refusals first, then appends until no plugin changes anything more. Returns the refusal, if any. */
-	private async runHooks(hooks: readonly InstalledHooks[], before: EditState, appended: EditCommand[]): Promise<string | null> {
+	/** What has to hold after every change and doesn't yet: a clip's fades are at its ends. `lengths` are those the volumes were made for. */
+	private updatesDue(lengths: ReadonlyMap<string, number>): ClipUpdate[] {
+		return this.withoutPreviews(() =>
+			[...this.lengthsNow()].flatMap(([id, length]) => {
+				const volume = this.volumeDue(id, length, lengths.get(id));
+				return volume ? [{ id, updates: { asset: { volume } } as ClipUpdate["updates"] }] : [];
+			})
+		);
+	}
+
+	private lengthsNow(): Map<string, number> {
+		return new Map(this.tracks.flat().flatMap(player => (player.clipId ? [[player.clipId, player.getLength()]] : [])));
+	}
+
+	/** Keeps how long the clips are. A volume that is still due stays with the length it was made for. */
+	private readClips(): void {
+		this.withoutPreviews(() => {
+			const was = this.lengths.get(this.lastStep) ?? new Map<string, number>();
+			const lengths = this.lengthsNow();
+			this.updatesDue(was).forEach(({ id }) => lengths.set(id, was.get(id)!));
+			this.lengths.set(this.lastStep, lengths);
+		});
+	}
+
+	/**
+	 * What follows a change, onto `appended`, so that one undo takes it all back. What has to hold comes first, and again after each round of what plugins append.
+	 * Refusals are next, then appends until no plugin changes anything more. Returns the refusal, if any.
+	 */
+	private async settle(
+		hooks: readonly InstalledHooks[],
+		before: EditState | null,
+		appended: EditCommand[],
+		lengths: Map<string, number>
+	): Promise<string | null> {
+		const { document } = this;
 		for (let round = 0; ; round += 1) {
+			for (const update of this.updatesDue(lengths)) {
+				await this.appendStep(update, appended);
+				if (this.document !== document) return null;
+			}
+			if (!before) return null;
+			this.withoutPreviews(() => this.lengthsNow()).forEach((length, id) => lengths.set(id, length));
 			const change = this.withoutPreviews(() => changeSince(before, readState(this.document), "commit"));
 			const refusal = this.inHook(() => vetoOf(hooks, change));
 			if (refusal) return refusal;
@@ -2367,30 +2440,34 @@ export class Edit {
 		}
 	}
 
-	/**
-	 * Each update runs as the same command `updateClip` uses, onto `appended`, and must leave its clip valid.
-	 * Returns the plugins whose updates changed something.
-	 */
+	/** Runs an update as the command `updateClip` uses, onto `appended`. Returns whether it changed something. */
+	private async appendStep({ id, updates }: ClipUpdate, appended: EditCommand[]): Promise<boolean> {
+		const { trackIndex, clipIndex } = this.document.getClipById(id)!;
+		const current = this.withoutPreviews(() => structuredClone(this.document.getClipById(id)!.clip)) as ResolvedClip;
+		// Copied here, as an update that can't be has to throw before its step is listed
+		const next = structuredClone(withUpdates(current, updates));
+		if (same(current, next)) return false;
+		const step = new SetUpdatedClipCommand(current, next, { trackIndex, clipIndex });
+		// Listed first, as the resolver can refuse what it has written
+		appended.push(step);
+		const { status } = await this.withoutPreviews(() => step.execute(this.createCommandContext()));
+		if (status !== "success") appended.pop();
+		return status === "success";
+	}
+
+	/** Each update must leave its clip valid. Returns the plugins whose updates changed something. */
 	private async applyAppends(appends: ReadonlyArray<{ plugin: string; update: ClipUpdate }>, appended: EditCommand[]): Promise<Set<string>> {
 		const { document } = this;
 		const plugins = new Set<string>();
 		for (const { plugin, update } of appends) {
-			const found = this.document.getClipById(update.id);
-			if (!found) throw new Error(`Plugin "${plugin}" appended an update to clip "${update.id}", which isn't in the edit`);
-			const current = this.withoutPreviews(() => structuredClone(this.document.getClipById(update.id)!.clip)) as ResolvedClip;
-			// Copied here, as an update that can't be has to throw before its step is listed
-			const next = structuredClone(withUpdates(current, update.updates));
-			const step = new SetUpdatedClipCommand(current, next, { trackIndex: found.trackIndex, clipIndex: found.clipIndex });
-			if (!same(current, next)) {
-				// Listed first, as the resolver can refuse what it has written
-				appended.push(step);
-				const { status } = await this.withoutPreviews(() => step.execute(this.createCommandContext()));
-				// The rest are for the edit before the one that is loaded
-				if (this.document !== document) return new Set();
-				if (status === "success") {
-					plugins.add(plugin);
-					this.withoutPreviews(() => this.assertClip(update.id, ` after an update from plugin "${plugin}"`));
-				} else appended.pop();
+			if (!this.document.getClipById(update.id))
+				throw new Error(`Plugin "${plugin}" appended an update to clip "${update.id}", which isn't in the edit`);
+			const changed = await this.appendStep(update, appended);
+			// The rest are for the edit before the one that is loaded
+			if (this.document !== document) return new Set();
+			if (changed) {
+				plugins.add(plugin);
+				this.withoutPreviews(() => this.assertClip(update.id, ` after an update from plugin "${plugin}"`));
 			}
 		}
 		return plugins;
@@ -2427,6 +2504,8 @@ export class Edit {
 				// Disposing a clip prunes fonts outside the command's own undo
 				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
 				this.mergeFieldService.refreshBindings(this.document);
+				// A clip that follows another can show its fades for a length between two steps
+				this.resolve();
 				this.playerReconciler.redrawResized();
 				this.selectionManager.followEdit();
 			},
@@ -2455,6 +2534,7 @@ export class Edit {
 	 */
 	protected emitEditChanged(source: string): void {
 		if (this.isBatchingEvents) return;
+		this.readClips();
 		this.selectionManager.followEdit();
 		this.internalEvents.emit(EditEvent.EditChanged, { source, timestamp: Date.now() });
 	}
@@ -2948,6 +3028,8 @@ export class Edit {
 			clip.setResolvedTiming({ start, length });
 			clip.reconfigureAfterRestore();
 			this.propagateTimingChanges(indices.trackIndex, indices.clipIndex);
+			// The clips that follow show their fades at the ends they get
+			this.resolve();
 		});
 	}
 
