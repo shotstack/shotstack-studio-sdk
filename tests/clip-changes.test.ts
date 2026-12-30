@@ -153,6 +153,7 @@ describe("clip changes", () => {
 			await refused({ asset: { font: { color: "red" } } }),
 			await refused({ asset: { font: { size: 0 } } }),
 			await refused({ asset: { text: "a".repeat(5001) } }),
+			await refused({ asset: { animation: { duration: 1 } } }),
 			await refused({ opacity: 1 }, "9b2f0c1e-0000-4000-8000-000000000000")
 		]).toEqual([
 			undefined,
@@ -161,6 +162,7 @@ describe("clip changes", () => {
 			"asset.font.color can't take this value: give a colour such as #ff8800",
 			"asset.font.size can't take this value: 1 at least",
 			"asset.text can't take this value: 5000 characters at most",
+			"asset.animation.preset is missing",
 			"This clip isn't in the edit"
 		]);
 	});

@@ -170,7 +170,9 @@ function schemaRefusal(clip: Record<string, unknown>): string | undefined {
 		const owner = path === "asset" ? `This ${getNestedValue(clip, "asset.type")} clip` : path || "A clip";
 		return `${owner} has no ${issue.keys[0]}`;
 	}
-	if (/^\{\{\s*\w+\s*\}\}$/.test(String(getNestedValue(clip, path)))) return `${path} holds a merge field, which it can't take. Take it off first`;
+	const value = getNestedValue(clip, path);
+	if (value === undefined) return `${path} is missing`;
+	if (/^\{\{\s*\w+\s*\}\}$/.test(String(value))) return `${path} holds a merge field, which it can't take. Take it off first`;
 	return [`${path} can't take this value`, wanted(issue)].filter(Boolean).join(": ");
 }
 
