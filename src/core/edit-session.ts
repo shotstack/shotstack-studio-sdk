@@ -532,7 +532,7 @@ export class Edit {
 
 		this.timingManager.noteUnread();
 		this.internalEvents.emit(EditEvent.TimelineUpdated, { current: this.getEdit() });
-		this.emitEditChanged(source);
+		this.emitEditChanged(source, false);
 	}
 
 	/** @internal */
@@ -596,7 +596,8 @@ export class Edit {
 	public dispose(): void {
 		this.life.abort();
 		this.life = new AbortController();
-		this.endGroup("The edit has closed");
+		this.group?.end("The edit has closed");
+		this.group = null;
 		this.range = null;
 		// Before a plugin's generator goes, which would fail the generations under way
 		this.assetGenerator.abortAll();
@@ -674,6 +675,8 @@ export class Edit {
 		});
 
 		const { signal } = this.life;
+		if (this.group) await this.endGroups();
+		if (signal.aborted) return;
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
 		this.blurClip();
@@ -688,7 +691,6 @@ export class Edit {
 		const prevLoad = this.latestLoad;
 		const prevSoundtrack = this.soundtrack;
 		const prevMattes = new Map(this.lumaContentRelations);
-		const beforeGroup = this.group?.kept;
 		let keepsClips = false;
 
 		try {
@@ -702,18 +704,16 @@ export class Edit {
 				this.preserveClipIdsForGranularUpdate(cloned);
 
 				this.document = new EditDocument(cloned);
-				this.endGroup(OVERTAKEN);
 				this.isBatchingEvents = true;
 				await this.applyGranularChanges(cloned, prevDocument.getTracks(), prevDocument.getOutput());
 				this.updateTotalDuration();
 				this.isBatchingEvents = false;
 				this.timingManager.noteUnread();
-				this.emitEditChanged("loadEdit:granular");
+				this.emitEditChanged("loadEdit:granular", false);
 				return;
 			}
 
 			this.document = incoming;
-			this.endGroup(OVERTAKEN);
 			this.commandHistory = [];
 			this.commandIndex = -1;
 			this.isBatchingEvents = false;
@@ -730,9 +730,10 @@ export class Edit {
 			await this.beginLoad(this.initializeFromDocument("loadEdit", signal));
 			for (const cmd of prevHistory) cmd.dispose?.();
 		} catch (error) {
+			await this.endGroups();
 			if (signal.aborted) throw error;
 			// Restored so the session remains usable for a retry
-			this.document = Object.assign(prevDocument, beforeGroup);
+			this.document = prevDocument;
 			this.size = prevSize;
 			this.backgroundColor = prevBackgroundColor;
 			// A change made under a load that keeps the clips has disposed of what was to redo
@@ -751,6 +752,15 @@ export class Edit {
 			throw error;
 		} finally {
 			this.isBatchingEvents = false;
+		}
+	}
+
+	/** Takes back what a group has done so far, before the edit it did it to goes */
+	private async endGroups(): Promise<void> {
+		// The next in the queue begins as one ends
+		while (this.group) {
+			this.group.end(OVERTAKEN);
+			await Promise.allSettled([this.group.turn]);
 		}
 	}
 
@@ -2115,7 +2125,8 @@ export class Edit {
 			}
 			return undefined;
 		};
-		const refused = reasonOf(await (outer ? outer.part(run) : this.enqueue(() => this.asOne(group, run))));
+		if (!outer) group.turn = this.enqueue(() => this.asOne(group, run));
+		const refused = reasonOf(await (outer ? outer.part(run) : group.turn));
 		return refused ?? (changed ? undefined : NOTHING_CHANGED);
 	}
 
@@ -2130,14 +2141,14 @@ export class Edit {
 		const command = new CompositeCommand(group.made, "group");
 		const appended: EditCommand[] = [];
 		const events: Array<() => void> = [];
-		// A load or a dispose has ended it
+		// A dispose has ended it
 		const gone = (): boolean => this.group !== group;
 		const takeBack = async (): Promise<void> => {
 			this.group = null;
 			await this.rollBack(command, appended, mattes, kept, held, group.picked ? undefined : held);
 			this.heard = heard;
 		};
-		this.group = Object.assign(group, { kept });
+		this.group = group;
 		let refusal: string | null | undefined;
 		try {
 			refusal = await this.holdingEvents(events, async () => {
@@ -2149,7 +2160,7 @@ export class Edit {
 			if (!gone()) await takeBack();
 			throw error;
 		}
-		if (gone()) return CommandNoop(group.refused ?? OVERTAKEN);
+		if (gone()) return CommandNoop(group.refused);
 		if (typeof refusal === "string") {
 			await takeBack();
 			return CommandNoop(refusal);
@@ -2161,11 +2172,6 @@ export class Edit {
 		events.forEach(emit => emit());
 		if (changed) this.emitEditChanged(command.name);
 		return CommandSuccess();
-	}
-
-	private endGroup(reason: string): void {
-		this.group?.end(reason);
-		this.group = null;
 	}
 
 	/**
@@ -2774,11 +2780,11 @@ export class Edit {
 	}
 
 	/**
-	 * Emits a unified `edit:changed` event after any state mutation.
+	 * Emits a unified `edit:changed` event after any state mutation. A group sends one for all its steps.
 	 * @internal
 	 */
-	protected emitEditChanged(source: string): void {
-		if (this.isBatchingEvents || this.group) return;
+	protected emitEditChanged(source: string, ofStep = this.group !== null): void {
+		if (this.isBatchingEvents || ofStep) return;
 		this.readClips();
 		this.selectionManager.followEdit();
 		this.internalEvents.emit(EditEvent.EditChanged, { source, timestamp: Date.now() });

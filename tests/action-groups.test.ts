@@ -137,7 +137,7 @@ describe("a group of actions", () => {
 		expect([clips(), edit.canUndo]).toEqual([[image(0), image(5)], false]);
 	});
 
-	it("is taken back when an action takes too long, or another edit is loaded", async () => {
+	it("is taken back when an action takes too long", async () => {
 		const steps = [set(first, "opacity", 0.5), { action: "acme.ask" }];
 		const before = saved();
 		const answer = asking();
@@ -158,13 +158,57 @@ describe("a group of actions", () => {
 		} finally {
 			jest.useRealTimers();
 		}
+	});
 
+	it("gives way to a load, which finds the edit as it was before", async () => {
+		const [taken, small] = ["Another edit was loaded", { width: 640, height: 360 }];
+		const state = () => [saved(), edit.getOutputSize(), edit.canUndo, studio.state.get().selection];
+		edit.selectClips([first]);
+		const before = state();
+		studio.actions.add("acme.size", { run: () => studio.edit.setOutputSize(400, 300) });
 		studio.actions.add("acme.never", { run: () => new Promise(() => {}) });
-		const group = studio.actions.group([set(first, "opacity", 0.5), { action: "acme.never" }]);
+		const steps = [{ action: "acme.size" }, { action: "clip.delete", payload: { clipId: first } }];
+
+		const failing = (meanwhile = () => {}) => {
+			const start = jest.spyOn(edit as unknown as { initializeFromDocument: () => Promise<void> }, "initializeFromDocument");
+			start.mockImplementationOnce(async () => {
+				meanwhile();
+				await tick();
+				throw new Error("No fonts");
+			});
+			return expect(edit.loadEdit(config(image(0), image(5), image(10)))).rejects.toThrow("No fonts");
+		};
+
+		// The second has its turn as the first gives way
+		const groups = [studio, setup("other")].map(({ actions }) => actions.group([...steps, { action: "acme.never" }]));
 		await tick();
-		await edit.loadEdit(config(image(0), image(5), image(10)));
-		expect(await group).toBe("Another edit was loaded");
-		expect([clips(), edit.canUndo]).toEqual([[image(0), image(5), image(10)], false]);
+		await failing();
+		expect([await Promise.all(groups), state()]).toEqual([[taken, taken], before]);
+
+		let during: Promise<string | undefined> | undefined;
+		await failing(() => {
+			during = studio.actions.group([{ action: "acme.size" }, { action: "acme.never" }]);
+		});
+		// Any change under a load that fails loses the selection
+		expect([await during, state().slice(0, 3)]).toEqual([taken, before.slice(0, 3)]);
+
+		let loading: Promise<void> | undefined;
+		studio.actions.add("acme.load", {
+			run: () => {
+				loading = edit.loadEdit({ ...config(image(0, { opacity: 0.2 }), image(5)), output: { size: small, format: "mp4" } });
+				return loading;
+			}
+		});
+		expect(await studio.actions.group([...steps, { action: "acme.load" }])).toBe(taken);
+		await loading;
+		expect([clips(), edit.getOutputSize()]).toEqual([[image(0, { opacity: 0.2 }), image(5)], small]);
+
+		const changed = jest.fn();
+		edit.events.on("edit:changed", ({ source }) => changed(source));
+		loading = edit.load();
+		studio.actions.group([{ action: "acme.never" }]);
+		await loading;
+		expect(changed.mock.calls).toEqual([["load"]]);
 	});
 
 	it("adds a clip and changes it by the id it chose", async () => {

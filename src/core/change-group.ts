@@ -1,6 +1,5 @@
 import { CommandQueue } from "./commands/command-queue";
 import type { EditCommand } from "./commands/types";
-import type { EditDocument } from "./edit-document";
 import { MEDIA_LOAD_DEADLINE_MS } from "./shared/utils";
 
 /** Past the time a file has to load, so that a step waiting for one says itself why it can't go on */
@@ -16,8 +15,8 @@ export class ChangeGroup {
 	over = false;
 	/** Whether someone selected clips meanwhile */
 	picked = false;
-	/** The edit before it */
-	kept?: EditDocument;
+	/** Settles once its changes have stayed, or are taken back */
+	turn?: Promise<unknown>;
 	private timer?: ReturnType<typeof setTimeout>;
 	private stop = (): void => {};
 	private readonly stopped = new Promise<undefined>(resolve => {
