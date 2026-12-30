@@ -138,6 +138,26 @@ describe("the actions for the output, the fonts and the tracks", () => {
 		expect(state()).toEqual(after);
 	});
 
+	it("the destinations are in the edit, past a change to a clip, and an undo puts back what was there", async () => {
+		const [first, second] = [[{ provider: "shotstack" as const }], [{ provider: "shotstack" as const, exclude: true }]];
+		const told = jest.fn();
+		edit.events.on("output:destinationsChanged", ({ destinations }) => told(destinations));
+		const before = state();
+
+		await edit.setOutputDestinations(first);
+		const once = state();
+		await studio.actions.run("output.set", { destinations: second });
+		await edit.updateClip(0, 0, { opacity: 0.5 });
+		expect([edit.getEdit().output, edit.getOutputDestinations()]).toEqual([{ ...config().output, destinations: second }, second]);
+
+		await edit.undo();
+		await edit.undo();
+		expect(state()).toStrictEqual(once);
+		await edit.undo();
+		expect(state()).toStrictEqual(before);
+		expect(told.mock.calls).toEqual([[first], [second], [first], [[]]]);
+	});
+
 	it("a load isn't a person's change, so what refuses one lets the load through", async () => {
 		refuse("output.set");
 		refuse("timeline.background");

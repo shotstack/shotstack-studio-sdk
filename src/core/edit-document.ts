@@ -539,6 +539,13 @@ export class EditDocument {
 		delete this.data.output.size;
 	}
 
+	/**
+	 * Set where the output is sent
+	 */
+	setDestinations(destinations: Edit["output"]["destinations"]): void {
+		this.data.output.destinations = ingest(destinations);
+	}
+
 	// ─── Merge Field Mutations ────────────────────────────────────────────────
 
 	/**

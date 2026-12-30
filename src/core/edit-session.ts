@@ -3108,7 +3108,6 @@ export class Edit {
 			setOutputFormat: format => this.outputSettings.setFormat(format),
 			setOutputResolution: resolution => this.outputSettings.setResolution(resolution),
 			setOutputAspectRatio: aspectRatio => this.outputSettings.setAspectRatio(aspectRatio),
-			getOutputDestinations: () => this.outputSettings.getDestinations(),
 			setOutputDestinations: destinations => this.outputSettings.setDestinations(destinations),
 			setTimelineBackground: color => this.setTimelineBackgroundInternal(color),
 			getDocument: sameDocument,

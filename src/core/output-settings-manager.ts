@@ -16,6 +16,7 @@ import {
 import type { Size } from "@layouts/geometry";
 
 import type { Edit } from "./edit-session";
+import { same } from "./transactions";
 
 // ─── Resolution Preset Dimensions ─────────────────────────────────────────────
 
@@ -75,7 +76,7 @@ export class OutputSettingsManager {
 		const resolved = structuredClone(this.edit.getResolvedEdit().output);
 		return () => {
 			const doc = this.edit.getDocument()!;
-			const { fps, resolution, aspectRatio } = doc.getOutput();
+			const { fps, resolution, aspectRatio, destinations } = doc.getOutput();
 			doc.setOutput(kept);
 			this.edit.getResolvedEdit().output = resolved;
 
@@ -83,6 +84,7 @@ export class OutputSettingsManager {
 			if (fps !== kept.fps) events.emit(EditEvent.OutputFpsChanged, { fps: this.getFps() });
 			if (resolution !== kept.resolution) events.emit(EditEvent.OutputResolutionChanged, { resolution: kept.resolution });
 			if (aspectRatio !== kept.aspectRatio) events.emit(EditEvent.OutputAspectRatioChanged, { aspectRatio: kept.aspectRatio });
+			if (!same(destinations, kept.destinations)) events.emit(EditEvent.OutputDestinationsChanged, { destinations: this.getDestinations() });
 			if (size.width === this.edit.size.width && size.height === this.edit.size.height) return;
 			this.edit.size = size;
 			this.edit.updateCanvasForSize();
@@ -192,6 +194,9 @@ export class OutputSettingsManager {
 				destinations: validated
 			};
 		}
+
+		// Sync with document layer
+		this.edit.getDocument()?.setDestinations(validated);
 
 		this.edit.getInternalEvents().emit(EditEvent.OutputDestinationsChanged, { destinations: validated });
 	}

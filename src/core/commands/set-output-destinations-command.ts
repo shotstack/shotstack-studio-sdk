@@ -4,25 +4,25 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 
 export class SetOutputDestinationsCommand implements EditCommand {
 	readonly name = "setOutputDestinations";
-	private previousDestinations?: Destination[];
+	private putBack?: () => void;
 
 	constructor(private destinations: Destination[]) {}
 
 	execute(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetOutputDestinationsCommand requires context");
-		this.previousDestinations = context.getOutputDestinations();
+		this.putBack = context.keepOutput();
 		context.setOutputDestinations(this.destinations);
 		return CommandSuccess();
 	}
 
 	undo(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetOutputDestinationsCommand requires context");
-		if (this.previousDestinations === undefined) return CommandNoop("No previous destinations stored");
-		context.setOutputDestinations(this.previousDestinations);
+		if (!this.putBack) return CommandNoop("No previous output stored");
+		this.putBack();
 		return CommandSuccess();
 	}
 
 	dispose(): void {
-		this.previousDestinations = undefined;
+		this.putBack = undefined;
 	}
 }

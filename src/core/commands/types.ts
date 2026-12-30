@@ -84,7 +84,6 @@ export type CommandContext = {
 	setOutputFormat(format: string): void;
 	setOutputResolution(resolution: string): void;
 	setOutputAspectRatio(aspectRatio: string): void;
-	getOutputDestinations(): Destination[];
 	setOutputDestinations(destinations: Destination[]): void;
 	setTimelineBackground(color: string | undefined): void;
 
