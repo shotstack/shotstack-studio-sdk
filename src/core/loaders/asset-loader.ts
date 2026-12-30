@@ -1,3 +1,4 @@
+import type { Player } from "@canvas/players/player";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { MEDIA_LOAD_DEADLINE_MS, toVideoElementSrc, warnIfCorsBlocked } from "@core/shared/utils";
 import { Howl } from "howler";
@@ -22,29 +23,24 @@ export class AssetLoader {
 	public readonly loadTracker = new AssetLoadTracker();
 	public deferredCorsChecks: (() => void)[] | null = null;
 
-	/** Reference counts for loaded assets - prevents premature unloading during transforms */
-	private refCounts = new Map<string, number>();
+	/** The clips on the page that use each file, as pixi's cache of them is the page's. A file no clip asked for has `null`, and stays. */
+	private static readonly users = new Map<string, Set<Player | null>>();
 
-	/**
-	 * Increment reference count for an asset.
-	 * Called when a player starts loading an asset.
-	 */
-	public incrementRef(src: string): void {
-		this.refCounts.set(src, (this.refCounts.get(src) ?? 0) + 1);
+	/** Lets go of every file the clip uses, and unloads those that no other clip on the page does */
+	public unload(clip: Player): void {
+		AssetLoader.users.forEach((users, file) => {
+			if (users.has(clip)) AssetLoader.letGo(file, clip);
+		});
 	}
 
-	/**
-	 * Decrement reference count for an asset.
-	 * @returns true if asset can be safely unloaded (count reached zero)
-	 */
-	public decrementRef(src: string): boolean {
-		const count = this.refCounts.get(src) ?? 0;
-		if (count <= 1) {
-			this.refCounts.delete(src);
-			return true; // Safe to unload
-		}
-		this.refCounts.set(src, count - 1);
-		return false; // Still in use
+	private static letGo(file: string, user: Player | null): void {
+		const users = AssetLoader.users.get(file);
+		users?.delete(user);
+		if (users?.size) return;
+
+		AssetLoader.users.delete(file);
+		// One that is still loading goes as it lands
+		if (pixi.Assets.cache.has(file)) pixi.Assets.unload(file);
 	}
 
 	constructor() {
@@ -52,13 +48,19 @@ export class AssetLoader {
 	}
 
 	/**
-	 * Release an asset that was loaded successfully but rejected by the caller
-	 * (e.g. returned a non-image texture). Decrements the ref count and removes
-	 * the stale entry from the PixiJS Assets cache to prevent GL corruption.
+	 * Release an asset that was loaded successfully but rejected by the clip
+	 * (e.g. returned a non-image texture), and remove the stale entry from
+	 * the PixiJS Assets cache to prevent GL corruption.
 	 */
-	public async rejectAsset(identifier: string): Promise<void> {
+	public async rejectAsset(identifier: string, clip: Player): Promise<void> {
+		// A clip that went as its file loaded finds it unloaded, and another can be loading it again
+		if (!AssetLoader.users.get(identifier)?.delete(clip)) return;
 		console.warn(`[AssetLoader.rejectAsset] Rejected invalid asset "${identifier}".`);
-		await this.cleanupFailedLoad(identifier);
+		try {
+			await pixi.Assets.unload(identifier);
+		} catch {
+			// Ignore unload errors for already-failed assets
+		}
 	}
 
 	private static addParsers(): void {
@@ -67,10 +69,15 @@ export class AssetLoader {
 		pixi.extensions.add(new AudioLoadParser(), new FontLoadParser(), new SubtitleLoadParser());
 	}
 
-	public async load<TResolvedAsset>(identifier: string, loadOptions: pixi.UnresolvedAsset): Promise<TResolvedAsset | null> {
+	/** Loads a file for the clip, which uses it until `unload(clip)` */
+	public async load<TResolvedAsset>(
+		identifier: string,
+		loadOptions: pixi.UnresolvedAsset,
+		clip: Player | null = null
+	): Promise<TResolvedAsset | null> {
 		AssetLoader.addParsers();
 		this.updateAssetLoadMetadata(identifier, "pending", 0);
-		this.incrementRef(identifier);
+		AssetLoader.users.set(identifier, (AssetLoader.users.get(identifier) ?? new Set()).add(clip));
 
 		let deadline: ReturnType<typeof setTimeout> | undefined;
 		let timedOut = false;
@@ -93,6 +100,10 @@ export class AssetLoader {
 				const pixiLoad = pixi.Assets.load<TResolvedAsset>(this.withBlobParser(loadOptions), progress => {
 					if (!timedOut) this.updateAssetLoadMetadata(identifier, "loading", progress);
 				});
+				const landed = () => {
+					if (!AssetLoader.users.get(identifier)?.has(clip) || clip?.getContentContainer().destroyed) AssetLoader.letGo(identifier, clip);
+				};
+				pixiLoad.then(landed, () => {});
 				resolvedAsset = await Promise.race([pixiLoad, timeout]);
 				// A Howl has one volume, speed and position, so each clip gets its own. Pixi's keeps the file decoded for them.
 				if (resolvedAsset instanceof Howl) {
@@ -103,7 +114,7 @@ export class AssetLoader {
 			if (resolvedAsset == null) {
 				console.warn(`[AssetLoader.load] Empty asset returned for "${identifier}"`);
 				this.updateAssetLoadMetadata(identifier, "failed", 1);
-				await this.cleanupFailedLoad(identifier);
+				AssetLoader.letGo(identifier, clip);
 				return null;
 			}
 
@@ -112,7 +123,7 @@ export class AssetLoader {
 		} catch (error) {
 			console.warn(`[AssetLoader.load] Failed to load "${identifier}":`, error);
 			this.updateAssetLoadMetadata(identifier, "failed", 1);
-			if (!timedOut) await this.cleanupFailedLoad(identifier);
+			if (!timedOut) AssetLoader.letGo(identifier, clip);
 			return null;
 		} finally {
 			clearTimeout(deadline);
@@ -126,7 +137,6 @@ export class AssetLoader {
 	 */
 	public async loadVideoUnique(identifier: string, loadOptions: pixi.UnresolvedAsset): Promise<pixi.Texture<pixi.VideoSource> | null> {
 		this.updateAssetLoadMetadata(identifier, "pending", 0);
-		// Note: Don't increment ref count - each unique video manages its own lifecycle
 
 		const url = this.extractUrl(loadOptions);
 		try {
@@ -206,15 +216,6 @@ export class AssetLoader {
 
 		const totalProgress = identifiers.reduce((acc, identifier) => acc + this.loadTracker.registry[identifier].progress, 0);
 		return totalProgress / identifiers.length;
-	}
-
-	private async cleanupFailedLoad(identifier: string): Promise<void> {
-		this.decrementRef(identifier);
-		try {
-			await pixi.Assets.unload(identifier);
-		} catch {
-			// Ignore unload errors for already-failed assets
-		}
 	}
 
 	private extractUrl(opts: pixi.UnresolvedAsset): string | undefined {

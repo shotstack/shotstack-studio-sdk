@@ -7,6 +7,7 @@
  * that ensures each VideoPlayer gets an independent HTMLVideoElement.
  */
 
+import type { Player } from "@canvas/players/player";
 import { MEDIA_LOAD_DEADLINE_MS } from "@core/shared/utils";
 import { AssetLoader } from "@loaders/asset-loader";
 import * as pixi from "pixi.js";
@@ -90,19 +91,23 @@ describe("AssetLoader", () => {
 			expect(jest.getTimerCount()).toBe(0);
 		});
 
-		it("keeps a shared image until both the timed-out and successful clips release it", async () => {
+		it("keeps a shared image until both the timed-out and successful clips let go of it", async () => {
 			jest.useFakeTimers();
 			const loader = new AssetLoader();
 			const url = "https://example.com/slow.png";
+			const [slow, loaded] = [1, 2].map(() => ({ getContentContainer: () => ({ destroyed: false }) }) as unknown as Player);
 			pixiMock.Assets.load.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({});
+			pixiMock.Assets.cache.has.mockReturnValue(true);
 
-			const first = loader.load(url, { src: url });
+			const first = loader.load(url, { src: url }, slow);
 			await jest.advanceTimersByTimeAsync(MEDIA_LOAD_DEADLINE_MS);
 			await expect(first).resolves.toBeNull();
-			await expect(loader.load(url, { src: url })).resolves.toEqual({});
+			await expect(loader.load(url, { src: url }, loaded)).resolves.toEqual({});
 
-			expect(loader.decrementRef(url)).toBe(false);
-			expect(loader.decrementRef(url)).toBe(true);
+			loader.unload(slow);
+			expect(pixiMock.Assets.unload).not.toHaveBeenCalled();
+			loader.unload(loaded);
+			expect(pixiMock.Assets.unload).toHaveBeenCalledWith(url);
 		});
 
 		it("returns a healthy image and clears its deadline", async () => {
@@ -145,6 +150,7 @@ describe("AssetLoader", () => {
 			const loadOptions = { src: url };
 
 			pixiMock.Assets.load.mockResolvedValueOnce(resolvedAsset);
+			pixiMock.Assets.cache.has.mockReturnValue(true);
 
 			const result = await loader.load(url, loadOptions);
 
@@ -250,30 +256,6 @@ describe("AssetLoader", () => {
 
 			expect(texture).toBeNull();
 			expect(loader.loadTracker.registry[url]?.status).toBe("failed");
-		});
-
-		it("does not use refCount system (each video is independent)", async () => {
-			const loader = new AssetLoader();
-			const url = "https://example.com/video.mp4";
-			const loadOptions = { src: url };
-
-			const incrementSpy = jest.spyOn(loader, "incrementRef");
-			const decrementSpy = jest.spyOn(loader, "decrementRef");
-
-			const origCreate = document.createElement.bind(document);
-			jest.spyOn(document, "createElement").mockImplementation((tag: string) => {
-				const el = origCreate(tag);
-				if (tag === "video") {
-					setTimeout(() => el.dispatchEvent(new Event("loadedmetadata")), 0);
-				}
-				return el;
-			});
-
-			await loader.loadVideoUnique(url, loadOptions);
-
-			// loadVideoUnique should NOT use refCounts - each video manages its own lifecycle
-			expect(incrementSpy).not.toHaveBeenCalled();
-			expect(decrementSpy).not.toHaveBeenCalled();
 		});
 	});
 });

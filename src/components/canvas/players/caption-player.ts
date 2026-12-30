@@ -119,7 +119,7 @@ export class CaptionPlayer extends Player {
 				src,
 				parser: SubtitleLoadParser.Name
 			};
-			const subtitle = await this.edit.assetLoader.load<SubtitleAsset>(src, loadOptions);
+			const subtitle = await this.edit.assetLoader.load<SubtitleAsset>(src, loadOptions, this);
 
 			if (subtitle) {
 				return { kind: "loaded", cues: subtitle.cues };

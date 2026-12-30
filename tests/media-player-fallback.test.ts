@@ -803,9 +803,10 @@ describe("media player source URLs", () => {
 		const edit = createEdit();
 		edit.assetLoader.load.mockResolvedValueOnce(null);
 
-		await new ImagePlayer(edit as never, createClip("image")).load();
+		const player = new ImagePlayer(edit as never, createClip("image"));
+		await player.load();
 
-		expect(edit.assetLoader.load).toHaveBeenCalledWith(signedSrc, { src: signedSrc, crossorigin: "anonymous", data: {} });
+		expect(edit.assetLoader.load).toHaveBeenCalledWith(signedSrc, { src: signedSrc, crossorigin: "anonymous", data: {} }, player);
 	});
 
 	it("passes the video src to the loader unchanged", async () => {
@@ -821,9 +822,10 @@ describe("media player source URLs", () => {
 		const edit = createEdit();
 		edit.assetLoader.load.mockResolvedValueOnce(null);
 
-		await new ImageToVideoPlayer(edit as never, createClip("image-to-video")).load();
+		const player = new ImageToVideoPlayer(edit as never, createClip("image-to-video"));
+		await player.load();
 
-		expect(edit.assetLoader.load).toHaveBeenCalledWith(signedSrc, { src: signedSrc, crossorigin: "anonymous", data: {} });
+		expect(edit.assetLoader.load).toHaveBeenCalledWith(signedSrc, { src: signedSrc, crossorigin: "anonymous", data: {} }, player);
 	});
 
 	// Query-less URLs get a cache-busting parameter so a response cached
@@ -835,9 +837,10 @@ describe("media player source URLs", () => {
 		const edit = createEdit();
 		edit.assetLoader.load.mockResolvedValueOnce(null);
 
-		await new ImagePlayer(edit as never, { asset: { type: "image", src: plainSrc }, start: 0, length: 5 } as ResolvedClip).load();
+		const player = new ImagePlayer(edit as never, { asset: { type: "image", src: plainSrc }, start: 0, length: 5 } as ResolvedClip);
+		await player.load();
 
-		expect(edit.assetLoader.load).toHaveBeenCalledWith(bustedSrc, { src: bustedSrc, crossorigin: "anonymous", data: {} });
+		expect(edit.assetLoader.load).toHaveBeenCalledWith(bustedSrc, { src: bustedSrc, crossorigin: "anonymous", data: {} }, player);
 	});
 
 	it("cache-busts a query-less video src", async () => {

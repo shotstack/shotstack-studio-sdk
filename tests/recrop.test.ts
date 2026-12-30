@@ -35,8 +35,6 @@ describe.each(["image", "video"] as const)("changing the crop or the file of a c
 	let load: jest.Mock;
 	const asset = (crop?: object, more?: object) => ({ type, src: "https://example.com/a", ...(crop && { crop }), ...more });
 	const change = (next: object) => edit.updateClip(0, 0, { asset: next } as Partial<Clip>);
-	/** The pictures let go of so far, by name */
-	const letGo = () => (edit.assetLoader.decrementRef as jest.Mock).mock.calls.map(([url]) => new URL(url).pathname.slice(1));
 
 	async function open(clip: object): Promise<void> {
 		edit = new Edit({
@@ -113,9 +111,8 @@ describe.each(["image", "video"] as const)("changing the crop or the file of a c
 		const player = edit.getPlayerClip(0, 0)!;
 		const drawn = player.getContentContainer().children.map(child => child === sprite(edit) && sprite(edit).texture.source === latest.source);
 		expect([drawn, player.loadError]).toEqual([[true], null]);
-		// Each video is its player's own, and pictures are shared
-		if (type === "video") expect(late.destroyed).toBe(true);
-		else expect(letGo()).toEqual(["a", "d", "c"]);
+		// Each video is its player's own, and the asset loader keeps the pictures
+		expect(late.destroyed).toBe(type === "video");
 	});
 
 	it("loads a file once while previews go off and on, and is waited for", async () => {
@@ -182,7 +179,7 @@ describe.each(["image", "video"] as const)("changing the crop or the file of a c
 		await settled();
 
 		if (type === "video") expect(late.destroyed).toBe(true);
-		else expect(letGo()).toEqual(["a", "b"]);
+		else expect(edit.assetLoader.unload).toHaveBeenCalledTimes(2);
 	});
 
 	it("fills a fixed frame as a fresh load does", async () => {

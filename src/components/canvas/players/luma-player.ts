@@ -27,13 +27,13 @@ export class LumaPlayer extends Player {
 
 		const identifier = lumaAsset.src;
 		const loadOptions: pixi.UnresolvedAsset = { src: identifier, data: { autoPlay: false, muted: true } };
-		const texture = await this.edit.assetLoader.load<pixi.Texture<LumaSource>>(identifier, loadOptions);
+		const texture = await this.edit.assetLoader.load<pixi.Texture<LumaSource>>(identifier, loadOptions, this);
 
 		const isValidLumaSource = texture?.source instanceof pixi.ImageSource || texture?.source instanceof pixi.VideoSource;
 		if (!isValidLumaSource) {
 			if (texture) {
 				texture.destroy(true);
-				await this.edit.assetLoader.rejectAsset(identifier);
+				await this.edit.assetLoader.rejectAsset(identifier, this);
 			}
 			throw new Error(`Invalid luma source '${lumaAsset.src}'.`);
 		}
@@ -102,7 +102,7 @@ export class LumaPlayer extends Player {
 		this.sprite = null;
 
 		// DON'T destroy the texture - it's managed by Assets
-		// The unloadClipAssets() method in Edit already calls Assets.unload()
+		// The asset loader unloads it once no clip uses it
 		this.texture = null;
 	}
 

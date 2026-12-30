@@ -118,10 +118,6 @@ export class PlayerReconciler {
 		return [...this.inFlightLoads.values()];
 	}
 
-	public getHeldAsset(player: Player): ResolvedClip["asset"] | undefined {
-		return this.held.get(player)?.asset;
-	}
-
 	/** For a clip given another file, or disposed: the file it was loading may never land, and nothing should wait for it. */
 	public dropLoad(player: Player): void {
 		this.drops.get(player)?.();
@@ -270,9 +266,11 @@ export class PlayerReconciler {
 
 		// Load asynchronously
 		const assetType = (clip.asset as { type?: string })?.type ?? "unknown";
+		const gone = () => this.edit.getPlayerByClipId(clipId) !== player;
 		const loaded = player
 			.load()
 			.then(() => {
+				if (gone()) return;
 				if (player.loadError) this.reportLoadFailure(player, player.loadError);
 
 				// Emit PlayerLoaded for all players
@@ -303,6 +301,7 @@ export class PlayerReconciler {
 				}
 			})
 			.catch(error => {
+				if (gone()) return;
 				const errorMessage = error instanceof Error ? error.message : String(error);
 				this.edit.getInternalEvents().emit(EditEvent.ClipLoadFailed, {
 					trackIndex,

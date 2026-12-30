@@ -14,7 +14,6 @@ export class AudioPlayer extends Player {
 	private audioResource: howler.Howl | null;
 	private isPlaying: boolean;
 	private loads = 0;
-	private loadedSrc: string | null = null;
 
 	private volumeKeyframeBuilder: KeyframeBuilder | undefined;
 	private effectiveVolume: Keyframe[] | number = 1;
@@ -116,8 +115,7 @@ export class AudioPlayer extends Player {
 	/** Reload the audio asset when asset.src changes (e.g., merge field update or loadEdit) */
 	public override async reloadAsset(): Promise<void> {
 		this.unloadSound();
-		if (this.loadedSrc) this.edit.releaseAsset(this.loadedSrc);
-		this.loadedSrc = null;
+		this.edit.assetLoader.unload(this);
 		this.syncTimer = 0;
 
 		await this.loadSound();
@@ -132,11 +130,10 @@ export class AudioPlayer extends Player {
 			throw new Error("Audio asset has no src to load.");
 		}
 		const loadOptions: pixi.UnresolvedAsset = { src, parser: AudioLoadParser.Name };
-		const audioResource = await this.edit.assetLoader.load<howler.Howl>(src, loadOptions);
+		const audioResource = await this.edit.assetLoader.load<howler.Howl>(src, loadOptions, this);
 		// The clip went as this one loaded, or its file changed and the load that followed plays it
 		if (this.disposed || load !== this.loads) {
 			audioResource?.unload();
-			if (audioResource && !this.disposed) this.edit.releaseAsset(src);
 			return;
 		}
 
@@ -145,7 +142,6 @@ export class AudioPlayer extends Player {
 		}
 
 		this.audioResource = audioResource;
-		this.loadedSrc = src;
 
 		// Create volume keyframes after timing is resolved (not in constructor)
 		this.rebuildVolumeKeyframeBuilder();

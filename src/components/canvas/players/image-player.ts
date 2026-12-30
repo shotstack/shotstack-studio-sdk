@@ -14,7 +14,6 @@ export class ImagePlayer extends Player {
 	private sprite: pixi.Sprite | null;
 	private placeholder: pixi.Graphics | null;
 	private loads = 0;
-	private shownUrl: string | null = null;
 
 	constructor(edit: Edit, clipConfiguration: ResolvedClip) {
 		super(edit, clipConfiguration, PlayerType.Image);
@@ -81,8 +80,7 @@ export class ImagePlayer extends Player {
 	/** Reload the image asset when asset.src changes (e.g., merge field update) */
 	public override async reloadAsset(): Promise<void> {
 		this.disposeTexture();
-		if (this.shownUrl) this.edit.releaseAsset(this.shownUrl);
-		this.shownUrl = null;
+		this.edit.assetLoader.unload(this);
 		this.clearPlaceholder();
 		this.loadError = null;
 
@@ -113,23 +111,19 @@ export class ImagePlayer extends Player {
 
 		const loadUrl = toLoadUrl(src);
 		const loadOptions: pixi.UnresolvedAsset = { src: loadUrl, crossorigin: "anonymous", data: {} };
-		const texture = await this.edit.assetLoader.load<pixi.Texture<pixi.ImageSource>>(loadUrl, loadOptions);
+		const texture = await this.edit.assetLoader.load<pixi.Texture<pixi.ImageSource>>(loadUrl, loadOptions, this);
 		// The file changed as this one loaded, and the load that followed shows it
-		if (load !== this.loads) {
-			if (texture) this.edit.releaseAsset(loadUrl);
-			return;
-		}
+		if (load !== this.loads) return;
 
 		if (!(texture?.source instanceof pixi.ImageSource)) {
 			if (texture) {
 				texture.destroy(true);
-				await this.edit.assetLoader.rejectAsset(loadUrl);
+				await this.edit.assetLoader.rejectAsset(loadUrl, this);
 			}
 			throw new Error(`Invalid image source '${src}'.`);
 		}
 
 		this.clearPlaceholder();
-		this.shownUrl = loadUrl;
 		this.wholeTexture = texture;
 		this.texture = cropTexture(texture, (this.clipConfiguration.asset as ImageAsset).crop);
 		this.sprite = new pixi.Sprite(this.texture);
@@ -147,7 +141,7 @@ export class ImagePlayer extends Player {
 			this.sprite = null;
 		}
 		// DON'T destroy the texture - it's managed by Assets
-		// The unloadClipAssets() method handles proper cleanup via Assets.unload()
+		// The asset loader unloads it once no clip uses it
 		this.texture = null;
 		this.wholeTexture = null;
 	}

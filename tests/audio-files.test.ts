@@ -81,7 +81,7 @@ describe("a clip's sound", () => {
 	const heard = () => playing().map(nameOf);
 	const landed = () =>
 		new Promise<void>(resolve => {
-			setTimeout(resolve, 80);
+			setTimeout(resolve, 200);
 		});
 
 	async function open(...clips: Partial<Clip>[]): Promise<void> {

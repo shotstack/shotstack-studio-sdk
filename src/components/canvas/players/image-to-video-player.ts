@@ -125,12 +125,12 @@ export class ImageToVideoPlayer extends Player {
 		try {
 			const loadUrl = toLoadUrl(src);
 			const loadOptions: pixi.UnresolvedAsset = { src: loadUrl, crossorigin: "anonymous", data: {} };
-			const texture = await this.edit.assetLoader.load<pixi.Texture<pixi.ImageSource>>(loadUrl, loadOptions);
+			const texture = await this.edit.assetLoader.load<pixi.Texture<pixi.ImageSource>>(loadUrl, loadOptions, this);
 
 			if (!(texture?.source instanceof pixi.ImageSource)) {
 				if (texture) {
 					texture.destroy(true);
-					await this.edit.assetLoader.rejectAsset(loadUrl);
+					await this.edit.assetLoader.rejectAsset(loadUrl, this);
 				}
 				return false;
 			}
