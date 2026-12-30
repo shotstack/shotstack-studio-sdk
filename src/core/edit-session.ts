@@ -86,6 +86,7 @@ import { SetMergeValueCommand } from "./commands/set-merge-value-command";
 import { CommandNoop, CommandSuccess, type EditCommand, type CommandContext, type CommandResult } from "./commands/types";
 import { addEditActions, changeAt } from "./edit-actions";
 import { EditDocument, holdsBinding } from "./edit-document";
+import type { ClipChanges } from "./editing/clip-changes";
 import { type EditorState, EditorStateStore } from "./editor-state";
 import { AssetGenerator, type ClipGenerationState } from "./generation/asset-generator";
 import { migrateLegacyGeneratedAsset } from "./generation/legacy-asset-migration";
@@ -259,6 +260,8 @@ export class Edit {
 	/** @internal */
 	public readonly keyframes: EditKeyframes;
 	/** @internal */
+	public readonly liveAction: ClipChanges["live"];
+	/** @internal */
 	public readonly canvasOverlays = new Registry<PluginCanvasOverlay>();
 	/** @internal */
 	public readonly canvasTools = new Registry<Required<PluginCanvasTool>>();
@@ -412,7 +415,7 @@ export class Edit {
 
 		this.setupIntentListeners();
 		this.setupGenerationListeners();
-		addEditActions(this);
+		this.liveAction = addEditActions(this);
 		this.keyframes = addKeyframeActions(this);
 	}
 

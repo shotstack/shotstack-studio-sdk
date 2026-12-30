@@ -9,6 +9,7 @@ import { sec } from "@core/timing/types";
 import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
 
 import type { KeyBinding } from "./actions";
+import { type ClipChanges, clipChanges } from "./editing/clip-changes";
 import type { StudioActions } from "./plugins";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
@@ -58,8 +59,8 @@ function timingRefusal(path: "start" | "length", value: unknown): string | undef
 
 const asSeconds = <T>(value: number | T) => (typeof value === "number" ? sec(value) : value);
 
-/** @internal Our actions, keys and gestures, under any a plugin adds. */
-export function addEditActions(edit: Edit): void {
+/** @internal Our actions, keys and gestures, under any a plugin adds. Returns what has one that changes clips follow a control. */
+export function addEditActions(edit: Edit): ClipChanges["live"] {
 	const { actions } = edit;
 	const add = actions.add.bind(actions);
 	const selected = () => edit.getSelectedClipInfo();
@@ -278,6 +279,10 @@ export function addEditActions(edit: Edit): void {
 				: 'Give to as "forward", "backward", "front" or "back"',
 		run: ({ clipId, to, above }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind: "layer", to, above }))
 	});
+	const changes = clipChanges(edit);
+	add("clip.change", changes.action("clip.change"));
+	add("clip.flip", changes.action("clip.flip"));
+	add("clip.crop", changes.action("clip.crop"));
 	add<{ clipId: string }>("clip.duplicate", {
 		can: ({ clipId }) => atClip(clipId, () => undefined),
 		run: ({ clipId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index))
@@ -333,4 +338,5 @@ export function addEditActions(edit: Edit): void {
 	bind("Mod+KeyC", { action: "clip.copy" });
 	bind("Mod+KeyV", { action: "clip.paste" });
 	actions.bindGesture("", "doubleTap", "clip.open");
+	return changes.live;
 }

@@ -1,0 +1,148 @@
+import { Edit } from "@core/edit-session";
+import { PICTURE } from "@core/editing/picture";
+import type { Studio, StudioPlugin } from "@core/plugins";
+import type { Clip, MergeField, ResolvedClip } from "@schemas";
+import * as pixi from "pixi.js";
+
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
+jest.mock("@shotstack/shotstack-canvas", () => jest.requireActual("./helpers/idle-text-engine"));
+
+// Pixi reports the plain text that stands in for rich text as deprecated
+pixi.deprecation.quiet = true;
+
+const image = (more: object = {}) => ({ asset: { type: "image", src: "https://example.com/a.jpg", ...more }, start: 0, length: 2 }) as Clip;
+
+describe("clip changes", () => {
+	let edit: Edit;
+	let studio: Studio;
+	let clipId: string;
+	const saved = () => edit.getEdit().timeline.tracks[0].clips[0];
+	const watching = (name: string, setup: (given: Studio) => void): StudioPlugin => ({ name, setup });
+
+	async function open(clip: Clip, merge: MergeField[] = []): Promise<void> {
+		edit = new Edit({ timeline: { tracks: [{ clips: [clip] }] }, output: { size: { width: 1920, height: 1080 }, format: "mp4" }, merge });
+		await edit.load();
+		clipId = edit.getClipId(0, 0)!;
+		edit.use(
+			watching("acme-slider", given => {
+				studio = given;
+			})
+		);
+	}
+
+	afterEach(() => edit?.dispose());
+
+	it("edits words around a merge field, which nothing else writes over", async () => {
+		await open({ asset: { type: "rich-text", text: "Hi {{ NAME }}", font: { color: "{{ BRAND }}" } }, start: 0, length: 4 } as Clip, [
+			{ find: "NAME", replace: "Bo" },
+			{ find: "BRAND", replace: "#ff0000" }
+		]);
+		const typing = studio.actions.live("clip.change");
+		typing.show({ clipId, change: { asset: { text: "Hi {{ NAME }}, welcome" } } as Partial<Clip> });
+		typing.show({ clipId, change: { asset: { font: { color: "#ffffff" } } } as Partial<Clip> });
+		await typing.commit();
+
+		expect(saved().asset).toEqual({ type: "rich-text", text: "Hi {{ NAME }}, welcome", font: { color: "{{ BRAND }}" } });
+	});
+
+	it("flips a picture over and back, and takes off a crop that cuts nothing", () => {
+		const { "clip.flip": flip, "clip.crop": crop } = PICTURE;
+		const flipped = (clip: Clip) => flip.change(clip as ResolvedClip, { clipId: "a", axis: "vertical" }, { kept: clip });
+		const cut = (clip: Clip, left: number, others: object = { right: 0, top: 0, bottom: 0 }) =>
+			crop.change(clip as ResolvedClip, { clipId: "a", crop: { left, ...others } }, { kept: clip });
+
+		expect(flipped(image())).toEqual({ transform: { flip: { vertical: true } } });
+		expect(flipped({ ...image(), transform: { flip: { vertical: true } } })).toStrictEqual({ transform: { flip: { vertical: undefined } } });
+		expect(cut(image(), 0.123456)).toEqual({ asset: { crop: { left: 0.1235, right: 0, top: 0, bottom: 0 } } });
+		expect(cut(image(), 0)).toStrictEqual({ asset: { crop: undefined } });
+		expect(cut(image({ crop: { left: 0.2, right: 0.1 } }), 0, {})).toEqual({ asset: { crop: { left: 0, right: 0.1 } } });
+	});
+
+	it("shows a `live` change and settles it as one undo step", async () => {
+		await open(image({ crop: { right: 0.1 } }));
+		const before = saved();
+		const cropping = studio.actions.live("clip.crop");
+		[0.1, 0.2, 0.3].forEach(left => cropping.show({ clipId, crop: { left } }));
+		const shown = [saved().asset, edit.canUndo];
+		const reason = await cropping.commit();
+		const settled = [saved().asset, edit.canUndo];
+		await edit.undo();
+
+		const { asset } = image({ crop: { left: 0.3, right: 0.1 } });
+		expect([shown, reason, settled]).toEqual([[asset, false], undefined, [asset, true]]);
+		expect([saved(), edit.canUndo]).toEqual([before, false]);
+	});
+
+	it("starts each `live` step from the clip as it was, and keeps the clip's own id", async () => {
+		await open(image());
+		const changing = studio.actions.live("clip.change");
+		[{ opacity: 0.5 }, { scale: 2 }].forEach(change => changing.show({ clipId, change }));
+		await changing.commit();
+		await studio.actions.run("clip.change", { clipId, change: { id: "another", fit: "contain" } });
+
+		expect([saved(), edit.getClipId(0, 0)]).toEqual([{ ...image(), scale: 2, fit: "contain" }, clipId]);
+	});
+
+	it("refuses `live` what a merge field holds, as `run` does", async () => {
+		const clip = {
+			...image({ crop: { left: "{{ EDGE }}", right: 0.1 } }),
+			filters: [{ type: "brightness", value: "{{ GLOW }}" }]
+		} as unknown as Clip;
+		await open(clip, [
+			{ find: "EDGE", replace: "0.2" },
+			{ find: "GLOW", replace: "0.5" }
+		]);
+		const { actions } = studio;
+		const [cropping, changing] = [actions.live("clip.crop"), actions.live("clip.change")];
+		const filters = (...list: object[]) => ({ clipId, change: { filters: list } as Partial<Clip> });
+		cropping.show({ clipId, crop: { left: 0.5 } });
+		const overCrop = [await cropping.commit(), await actions.run("clip.crop", { clipId, crop: { left: 0.5 } })];
+		cropping.show({ clipId, crop: null });
+		const cropOff = [await cropping.commit(), await actions.run("clip.crop", { clipId, crop: null })];
+		changing.show(filters());
+		const filtersOff = [await changing.commit(), await actions.run("clip.change", filters())];
+
+		expect([overCrop, cropOff, filtersOff]).toEqual(["EDGE", "EDGE", "GLOW"].map(name => Array(2).fill(`Merge field: {{ ${name} }}`)));
+		expect([saved(), edit.canUndo]).toEqual([clip, false]);
+
+		await actions.run("clip.crop", { clipId, crop: { right: 0.3 } });
+		await actions.run("clip.change", filters(clip.filters![0], { type: "blur", value: 2 }));
+		expect(saved()).toEqual({
+			...image({ crop: { left: "{{ EDGE }}", right: 0.3 } }),
+			filters: [...clip.filters!, { type: "blur", value: 2 }]
+		});
+	});
+
+	it("refuses `live` what a plugin's wrapper refuses, and keeps the last step it took", async () => {
+		await open(image());
+		edit.use(
+			watching("acme-limit", ({ actions }) =>
+				actions.wrap<{ crop: { left: number } }>("clip.crop", next => ({
+					...next,
+					can: payload => (payload.crop.left > 0.5 ? "Half at most" : next.can?.(payload))
+				}))
+			)
+		);
+		const cropping = studio.actions.live("clip.crop");
+		cropping.show({ clipId, crop: { left: 0.6 } });
+		const refused = [await cropping.commit(), saved()];
+		[0.3, 0.6].forEach(left => cropping.show({ clipId, crop: { left } }));
+		const taken = [await cropping.commit(), saved()];
+
+		expect([refused, taken]).toEqual([
+			["Half at most", image()],
+			[undefined, image({ crop: { left: 0.3 } })]
+		]);
+	});
+
+	it("puts the clip back when a plugin goes with a `live` change open", async () => {
+		await open(image());
+		const cropping = studio.actions.live("clip.crop");
+		cropping.show({ clipId, crop: { left: 0.3 } });
+		edit.removePlugin("acme-slider");
+		const gone = saved();
+		cropping.show({ clipId, crop: { left: 0.4 } });
+
+		expect([gone, saved(), edit.canUndo]).toEqual([image(), image(), false]);
+	});
+});

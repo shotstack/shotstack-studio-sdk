@@ -43,6 +43,7 @@ export type {
 } from "@core/plugins";
 export type { FontInfo } from "@core/fonts/google-fonts";
 export type { EditorState } from "@core/editor-state";
+export type { ClipActionPayloads, Live } from "@core/editing/clip-changes";
 export type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "@core/actions";
 export type { OfferedPanel, PluginPanel } from "@core/panels";
 export type { ClipChange, ClipUpdate, TransactionChange, TransactionHooks } from "@core/transactions";

@@ -4,6 +4,7 @@ import type { Container } from "pixi.js";
 import type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "./actions";
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
+import type { ClipActionPayloads, Live } from "./editing/clip-changes";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
 import type { Listener } from "./events/event-emitter";
@@ -94,6 +95,8 @@ export interface StudioActions {
 	onTransaction(hooks: TransactionHooks): void;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	beginTransaction(): Transaction;
+	/** Has an action follow a control, such as a slider. Removing the plugin cancels one still open. */
+	live<Name extends keyof ClipActionPayloads>(name: Name): Live<ClipActionPayloads[Name]>;
 	/** Every action, ours included, in the order added */
 	list(): readonly { name: string; button?: ActionButton }[];
 	/** Hears each action added or removed, until the returned call */
@@ -476,6 +479,28 @@ export class PluginHost {
 			}
 		};
 
+		const beginTransaction = (): Transaction => {
+			const transaction = edit.beginTransaction();
+			const cancel = undoWith(signal, () => transaction.cancel());
+			return {
+				...transaction,
+				update: (clipId, updates) => {
+					const clip = edit.getDocumentClipById(clipId);
+					// A plugin can pass on a whole clip it has read, id and all
+					const given = stripInternalProperties(updates as Clip);
+					if (clip && !ClipSchema.safeParse({ ...stripInternalProperties(clip), ...given }).success) return false;
+					return transaction.update(clipId, given);
+				},
+				commit: () => {
+					const committed = transaction.commit();
+					// A settled transaction holds the clips it began from, so the signal lets it go
+					cancel();
+					return committed;
+				},
+				cancel
+			};
+		};
+
 		return {
 			edit: this.calls,
 			signal,
@@ -513,27 +538,8 @@ export class PluginHost {
 				can: (action, payload) => actions.can(action, payload),
 				run,
 				onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
-				beginTransaction: () => {
-					const transaction = edit.beginTransaction();
-					const cancel = undoWith(signal, () => transaction.cancel());
-					return {
-						...transaction,
-						update: (clipId, updates) => {
-							const clip = edit.getDocumentClipById(clipId);
-							// A plugin can pass on a whole clip it has read, id and all
-							const given = stripInternalProperties(updates as Clip);
-							if (clip && !ClipSchema.safeParse({ ...stripInternalProperties(clip), ...given }).success) return false;
-							return transaction.update(clipId, given);
-						},
-						commit: () => {
-							const committed = transaction.commit();
-							// A settled transaction holds the clips it began from, so the signal lets it go
-							cancel();
-							return committed;
-						},
-						cancel
-					};
-				},
+				beginTransaction,
+				live: action => edit.liveAction(action, beginTransaction),
 				list: () => actions.list(),
 				on: listener => untilGivenBack(() => actions.on(logged<void>(listener)))
 			},

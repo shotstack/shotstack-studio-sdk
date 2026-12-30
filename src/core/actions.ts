@@ -68,6 +68,14 @@ function stacked<T>(stack: Registry<Owned<T>>, entry: Owned<T>, describe: string
 	return stack.add(entry);
 }
 
+/** @internal Why nothing changed, from what a run gave */
+export function reasonOf(result: unknown): string | undefined {
+	// The reason of another action it ran
+	if (typeof result === "string") return result;
+	const { status, message } = (result ?? {}) as Partial<CommandResult>;
+	return status === "noop" ? (message ?? "Nothing changed") : undefined;
+}
+
 /** @internal Entries with an empty owner are ours, and replacing them never warns. Its listeners hear an action come or go. */
 export class Actions extends Listeners {
 	private readonly actions = new Map<string, Action<unknown>>();
@@ -132,11 +140,7 @@ export class Actions extends Listeners {
 	async run(name: string, payload: unknown): Promise<string | undefined> {
 		const refused = this.can(name, payload);
 		if (refused !== undefined) return refused;
-		const result = await this.resolve(name)?.run(payload);
-		// The reason of another action it ran
-		if (typeof result === "string") return result;
-		const { status, message } = (result ?? {}) as Partial<CommandResult>;
-		return status === "noop" ? (message ?? "Nothing changed") : undefined;
+		return reasonOf(await this.resolve(name)?.run(payload));
 	}
 
 	/** The most specific chord held runs the first of its bindings that can run. Modifiers a chord doesn't name are ignored. */
