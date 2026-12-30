@@ -96,6 +96,8 @@ export const SOUND: Pick<ClipActions, "clip.volume" | "clip.mute" | "clip.fade" 
 			return fadesOf(clip) ? undefined : "Remove the volume's keyframes to set one volume";
 		},
 		change(clip, { volume }, { heard }) {
+			// Keyframes take any level, so the schema has to see this one as a plain volume to refuse it
+			if (!(volume >= 0 && volume <= 1)) return { asset: { volume } as Part<Clip["asset"]> };
 			const was = isMuted(clip) ? { ...clip, asset: { ...clip.asset, volume: volumeOf(clip, heard) } as ResolvedClip["asset"] } : clip;
 			return sounding(clip, { ...(fadesOf(was) ?? NONE), level: volume });
 		}
@@ -113,7 +115,7 @@ export const SOUND: Pick<ClipActions, "clip.volume" | "clip.mute" | "clip.fade" 
 		refuses(clip, given) {
 			if (!isHeard(clip)) return SILENT;
 			if (isMuted(clip)) return "Turn the sound on to fade it";
-			const wrong = (["in", "out"] as const).find(side => given[side] !== undefined && !(given[side] >= 0));
+			const wrong = (["in", "out"] as const).find(side => given[side] !== undefined && !(Number.isFinite(given[side]) && given[side] >= 0));
 			if (wrong) return `${wrong} can't be ${given[wrong]}: give seconds from 0`;
 			return fadesOf(clip) ? undefined : "Remove the volume's keyframes to fade this sound";
 		},

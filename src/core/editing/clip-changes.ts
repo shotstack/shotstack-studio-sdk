@@ -274,13 +274,13 @@ export function clipChanges(edit: Edit) {
 				return ended;
 			};
 			const lay = (transaction: Transaction, steps: readonly Step[]) => {
-				// A clip that only an earlier step changed goes back
+				// A clip that only an earlier step changed goes back, and first, as a plugin can limit how many change
 				const left = [...fields.keys()].filter(id => !steps.some(({ clipId }) => clipId === id));
 				const back = left.flatMap((clipId): Step[] => {
 					const kept = edit.getDocument()?.getTemplateClip(clipId);
 					return kept ? [{ clipId, change: {}, next: { ...kept } }] : [];
 				});
-				return take(transaction, [...steps, ...back], fields);
+				return take(transaction, [...back, ...steps], fields);
 			};
 			return {
 				// Written with the previews off too, so that another change showing in the same field is put back beside this one

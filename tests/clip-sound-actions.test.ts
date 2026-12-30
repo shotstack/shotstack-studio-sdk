@@ -282,9 +282,10 @@ describe("clip sounds", () => {
 		await run("clip.fade", { in: 0, out: 2 });
 		expect(saved()).toEqual({ ...song().asset, volume: 1, effect: "fadeOut" });
 
-		expect([-1, NaN].map(seconds => actions.can("clip.fade", { clipId, out: seconds }))).toEqual([
+		expect([-1, NaN, "2"].map(seconds => actions.can("clip.fade", { clipId, out: seconds }))).toEqual([
 			"out can't be -1: give seconds from 0",
-			"out can't be NaN: give seconds from 0"
+			"out can't be NaN: give seconds from 0",
+			"out can't be 2: give seconds from 0"
 		]);
 
 		// Where the two sides that are given don't fit, both give way
@@ -311,8 +312,14 @@ describe("clip sounds", () => {
 		]);
 		expect([saved().volume, sound()]).toEqual([volume, { muted: false }]);
 
+		// Keyframes take a level that a volume doesn't
+		await open([song({ volume: faded(made, 10) })], [song()], [song({ volume: "{{ LEVEL }}" })]);
+		const refusals = (id: string) => [1.5, -1].map(level => actions.can("clip.volume", { clipId: id, volume: level }));
+		expect(refusals(clipId)).toEqual(refusals(edit.getClipId(1, 0)!));
+		expect(refusals(clipId)).toEqual([1, 2].map(() => expect.stringMatching(/^asset\.volume can't take this value/)));
+
 		await actions.run("merge.set", { find: "LEVEL", replace: "0.4" });
-		const bound = edit.getClipId(1, 0)!;
+		const bound = edit.getClipId(2, 0)!;
 		expect([sound(bound)?.volume, actions.can("clip.volume", { clipId: bound, volume: 1 })]).toEqual([0.4, "Merge field: {{ LEVEL }}"]);
 		expect(actions.can("clip.mute", { clipIds: [bound], on: true })).toBe("Merge field: {{ LEVEL }}");
 	});
@@ -421,6 +428,17 @@ describe("clip sounds", () => {
 		muting.show(both);
 		expect(shown()).toEqual([0, 0.5]);
 		expect([await muting.commit(), shown()]).toEqual([undefined, [0, 0.5]]);
+
+		// The clip that goes back makes room for the next
+		await open([song()], [song({ volume: 0.5 })]);
+		edit.use({
+			name: "acme-one-at-a-time",
+			setup: ({ actions: { onTransaction } }) => onTransaction({ veto: ({ clips }) => (clips.length > 1 ? "One at a time" : undefined) })
+		});
+		const moving = actions.live("clip.mute");
+		moving.show({ clipIds: [clipId], on: true });
+		moving.show({ clipIds: [edit.getClipId(1, 0)!], on: true });
+		expect([shown(), await moving.commit()]).toEqual([[undefined, 0], undefined]);
 	});
 
 	it("ducks a sound under other clips, and a saved duck finds its clip in a fresh edit", async () => {
