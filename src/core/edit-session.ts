@@ -2809,6 +2809,8 @@ export class Edit {
 		if (this.isBatchingEvents || ofStep) return;
 		this.readClips();
 		this.selectionManager.followEdit();
+		// A plugin can refuse the change until here, after the length is updated
+		if (this.isEmpty && this.playbackTime > 0) this.seek(0);
 		this.internalEvents.emit(EditEvent.EditChanged, { source, timestamp: Date.now() });
 	}
 

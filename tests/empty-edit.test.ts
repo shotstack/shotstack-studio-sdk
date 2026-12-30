@@ -111,6 +111,35 @@ describe("an edit that can be empty", () => {
 		expect(await seen()).toEqual(all(0));
 	});
 
+	it("puts the playhead at the start as its last clip goes, unless a plugin keeps the clip, so the next one starts there", async () => {
+		await open(config([shape(0)]));
+		const before = edit.getEdit();
+		edit.copyClip(0, 0);
+		edit.seek(1.5);
+		const [heard, paused] = [jest.fn(), jest.fn()];
+		studio.state.on(({ playhead }) => heard(playhead));
+		studio.on("playback:pause", paused);
+		const drawn = () => host.querySelector<HTMLElement>(".ss-playhead")!.style.getPropertyValue("--playhead-time");
+
+		let kept = true;
+		studio.actions.onTransaction({ veto: () => (kept ? "Kept" : undefined) });
+		await edit.deleteClip(0, 0);
+		await seen();
+		expect([edit.getEdit(), edit.playbackTime, drawn(), paused.mock.calls.length]).toEqual([before, 1.5, "1.5", 0]);
+
+		kept = false;
+		await edit.deleteClip(0, 0);
+		await seen();
+		expect([edit.playbackTime, drawn(), heard.mock.lastCall, paused.mock.calls.length]).toEqual([0, "0", [0], 1]);
+		await edit.undo();
+		expect([edit.getEdit(), edit.playbackTime]).toEqual([before, 0]);
+
+		edit.seek(1.5);
+		await edit.deleteTrack(0);
+		await edit.pasteClip();
+		expect(await seen()).toEqual(all(2, 1));
+	});
+
 	it("plays and fits nothing until it has a clip", async () => {
 		await open(config());
 		const played = jest.fn();
