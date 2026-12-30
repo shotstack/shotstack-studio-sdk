@@ -281,4 +281,27 @@ describe("a luma mask over a picture that changes", () => {
 		frames(canvas, 1);
 		expect(mask()?.width).toBe(SIZE.width);
 	});
+
+	it("is drawn from its new file, and from the old one once that is undone", async () => {
+		const drawn = () => {
+			frames(canvas, 1);
+			return [mask()?.width, (sprite(edit).texture.source.resource as unknown as { name: string }).name];
+		};
+		const load = edit.assetLoader.load as jest.Mock;
+		load.mockImplementation(async (name: string) => {
+			const resource = { ...SIZE, name } as unknown as ImageBitmap;
+			return new pixi.Texture({ source: new pixi.ImageSource({ resource, ...SIZE }) });
+		});
+		const [before, photo] = [mask(), content()];
+		await edit.actions.run("clip.change", { clipId: edit.getClipId(0, 0), change: { asset: { src: "https://example.com/next" } } });
+		await edit.whenSettled();
+		const next = [drawn(), mask() === before, content() === photo];
+		await edit.undo();
+		await edit.whenSettled();
+
+		expect([next, drawn()]).toEqual([
+			[[100, "https://example.com/next"], false, true],
+			[100, "https://example.com/luma"]
+		]);
+	});
 });

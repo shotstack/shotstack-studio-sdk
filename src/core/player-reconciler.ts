@@ -331,6 +331,9 @@ export class PlayerReconciler {
 		// cleared back to prompt-only) changes the player class - recreate
 		if (isPendingAiAsset(player.clipConfiguration.asset) !== isPendingAiAsset(clip.asset)) return "recreate";
 
+		// A clip's mask is drawn from the picture its matte's player loaded
+		if (newAssetType === "luma" && fileOf(player.clipConfiguration.asset) !== fileOf(clip.asset)) return "recreate";
+
 		let changed = false;
 		let redraws = false;
 		const currentTrackIndex = player.layer - 1;

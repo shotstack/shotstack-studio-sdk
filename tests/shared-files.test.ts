@@ -121,11 +121,11 @@ describe("a file that several clips can show", () => {
 		expect([failed.mock.calls, warned.mock.calls, alive()]).toEqual([[], [], ["z"]]);
 	});
 
-	it("stays under a luma, which goes on showing it when given another", async () => {
+	it("goes when the luma that shows it is given another", async () => {
 		const edit = await open(picture("a", "luma"), picture("b"));
 		await edit.updateClip(0, 0, { asset: picture("c", "luma").asset });
 		await wait(20);
 
-		expect(alive()).toEqual(["a", "b"]);
+		expect(alive()).toEqual(["b", "c"]);
 	});
 });
