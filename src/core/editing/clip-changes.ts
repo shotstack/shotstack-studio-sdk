@@ -1,5 +1,6 @@
 import { type Action, reasonOf } from "@core/actions";
 import type { Edit, Transaction } from "@core/edit-session";
+import { keepPlaceholders } from "@core/merge";
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import { freeAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, getNestedValue, isObject } from "@core/shared/utils";
@@ -223,8 +224,8 @@ export function clipChanges(edit: Edit) {
 				return left < uses;
 			})
 			.map(([path]) => path);
-		return [...new Set([...written(change), ...gone])]
-			.filter(path => [clip, kept].every(was => !same(getNestedValue(next, path), getNestedValue(was, path))))
+		const changed = written(change).filter(path => [clip, kept].every(was => !same(getNestedValue(next, path), getNestedValue(was, path))));
+		return [...new Set([...changed, ...gone])]
 			.map(path => {
 				// Words are edited around their merge fields
 				const given = path === "asset.text" ? "template" : "value";
@@ -234,7 +235,7 @@ export function clipChanges(edit: Edit) {
 	};
 
 	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>): Step => {
-		const next = withoutEmpty(deepMerge({ ...kept }, change));
+		const next = keepPlaceholders(withoutEmpty(deepMerge({ ...kept }, change)), clip, kept);
 		const refused = schemaRefusal(next) ?? clashOf(clip, change) ?? lockOf(clip.id, clip, kept, change, next);
 		return refused ? { clipId: clip.id, refused } : { clipId: clip.id, change, next };
 	};

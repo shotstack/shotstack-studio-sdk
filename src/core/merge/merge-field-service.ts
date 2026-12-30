@@ -16,15 +16,24 @@ export const MERGE_FIELD_PATTERN = /\{\{\s*([A-Z_0-9]+)\s*\}\}/gi;
 /** Regex pattern for testing if a string contains any merge field */
 export const MERGE_FIELD_TEST_PATTERN = /\{\{\s*[A-Z_0-9]+\s*\}\}/i;
 
-/** @internal The updates with each value still as `shown` put back to the placeholder `written` for it, so changing one property leaves its neighbours bound */
-export function keepPlaceholders<T>(updates: T, shown: unknown, written: unknown): T {
-	if (typeof written === "string") return updates === shown && MERGE_FIELD_TEST_PATTERN.test(written) ? (written as T) : updates;
+/**
+ * @internal The updates with each value still as `shown` put back to the placeholder `written` for it, so changing one property leaves its neighbours bound.
+ * A field in a list goes with its item: it isn't put back on an item of another type, or where the list has it already.
+ */
+export function keepPlaceholders<T>(updates: T, shown: unknown, written: unknown, list = ""): T {
+	if (typeof written === "string") {
+		const isKept = updates === shown && MERGE_FIELD_TEST_PATTERN.test(written) && !list.includes(JSON.stringify(written));
+		return isKept ? (written as T) : updates;
+	}
 	if (!updates || typeof updates !== "object" || !written || typeof written !== "object") return updates;
-	const kept = Object.entries(updates).map(([key, value]) => [
-		key,
-		keepPlaceholders(value, Reflect.get(Object(shown), key), Reflect.get(written, key))
-	]);
-	return (Array.isArray(updates) ? kept.map(([, value]) => value) : Object.fromEntries(kept)) as T;
+	const isList = Array.isArray(updates);
+	const within = list || (isList ? JSON.stringify(updates) : "");
+	const kept = Object.entries(updates).map(([key, value]) => {
+		const was = Reflect.get(written, key);
+		const isOther = isList && Reflect.get(Object(value), "type") !== Reflect.get(Object(was), "type");
+		return [key, isOther ? value : keepPlaceholders(value, Reflect.get(Object(shown), key), was, within)];
+	});
+	return (isList ? kept.map(([, value]) => value) : Object.fromEntries(kept)) as T;
 }
 
 /** Where a registry keeps its fields, in the API's `merge` format */

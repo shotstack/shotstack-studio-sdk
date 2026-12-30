@@ -11,7 +11,7 @@
 import type { Size } from "@layouts/geometry";
 
 import { resolveGoogleFontUrl } from "./fonts/font-config";
-import { MERGE_FIELD_PATTERN, MERGE_FIELD_TEST_PATTERN } from "./merge/merge-field-service";
+import { keepPlaceholders, MERGE_FIELD_PATTERN, MERGE_FIELD_TEST_PATTERN } from "./merge/merge-field-service";
 import { fromSerialized } from "./merge/types";
 import { typedMergeValue } from "./resolver";
 import type { Clip, Track, Edit, MergeField, Soundtrack } from "./schemas";
@@ -353,6 +353,7 @@ export class EditDocument {
 			throw new Error(`Clip at track ${trackIndex}, index ${clipIndex} does not exist`);
 		}
 		const written = ingest(updates);
+		this.unbindLists(clip, written);
 		this.bindMergeFields((clip as InternalClip).id, written);
 		Object.assign(clip, written);
 	}
@@ -372,6 +373,7 @@ export class EditDocument {
 		if (id) {
 			next.id = id;
 		}
+		this.unbindLists(existing, next);
 		this.bindMergeFields(id, next);
 		track.clips[clipIndex] = next;
 	}
@@ -570,6 +572,25 @@ export class EditDocument {
 			}
 		};
 		bind(written, []);
+	}
+
+	/** Gives a written list its fields back as placeholders and unbinds them, as an item can have moved: they are bound again where they stand. */
+	private unbindLists(clip: InternalClip, written: Partial<Clip>): void {
+		const bound = [...(this.getClipBindings(clip.id ?? "") ?? [])].flatMap(([path, binding]) => {
+			const keys = path.split(".");
+			const list = keys.map((_, at) => keys.slice(0, at).join(".")).find(under => Array.isArray(getNestedValue(written, under)));
+			return list === undefined ? [] : [{ path, list, binding }];
+		});
+		const template = this.templateOf(clip);
+		const shown = structuredClone(template);
+		bound.forEach(({ path, binding: { placeholder, resolvedValue } }) => {
+			if (getNestedValue(template, path) === placeholder) setNestedValue(shown, path, typedMergeValue(resolvedValue, path.split(".").at(-1)));
+		});
+		new Set(bound.map(({ list }) => list)).forEach(list => {
+			const [given, seen, kept] = [written, shown, template].map(of => getNestedValue(of, list));
+			setNestedValue(written, list, keepPlaceholders(given, seen, kept));
+		});
+		bound.forEach(({ path }) => this.removeClipBinding(clip.id!, path));
 	}
 
 	/** @internal Binds every placeholder the document holds, to its field's value as it is */

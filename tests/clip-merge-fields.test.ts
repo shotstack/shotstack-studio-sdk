@@ -94,6 +94,69 @@ describe.each([
 	});
 });
 
+describe("a filter on a merge field", () => {
+	const glow = { type: "brightness", value: "{{ GLOW }}" };
+	const [bright, contrast] = ["brightness", "contrast"].map(type => ({ type, value: 0.5 }));
+	const filters = () => both("filters")[0];
+	const run = (name: string) => (clipId: string, list: object[]) =>
+		edit.actions.run(name, { clipId, change: { filters: list }, path: "filters", value: list });
+	const update = (clipId: string, list: object[]) => edit.updateClipById(clipId, { filters: list } as Partial<Clip>);
+	const preview = (clipId: string, list: object[]) => gestured(clipId, { filters: list });
+
+	it.each([
+		["an action", contrast, run("clip.change")],
+		["an action", bright, run("clip.change")],
+		["an update", contrast, update],
+		["an update", bright, update],
+		["a gesture", contrast, preview],
+		["a gesture", bright, preview]
+	])("keeps its field to itself as %s puts %o before it, through an undo and a redo", async (_, other, write) => {
+		const clipId = await open({ GLOW: "0.5" }, [{ filters: [glow] }]);
+		await write(clipId, [other, glow]);
+		const seen = [filters()];
+		await edit.undo();
+		seen.push(filters());
+		await edit.redo();
+
+		expect([...seen, filters()]).toEqual([[other, glow], [glow], [other, glow]]);
+	});
+
+	it("isn't taken off for one of its value, and a look put before it goes with a cancel", async () => {
+		const clipId = await open({ GLOW: "0.5" }, [{ filters: [glow, contrast] }]);
+		const refused = [await edit.actions.run("clip.adjust", { clipId, type: "brightness", value: 0 }), await run("clip.change")(clipId, [bright])];
+		const looking = edit.liveAction("clip.filter", () => edit.beginTransaction());
+		looking.show({ clipId, filters: [contrast] as never });
+		const shown = filters();
+		looking.cancel();
+		await edit.actions.run("merge.set", { find: "GLOW", replace: "0.2" });
+
+		expect(refused).toEqual(["Merge field: {{ GLOW }}", undefined]);
+		expect(shown).toEqual([contrast, glow]);
+		expect(both("filters")).toEqual([[glow], [{ ...bright, value: 0.2 }]]);
+	});
+
+	it.each([
+		["clip.set", run("clip.set")],
+		["an update", update],
+		["a gesture", preview]
+	])("keeps its field where %s writes the values that show, and leaves it to no other", async (_, write) => {
+		const clipId = await open({ GLOW: "0.5" }, [{ filters: [glow] }]);
+		await write(clipId, [bright, contrast]);
+		const kept = filters();
+		await write(clipId, [contrast]);
+
+		expect([kept, filters()]).toEqual([[glow, contrast], [contrast]]);
+	});
+
+	it("is on its own field again after an undo, where the edit has neither", async () => {
+		const clipId = await open({}, [{ filters: [glow] }]);
+		await update(clipId, [{ ...glow, value: "{{ SHINE }}" }]);
+		await edit.undo();
+
+		expect(filters()).toEqual([glow]);
+	});
+});
+
 describe("a keyframe on a merge field, once a gesture has written over it", () => {
 	const RAMP = { from: 0, to: 1, start: 0, length: 1 };
 	const set = (find: string) => edit.actions.run("merge.set", { find, replace: "0.2" });
