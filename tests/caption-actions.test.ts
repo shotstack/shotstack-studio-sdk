@@ -54,7 +54,9 @@ describe("caption.add", () => {
 		const [id] = await open(speech({ alias: "said" }));
 		const look = { font: { family: "Work Sans", color: "#ffd84d" }, animation: { style: "pop" as const } };
 
-		expect(await edit.actions.run("caption.add", { clipId: id, look })).toBeUndefined();
+		expect(edit.actions.can("caption.add", { clipId: id, newId: id })).toBe(`Another clip has the id ${id}`);
+		expect(await edit.actions.run("caption.add", { clipId: id, look, newId: "words" })).toBeUndefined();
+		expect(edit.getClipId(0, 0)).toBe("words");
 
 		expect(tracks()[0]).toEqual([
 			{

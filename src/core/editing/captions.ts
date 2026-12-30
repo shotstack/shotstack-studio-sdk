@@ -8,11 +8,11 @@ import { schemaRefusal } from "./clip-changes";
 import type { TextStyle } from "./look";
 import { isHeard } from "./sound";
 
-type Captioning = { clipId: string; look?: TextStyle };
+type Captioning = { clipId: string; look?: TextStyle; newId?: string };
 
 /** @internal */
 export function captionAction(edit: Edit): Action<Captioning> {
-	const plan = ({ clipId, look }: Captioning): { track: Track; updates: ClipUpdate[] } | string => {
+	const plan = ({ clipId, look, newId }: Captioning): { track: Track; updates: ClipUpdate[] } | string => {
 		const kept = edit.getDocument()?.getTemplateClip(clipId);
 		if (!kept) return "This clip isn't in the edit";
 		if (!isHeard(kept)) return "Only what has sound can have captions";
@@ -39,7 +39,7 @@ export function captionAction(edit: Edit): Action<Captioning> {
 			position: "bottom",
 			offset: { x: 0, y: 0.05 }
 		};
-		return schemaRefusal(clip) ?? { track: { clips: [clip] }, updates };
+		return schemaRefusal(clip) ?? edit.getNewIdRefusal(newId) ?? { track: { clips: [{ ...clip, id: newId } as Clip] }, updates };
 	};
 
 	return {

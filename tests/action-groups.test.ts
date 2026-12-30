@@ -126,7 +126,7 @@ describe("a group of actions", () => {
 		const answer = asking();
 		jest.useFakeTimers();
 		try {
-			const late = studio.actions.group([...steps, set(second, "opacity", 0.5)]);
+			const late = studio.actions.group([...steps, { action: "playback.play" }]);
 			await jest.advanceTimersByTimeAsync(34_000);
 			// What a person selects meanwhile stays selected
 			edit.selectClips([second]);
@@ -137,7 +137,7 @@ describe("a group of actions", () => {
 			answer();
 			await jest.advanceTimersByTimeAsync(0);
 			// What the plugin writes from then on is a change of its own, and the group goes no further
-			expect(clips()).toEqual([image(0, { scale: 0.5, fit: "contain" }), image(5)]);
+			expect([clips(), edit.isPlaying]).toEqual([[image(0, { scale: 0.5, fit: "contain" }), image(5)], false]);
 		} finally {
 			jest.useRealTimers();
 		}
@@ -148,5 +148,36 @@ describe("a group of actions", () => {
 		await edit.loadEdit(config(image(0), image(5), image(10)));
 		expect(await group).toBe("Another edit was loaded");
 		expect([clips(), edit.canUndo]).toEqual([[image(0), image(5), image(10)], false]);
+	});
+
+	it("adds a clip and changes it by the id it chose", async () => {
+		const steps = [
+			{ action: "clip.add", payload: { clip: image(10), clipId: "film" } },
+			{ action: "clip.crop", payload: { clipId: "film", crop: { left: 0.2 } } },
+			{ action: "clip.duplicate", payload: { clipId: "film", newId: "film_copy-2" } },
+			set("film_copy-2", "opacity", 0.5)
+		];
+		expect(await studio.actions.group(steps)).toBeUndefined();
+		const after = saved();
+		expect(edit.getClipById("film")).toMatchObject({ start: 10, asset: { crop: { left: 0.2 } } });
+		expect(edit.getClipById("film_copy-2")).toMatchObject({ start: 15, asset: { crop: { left: 0.2 } }, opacity: 0.5 });
+
+		await edit.undo();
+		expect(clips()).toEqual([image(0), image(5)]);
+		await edit.redo();
+		expect(saved()).toEqual(after);
+	});
+
+	it("refuses an id that a clip has, or gets first", async () => {
+		const taken = `Another clip has the id ${first}`;
+		expect(studio.actions.can("clip.add", { clip: image(10), clipId: first })).toBe(taken);
+		expect(studio.actions.can("clip.duplicate", { clipId: second, newId: first })).toBe(taken);
+		expect(studio.actions.can("clip.add", { clip: image(10), clipId: "my clip" })).toBe("A clip's id takes letters, digits, - and _");
+
+		// Both pass `can`. The third would overlap, so it gets a track of its own.
+		const added = [10, 20, 0].map(start => studio.actions.run("clip.add", { clip: image(start), clipId: "film" }));
+		const copied = studio.actions.run("clip.duplicate", { clipId: second, newId: "film" });
+		expect((await Promise.all([...added, copied])).filter(Boolean)).toEqual(Array(3).fill("Another clip has the id film"));
+		expect(clips()).toHaveLength(3);
 	});
 });

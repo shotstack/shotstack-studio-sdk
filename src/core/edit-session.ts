@@ -1154,14 +1154,19 @@ export class Edit {
 		return updated !== false;
 	}
 
-	public async addClip(trackIdx: number, clip: Clip): Promise<CommandResult> {
+	public addClip(trackIdx: number, clip: Clip): Promise<CommandResult> {
+		return this.addClipAs(undefined, trackIdx, clip);
+	}
+
+	/** @internal `newId` is the clip's own, picked by a caller */
+	public async addClipAs(newId: string | undefined, trackIdx: number, clip: Clip): Promise<CommandResult> {
 		ClipSchema.parse(clip);
 		const { document } = this;
 		const resume = this.resuming();
 		await this.preflightAssetUrls(extractClipUrls(clip));
 		// Cast to ResolvedClip - the Player and timing resolver handle "auto"/"end" at runtime
 		const command = new AddClipCommand(trackIdx, clip as unknown as ResolvedClip);
-		return resume(() => this.executeCommand(command, document));
+		return resume(() => this.executeCommand(command, document, newId));
 	}
 
 	public addSvgClip(svgMarkup: string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<CommandResult> {
@@ -1182,7 +1187,10 @@ export class Edit {
 	}
 
 	/** Add a clip to the timeline from a Clip object or JSON string. */
-	public addClipFromJson(clipOrJson: Clip | string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<CommandResult> {
+	public addClipFromJson(
+		clipOrJson: Clip | string,
+		opts: { trackIndex?: number; start?: Seconds; length?: Seconds; id?: string } = {}
+	): Promise<CommandResult> {
 		const parsed = typeof clipOrJson === "string" ? tryParseClipJson(clipOrJson) : (structuredClone(clipOrJson) as Clip);
 		if (!parsed) {
 			return Promise.reject(new Error("addClipFromJson: invalid clip JSON or schema validation failed"));
@@ -1200,7 +1208,7 @@ export class Edit {
 		if (opts.length !== undefined) parsed.length = opts.length;
 
 		const preferredTrackIdx = opts.trackIndex ?? this.selectionManager.getSelectedClipInfo()?.trackIndex ?? 0;
-		return insertClipWithOverlapPolicy(this, preferredTrackIdx, parsed);
+		return insertClipWithOverlapPolicy(this, preferredTrackIdx, parsed, opts.id);
 	}
 
 	/** Paste one or more Track JSONs onto the timeline as new top tracks. */
@@ -1686,11 +1694,11 @@ export class Edit {
 	/**
 	 * @internal Copy the clip at `(trackIdx, clipIdx)` to straight after its end, leaving the clipboard alone. Its luma matte isn't copied.
 	 */
-	public duplicateClip(trackIdx: number, clipIdx: number): Promise<CommandResult | void> {
+	public duplicateClip(trackIdx: number, clipIdx: number, newId?: string): Promise<CommandResult | void> {
 		const clip = this.getResolvedClip(trackIdx, clipIdx);
 		if (!clip) return Promise.resolve();
 
-		return pasteClipAt(this, trackIdx, clip, sec(clip.start + clip.length));
+		return pasteClipAt(this, trackIdx, clip, sec(clip.start + clip.length), newId);
 	}
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
@@ -1990,8 +1998,16 @@ export class Edit {
 	}
 
 	/** @internal */
-	public executeEditCommand(command: EditCommand): Promise<CommandResult> {
-		return this.executeCommand(command);
+	public executeEditCommand(command: EditCommand, newId?: string): Promise<CommandResult> {
+		return this.executeCommand(command, this.document, newId);
+	}
+
+	/** @internal Why a new clip can't have the id its caller picked */
+	public getNewIdRefusal(id: string | undefined): string | undefined {
+		if (id === undefined) return undefined;
+		// An alias can be made from it, which takes no more than these
+		if (!/^[\w-]+$/.test(id)) return "A clip's id takes letters, digits, - and _";
+		return this.document.getClipById(id) ? `Another clip has the id ${id}` : undefined;
 	}
 
 	/** Load a font file and record the names, weight and slant it holds. */
@@ -2035,9 +2051,13 @@ export class Edit {
 	}
 
 	/** @internal */
-	protected executeCommand(command: EditCommand, document = this.document): Promise<CommandResult> {
+	protected executeCommand(command: EditCommand, document = this.document, newId?: string): Promise<CommandResult> {
 		this.assertWritable();
-		return this.enqueue(() => this.runCommand(command), document);
+		return this.enqueue(() => {
+			// Another clip can have taken it since the call
+			const refused = this.getNewIdRefusal(newId);
+			return refused === undefined ? this.runCommand(command) : CommandNoop(refused);
+		}, document);
 	}
 
 	/** @internal Resolves once every change queued so far has landed and told its listeners */

@@ -12,7 +12,8 @@ import { resolvePastePlacement } from "@timeline/interaction/interaction-calcula
  * clip's time range would overlap an existing clip on the preferred track.
  * @internal
  */
-export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx: number, clip: Clip): Promise<CommandResult> {
+export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx: number, clip: Clip, newId?: string): Promise<CommandResult> {
+	const added = newId === undefined ? clip : { ...clip, id: newId };
 	const desiredStart = typeof clip.start === "number" ? clip.start : 0;
 	const desiredLength = typeof clip.length === "number" ? clip.length : 0;
 	const tracks = edit.getTracks();
@@ -27,22 +28,22 @@ export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx:
 
 	if (action.type === "insert-track") {
 		ClipSchema.parse(clip);
-		return edit.executeEditCommand(new AddTrackCommand(action.insertionIndex, { clips: [clip] } as Track));
+		return edit.executeEditCommand(new AddTrackCommand(action.insertionIndex, { clips: [added] } as Track), newId);
 	}
 
-	return edit.addClip(action.trackIndex, clip);
+	return edit.addClipAs(newId, action.trackIndex, added);
 }
 
 /**
  * Insert a copy of `source` as a new clip starting at `start`, on `preferredTrackIdx` or a new top track when it would overlap there.
  * @internal
  */
-export function pasteClipAt(edit: Edit, preferredTrackIdx: number, source: ResolvedClip, start: Seconds): Promise<CommandResult> {
+export function pasteClipAt(edit: Edit, preferredTrackIdx: number, source: ResolvedClip, start: Seconds, newId?: string): Promise<CommandResult> {
 	const pasted = structuredClone(source);
 	pasted.start = start;
 
 	remintPastedClipIdentity(pasted as { id?: string; alias?: string });
 	pruneMissingDuckReferences(pasted, documentAliasNames(edit.getDocument()));
 
-	return insertClipWithOverlapPolicy(edit, preferredTrackIdx, pasted);
+	return insertClipWithOverlapPolicy(edit, preferredTrackIdx, pasted, newId);
 }

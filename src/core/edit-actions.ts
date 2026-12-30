@@ -288,9 +288,10 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	});
 	add("edit.undo", { run: () => edit.undo() });
 	add("edit.redo", { run: () => edit.redo() });
-	add<{ clip: Clip; trackIndex?: number; start?: number }>("clip.add", {
-		can: ({ clip }) => (ClipSchema.safeParse(clip).success ? undefined : "Not a clip"),
-		run: ({ clip, trackIndex, start }) => edit.addClipFromJson(clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
+	add<{ clip: Clip; trackIndex?: number; start?: number; clipId?: string }>("clip.add", {
+		can: ({ clip, clipId }) => (ClipSchema.safeParse(clip).success ? edit.getNewIdRefusal(clipId) : "Not a clip"),
+		run: ({ clip, trackIndex, start, clipId }) =>
+			edit.addClipFromJson(clip, { trackIndex, start: start === undefined ? undefined : sec(start), id: clipId })
 	});
 	type Placing = { clipId: string; start: number; trackIndex?: number };
 	const place = ({ start, trackIndex }: Placing, from: number): ClipMove => ({ kind: "place", start, trackIndex: trackIndex ?? from });
@@ -341,9 +342,9 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add("clip.style", changes.action("clip.style"));
 	add("clip.copyLook", changes.action("clip.copyLook"));
 	add("caption.add", captionAction(edit));
-	add<{ clipId: string }>("clip.duplicate", {
-		can: ({ clipId }) => atClip(clipId, () => undefined),
-		run: ({ clipId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index))
+	add<{ clipId: string; newId?: string }>("clip.duplicate", {
+		can: ({ clipId, newId }) => atClip(clipId, () => edit.getNewIdRefusal(newId)),
+		run: ({ clipId, newId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index, newId))
 	});
 	add<{ clipId: string }>("clip.open", {
 		run: ({ clipId }) => {
