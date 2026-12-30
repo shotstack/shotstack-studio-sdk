@@ -76,12 +76,13 @@ export class OutputSettingsManager {
 		const resolved = structuredClone(this.edit.getResolvedEdit().output);
 		return () => {
 			const doc = this.edit.getDocument()!;
-			const { fps, resolution, aspectRatio, destinations } = doc.getOutput();
+			const { fps, format, resolution, aspectRatio, destinations } = doc.getOutput();
 			doc.setOutput(kept);
 			this.edit.getResolvedEdit().output = resolved;
 
 			const events = this.edit.getInternalEvents();
 			if (fps !== kept.fps) events.emit(EditEvent.OutputFpsChanged, { fps: this.getFps() });
+			if (format !== kept.format) events.emit(EditEvent.OutputFormatChanged, { format: resolved.format });
 			if (resolution !== kept.resolution) events.emit(EditEvent.OutputResolutionChanged, { resolution: resolved.resolution });
 			if (aspectRatio !== kept.aspectRatio) events.emit(EditEvent.OutputAspectRatioChanged, { aspectRatio: resolved.aspectRatio });
 			if (!same(destinations, kept.destinations)) events.emit(EditEvent.OutputDestinationsChanged, { destinations: this.getDestinations() });
@@ -202,7 +203,7 @@ export class OutputSettingsManager {
 	}
 
 	getDestinations(): Destination[] {
-		return this.edit.getResolvedEdit()?.output?.destinations ?? [];
+		return this.edit.getDocument()?.getOutput().destinations ?? [];
 	}
 
 	// ─── Resolution ───────────────────────────────────────────────────────────

@@ -16,6 +16,8 @@ export const MERGE_FIELD_PATTERN = /\{\{\s*([A-Z_0-9]+)\s*\}\}/gi;
 /** Regex pattern for testing if a string contains any merge field */
 export const MERGE_FIELD_TEST_PATTERN = /\{\{\s*[A-Z_0-9]+\s*\}\}/i;
 
+const names = (text: string, fieldName: string): boolean => [...text.matchAll(MERGE_FIELD_PATTERN)].some(([, name]) => name === fieldName);
+
 /**
  * @internal The updates with each value still as `shown` put back to the placeholder `written` for it, so changing one property leaves its neighbours bound.
  * A field in a list goes with its item: it isn't put back on an item of another type, or where the list has it already.
@@ -141,7 +143,12 @@ export class MergeFieldService {
 			.flatMap(clipId =>
 				[...(document.getClipBindings(clipId) ?? [])].map(([path, binding]): [string, string, MergeFieldBinding] => [clipId, path, binding])
 			)
-			.filter(([, , { placeholder }]) => [...placeholder.matchAll(MERGE_FIELD_PATTERN)].some(([, name]) => name === fieldName));
+			.filter(([, , { placeholder }]) => names(placeholder, fieldName));
+	}
+
+	/** @internal Whether the output or the timeline's own settings name the field. No binding tells of those. */
+	isInSettings(document: EditDocument, fieldName: string): boolean {
+		return names(JSON.stringify([{ ...document.getTimeline(), tracks: [] }, document.getOutput()]), fieldName);
 	}
 
 	/** @internal Records what each placeholder shows, after an undo or a redo puts some back: the next edit unbinds a property that shows anything else */

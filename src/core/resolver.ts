@@ -15,6 +15,8 @@
  * Both share the same alias namespace (clip.alias property).
  */
 
+import type { Size } from "@layouts/geometry";
+
 import type { EditDocument } from "./edit-document";
 import type { MergeFieldService } from "./merge/merge-field-service";
 import type { Clip, ResolvedClip, ResolvedEdit, ResolvedTrack } from "./schemas";
@@ -94,6 +96,9 @@ function startedAt(clip: InternalClip, { starts }: ResolveContext): InternalClip
 	const start = starts?.get(clip.id!);
 	return start === undefined ? clip : { ...clip, start: sec(start) };
 }
+
+/** @internal A merge field can leave a size blank, or with no number in it */
+export const isDrawable = (size?: { width?: number; height?: number }): size is Size => Number(size?.width) > 0 && Number(size?.height) > 0;
 
 /** @internal A copy of anything in an edit with its merge fields filled in */
 export function resolveMergeFieldsIn<T>(given: T, mergeFields: MergeFieldService): T {
@@ -520,5 +525,6 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 		{ background: document.getBackground(), fonts: document.getFonts(), output: document.getOutput() },
 		context.mergeFields
 	);
+	if (!isDrawable(output.size)) delete output.size;
 	return { timeline: { background, tracks, fonts }, output };
 }

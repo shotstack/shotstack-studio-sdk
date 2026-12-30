@@ -2,25 +2,25 @@ import { type EditCommand, type CommandContext, type CommandResult, CommandSucce
 
 export class SetOutputFormatCommand implements EditCommand {
 	readonly name = "setOutputFormat";
-	private previousFormat?: string;
+	private putBack?: () => void;
 
 	constructor(private format: string) {}
 
 	execute(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetOutputFormatCommand requires context");
-		this.previousFormat = context.getOutputFormat();
+		this.putBack = context.keepOutput();
 		context.setOutputFormat(this.format);
 		return CommandSuccess();
 	}
 
 	undo(context?: CommandContext): CommandResult {
 		if (!context) throw new Error("SetOutputFormatCommand requires context");
-		if (this.previousFormat === undefined) return CommandNoop("No previous format stored");
-		context.setOutputFormat(this.previousFormat);
+		if (!this.putBack) return CommandNoop("No previous output stored");
+		this.putBack();
 		return CommandSuccess();
 	}
 
 	dispose(): void {
-		this.previousFormat = undefined;
+		this.putBack = undefined;
 	}
 }

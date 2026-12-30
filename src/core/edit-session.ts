@@ -114,6 +114,7 @@ import {
 } from "./plugins";
 import { Registry } from "./registry";
 import {
+	isDrawable,
 	resolve as resolveDocument,
 	resolveClip as resolveClipById,
 	resolveMergeFieldsIn,
@@ -242,8 +243,8 @@ export class Edit {
 	private readonly html5Prerender: NonNullable<EditOptions["html5Prerender"]>;
 	/** @internal */
 	public readonly allowEmpty: boolean;
-	/** @internal */
-	public size: Size;
+	/** @internal The last one stays while a merge field leaves the output's blank */
+	public size: Size = { width: 1280, height: 720 };
 	private backgroundColor: string;
 
 	// ─── Primary State ────────────────────────────────────────────────────────
@@ -1146,8 +1147,9 @@ export class Edit {
 	private get frame(): { size: Size; backgroundColor: string } {
 		const filled = <T>(value: T): T => resolveMergeFieldsIn(value, this.mergeFieldService);
 		const { resolution, aspectRatio } = filled(this.document.getOutput());
+		const size = resolution ? calculateSizeFromPreset(resolution, aspectRatio) : filled(this.document.getSize());
 		return {
-			size: resolution ? calculateSizeFromPreset(resolution, aspectRatio) : filled(this.document.getSize()),
+			size: isDrawable(size) ? size : this.size,
 			backgroundColor: this.resolveMergeFields(this.document.getBackground() ?? "") || "#000000"
 		};
 	}
@@ -1155,14 +1157,14 @@ export class Edit {
 	/** Shows a merge field's new value in the size or the background */
 	private followFrame(): void {
 		const { size, backgroundColor } = this.frame;
-		const isResized = !same(size, this.size);
-		const isRecoloured = backgroundColor !== this.backgroundColor;
-		if (!isResized && !isRecoloured) return;
-		Object.assign(this, { size, backgroundColor });
-		this.internalEvents.emit(InternalEvent.ViewportSizeChanged, { ...size, backgroundColor });
-		if (isRecoloured) this.internalEvents.emit(EditEvent.TimelineBackgroundChanged, { color: backgroundColor });
-		if (!isResized) return;
-		this.internalEvents.emit(InternalEvent.ViewportNeedsZoomToFit);
+		if (backgroundColor !== this.backgroundColor) {
+			this.backgroundColor = backgroundColor;
+			this.internalEvents.emit(InternalEvent.ViewportSizeChanged, { ...this.size, backgroundColor });
+			this.internalEvents.emit(EditEvent.TimelineBackgroundChanged, { color: backgroundColor });
+		}
+		if (same(size, this.size)) return;
+		this.size = size;
+		this.updateCanvasForSize();
 		this.internalEvents.emit(EditEvent.OutputResized, size);
 	}
 
@@ -3169,7 +3171,6 @@ export class Edit {
 			setOutputSize: (width, height) => this.outputSettings.setSize(width, height),
 			getOutputFps: () => this.outputSettings.getFps(),
 			setOutputFps: fps => this.outputSettings.setFps(fps),
-			getOutputFormat: () => this.outputSettings.getFormat(),
 			setOutputFormat: format => this.outputSettings.setFormat(format),
 			setOutputResolution: resolution => this.outputSettings.setResolution(resolution),
 			setOutputAspectRatio: aspectRatio => this.outputSettings.setAspectRatio(aspectRatio),
@@ -3943,11 +3944,15 @@ export class Edit {
 	}
 
 	private mergeValueRefusal(fieldName: string, value: string | null): string | null {
+		if (value === null) {
+			const isUsed = this.mergeFieldService.isInSettings(this.document, fieldName);
+			// Clips keep the value they show
+			return isUsed ? `The output or the timeline still uses ${fieldName}. Change that setting first` : null;
+		}
 		const others = (this.document.getMergeFields() ?? []).filter(({ find }) => find !== fieldName);
 		const settings = { output: this.document.getOutput(), timeline: { ...this.document.getTimeline(), tracks: [] } };
-		const refused = schemaRefusal(settings, value === null ? others : [...others, { find: fieldName, replace: value }], EmptyableEditSchema);
-		// A field that goes leaves its value in the clips
-		if (refused || value === null) return refused ?? null;
+		const refused = schemaRefusal(settings, [...others, { find: fieldName, replace: value }], EmptyableEditSchema);
+		if (refused) return refused;
 		const candidate = { name: fieldName, defaultValue: value };
 		const clipIds = new Set(this.mergeFieldService.bindingsOf(this.document, fieldName).map(([clipId]) => clipId));
 		for (const clipId of clipIds) {

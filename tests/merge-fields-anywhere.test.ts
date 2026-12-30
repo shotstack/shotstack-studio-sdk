@@ -157,17 +157,29 @@ describe("merge fields on any value", () => {
 
 	it("shows the output and the background with their values, and saves them with their placeholders", async () => {
 		const given = template({ KIND: "mp4", RATE: 30, SHAPE: "9:16", SIZE: "1080", HUSH: "true", BACK: "#112233" }, [image()], {
-			output: { format: "{{ KIND }}", fps: "{{ RATE }}", resolution: "{{ SIZE }}", aspectRatio: "{{ SHAPE }}", mute: "{{ HUSH }}" }
+			output: {
+				format: "{{ KIND }}",
+				fps: "{{ RATE }}",
+				resolution: "{{ SIZE }}",
+				aspectRatio: "{{ SHAPE }}",
+				mute: "{{ HUSH }}",
+				destinations: [{ provider: "s3", options: { region: "us-east-1", bucket: "clips", prefix: "{{ RATE }}" } }]
+			}
 		});
 		Object.assign(given.timeline, { background: "{{ BACK }}", cache: "{{ HUSH }}" });
 		await open(given);
 		const settings = () => [edit.getOutputSize(), edit.getOutputFps(), edit.getOutputFormat(), edit.getTimelineBackground()];
 		const opened = settings();
 		await edit.loadEdit(structuredClone(given));
+		await edit.setOutputFormat("gif");
 		await edit.setTimelineBackground("#ffffff");
 		await edit.setOutputFps(25);
+		await edit.setOutputDestinations([]);
 		await edit.undo();
 		await edit.undo();
+		await edit.undo();
+		await edit.undo();
+		await edit.setOutputDestinations(edit.getOutputDestinations());
 
 		expect([opened, settings()]).toEqual(Array(2).fill([{ width: 1080, height: 1920 }, 30, "mp4", "#112233"]));
 		expect([edit.getResolvedEdit().output.mute, edit.getEdit()]).toEqual([true, given]);
@@ -195,12 +207,32 @@ describe("merge fields on any value", () => {
 		expect(resized.mock.calls).toEqual([[{ width: 1920, height: 1080 }], [{ width: 1280, height: 720 }]]);
 		await actions.run("merge.set", { find: "BACK", replace: "#ffffff" });
 		expect(edit.getTimelineBackground()).toBe("#ffffff");
-		// Without its value the output has no size
-		expect([await actions.run("merge.set", { find: "SIZE", replace: "huge" }), await actions.run("merge.remove", { find: "SIZE" })]).toEqual([
+		expect([
+			await actions.run("merge.set", { find: "SIZE", replace: "huge" }),
+			await actions.run("merge.remove", { find: "SIZE" }),
+			await actions.run("merge.remove", { find: "BACK" })
+		]).toEqual([
 			"output.resolution can't take this value",
-			"output.resolution needs a value for its merge field"
+			"The output or the timeline still uses SIZE. Change that setting first",
+			"The output or the timeline still uses BACK. Change that setting first"
 		]);
 		await actions.run("merge.unbind", { clipId: edit.getClipId(0, 0)!, path: "asset.text" });
 		expect([edit.getEdit().output.resolution, edit.getOutputSize().height]).toEqual(["{{ SIZE }}", 720]);
+	});
+
+	it("keeps the size it had while a field leaves none to draw", async () => {
+		const text = { asset: { type: "rich-text", text: "Hi" }, start: 0, length: 2 } as unknown as Clip;
+		const given = template({ WIDE: "", HIGH: 1080 }, [text], { output: { format: "mp4", size: { width: "{{ WIDE }}", height: "{{ HIGH }}" } } });
+		await open(given);
+		const sizes = (width: number, height: number) => Array(2).fill({ width, height });
+		const sizesAt = async (replace: string) => {
+			await studio.actions.run("merge.set", { find: "WIDE", replace });
+			return [edit.getOutputSize(), edit.getPlayerClip(0, 0)!.getSize()];
+		};
+
+		expect(await sizesAt("")).toEqual(sizes(1280, 720));
+		expect(await sizesAt("1920")).toEqual(sizes(1920, 1080));
+		expect([await sizesAt(""), await sizesAt("abc"), await sizesAt("0")]).toEqual(Array(3).fill(sizes(1920, 1080)));
+		expect(await sizesAt("640")).toEqual(sizes(640, 1080));
 	});
 });

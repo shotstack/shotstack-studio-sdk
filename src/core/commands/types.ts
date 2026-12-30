@@ -80,7 +80,6 @@ export type CommandContext = {
 	setOutputSize(width: number, height: number): void;
 	getOutputFps(): number;
 	setOutputFps(fps: number): void;
-	getOutputFormat(): string;
 	setOutputFormat(format: string): void;
 	setOutputResolution(resolution: string): void;
 	setOutputAspectRatio(aspectRatio: string): void;

@@ -1,6 +1,5 @@
 import { type MergeFieldBinding, holdsBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
-import { MERGE_FIELD_PATTERN } from "@core/merge";
 import { typedMergeValue } from "@core/resolver";
 import { getNestedValue, setNestedValue } from "@core/shared/utils";
 import type { Clip, MergeField } from "@schemas";
@@ -152,10 +151,8 @@ export class SetMergeFieldCommand implements EditCommand {
 
 	private isBound(context: CommandContext, fieldName: string): boolean {
 		const document = context.getDocument();
-		if (!document) return false;
-		const { tracks, ...settings } = document.getTimeline();
-		const others = JSON.stringify([settings, document.getOutput()]).matchAll(MERGE_FIELD_PATTERN);
-		return context.getMergeFields().bindingsOf(document, fieldName).length > 0 || [...others].some(([, name]) => name === fieldName);
+		const fields = context.getMergeFields();
+		return document ? fields.bindingsOf(document, fieldName).length > 0 || fields.isInSettings(document, fieldName) : false;
 	}
 
 	dispose(): void {
