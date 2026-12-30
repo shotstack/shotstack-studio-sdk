@@ -36,6 +36,7 @@ import { drawOrder } from "@core/draw-order";
 import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
 import { refaded, type Volume } from "@core/editing/fades";
 import { EditFiles } from "@core/editing/files";
+import { hear, type Heard } from "@core/editing/sound";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
@@ -320,6 +321,8 @@ export class Edit {
 	private readonly landing = new Set<Gesture>();
 	/** How long each clip was when its volume was made to fit: in the edit as it was loaded, and after each command that an undo can go back to */
 	private readonly lengths = new WeakMap<EditDocument | EditCommand, ReadonlyMap<string, number>>();
+	/** @internal How each clip sounded when it last did, for those that are muted */
+	public readonly heard = new Map<string, Heard>();
 	private previewsLifted = false;
 
 	/**
@@ -2396,13 +2399,15 @@ export class Edit {
 		return new Map(this.tracks.flat().flatMap(player => (player.clipId ? [[player.clipId, player.getLength()]] : [])));
 	}
 
-	/** Keeps how long the clips are. A volume that is still due stays with the length it was made for. */
+	/** Keeps how long the clips are and how they sound. A volume that is still due stays with the length it was made for. */
 	private readClips(): void {
 		this.withoutPreviews(() => {
 			const was = this.lengths.get(this.lastStep) ?? new Map<string, number>();
 			const lengths = this.lengthsNow();
 			this.updatesDue(was).forEach(({ id }) => lengths.set(id, was.get(id)!));
 			this.lengths.set(this.lastStep, lengths);
+			const clips = this.document.getTracks().map(track => track.clips);
+			hear(clips, lengths, this.heard);
 		});
 	}
 

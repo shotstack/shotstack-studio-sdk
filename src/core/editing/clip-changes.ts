@@ -1,13 +1,15 @@
 import { type Action, reasonOf } from "@core/actions";
 import type { Edit, Transaction } from "@core/edit-session";
 import { stripInternalProperties } from "@core/shared/clip-utils";
+import { generateAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, getNestedValue, isObject } from "@core/shared/utils";
-import { ClipSchema, type Clip, type Crop, type ResolvedClip } from "@schemas";
+import { type AudioAsset, ClipSchema, type Clip, type Crop, type ResolvedClip } from "@schemas";
 import type { z } from "zod";
 
 import { same } from "../transactions";
 
 import { PICTURE } from "./picture";
+import { type Heard, SOUND } from "./sound";
 import { lumaChanges, startOfNext, TIMING } from "./timing";
 
 /** Some of it, at any depth. A list is given whole. */
@@ -29,6 +31,14 @@ export interface ClipActionPayloads {
 	"clip.slip": { clipId: string; by: number };
 	/** Plays the same part of the file at this speed, or in this many seconds */
 	"clip.speed": { clipId: string; speed: number } | { clipId: string; length: number };
+	/** From 0 to 1. Its fades stay. */
+	"clip.volume": { clipId: string; volume: number };
+	/** Off gives each clip the volume it had. */
+	"clip.mute": { clipIds: readonly string[]; on: boolean };
+	/** In seconds, 0 for none. A side that isn't given stays. */
+	"clip.fade": { clipId: string; in?: number; out?: number };
+	/** Plays lower while the clips with these ids play. An empty list takes the duck off. `volume` is the level then, below the clip's own. */
+	"clip.duck": { clipId: string; under?: readonly string[]; volume?: number };
 }
 
 /** A change that follows a control, such as a slider, and settles as one undo step */
@@ -48,12 +58,18 @@ export interface Facts {
 	lasts?: number;
 	/** When the next clip on its track starts that it doesn't play over, and that wouldn't move along with it */
 	nextStart?: number;
+	/** The clip's sound from before it was muted */
+	heard?: Heard;
+	/** What other clips name a clip by. Undefined for one that isn't in the edit. */
+	aliasOf?(clipId: string): string | undefined;
 }
 
 /** @internal How an action changes a clip */
 export interface ClipAction<Payload> {
 	/** The file whose length it depends on */
 	reads?(clip: ResolvedClip, payload: Payload): string | undefined;
+	/** The clips it names by their aliases. One without an alias gets it in the same undo step, as a saved edit has no ids. */
+	names?(payload: Payload): readonly string[];
 	/** Why it can't, worded for people */
 	refuses?(clip: ResolvedClip, payload: Payload, facts: Facts): string | undefined;
 	/** Only what is new, which is laid over the clip key by key. `can` calls this too, with a payload that can lack what isn't chosen yet. */
@@ -68,7 +84,8 @@ const CLIP_ACTIONS: ClipActions = {
 	// A whole clip that was read has an id
 	"clip.change": { change: (_clip, { change = {} }) => stripInternalProperties(change as Clip) },
 	...PICTURE,
-	...TIMING
+	...TIMING,
+	...SOUND
 };
 
 /** What an action does to one clip, or why it can't. `unread` is a file it depends on whose length isn't known yet. */
@@ -104,6 +121,23 @@ function schemaRefusal(clip: Record<string, unknown>): string | undefined {
 	const isText = issue.code === "invalid_format" && issue.pattern?.includes("\\{");
 	return `${path} can't take this value: ${isText ? "text has to be a merge field, such as {{ NAME }}" : issue.message}`;
 }
+
+const WORDS = "Turn off the silenced words first: they need normal speed, one volume and no ducking";
+const DUCKED = "Turn off ducking first: it needs normal speed and one volume";
+/** What the edit's schema takes together and a render doesn't */
+const CLASHES: ReadonlyArray<[reason: string, clashes: (sound: Partial<AudioAsset>) => boolean]> = [
+	[WORDS, ({ mute, speed = 1 }) => !!mute && speed !== 1],
+	[WORDS, ({ mute, volume }) => !!mute && Array.isArray(volume)],
+	[WORDS, ({ mute, duck }) => !!mute && !!duck],
+	[DUCKED, ({ duck, speed = 1 }) => !!duck && speed !== 1],
+	[DUCKED, ({ duck, volume }) => !!duck && Array.isArray(volume)],
+	["Choose a level below the clip's volume", ({ duck, volume = 1 }) => duck?.volume !== undefined && duck.volume >= Number(volume)]
+];
+/** Why a render refuses what the change brings. A clash that the clip came in with can stay, so that the clip can still be edited. */
+const clashOf = (clip: ResolvedClip, change: Part<Clip>): string | undefined => {
+	const [was, next] = [clip, deepMerge({ ...clip }, change)].map(({ asset }) => asset as Partial<AudioAsset>);
+	return CLASHES.find(([, clashes]) => clashes(next) && !clashes(was))?.[0];
+};
 
 /** Of several clips, those that can change do. */
 const refusalOf = (steps: readonly Step[]): string | undefined =>
@@ -146,13 +180,13 @@ export function clipChanges(edit: Edit) {
 
 	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>): Step => {
 		const next: Record<string, unknown> = deepMerge({ ...kept }, change);
-		const refused = schemaRefusal(next) ?? lockOf(clip.id, clip, kept, change, next);
+		const refused = schemaRefusal(next) ?? clashOf(clip, change) ?? lockOf(clip.id, clip, kept, change, next);
 		return refused ? { clipId: clip.id, refused } : { clipId: clip.id, change, next };
 	};
 
 	const plan = <Key extends Name>(name: Key, payload: ClipActionPayloads[Key]): Step[] => {
 		const { clipId: only, clipIds = [only] } = payload as { clipId: string; clipIds?: readonly string[] };
-		const { reads, refuses, change: changeOf } = CLIP_ACTIONS[name];
+		const { reads, names, refuses, change: changeOf } = CLIP_ACTIONS[name];
 		const find = (clipId: string) => ({ clip: edit.getResolvedClipById(clipId), kept: edit.getDocument()?.getTemplateClip(clipId) });
 		return clipIds.flatMap((clipId): Step[] => {
 			const { clip, kept } = find(clipId);
@@ -164,6 +198,11 @@ export function clipChanges(edit: Edit) {
 				lasts,
 				get nextStart() {
 					return startOfNext(edit, clip, facts);
+				},
+				heard: edit.heard.get(clipId),
+				aliasOf: id => {
+					const named = find(id).kept;
+					return named ? (named.alias ?? generateAlias(id)) : undefined;
 				}
 			};
 			const refused = refuses?.(clip, payload, facts);
@@ -171,14 +210,15 @@ export function clipChanges(edit: Edit) {
 			const change = changeOf(clip, payload, facts);
 			const step = stepOf(clip, kept, change);
 			if (step.refused !== undefined) return [step];
-			const mattes = (name in TIMING ? lumaChanges(edit, clip, change, facts) : []).flatMap(matte => {
-				const found = find(matte.id);
-				return found.clip && found.kept ? [stepOf(found.clip, found.kept, matte.change)] : [];
+			const named = (names?.(payload) ?? []).filter(id => !find(id).kept?.alias).map(id => ({ id, change: { alias: generateAlias(id) } }));
+			const others = [...(name in TIMING ? lumaChanges(edit, clip, change, facts) : []), ...named].flatMap(other => {
+				const found = find(other.id);
+				return found.clip && found.kept ? [stepOf(found.clip, found.kept, other.change)] : [];
 			});
-			const held = mattes.find(matte => matte.refused !== undefined)?.refused;
+			const held = others.find(other => other.refused !== undefined)?.refused;
 			if (held !== undefined) return [{ clipId, refused: held }];
 			// A matte that is one of the clips takes what was asked for it
-			return [{ ...step, unread: lasts === undefined ? src : undefined }, ...mattes.filter(matte => !clipIds.includes(matte.clipId))];
+			return [{ ...step, unread: lasts === undefined ? src : undefined }, ...others.filter(other => !clipIds.includes(other.clipId))];
 		});
 	};
 	const read = (steps: readonly Step[]) => steps.flatMap(({ unread }) => (unread === undefined ? [] : [edit.files.length(unread)]));
@@ -229,7 +269,10 @@ export function clipChanges(edit: Edit) {
 							if (refused !== undefined) return;
 							if (!open) read(steps);
 							open ??= begin();
-							take(open, steps, fields);
+							// A clip that only an earlier step changed goes back
+							const left = [...fields.keys()].filter(id => !steps.some(({ clipId }) => clipId === id));
+							const back = left.map((clipId): Step => ({ clipId, change: {}, next: { ...edit.getDocument()?.getTemplateClip(clipId) } }));
+							take(open, [...steps, ...back], fields);
 						},
 						{ afterLanding: true }
 					),

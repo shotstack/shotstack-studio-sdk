@@ -157,7 +157,7 @@ describe("clip timing actions", () => {
 	it("counts a file's length from when it is read, and goes no further than the part in use until then", async () => {
 		await open([film(0, 2, { trim: 2, speed: 2 })], [film(0, 4, { src: LOST, trim: 2 })]);
 		const lost = edit.getClipId(1, 0)!;
-		const { describe: describeClip } = studio.clips;
+		const describeClip = (id: string) => studio.clips.describe(id)?.file;
 		const trimming = actions.live("clip.trim");
 		const pull = () => trimming.show({ clipId, edge: "end", by: 8 });
 		pull();
@@ -166,15 +166,18 @@ describe("clip timing actions", () => {
 			setTimeout(resolve, 10);
 		});
 		pull();
-		expect([before, saved().length]).toEqual([[2, { file: { trim: 2, speed: 2 } }], 3]);
-		expect(describeClip(clipId)).toEqual({ file: { trim: 2, speed: 2, lasts: 10, room: 3 } });
+		expect([before, saved().length]).toEqual([[2, { trim: 2, speed: 2 }], 3]);
+		expect(describeClip(clipId)).toEqual({ trim: 2, speed: 2, lasts: 10, room: 3 });
 		trimming.cancel();
 
 		await actions.run("clip.trim", { clipId: lost, edge: "end", by: 5 });
 		await actions.run("clip.slip", { clipId: lost, by: 5 });
 		expect(saved(1)).toEqual({ start: 0, length: 4, trim: 2 });
 		await actions.run("clip.trim", { clipId: lost, edge: "start", by: 1 });
-		expect([saved(1), describeClip(lost)]).toEqual([{ start: 0, length: 3, trim: 3 }, { file: { trim: 3, speed: 1 } }]);
+		expect([saved(1), describeClip(lost)]).toEqual([
+			{ start: 0, length: 3, trim: 3 },
+			{ trim: 3, speed: 1 }
+		]);
 	});
 
 	it("refuses what can't be trimmed, and a plugin's refusal of `clip.trim` covers both ways to trim", async () => {
@@ -185,9 +188,9 @@ describe("clip timing actions", () => {
 		expect(changing).toEqual(Array(3).fill("This clip's speed changes as it plays"));
 		expect(actions.can("clip.trim", { clipId: imageId, ...by })).toBe("Only a video or a sound can be trimmed");
 		expect(actions.can("clip.speed", { clipId: imageId })).toBe("This image clip has no speed");
-		expect([studio.clips.describe(clipId), studio.clips.describe(imageId), studio.clips.describe("none")]).toEqual([
-			{ file: { trim: 0 } },
-			{ file: null },
+		expect([studio.clips.describe(clipId)?.file, studio.clips.describe(imageId), studio.clips.describe("none")]).toEqual([
+			{ trim: 0 },
+			{ file: null, sound: null },
 			null
 		]);
 
@@ -258,7 +261,7 @@ describe("clip timing actions", () => {
 		expect(await actions.run("clip.trim", { clipId: short, edge: "start", by: 0.01 })).toBe("Nothing changed");
 
 		await actions.run("clip.trim", { clipId: paused, edge: "end", by: 20 });
-		expect([saved(2).length, studio.clips.describe(paused!)]).toEqual([24, { file: { trim: 0, speed: 0, lasts: 10 } }]);
+		expect([saved(2).length, studio.clips.describe(paused!)?.file]).toEqual([24, { trim: 0, speed: 0, lasts: 10 }]);
 
 		const timing = actions.live("clip.timing");
 		timing.show({ clipId, length: 0 });

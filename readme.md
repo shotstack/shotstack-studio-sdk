@@ -717,6 +717,10 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.trim`                                                           | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default, or `{ clipId, edge, by }`   |                                                                                                 |
 | `clip.slip`                                                           | `{ clipId, by }` in seconds                                                                                |                                                                                                 |
 | `clip.speed`                                                          | `{ clipId, speed }`, or `{ clipId, length }` in seconds                                                    |                                                                                                 |
+| `clip.volume`                                                         | `{ clipId, volume }`, from 0 to 1                                                                          |                                                                                                 |
+| `clip.mute`                                                           | `{ clipIds, on }`                                                                                          |                                                                                                 |
+| `clip.fade`                                                           | `{ clipId, in?, out? }` in seconds, 0 for none                                                             |                                                                                                 |
+| `clip.duck`                                                           | `{ clipId, under?, volume? }`, `under` a list of clip ids                                                  |                                                                                                 |
 | `clip.stepFrame`, `clip.stepTrack`                                    | `{ clipId, direction }`, -1 for earlier or the track above                                                 |                                                                                                 |
 | `clip.layer`                                                          | `{ clipId, to, above? }`, to `"forward"`, `"backward"`, `"front"` or `"back"`, above a track's index       |                                                                                                 |
 | `clip.change`                                                         | `{ clipId, change }`, as `change: { opacity: 0.5 }`                                                        |                                                                                                 |
@@ -758,7 +762,18 @@ A fade out made of volume keyframes ends with its clip, whatever changes the cli
 
 `clip.change` lays `change` over the clip at every depth, and takes off a value set to `undefined`, as `updateClip()` does. `clip.flip` turns a clip over, or back. `clip.crop` cuts a picture or a video, and a side you leave out stays as it is. All three, and the four above, ask `clip.set` about each path they change, so a wrapper that refuses a path keeps their changes out too. They refuse to write over a merge field, or to take off a crop or a list with one inside. Text is the exception: give `asset.text` with its placeholders.
 
-`actions.live(name)` has `clip.change`, `clip.flip`, `clip.crop`, `clip.trim`, `clip.slip`, `clip.speed` or `clip.timing` follow a control:
+Four more set how a clip sounds. They ask `clip.set` too, and each is one undo step:
+
+- `clip.volume` sets the volume, and the clip's fades stay.
+- `clip.mute` sets the volume to 0. With `on: false` each clip gets back the sound it had, for as long as the edit is open. It has nothing to do with the edit format's `mute`, which silences words.
+- `clip.fade` takes any number of seconds, and a side you leave out stays. A fade of 2 seconds, or of half a clip shorter than 4, is written as the format's own. Any other becomes keyframes in the volume.
+- `clip.duck` plays a sound lower while the clips in `under` play, at `volume` where you give one. An empty list takes the duck off. A clip in `under` without an alias gets one in the same step, so a saved edit still finds it.
+
+`clip.volume` and `clip.fade` refuse a volume whose keyframes do more than fade in and out. `clip.duck` refuses one with any keyframes, so it goes only with the format's own fades.
+
+A render takes no speed, no volume keyframes and no duck beside the format's `mute`, and no speed or volume keyframes beside a duck. The actions that `actions.live` takes refuse a change that brings two of them together.
+
+`actions.live(name)` has `clip.change`, `clip.flip`, `clip.crop`, `clip.trim`, `clip.slip`, `clip.speed`, `clip.timing`, `clip.volume`, `clip.mute`, `clip.fade` or `clip.duck` follow a control:
 
 ```typescript
 const cropping = actions.live("clip.crop");
@@ -1080,7 +1095,7 @@ Three more calls read one clip. Each gives a copy, or null for a clip that isn't
 
 - `clips.resolved(clipId)` gives the clip as it plays: `start` and `length` in seconds, and merge fields filled with their values. Read it to draw or measure.
 - `clips.template(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
-- `clips.describe(clipId)` gives what a toolbar shows and the fields alone don't say. `file` is null unless the clip plays a video or a sound. It holds the `trim`, the `speed`, how long the whole file `lasts`, and the `room`: the longest the clip can be. The last two are there once the file has been read, as `files.length(src)` does.
+- `clips.describe(clipId)` gives what a toolbar shows and the fields alone don't say. `file` is null unless the clip plays a video or a sound. It holds the `trim`, the `speed`, how long the whole file `lasts`, and the `room`: the longest the clip can be. The last two are there once the file has been read, as `files.length(src)` does. `sound` is null for a clip that makes none. It holds the `volume`, whether the clip is `muted`, and `fadeIn` and `fadeOut` in seconds. Where the volume moves in another way than a fade, only `muted` is there.
 
 `timeline.clipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
 

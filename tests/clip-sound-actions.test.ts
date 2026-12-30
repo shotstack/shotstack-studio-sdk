@@ -7,11 +7,14 @@ import { type Volume, faded, fades, refaded } from "@core/editing/fades";
 import type { Studio } from "@core/plugins";
 import { sec } from "@core/timing/types";
 import type { AudioAsset, Clip } from "@schemas";
+import { scanDucking, targetOf } from "@shotstack/shotstack-canvas/duck";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 const SONG = "https://example.com/song.mp3";
 const song = (more: object = {}, length: Clip["length"] = 10): Clip => ({ asset: { type: "audio", src: SONG, ...more }, start: 0, length }) as Clip;
+const film = (length = 10): Clip => ({ asset: { type: "video", src: "https://example.com/film.mp4" }, start: 0, length }) as Clip;
+const image = { asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 10 } as Clip;
 
 const made = { level: 0.8, in: 1, out: 3 };
 
@@ -47,6 +50,7 @@ describe("clip sounds", () => {
 		});
 	}
 	const saved = (track = 0, index = 0) => edit.getEdit().timeline.tracks[track].clips[index].asset as AudioAsset;
+	const sound = (id = clipId) => studio.clips.describe(id)?.sound;
 	/** The volume that each track's first clip plays, which its player has too */
 	const shown = () => {
 		const played = studio.clips.tracks().map(([{ asset }]) => (asset as AudioAsset).volume);
@@ -202,5 +206,150 @@ describe("clip sounds", () => {
 		edit.use({ name: "acme-lock", setup: ({ actions: { onTransaction } }) => onTransaction({ veto: () => "Locked" }) });
 		await edit.executeEditCommand(new TrimClipEndCommand([clipId], sec(5)));
 		expect([shown(), kept(), kept(1), edit.canUndo]).toEqual([[faded(made, 10), faded(made, 10)], [made, 10], [made, 10], false]);
+	});
+
+	it("fades with the format's own fade where that takes as long, and with keyframes otherwise", async () => {
+		await open([song({ volume: 0.5 })], [film(3)], [image]);
+		const [filmId, imageId] = [1, 2].map(track => edit.getClipId(track, 0)!);
+		await run("clip.fade", { in: 2 });
+		expect(saved()).toMatchObject({ volume: 0.5, effect: "fadeIn" });
+		await run("clip.fade", { in: 3 });
+		expect(saved()).toEqual({ ...song().asset, volume: faded({ level: 0.5, in: 3, out: 0 }, 10) });
+		// Louder, it still fades
+		await run("clip.volume", { volume: 1 });
+		await run("clip.fade", { out: 9 });
+		expect(sound()).toEqual({ volume: 1, muted: false, fadeIn: 3, fadeOut: 7 });
+		await run("clip.fade", { in: 0, out: 2 });
+		expect(saved()).toEqual({ ...song().asset, volume: 1, effect: "fadeOut" });
+
+		await run("clip.fade", { clipId: filmId, out: 1.5 });
+		expect([saved(1), sound(filmId)]).toEqual([
+			{ ...film().asset, volumeEffect: "fadeOut" },
+			{ volume: 1, muted: false, fadeIn: 0, fadeOut: 1.5 }
+		]);
+		expect([sound(imageId), await run("clip.volume", { clipId: imageId, volume: 1 })]).toEqual([null, "This clip has no sound"]);
+	});
+
+	it("refuses to set or fade a volume that moves in another way, and to write over a merge field", async () => {
+		const volume = [{ from: 0.2, to: 1, start: 0, length: 4 }];
+		await open([song({ volume })], [song({ volume: "{{ LEVEL }}" })]);
+		expect([await run("clip.volume", { volume: 0.5 }), await run("clip.fade", { out: 1 }), await run("clip.duck", { under: [clipId] })]).toEqual([
+			"Remove the volume's keyframes to set one volume",
+			"Remove the volume's keyframes to fade this sound",
+			"Remove the volume's keyframes to duck this sound"
+		]);
+		expect([saved().volume, sound()]).toEqual([volume, { muted: false }]);
+
+		await actions.run("merge.set", { find: "LEVEL", replace: "0.4" });
+		const bound = edit.getClipId(1, 0)!;
+		expect([sound(bound)?.volume, actions.can("clip.volume", { clipId: bound, volume: 1 })]).toEqual([0.4, "Merge field: {{ LEVEL }}"]);
+		expect(actions.can("clip.mute", { clipIds: [bound], on: true })).toBe("Merge field: {{ LEVEL }}");
+	});
+
+	it("refuses what a render won't have beside silenced words or a duck, and only where the change brings it", async () => {
+		await open([song({ mute: {} })], [song({ mute: {}, speed: 2 })]);
+		const clashing = { clipId: edit.getClipId(1, 0)! };
+		const words = "Turn off the silenced words first: they need normal speed, one volume and no ducking";
+		expect([await run("clip.fade", { in: 3 }), await run("clip.speed", { speed: 2 }), await run("clip.duck", { under: [clashing.clipId] })]).toEqual([
+			words,
+			words,
+			words
+		]);
+		expect([await run("clip.fade", { in: 2 }), saved()]).toEqual([undefined, { ...song().asset, mute: {}, effect: "fadeIn" }]);
+
+		const mended = [
+			await run("clip.change", { ...clashing, change: { start: 1 } }),
+			await run("clip.trim", { ...clashing, edge: "end", by: -1 }),
+			await run("clip.speed", { ...clashing, speed: 3 }),
+			await run("clip.fade", { ...clashing, in: 3 }),
+			await run("clip.speed", { ...clashing, speed: 1 })
+		];
+		expect(mended).toEqual([undefined, undefined, undefined, words, undefined]);
+
+		const duck = { under: "alias://voice", volume: 0.3 };
+		await open([song({ duck })]);
+		const ducked = "Turn off ducking first: it needs normal speed and one volume";
+		const changes = [{ speed: 2 }, { volume: [{ from: 0, to: 1, start: 0, length: 10 }] }, { volume: 0.3 }];
+		expect(changes.map(asset => actions.can("clip.change", { clipId, change: { asset } }))).toEqual([
+			ducked,
+			ducked,
+			"Choose a level below the clip's volume"
+		]);
+	});
+
+	it("gives a muted clip the sound it had back, and its second half too", async () => {
+		const ducked = song({ duck: { under: "alias://voice", volume: 0.3 } });
+		await open([song({ volume: faded({ level: 0.4, in: 0, out: 3 }, 10) })], [ducked], [song({ volume: 0.9 })], [image]);
+		const all = [0, 1, 2, 3].map(track => edit.getClipId(track, 0)!);
+		const mute = (on: boolean, clipIds = all) => actions.run("clip.mute", { clipIds, on });
+
+		// Neither leaves a volume behind to come back to
+		const muting = actions.live("clip.mute");
+		muting.show({ clipIds: all, on: true });
+		expect([saved().volume, sound()?.muted]).toEqual([0, true]);
+		muting.cancel();
+		actions.can("clip.mute", { clipIds: all, on: true });
+		await run("clip.volume", { volume: 0.6 });
+
+		await mute(true);
+		expect([saved().volume, saved(1), saved(2).volume]).toEqual([0, { ...song().asset, volume: 0, duck: { under: "alias://voice" } }, 0]);
+		await run("clip.split", { time: 5 });
+		await run("clip.trim", { edge: "end", by: -1 });
+		await mute(false, [...all, edit.getClipId(0, 1)!]);
+		const halves = [
+			[{ level: 0.6, in: 0, out: 3 }, 4],
+			[{ level: 0.6, in: 0, out: 3 }, 5]
+		];
+		expect([kept(), kept(0, 1)]).toEqual(halves);
+		expect([saved(1), saved(2).volume]).toEqual([ducked.asset, 0.9]);
+
+		// A slider down to nothing mutes too, and one back up brings the fades along
+		await run("clip.volume", { volume: 0 });
+		expect(await run("clip.fade", { out: 1 })).toBe("Turn the sound on to fade it");
+		await run("clip.volume", { volume: 0.2 });
+		expect(kept()).toEqual([{ level: 0.2, in: 0, out: 3 }, 4]);
+	});
+
+	it("ducks a sound under other clips, and a saved duck finds its clip in a fresh edit", async () => {
+		await open([song({ volume: 0.5 })], [film(), film()], [{ ...film(), alias: "voice" }]);
+		const [first, second, voice] = [edit.getClipId(1, 0)!, edit.getClipId(1, 1)!, edit.getClipId(2, 0)!];
+		const before = edit.getEdit();
+		expect(
+			[{ volume: 0.2 }, { under: [first], volume: 0.5 }, { under: ["gone"] }].map(duck => actions.can("clip.duck", { clipId, ...duck }))
+		).toEqual(["Choose the clips to duck under", "Choose a level below the clip's volume", "No clip with id gone"]);
+		expect(actions.can("clip.duck", { clipId: first, under: [voice] })).toBe("Only a sound can play lower under other clips");
+
+		// A clip that is chosen and then left out has no alias again
+		const ducking = actions.live("clip.duck");
+		ducking.show({ clipId, under: [first, second], volume: 0.3 });
+		ducking.show({ clipId, under: [first, voice], volume: 0.3 });
+		await ducking.commit();
+		const after = edit.getEdit();
+		const fresh = new Edit(after);
+		await fresh.load();
+		const { aliases, ducking: ducked } = scanDucking(fresh.getResolvedEdit());
+		const under = saved().duck?.under as string[];
+		expect([ducked.length, under.map(ref => (targetOf(aliases, ref) as { id?: string })?.id)]).toEqual([
+			1,
+			[fresh.getClipId(1, 0), fresh.getClipId(2, 0)]
+		]);
+		expect(after.timeline.tracks[1].clips.map(({ alias }) => alias !== undefined)).toEqual([true, false]);
+		fresh.dispose();
+		await edit.undo();
+		expect([edit.getEdit(), edit.canUndo]).toEqual([before, false]);
+		await edit.redo();
+		expect(edit.getEdit()).toEqual(after);
+
+		// The format's own fade works with a duck, and a dip stays below the volume
+		expect([await run("clip.fade", { in: 1 }), await run("clip.fade", { in: 2 })]).toEqual([
+			"Turn off ducking first: it needs normal speed and one volume",
+			undefined
+		]);
+		await run("clip.volume", { volume: 0.2 });
+		expect(saved()).toEqual({ ...song().asset, volume: 0.2, effect: "fadeIn", duck: { under } });
+		await run("clip.duck", { under: [] });
+		expect(saved().duck).toBeUndefined();
+		await run("clip.speed", { speed: 2 });
+		expect(await run("clip.duck", { under: [first] })).toBe("Ducking needs normal speed");
 	});
 });
