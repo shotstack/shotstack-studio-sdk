@@ -118,7 +118,6 @@ import {
 	type ClipUpdate,
 	type EditState,
 	type InstalledHooks,
-	type TransactionChange,
 	appendsOf,
 	changeSince,
 	readState,
@@ -2726,7 +2725,7 @@ export class Edit {
 		appended: EditCommand[],
 		was: Map<string, Fit> | null
 	): Promise<string | null> {
-		let asked: TransactionChange | null = null;
+		let asked: object | null = null;
 		for (let round = 0; ; round += 1) {
 			const updates = this.updatesDue(was);
 			if (updates.length > 0) {
@@ -2737,15 +2736,13 @@ export class Edit {
 			if (!before) return null;
 			this.withoutPreviews(() => fitsOf(this)).forEach((fit, id) => was?.set(id, fit));
 			const change = this.withoutPreviews(() => changeSince(before, readState(this.document), "commit"));
-			// What has to hold took all of it back that the plugins appended, and they would ask for the same again
-			if (same(asked, change)) return null;
-			asked = change;
 			const refusal = this.inHook(() => vetoOf(hooks, change));
 			if (refusal) return refusal;
-			const plugins = await this.applyAppends(
-				this.inHook(() => appendsOf(hooks, change)),
-				appended
-			);
+			const appends = this.inHook(() => appendsOf(hooks, change));
+			// What has to hold took back all that the plugins appended, and they ask for the same again
+			if (same(asked, { change, appends })) return null;
+			asked = { change, appends };
+			const plugins = await this.applyAppends(appends, appended);
 			if (plugins.size === 0) return null;
 			if (round === Edit.MAX_APPEND_ROUNDS) {
 				throw new Error(

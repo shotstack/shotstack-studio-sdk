@@ -68,7 +68,8 @@ export class TimingManager {
 	savedLength(clipId: string): number | undefined {
 		const { src, lasts } = this.unread.get(clipId) ?? {};
 		const clip = this.edit.getDocument()?.getClipById(clipId)?.clip;
-		return src && !this.mediaDurations.has(src) && clip?.length === "auto" && mediaSrc(clip.asset) === src ? lasts : undefined;
+		if (!src || this.mediaDurations.has(src) || clip?.length !== "auto") return undefined;
+		return this.edit.resolveMergeFields(mediaSrc(clip.asset) ?? "") === src ? lasts : undefined;
 	}
 
 	private recordDuration(src: string, duration: number): void {

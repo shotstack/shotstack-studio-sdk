@@ -35,7 +35,10 @@ describe("the main track", () => {
 		edit?.dispose();
 		edit = new Edit({
 			timeline: { tracks: tracks.map(clips => ({ clips })) },
-			merge: [{ find: "AT", replace: "5" }],
+			merge: [
+				{ find: "AT", replace: "5" },
+				{ find: "FILM", replace: "film" }
+			],
 			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
 		});
 		edit.use({
@@ -221,9 +224,9 @@ describe("the main track", () => {
 		expect(starts()).toEqual(late);
 	});
 
-	it("leaves what comes after a film that the edit came with and that can't be read", async () => {
+	it.each(["film", "{{ FILM }}"])("leaves what comes after a film that the edit came with and that can't be read, at %s", async name => {
 		readable = false;
-		const film = [image("p", 0, 2), video("film", 2, "auto"), image("n", "auto", 1), image("a", 10, 2), image("b", 12, 1)];
+		const film = [image("p", 0, 2), video(name, 2, "auto"), image("n", "auto", 1), image("a", 10, 2), image("b", 12, 1)];
 		await open({ closed: true, carries: () => true }, [image("title", 7, 1), image("next", 5, 1)], film);
 		const saved = edit.getEdit().timeline.tracks;
 		await update("b", { opacity: 0.5 });
@@ -248,6 +251,20 @@ describe("the main track", () => {
 		studio.actions.onTransaction({ append });
 		expect((await update("a", { length: 4.2 })).status).toBe("success");
 		expect(starts()).toEqual({ a: 0, b: 4.2, c: 7.2 });
+		await edit.undo();
+		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
+	});
+
+	it("takes the later answers of a plugin whose first one it takes back", async () => {
+		await open({ closed: true }, three());
+		const answers = [
+			{ id: idOf("b"), updates: { start: 4.5 } },
+			{ id: idOf("b"), updates: { opacity: 0.5 } },
+			{ id: idOf("c"), updates: { opacity: 0.5 } }
+		];
+		studio.actions.onTransaction({ append: () => answers.splice(0, 1) });
+		await update("a", { length: 4 });
+		expect([starts(), all().map(({ opacity }) => opacity)]).toEqual([{ a: 0, b: 4, c: 7 }, [undefined, 0.5, 0.5]]);
 		await edit.undo();
 		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
 	});
