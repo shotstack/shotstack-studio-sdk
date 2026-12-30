@@ -33,14 +33,18 @@ describe("the main track", () => {
 
 	async function open(rules: ClipRules, ...tracks: Clip[][]): Promise<void> {
 		edit?.dispose();
-		edit = new Edit({
-			timeline: { tracks: tracks.map(clips => ({ clips })) },
-			merge: [
-				{ find: "AT", replace: "5" },
-				{ find: "FILM", replace: "film" }
-			],
-			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
-		});
+		edit = new Edit(
+			{
+				timeline: { tracks: tracks.map(clips => ({ clips })) },
+				merge: [
+					{ find: "AT", replace: "5" },
+					{ find: "FILM", replace: "film" },
+					{ find: "WAY", replace: "zoom" }
+				],
+				output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+			},
+			{ allowEmpty: true }
+		);
 		edit.use({
 			name: "acme-layout",
 			setup: given => {
@@ -280,5 +284,125 @@ describe("the main track", () => {
 		expect([seen.mock.calls[0], starts()]).toEqual([[[0, 4, 7]], { a: 0, b: 4, c: 5 }]);
 		await edit.undo();
 		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
+	});
+
+	it("gives a transition to one cut or to all, as one undo step", async () => {
+		await open({}, [
+			image("a", 0, 2, { transition: { out: "fade" } }),
+			image("b", 2.005, 3),
+			luma("m", 2, 1),
+			image("c", 5.005, 1),
+			image("d", 8, 1)
+		]);
+		const saved = edit.getEdit();
+		const [first, ...others] = studio.clips.cuts();
+		expect(first).toEqual({ before: idOf("a"), after: idOf("b"), at: 2.005, motion: { style: "fade" } });
+		expect(others).toEqual([{ before: idOf("b"), after: idOf("c"), at: 5.005 }]);
+
+		const moves = () => all().flatMap(({ transition }) => transition ?? []);
+		await studio.actions.run("cut.set", { motion: { style: "slide", way: "up" } });
+		expect(moves()).toEqual([{ out: "slideUp" }, { in: "slideUp", out: "slideUp" }, { in: "slideUp" }]);
+		await studio.actions.run("cut.set", { cuts: [first], motion: null });
+		expect(moves()).toEqual([{ out: "slideUp" }, { in: "slideUp" }]);
+		await edit.undo();
+		await edit.undo();
+		expect([edit.getEdit(), edit.canUndo]).toEqual([saved, false]);
+
+		const apart = { before: idOf("c"), after: idOf("d") };
+		expect(studio.actions.can("cut.set", { cuts: [first, apart], motion: null })).toBe("These clips don't meet on the main track");
+		await studio.actions.run("merge.bind", { clipId: idOf("c"), path: "transition.in", find: "WAY" });
+		expect(studio.actions.can("cut.set", { motion: null })).toBe("Merge field: {{ WAY }}");
+	});
+
+	it("puts a clip in at the nearest cut, and at the start where there is none", async () => {
+		const insertedAt = async (at: number, ...clips: Clip[]) => {
+			await open({}, clips);
+			expect(await studio.actions.run("clip.insert", { clips: [image("n", 9, 1)], at })).toBeUndefined();
+			return starts()["n"];
+		};
+		const two = [image("a", 0, 4), image("b", 4, 2)];
+		expect([await insertedAt(-1, ...two), await insertedAt(1, ...two), await insertedAt(3, ...two)]).toEqual([0, 0, 4]);
+		expect([await insertedAt(5.5, ...two), await insertedAt(99, ...two), await insertedAt(5)]).toEqual([6, 6, 0]);
+	});
+
+	it("moves what follows to the right with the rule off, and keeps the other gaps", async () => {
+		const row = [image("a", 0, 2), image("b", "auto", 1), image("c", 7, 1), luma("m", 7.5, 0.5), image("d", "auto", 1), image("e", "{{ AT }}", 1)];
+		await open({}, row);
+		const insert = (film: Clip) => studio.actions.run("clip.insert", { clips: [film, image("n", 0, 2)], at: 2 });
+		expect(await insert(image("film", 0, 1))).toBe("A clip after this cut has its timing linked, so it can't make room");
+		await edit.deleteClip(0, 5);
+		const saved = edit.getEdit();
+
+		expect(await insert(image("film", 0, "end"))).toBe('Give each clip a length in seconds, or "auto"');
+		readable = false;
+		expect(await insert(video("lost", 0, "auto"))).toMatch("https://example.com/lost.mp4 can't be read");
+		expect(edit.getEdit()).toEqual(saved);
+		readable = true;
+		await insert(video("{{ FILM }}", 0, "auto"));
+		expect(starts()).toEqual({ a: 0, film: 2, n: 12, b: "14 auto", c: 19, m: 19.5, d: "20 auto" });
+		await edit.undo();
+		expect(edit.getEdit()).toEqual(saved);
+	});
+
+	it("puts several clips in as one undo step, each with its id, also in a group", async () => {
+		await open({ closed: true }, three());
+		const insert = { action: "clip.insert", payload: { clips: [image("n", 0, 2), image("o", 0, 1)], at: 2.2, clipIds: ["new-1", "new-2"] } };
+		await studio.actions.run(insert.action, insert.payload);
+		expect([starts(), idOf("n"), idOf("o")]).toEqual([{ a: 0, n: 2, o: 4, b: 5, c: 8 }, "new-1", "new-2"]);
+		expect(studio.actions.can(insert.action, insert.payload)).toBe("Another clip has the id new-1");
+		expect(studio.actions.can(insert.action, { ...insert.payload, clipIds: ["new-3"] })).toBe("Give each clip an id of its own");
+		await edit.undo();
+		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
+
+		await studio.actions.group([insert, { action: "clip.timing", payload: { clipId: "new-2", length: 3 } }]);
+		expect(starts()).toEqual({ a: 0, n: 2, o: 4, b: 7, c: 10 });
+		await edit.undo();
+		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
+	});
+
+	it("closes up as the length of a clip that was put in arrives, and one undo takes back both", async () => {
+		await open({ closed: true }, three());
+		readable = false;
+		await studio.actions.run("clip.insert", { clips: [video("film", 0, "auto"), image("n", 0, 1)], at: 0 });
+		expect(starts()).toEqual({ film: 0, n: 3, a: 4, b: 6, c: 9 });
+		readable = true;
+		await edit.files.length("https://example.com/film.mp4");
+		expect(starts()).toEqual({ film: 0, n: 10, a: 11, b: 13, c: 16 });
+		await edit.undo();
+		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
+	});
+
+	it("makes a main track where there is none, under all but the sounds", async () => {
+		const clips = [image("n", 5, 2), image("o", 5, 1)];
+		const names = () => studio.clips.tracks().map(track => track.map(nameOf));
+		await open({ ignores: clip => nameOf(clip) === "logo" }, [image("logo", 0, 1)], [audio("song", 0, 9)]);
+		await studio.actions.run("clip.insert", { clips });
+		expect([names(), starts()]).toEqual([[["logo"], ["n", "o"], ["song"]], { logo: 0, n: 0, o: 2, song: 0 }]);
+		await edit.undo();
+		expect([names(), edit.canUndo]).toEqual([[["logo"], ["song"]], false]);
+
+		await open({ closed: true });
+		await studio.actions.run("clip.insert", { clips });
+		expect([names(), starts()]).toEqual([[["n", "o"]], { n: 0, o: 2 }]);
+	});
+
+	it("puts a copy right after its original, and layers over the main track unless told otherwise, while it's closed", async () => {
+		await open({ closed: true }, [image("over", 0, 1)], three());
+		await studio.actions.run("clip.duplicate", { clipId: idOf("a"), newId: "copy" });
+		const main = () => studio.clips.mainTrack()!.clips.map(({ id, start }) => [id, start]);
+		expect(main()).toEqual([
+			[idOf("a"), 0],
+			["copy", 2],
+			[idOf("b"), 4],
+			[idOf("c"), 7]
+		]);
+
+		const back = { clipId: idOf("over"), to: "back" };
+		expect(studio.actions.can("clip.layer", back)).toBe("This clip is already at the back");
+		await studio.actions.run("clip.layer", { ...back, above: undefined });
+		expect(main()).toHaveLength(4);
+		studio.clips.setRules({});
+		await studio.actions.run("clip.layer", back);
+		expect(main()).toEqual([[idOf("over"), 0]]);
 	});
 });

@@ -6,6 +6,7 @@ import type { ChangeGroup } from "./change-group";
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
 import type { ClipActionPayloads, ClipRules, Live } from "./editing/clip-changes";
+import { type Cut, cutsOf } from "./editing/cuts";
 import { type ClipDescription, describeClip } from "./editing/describe";
 import type { StudioFiles } from "./editing/files";
 import type { Filter } from "./editing/look";
@@ -300,6 +301,8 @@ export interface Studio {
 		tracks(): ResolvedClip[][];
 		/** Null where no track has a picture that counts */
 		mainTrack(): MainTrack | null;
+		/** Each place where one clip of the main track meets the next */
+		cuts(): Cut[];
 		/** With start and length worked out and placeholders filled */
 		resolved(clipId: string): ResolvedClip | null;
 		/** As `getEdit()` writes it, placeholders included */
@@ -613,6 +616,7 @@ export class PluginHost {
 			clips: {
 				tracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
 				mainTrack: () => structuredClone(mainTrackOf(edit)),
+				cuts: () => cutsOf(edit),
 				resolved: clipId => structuredClone(edit.getResolvedClipById(clipId)),
 				template: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
 				describe: clipId => describeClip(edit, clipId),

@@ -16,6 +16,7 @@ export type { GenerationStatus } from "@core/generation/generation-status";
 export type { GenerationModelCatalogueResponse, GenerationModelDefinition } from "@core/generation/model-catalogue";
 export type { Clip, EditConfig, ResolvedClip } from "@core/schemas";
 export type { EditEventMap } from "@core/events/edit-events";
+export type { Cut } from "@core/editing/cuts";
 export type { ClipDescription } from "@core/editing/describe";
 export type { StudioFiles } from "@core/editing/files";
 export type { Adjustment, Filter, TextStyle } from "@core/editing/look";

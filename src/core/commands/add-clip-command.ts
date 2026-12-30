@@ -17,7 +17,8 @@ export class AddClipCommand implements EditCommand {
 
 	constructor(
 		private trackIdx: number,
-		private clip: ClipType
+		private clip: ClipType,
+		private readonly clipIdx?: number
 	) {}
 
 	execute(context?: CommandContext): CommandResult {
@@ -30,7 +31,7 @@ export class AddClipCommand implements EditCommand {
 
 		// Document mutation only - reconciler creates the Player. A redo keeps the id, which the changes after it find the clip by.
 		const clip = this.addedClipId ? { ...this.clip, id: this.addedClipId } : this.clip;
-		this.addedClipId = (context.documentAddClip(this.trackIdx, clip) as { id?: string }).id;
+		this.addedClipId = (context.documentAddClip(this.trackIdx, clip, this.clipIdx) as { id?: string }).id;
 
 		// Restore alias references if this is a redo (after previous undo converted them)
 		if (this.convertedReferences && this.convertedReferences.size > 0) {

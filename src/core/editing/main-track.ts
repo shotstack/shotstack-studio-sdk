@@ -24,6 +24,10 @@ export function mainTrackOf(edit: Edit, { timeline: { tracks } }: ResolvedEdit =
 	return { index, clips: tracks[index].clips.filter(({ asset }) => asset.type !== "luma").sort((a, b) => a.start - b.start) };
 }
 
+/** @internal The main track, where a rule keeps it closed up */
+export const closedTrackOf = (edit: Edit, resolved?: ResolvedEdit): MainTrack | null =>
+	edit.clipRules.items().at(-1)?.closed ? mainTrackOf(edit, resolved) : null;
+
 /** @internal Whether only the start of the clip has gone elsewhere, as its end is where it was */
 export const isTrimmedAtStart = (edit: Edit, { id, start, length }: ResolvedClip, was: Fit): boolean =>
 	near(start + length, was.start + was.length) && edit.getDocument()!.getClipById(id!)!.clip.length !== "end";
@@ -35,7 +39,7 @@ export const isTrimmedAtStart = (edit: Edit, { id, start, length }: ResolvedClip
 export function closingStarts(edit: Edit, resolved: ResolvedEdit, was: Fits, back: boolean): Map<string, number> {
 	const starts = new Map<string, number>();
 	const rules = edit.clipRules.items().at(-1);
-	const main = rules?.closed ? mainTrackOf(edit, resolved) : null;
+	const main = closedTrackOf(edit, resolved);
 	if (!main) return starts;
 
 	const row: Array<ResolvedClip | { id?: string; start: unknown; asset: { type: string } }> = edit.getDocument()!.getClipsInTrack(main.index);

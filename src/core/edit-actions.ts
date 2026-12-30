@@ -24,6 +24,8 @@ import type { ZodType } from "zod";
 import type { Action, KeyBinding } from "./actions";
 import { captionAction } from "./editing/captions";
 import { type ClipChanges, clipChanges } from "./editing/clip-changes";
+import { cutAction, insertAction } from "./editing/cuts";
+import { closedTrackOf } from "./editing/main-track";
 import { motionOf } from "./editing/motion";
 import { type Edge, EDGES, isAcross, isSeen, toEdge } from "./editing/picture";
 import { isInsideClip } from "./editing/split-plan";
@@ -353,6 +355,9 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		run: ({ clip, trackIndex, start, clipId }) =>
 			edit.addClipFromJsonAs(clipId, clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
 	});
+	const insert = insertAction(edit);
+	add("clip.insert", insert);
+	add("cut.set", cutAction(edit));
 	type Placing = { clipId: string; start: number; trackIndex?: number };
 	const place = ({ start, trackIndex }: Placing, from: number): ClipMove => ({ kind: "place", start, trackIndex: trackIndex ?? from });
 	add<Placing>("clip.place", {
@@ -394,12 +399,13 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	});
 	add<Step>("clip.stepFrame", stepping("nudge"));
 	add<Step>("clip.stepTrack", stepping("track"));
+	const overMain = () => closedTrackOf(edit)?.index;
 	add<{ clipId: string; to: Layer; above?: number }>("clip.layer", {
-		can: ({ clipId, to, above }) =>
+		can: ({ clipId, to, above = overMain() }) =>
 			LAYERS.includes(to)
 				? (atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind: "layer", to, above })) ?? undefined)
 				: 'Give to as "forward", "backward", "front" or "back"',
-		run: ({ clipId, to, above }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind: "layer", to, above }))
+		run: ({ clipId, to, above = overMain() }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind: "layer", to, above }))
 	});
 	add("clip.change", changes.action("clip.change"));
 	add("clip.flip", changes.action("clip.flip"));
@@ -420,7 +426,12 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add("caption.add", captionAction(edit));
 	add<{ clipId: string; newId?: string }>("clip.duplicate", {
 		can: ({ clipId, newId }) => atClip(clipId, () => edit.getNewIdRefusal(newId)),
-		run: ({ clipId, newId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index, newId))
+		run: ({ clipId, newId }) =>
+			atClip(clipId, (track, index) => {
+				const own = closedTrackOf(edit)?.clips.find(({ id }) => id === clipId);
+				if (!own) return edit.duplicateClip(track, index, newId);
+				return insert.run({ clips: [own as Clip], at: own.start + own.length, clipIds: newId === undefined ? undefined : [newId] });
+			})
 	});
 	add<{ clipId: string }>("clip.open", {
 		run: ({ clipId }) => {

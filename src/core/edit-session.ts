@@ -168,6 +168,13 @@ const EditOptionsSchema: z.ZodType<EditOptions> = z.strictObject({
 	allowEmpty: z.boolean().optional()
 });
 
+/** @internal */
+export interface Additions {
+	updates: readonly ClipUpdate[];
+	/** What adds clips or tracks */
+	adds: readonly EditCommand[];
+}
+
 /** @internal Which way a clip goes among those that show at the same time: past the next track of them, or past all */
 export type Layer = "forward" | "backward" | "front" | "back";
 
@@ -1230,24 +1237,30 @@ export class Edit {
 
 	/** @internal */
 	public addClipFromJsonAs(newId: string | undefined, ...[clipOrJson, opts = {}]: Parameters<Edit["addClipFromJson"]>): Promise<CommandResult> {
-		const parsed = typeof clipOrJson === "string" ? tryParseClipJson(clipOrJson) : (structuredClone(clipOrJson) as Clip);
-		if (!parsed) {
+		const given = typeof clipOrJson === "string" ? tryParseClipJson(clipOrJson) : clipOrJson;
+		if (!given) {
 			return Promise.reject(new Error("addClipFromJson: invalid clip JSON or schema validation failed"));
 		}
-
-		remintPastedClipIdentity(parsed as { id?: string; alias?: string });
-		pruneMissingDuckReferences(parsed, documentAliasNames(this.document));
-
-		const asset = parsed.asset as { type?: string; src?: string } | undefined;
-		if (asset?.type === "svg" && typeof asset.src === "string") {
-			asset.src = sanitiseSvg(asset.src);
-		}
+		const parsed = this.asNewClip(given);
 
 		if (opts.start !== undefined) parsed.start = opts.start;
 		if (opts.length !== undefined) parsed.length = opts.length;
 
 		const preferredTrackIdx = opts.trackIndex ?? this.selectionManager.getSelectedClipInfo()?.trackIndex ?? 0;
 		return insertClipWithOverlapPolicy(this, preferredTrackIdx, parsed, newId);
+	}
+
+	/** @internal A copy with a name of its own, that names only clips of this edit */
+	public asNewClip(clip: Clip): Clip {
+		const made = structuredClone(clip);
+		remintPastedClipIdentity(made as { id?: string; alias?: string });
+		pruneMissingDuckReferences(made, documentAliasNames(this.document));
+
+		const asset = made.asset as { type?: string; src?: string } | undefined;
+		if (asset?.type === "svg" && typeof asset.src === "string") {
+			asset.src = sanitiseSvg(asset.src);
+		}
+		return made;
 	}
 
 	/** Paste one or more Track JSONs onto the timeline as new top tracks. */
@@ -1761,20 +1774,20 @@ export class Edit {
 		return result;
 	}
 
-	/** @internal Adds a track on top, as given, and makes `updates` to other clips in the same undo step. A plan can give why there is nothing to do instead. */
-	public addTrackOnTop(plan: () => { track: Track; updates: readonly ClipUpdate[] } | string): Promise<CommandResult> {
+	/** @internal Makes the `updates`, then runs `adds`, as one undo step. A plan can give why there is nothing to do instead. */
+	public addWith(plan: () => Additions | string): Promise<CommandResult> {
 		this.assertWritable();
 		return this.enqueue(() => {
 			const planned = plan();
 			if (typeof planned === "string") return CommandNoop(planned);
-			// They go first: the track can name what they give, and it moves the other tracks down
+			// They go first: what is added can name what they give, and it moves other clips and tracks along
 			const [first, ...rest] = [
 				...planned.updates.map(({ id, updates }) => {
 					const { clip, trackIndex, clipIndex } = this.document.getClipById(id)!;
 					const was = structuredClone(clip) as ResolvedClip;
 					return new SetUpdatedClipCommand(was, withUpdates(was, updates), { trackIndex, clipIndex });
 				}),
-				new AddTrackCommand(0, planned.track)
+				...planned.adds
 			];
 			return this.runCommand(new CompositeCommand([first, ...rest]));
 		});
@@ -2079,9 +2092,9 @@ export class Edit {
 	}
 
 	/**
-	 * HEAD-check every external http(s) URL in a payload
+	 * @internal HEAD-check every external http(s) URL in a payload
 	 */
-	private async preflightAssetUrls(urls: string[]): Promise<void> {
+	public async preflightAssetUrls(urls: string[]): Promise<void> {
 		if (typeof document === "undefined" || urls.length === 0) return;
 
 		const results = await Promise.all(
