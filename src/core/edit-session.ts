@@ -40,7 +40,7 @@ import { hear, type Heard } from "@core/editing/sound";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
-import { type Fit, type Fits, fitsOf, updatesDue, volumeDue } from "@core/fits";
+import { type Fit, type Fits, type When, fitsOf, startsDue, updatesDue, volumeDue } from "@core/fits";
 import { parseFontFamily, resolveGoogleFontUrl } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
@@ -332,6 +332,8 @@ export class Edit {
 	/** @internal How each clip sounded when it last did, for those that are muted */
 	public readonly heard = new Map<string, Heard>();
 	private previewsLifted = false;
+	/** Where clips start for as long as a gesture shows a change, as its commit will write it */
+	private shownStarts: ReadonlyMap<string, number> = new Map();
 
 	/**
 	 * Clip removal reaches the generator the way it reaches the reconciler: from resolved state,
@@ -972,12 +974,19 @@ export class Edit {
 	}
 
 	private computeResolved(): ResolvedEdit {
-		const resolved = resolveDocument(this.document, {
-			mergeFields: this.mergeFieldService,
-			mediaDurations: this.timingManager.mediaDurations
-		});
+		const isShowing = !this.previewsLifted && !this.isBatchingEvents && [...this.gestures.values()].includes(this.document);
+		const { starts, resolved } = startsDue(this, isShowing ? (this.fits.get(this.lastStep) ?? new Map()) : null, "change");
+		this.shownStarts = starts;
 		resolved.timeline.tracks.forEach(({ clips }) => clips.forEach(clip => this.showFades(clip)));
 		return resolved;
+	}
+
+	/** @internal The edit worked out with these starts in place of the document's */
+	public resolvedWith(
+		starts: ReadonlyMap<string, number>,
+		mediaDurations: ReadonlyMap<string, number> = this.timingManager.mediaDurations
+	): ResolvedEdit {
+		return resolveDocument(this.document, { mergeFields: this.mergeFieldService, mediaDurations, starts });
 	}
 
 	private get lastStep(): EditDocument | EditCommand {
@@ -1099,6 +1108,7 @@ export class Edit {
 		const context: SingleClipContext = {
 			mergeFields: this.mergeFieldService,
 			mediaDurations: this.timingManager.mediaDurations,
+			starts: this.shownStarts,
 			previousClipEnd: resolveAutoStart(trackIndex, clipIndex, this.tracks),
 			timelineEnd: () => calculateTimelineEnd(this.tracks)
 		};
@@ -2032,9 +2042,11 @@ export class Edit {
 		const inThisEdit = (): Gesture[] => [...this.gestures.keys()].filter(gesture => this.gestures.get(gesture) === this.document);
 		const lifted = inThisEdit();
 		if (this.previewsLifted || lifted.every(gesture => gesture === own)) return change();
+		const { lastResolved } = this;
 		this.previewsLifted = true;
 		// The newer one began on top of the older one's preview
 		[...lifted].reverse().forEach(gesture => gesture.lift());
+		if (this.shownStarts.size > 0) this.resolve();
 		const gone: Gesture[] = [];
 		const putBack = (gestures: Gesture[]): void => {
 			gone.push(...gestures.filter(gesture => gesture.putBack()));
@@ -2052,6 +2064,8 @@ export class Edit {
 			});
 			putBack(layers);
 			this.previewsLifted = false;
+			// A gesture that changes no timing leaves the edit as it was resolved
+			if (this.lastResolved !== lastResolved && inThisEdit().length > 0) this.resolve();
 			this.updateTotalDuration();
 			if (gone.length) this.onceKept(() => this.emitEditChanged("rollback:setUpdatedClip"));
 		}
@@ -2272,6 +2286,7 @@ export class Edit {
 				this.landing.add(gesture);
 				const turn = async (): Promise<CommandResult> => {
 					this.gestures.delete(gesture);
+					if (this.shownStarts.size > 0) this.resolve();
 					const gone = gesture.putBack();
 					const states = startStates();
 					const finals = now();
@@ -2359,13 +2374,13 @@ export class Edit {
 		}
 
 		// Read once the command has run, as a file the edit came with can drop them meanwhile
-		const was = new Map(history && !this.isBatchingEvents ? this.fits.get(this.lastStep) : []);
+		const was = history && !this.isBatchingEvents ? new Map(this.fits.get(this.lastStep)) : null;
 		const appended: EditCommand[] = [];
 		let refusal: string | null = null;
 		try {
 			applied?.forEach((_, clipId) => this.assertClip(clipId));
 			const settle = () => this.settle(hooks, before, appended, was);
-			if (before || !this.updatesDue(was).next().done) refusal = await (events ? this.holdingEvents(events, settle) : settle());
+			if (before || this.updatesDue(was).length > 0) refusal = await (events ? this.holdingEvents(events, settle) : settle());
 			// The events of a drag's commit go out once the previews of the others are back
 			else if (this.previewsLifted) await Promise.resolve();
 		} catch (error) {
@@ -2438,37 +2453,25 @@ export class Edit {
 		}
 	}
 
-	/** What a change leaves to do, in the order it can be done: each part goes by what the one before it has written, and no clip is in two of them */
-	private *updatesDue(was: Fits, back = false): Generator<ClipUpdate[]> {
-		const given = new Set<string>();
-		for (;;) {
-			const next = this.withoutPreviews(() => updatesDue(this, was, { back, given }));
-			if (next.length === 0) return;
-			next.forEach(({ id }) => given.add(id));
-			yield next;
-		}
+	/** What a change leaves to do. Nothing follows from one that isn't measured against how the clips were. */
+	private updatesDue(was: Fits | null, when: When = "change"): ClipUpdate[] {
+		return was ? this.withoutPreviews(() => updatesDue(this, was, when)) : [];
 	}
 
 	/** Writes what is due outside the history, where no change of its own made it so. Returns whether anything was. */
 	private fitAgain(): boolean {
 		const was = this.fits.get(this.lastStep) ?? new Map<string, Fit>();
 		return this.withoutPreviews(() => {
-			let wrote = false;
-			for (const updates of this.updatesDue(was, true)) {
-				new FitClipsCommand(updates).execute(this.createCommandContext());
-				wrote = true;
-			}
-			return wrote;
+			const updates = this.updatesDue(was, "back");
+			if (updates.length > 0) new FitClipsCommand(updates).execute(this.createCommandContext());
+			return updates.length > 0;
 		});
 	}
 
 	/** @internal For a file whose length is no change to the edit: nothing goes by how the clips that it moves fitted before it */
 	public forgetMoved(src: string): void {
 		const { mediaDurations } = this.timingManager;
-		const played = (durations: ReadonlyMap<string, number>) =>
-			resolveDocument(this.document, { mergeFields: this.mergeFieldService, mediaDurations: durations }).timeline.tracks.flatMap(
-				({ clips }) => clips
-			);
+		const played = (durations: ReadonlyMap<string, number>) => this.resolvedWith(new Map(), durations).timeline.tracks.flatMap(({ clips }) => clips);
 		const fits = new Map(this.fits.get(this.lastStep));
 		this.withoutPreviews(() => {
 			const before = played(new Map([...mediaDurations].filter(([known]) => known !== src)));
@@ -2495,7 +2498,7 @@ export class Edit {
 		this.withoutPreviews(() => {
 			const was = this.fits.get(this.lastStep) ?? new Map<string, Fit>();
 			const fits = fitsOf(this);
-			for (const updates of this.updatesDue(was)) updates.forEach(({ id }) => fits.set(id, was.get(id)!));
+			this.updatesDue(was, "read").forEach(({ id }) => fits.set(id, was.get(id)!));
 			this.fits.set(this.lastStep, fits);
 			const clips = this.document.getTracks().map(track => track.clips);
 			hear(clips, fits, this.heard);
@@ -2510,16 +2513,17 @@ export class Edit {
 		hooks: readonly InstalledHooks[],
 		before: EditState | null,
 		appended: EditCommand[],
-		was: Map<string, Fit>
+		was: Map<string, Fit> | null
 	): Promise<string | null> {
 		for (let round = 0; ; round += 1) {
-			for (const updates of this.updatesDue(was)) {
+			const updates = this.updatesDue(was);
+			if (updates.length > 0) {
 				const step = new FitClipsCommand(updates);
 				appended.push(step);
 				this.withoutPreviews(() => step.execute(this.createCommandContext()));
 			}
 			if (!before) return null;
-			this.withoutPreviews(() => fitsOf(this)).forEach((fit, id) => was.set(id, fit));
+			this.withoutPreviews(() => fitsOf(this)).forEach((fit, id) => was?.set(id, fit));
 			const change = this.withoutPreviews(() => changeSince(before, readState(this.document), "commit"));
 			const refusal = this.inHook(() => vetoOf(hooks, change));
 			if (refusal) return refusal;

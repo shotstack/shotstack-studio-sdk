@@ -28,6 +28,8 @@ export interface ResolveContext {
 	mergeFields: MergeFieldService;
 	/** Probed media durations by src, which "auto" lengths follow */
 	mediaDurations?: ReadonlyMap<string, number>;
+	/** Where clips start by id, whatever the document says of those */
+	starts?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -82,6 +84,11 @@ export function typedMergeValue(value: string, key?: string): string | number {
 	// Whole-string match: parseFloat would read a resolved "03 image of a cat" as 3
 	const num = value.trim() === "" || (key && STRING_ONLY_KEYS.has(key)) ? NaN : Number(value);
 	return Number.isFinite(num) ? num : value;
+}
+
+function startedAt(clip: InternalClip, { starts }: ResolveContext): InternalClip {
+	const start = starts?.get(clip.id!);
+	return start === undefined ? clip : { ...clip, start: sec(start) };
 }
 
 function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldService): InternalClip {
@@ -386,7 +393,7 @@ export function resolveClip(document: EditDocument, clipId: string, context: Sin
 	const internalClip = clip as InternalClip;
 
 	// 2. Pre-process merge fields in entire clip
-	const processedClip = resolveMergeFieldsInClip(internalClip, context.mergeFields);
+	const processedClip = startedAt(resolveMergeFieldsInClip(internalClip, context.mergeFields), context);
 
 	// 3. Resolve the single clip using alias-aware logic
 	const resolvedAliases = context.resolvedAliases ?? new Map();
@@ -455,7 +462,7 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 			const { clip, trackIndex, clipIndex } = clipInfo;
 
 			// Pre-process merge fields in entire clip
-			const processedClip = resolveMergeFieldsInClip(clip, context.mergeFields);
+			const processedClip = startedAt(resolveMergeFieldsInClip(clip, context.mergeFields), context);
 
 			// An "auto" clip depends on the clip before it, which is resolved by its turn
 			const previous = resolvedClipsByPosition.get(`${trackIndex}-${clipIndex - 1}`);

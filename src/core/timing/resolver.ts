@@ -93,7 +93,7 @@ export function probeMediaDuration(src: string, deadlineMs?: number): Promise<nu
 }
 
 /** Whether its length is an "end" one, which where the video ends can't go by */
-const runsToEnd = (clip: Player): boolean => {
+export const runsToEnd = (clip: Player): boolean => {
 	const { length } = clip.getTimingIntent();
 	return isAliasReference(length) ? clip.followsEnd() : length === "end";
 };

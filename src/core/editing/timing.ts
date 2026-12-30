@@ -5,6 +5,7 @@ import { type Seconds, sec } from "@core/timing/types";
 import type { Clip, ResolvedClip, Tween } from "@schemas";
 
 import type { ClipActions, Facts, Part } from "./clip-changes";
+import { mainTrackOf } from "./main-track";
 
 /** In seconds, as at the timeline's own edges */
 const SHORTEST = 0.1;
@@ -100,6 +101,7 @@ export function lumaChanges(edit: Edit, clip: ResolvedClip, change: Part<Clip>, 
 /** @internal When the next clip on the track starts that this one doesn't play over. Its mattes and the clips that follow it with an "auto" start move along, and don't count. */
 export function startOfNext(edit: Edit, clip: ResolvedClip, facts: Facts): number {
 	const { trackIndex } = edit.getClipPositionById(clip.id)!;
+	if (edit.clipRules.items().at(-1)?.closed && mainTrackOf(edit)?.index === trackIndex) return Infinity;
 	const kept = edit.getDocument()!.getClipsInTrack(trackIndex);
 	const lumas = lumasOf(edit, clip.id).map(({ id }) => id);
 	const others = edit

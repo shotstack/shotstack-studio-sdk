@@ -62,6 +62,12 @@ export interface ClipActionPayloads {
 export interface ClipRules {
 	/** How many of a clip's first filters are a named look, which `clip.filter` replaces. None by default. */
 	named?(filters: readonly Filter[]): number;
+	/** Keeps the clips of the main track back to back from 0, whatever changes them */
+	closed?: boolean;
+	/** Whether a picture doesn't make its track the main one, such as a logo. None by default. */
+	ignores?(clip: ResolvedClip): boolean;
+	/** Whether what starts over a clip of a closed main track goes along when that clip moves. Asked at each change. */
+	carries?(): boolean;
 }
 
 /** A change that follows a control, such as a slider, and settles as one undo step */

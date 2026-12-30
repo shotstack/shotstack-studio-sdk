@@ -817,6 +817,12 @@ A change that would drop a merge field from inside what it replaces is refused. 
 
 The edit format can't say how many of a clip's filters are a named look, so tell the actions with `clips.setRules({ named })`. `named` gets a clip's filters, as `clips.template` has them, and returns how many of the first ones are the look, 0 for none. It is asked only about a clip that has filters. Without it every filter counts as the clip's own. The rules set last hold, until the plugin or layout that set them goes. A rule that throws, or gives a number that can't be, is logged once and counts as none from then on.
 
+Three more rules are about the main track: the lowest one with an image, a video or an SVG drawing. `clips.mainTrack()` gives its `index` and its clips in the order they play, without mattes, or null where there is none.
+
+- `closed: true` keeps its clips back to back from 0. Whatever changes them, the others make room or close up in the same undo step, and a gesture shows that as it goes. Starts are written in seconds, also over an alias or a merge field that doesn't come to the right place. An `"auto"` start that does stays. Loading an edit with gaps, or setting the rule, writes nothing: the next change closes them.
+- `ignores(clip)` returns true for a picture that doesn't make its track the main one, such as a logo.
+- `carries()` returns whether what starts over a clip of a closed main track goes along as that clip moves. It is asked at each change. Sounds stay, and so does what the change itself moved or what starts by an alias, a merge field or `"auto"`.
+
 `actions.live(name)` has `clip.change`, `clip.flip`, `clip.crop`, `clip.replace`, `clip.trim`, `clip.slip`, `clip.speed`, `clip.timing`, `clip.volume`, `clip.mute`, `clip.fade`, `clip.duck`, `clip.motion`, `clip.filter`, `clip.adjust`, `clip.color`, `clip.style` or `clip.copyLook` follow a control:
 
 ```typescript

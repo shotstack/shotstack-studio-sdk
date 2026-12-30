@@ -1,0 +1,186 @@
+/**
+ * @jest-environment jsdom
+ */
+import { Edit } from "@core/edit-session";
+import type { ClipRules } from "@core/editing/clip-changes";
+import type { Studio } from "@core/plugins";
+import type { Clip } from "@schemas";
+
+jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
+
+/** Whether a file says how long it is. jsdom loads no media. */
+let readable = true;
+Object.defineProperties(HTMLVideoElement.prototype, {
+	src: {
+		set(this: HTMLVideoElement) {
+			setTimeout(() => this.dispatchEvent(new Event(readable ? "loadedmetadata" : "error")));
+		}
+	},
+	duration: { value: 10 }
+});
+
+const made =
+	(type: string) =>
+	(name: string, start: unknown, length: unknown, more: object = {}) =>
+		({ asset: { type, src: `https://example.com/${name}.mp4` }, start, length, ...more }) as Clip;
+const [image, video, luma, audio] = ["image", "video", "luma", "audio"].map(made);
+const three = () => [image("a", 0, 2), image("b", 2, 3), image("c", 5, 1)];
+
+describe("the main track", () => {
+	let edit: Edit;
+	let studio: Studio;
+
+	async function open(rules: ClipRules, ...tracks: Clip[][]): Promise<void> {
+		edit?.dispose();
+		edit = new Edit({
+			timeline: { tracks: tracks.map(clips => ({ clips })) },
+			merge: [{ find: "AT", replace: "5" }],
+			output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+		});
+		edit.use({
+			name: "acme-layout",
+			setup: given => {
+				studio = given;
+				given.clips.setRules(rules);
+			}
+		});
+		await edit.load();
+	}
+	const nameOf = ({ asset }: Clip) => /(\w+)\.mp4$/.exec((asset as { src: string }).src)![1];
+	const all = () => studio.clips.tracks().flat();
+	/** Where each clip starts, by name, with the word that says so if there is one */
+	const starts = () =>
+		Object.fromEntries(
+			all().map(clip => {
+				const { start } = studio.clips.template(clip.id!)!;
+				return [nameOf(clip), typeof start === "string" ? `${clip.start} ${start}` : clip.start];
+			})
+		);
+	const idOf = (name: string) => all().find(clip => nameOf(clip) === name)!.id!;
+	const update = (name: string, change: object) => edit.updateClipById(idOf(name), change);
+
+	afterEach(() => {
+		edit.dispose();
+		readable = true;
+		jest.restoreAllMocks();
+	});
+
+	it("is the lowest track with a picture that counts, in the order it plays", async () => {
+		const tracks = [[image("over", 0, 1)], [image("b", 2, 2), luma("m", 2, 1), image("a", 0, 2)], [image("logo", 0, 4)], [audio("song", 0, 4)]];
+		const main = () => [studio.clips.mainTrack()!.index, studio.clips.mainTrack()!.clips.map(nameOf)];
+		await open({ ignores: clip => nameOf(clip) === "logo" }, ...tracks);
+		expect(main()).toEqual([1, ["a", "b"]]);
+
+		const logged = jest.spyOn(console, "error").mockImplementation();
+		await open({ ignores: () => JSON.parse("{") }, ...tracks);
+		expect([main(), main(), logged.mock.calls.length]).toEqual([[2, ["logo"]], [2, ["logo"]], 1]);
+
+		await open({}, [audio("song", 0, 4)]);
+		expect(studio.clips.mainTrack()).toBeNull();
+	});
+
+	it.each<[string, () => Promise<unknown>, object]>([
+		["makes room for a longer clip", () => update("a", { length: 4 }), { a: 0, b: 4, c: 7 }],
+		["fills the gap of one that goes", () => edit.deleteClip(0, 0), { b: 0, c: 3 }],
+		["puts a new clip in front of the one that starts there", () => edit.addClip(0, image("n", 2, 4)), { a: 0, n: 2, b: 6, c: 9 }],
+		["takes a clip to where it's put", () => update("c", { start: 1 }), { a: 0, c: 2, b: 3 }],
+		["puts one that's put at another's start before it", () => update("c", { start: 0 }), { c: 0, a: 1, b: 3 }],
+		["keeps a clip's place as its start is trimmed", () => update("b", { start: 4, length: 1 }), { a: 0, b: 2, c: 3 }]
+	])("%s, as one undo step", async (_, change, expected) => {
+		await open({ closed: true }, three());
+		const before = edit.getEdit();
+		await change();
+		expect(starts()).toEqual(expected);
+		await edit.undo();
+		expect([edit.getEdit(), edit.canUndo]).toEqual([before, false]);
+		await edit.redo();
+		expect(starts()).toEqual(expected);
+	});
+
+	it("leaves a loaded edit as it is until the next change, and a word where it still fits", async () => {
+		const gaps = [image("c", 9, 1), image("a", 1, 2), image("b", "{{ AT }}", 3), luma("m", 5, 3), image("d", "auto", 1)];
+		await open({ closed: true }, gaps);
+		const saved = edit.getEdit();
+		expect([saved.timeline.tracks[0].clips, edit.canUndo]).toEqual([gaps, false]);
+		await update("a", { opacity: 0.5 });
+		expect(starts()).toEqual({ a: 0, b: 2, m: 2, d: 5, c: 6 });
+		await edit.undo();
+		expect(edit.getEdit()).toEqual(saved);
+
+		await open({ closed: true }, [image("a", "auto", 4), image("b", "auto", 3), image("c", "auto", 1)]);
+		await edit.addClip(0, image("n", 0, 1));
+		expect(starts()).toEqual({ n: 0, a: 1, b: "5 auto", c: "8 auto" });
+	});
+
+	it("takes along its mattes, and what starts over it while the rule says so", async () => {
+		let carries = true;
+		const over = [image("title", 3, 1), luma("wipe", 3, 0.5), image("tied", "alias://b", 1), image("late", 5.5, 1)];
+		await open(
+			{ closed: true, carries: () => carries },
+			over,
+			[image("a", 0, 2), image("b", 2, 3, { alias: "b" }), luma("m", 4, 1), image("c", 5, 1)],
+			[audio("song", 3, 1)]
+		);
+		const before = starts();
+		await update("a", { length: 4 });
+		expect(starts()).toEqual({ title: 5, wipe: 5, tied: "4 alias://b", late: 7.5, a: 0, b: 4, m: 6, c: 7, song: 3 });
+		await edit.undo();
+		expect(starts()).toEqual(before);
+		carries = false;
+		await update("a", { length: 4 });
+		expect(starts()).toMatchObject({ title: 3, wipe: 3, late: 5.5, b: 4, m: 6 });
+	});
+
+	it("shows the track closed up as a change is made, with no limit from the next clip", async () => {
+		await open({ closed: true, carries: () => true }, [image("title", 3, 1)], [video("a", 0, 2), image("b", 2, 3), luma("m", 2, 1)]);
+		const before = [edit.getEdit(), starts()];
+		const closed = (by: number) => ({ title: 3 + by, a: 0, b: 2 + by, m: 2 + by });
+		const slowing = studio.actions.live("clip.speed");
+		[0.5, 0.25].forEach(speed => {
+			slowing.show({ clipId: idOf("a"), speed });
+			expect(starts()).toEqual(closed(2 / speed - 2));
+		});
+		slowing.cancel();
+		expect([edit.getEdit(), starts()]).toEqual(before);
+		slowing.show({ clipId: idOf("a"), speed: 0.5 });
+		await slowing.commit();
+		expect(starts()).toEqual(closed(2));
+		await edit.undo();
+		expect([edit.getEdit(), starts()]).toEqual(before);
+	});
+
+	it("closes up as a file that was put in is read late, and not for one that the edit came with", async () => {
+		readable = false;
+		await open({ closed: true }, [video("film", 0, "auto"), image("a", 3, 2)]);
+		const [saved, heard] = [edit.getEdit(), jest.fn()];
+		edit.events.on("edit:changed", heard);
+		readable = true;
+		await edit.files.length("https://example.com/film.mp4");
+		expect([edit.getEdit(), heard.mock.calls]).toEqual([saved, []]);
+		await update("a", { opacity: 0.5 });
+		expect(starts()).toEqual({ film: 0, a: 10 });
+
+		await open({ closed: true }, three());
+		readable = false;
+		await edit.addClip(0, video("film", 0, "auto"));
+		expect(starts()).toEqual({ film: 0, a: 3, b: 5, c: 8 });
+		readable = true;
+		await edit.files.length("https://example.com/film.mp4");
+		expect(starts()).toEqual({ film: 0, a: 10, b: 12, c: 15 });
+		await edit.undo();
+		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
+	});
+
+	it("shows plugins the track closed up, and closes up what they append", async () => {
+		await open({ closed: true }, three());
+		const seen = jest.fn();
+		studio.actions.onTransaction({
+			veto: ({ clips }) => seen(clips.map(({ after }) => after?.clip.start)),
+			append: () => [{ id: idOf("b"), updates: { length: 1 } }]
+		});
+		await update("a", { length: 4 });
+		expect([seen.mock.calls[0], starts()]).toEqual([[[0, 4, 7]], { a: 0, b: 4, c: 5 }]);
+		await edit.undo();
+		expect([starts(), edit.canUndo]).toEqual([{ a: 0, b: 2, c: 5 }, false]);
+	});
+});

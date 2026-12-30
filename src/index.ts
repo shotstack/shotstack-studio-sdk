@@ -19,6 +19,7 @@ export type { EditEventMap } from "@core/events/edit-events";
 export type { ClipDescription } from "@core/editing/describe";
 export type { StudioFiles } from "@core/editing/files";
 export type { Adjustment, Filter, TextStyle } from "@core/editing/look";
+export type { MainTrack } from "@core/editing/main-track";
 export type { Motion, SlowMotion, StudioMotion, WordMotion } from "@core/editing/motion";
 export type { Layout, LayoutStudio, OpenEditor, OpenStudioOptions } from "@core/open-studio";
 export type { PendingCaptures } from "@core/pending-captures";

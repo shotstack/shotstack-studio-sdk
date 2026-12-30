@@ -8,6 +8,7 @@ import type { ClipActionPayloads, ClipRules, Live } from "./editing/clip-changes
 import { type ClipDescription, describeClip } from "./editing/describe";
 import type { StudioFiles } from "./editing/files";
 import type { Filter } from "./editing/look";
+import { type MainTrack, mainTrackOf } from "./editing/main-track";
 import { MOTIONS, type StudioMotion } from "./editing/motion";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
@@ -293,6 +294,8 @@ export interface Studio {
 	readonly clips: {
 		/** Each track's clips with start and length worked out, the top track first */
 		tracks(): ResolvedClip[][];
+		/** Null where no track has a picture that counts */
+		mainTrack(): MainTrack | null;
 		/** With start and length worked out and placeholders filled */
 		resolved(clipId: string): ResolvedClip | null;
 		/** As `getEdit()` writes it, placeholders included */
@@ -584,6 +587,7 @@ export class PluginHost {
 			},
 			clips: {
 				tracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
+				mainTrack: () => structuredClone(mainTrackOf(edit)),
 				resolved: clipId => structuredClone(edit.getResolvedClipById(clipId)),
 				template: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
 				describe: clipId => describeClip(edit, clipId),
@@ -594,7 +598,16 @@ export class PluginHost {
 							throw new RangeError(`A clip with ${filters.length} filters can't have ${count} in its named look`);
 						return count;
 					});
-					whileInstalled(() => edit.clipRules.add({ named: filters => named(filters) ?? 0 }));
+					const ignores = untilThrows((clip: ResolvedClip) => rules.ignores?.(structuredClone(clip)));
+					const carries = untilThrows(() => rules.carries?.());
+					whileInstalled(() =>
+						edit.clipRules.add({
+							named: filters => named(filters) ?? 0,
+							closed: rules.closed,
+							ignores: clip => ignores(clip) ?? false,
+							carries: () => carries() ?? false
+						})
+					);
 				},
 				drag: (press, clip) => dragClip(edit, press, clip, signal),
 				keyframes: {
