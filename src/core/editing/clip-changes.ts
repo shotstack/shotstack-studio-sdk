@@ -325,8 +325,9 @@ export function clipChanges(edit: Edit) {
 				const reading = read(plan(name, payload));
 				if (!reading.length) return settle();
 				const { signal } = edit.life;
+				const resume = edit.resuming();
 				// Only a run with a file to read waits, so that the others land in the order they were asked for
-				return Promise.all(reading).then<unknown>(() => (signal.aborted ? "The edit has closed" : settle()));
+				return Promise.all(reading).then<unknown>(() => (signal.aborted ? "The edit has closed" : resume(settle)));
 			}
 		}),
 		live: <Key extends Name>(name: Key, begin: () => Transaction): Live<ClipActionPayloads[Key]> => {

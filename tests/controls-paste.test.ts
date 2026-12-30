@@ -47,6 +47,7 @@ function createMockEdit(): Edit & {
 } {
 	return {
 		actions: new Actions(),
+		resuming: () => (call: () => unknown) => call(),
 		life: new AbortController(),
 		playbackTime: 0,
 		hasCopiedClip: jest.fn().mockReturnValue(true),

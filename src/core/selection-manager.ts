@@ -56,6 +56,7 @@ export class SelectionManager {
 	}
 
 	selectPlayers(players: Player[]): void {
+		this.edit.picks();
 		const last = players[players.length - 1];
 		const indices = last && this.findClipIndices(last);
 		if (!indices) {

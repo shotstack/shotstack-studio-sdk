@@ -81,6 +81,7 @@ import { z } from "zod";
 
 import { type Action, Actions } from "./actions";
 import { type EditKeyframes, addKeyframeActions } from "./animations/keyframe-actions";
+import { ChangeGroup } from "./change-group";
 import type { DropTarget } from "./clip-drag";
 import { CommandQueue } from "./commands/command-queue";
 import { type LumaTiming, PairLumasCommand } from "./commands/pair-lumas-command";
@@ -152,6 +153,7 @@ export interface EditOptions {
 
 /** Why a change to an edit that has gone comes to nothing */
 const OVERTAKEN = "Another edit was loaded";
+const NOT_IN_GROUP = "Undo and redo can't be one of several actions";
 const PROMPT_GONE = "The clip has no prompt any more";
 
 // Strict, so a misspelt option fails like an invalid template instead of being ignored.
@@ -256,7 +258,7 @@ export class Edit {
 	/** @internal */
 	public generationSettings?: PluginGenerator["onSettings"];
 	/** @internal */
-	public readonly actions = new Actions();
+	public readonly actions = new Actions(() => this.resuming());
 	/** @internal */
 	public readonly editorState = new EditorStateStore();
 
@@ -296,6 +298,10 @@ export class Edit {
 	/** @internal Each loaded timeline's zoom and clip blocks. `timeline.zoom` runs the one loaded last. */
 	public readonly zoomTargets = new Registry<TimelineTarget>();
 	private heldEvents: Array<() => void> | null = null;
+	/** The group that has its turn */
+	private group: ChangeGroup | null = null;
+	/** @internal The group whose step makes the call under way. `within` sets it. */
+	public entered: ChangeGroup | null = null;
 	private inTransactionHook = false;
 	private outputSettings!: OutputSettingsManager;
 	private selectionManager!: SelectionManager;
@@ -326,11 +332,11 @@ export class Edit {
 	/** The gestures with previews on their clips, each on top of those before it, and the edit each one last wrote to */
 	private readonly gestures = new Map<Gesture, EditDocument>();
 	/** Those that are committed and wait their turn, in the order they land */
-	private readonly landing = new Set<Gesture>();
+	private readonly landing = new Map<Gesture, ChangeGroup | null>();
 	/** How the clips were when what goes by them was made to fit: in the edit as it was loaded, and after each command that an undo can go back to */
 	private fits = new WeakMap<EditDocument | EditCommand, Fits>();
 	/** @internal How each clip sounded when it last did, for those that are muted */
-	public readonly heard = new Map<string, Heard>();
+	public heard = new Map<string, Heard>();
 	private previewsLifted = false;
 	/** Where clips start for as long as a gesture shows a change, as its commit will write it */
 	private shownStarts: ReadonlyMap<string, number> = new Map();
@@ -590,6 +596,7 @@ export class Edit {
 	public dispose(): void {
 		this.life.abort();
 		this.life = new AbortController();
+		this.endGroup("The edit has closed");
 		this.range = null;
 		// Before a plugin's generator goes, which would fail the generations under way
 		this.assetGenerator.abortAll();
@@ -681,6 +688,7 @@ export class Edit {
 		const prevLoad = this.latestLoad;
 		const prevSoundtrack = this.soundtrack;
 		const prevMattes = new Map(this.lumaContentRelations);
+		const beforeGroup = this.group?.kept;
 		let keepsClips = false;
 
 		try {
@@ -694,6 +702,7 @@ export class Edit {
 				this.preserveClipIdsForGranularUpdate(cloned);
 
 				this.document = new EditDocument(cloned);
+				this.endGroup(OVERTAKEN);
 				this.isBatchingEvents = true;
 				await this.applyGranularChanges(cloned, prevDocument.getTracks(), prevDocument.getOutput());
 				this.updateTotalDuration();
@@ -704,6 +713,7 @@ export class Edit {
 			}
 
 			this.document = incoming;
+			this.endGroup(OVERTAKEN);
 			this.commandHistory = [];
 			this.commandIndex = -1;
 			this.isBatchingEvents = false;
@@ -722,7 +732,7 @@ export class Edit {
 		} catch (error) {
 			if (signal.aborted) throw error;
 			// Restored so the session remains usable for a retry
-			this.document = prevDocument;
+			this.document = Object.assign(prevDocument, beforeGroup);
 			this.size = prevSize;
 			this.backgroundColor = prevBackgroundColor;
 			// A change made under a load that keeps the clips has disposed of what was to redo
@@ -990,7 +1000,7 @@ export class Edit {
 	}
 
 	private get lastStep(): EditDocument | EditCommand {
-		return this.commandHistory[this.commandIndex] ?? this.document;
+		return this.group?.made.at(-1) ?? this.commandHistory[this.commandIndex] ?? this.document;
 	}
 
 	/** Previews change lengths without a step in the history, so what `settle` writes with the next one shows before that. */
@@ -1147,10 +1157,11 @@ export class Edit {
 	public async addClip(trackIdx: number, clip: Clip): Promise<CommandResult> {
 		ClipSchema.parse(clip);
 		const { document } = this;
+		const resume = this.resuming();
 		await this.preflightAssetUrls(extractClipUrls(clip));
 		// Cast to ResolvedClip - the Player and timing resolver handle "auto"/"end" at runtime
 		const command = new AddClipCommand(trackIdx, clip as unknown as ResolvedClip);
-		return this.executeCommand(command, document);
+		return resume(() => this.executeCommand(command, document));
 	}
 
 	public addSvgClip(svgMarkup: string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<CommandResult> {
@@ -1685,13 +1696,14 @@ export class Edit {
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
 		TrackSchema.parse(track);
 		const { document } = this;
+		const resume = this.resuming();
 		await this.preflightAssetUrls(extractTrackUrls(track));
 
 		// Single atomic command — track + all its clips in one undo step.
-		const result = await this.executeCommand(new AddTrackCommand(trackIdx, track), document);
+		const result = await resume(() => this.executeCommand(new AddTrackCommand(trackIdx, track), document));
 
 		// Auto-link caption clips with unresolved alias sources
-		if (result.status === "success") await this.autoLinkCaptionSources(trackIdx, track.clips);
+		if (result.status === "success") await resume(() => this.autoLinkCaptionSources(trackIdx, track.clips));
 
 		return result;
 	}
@@ -1722,15 +1734,16 @@ export class Edit {
 		const { document } = this;
 		// A picker writes the family straight after, so a listed font, or one the edit has, waits on no check
 		const known = resolveGoogleFontUrl(this.extractFilenameFromUrl(src) ?? "") === src || document.getFonts().some(font => font.src === src);
+		const resume = this.resuming();
 		if (!known) await this.preflightAssetUrls([src]);
 		const loading = this.loadFont(src);
-		const writing = this.enqueue(async () => {
+		const write = async (): Promise<CommandResult> => {
 			const fonts = this.document.getFonts();
 			if (!fonts.some(font => font.src === src)) return this.writeFonts([...fonts, { src }], "addFont");
 			this.emitEditChanged("addFont");
 			return CommandSuccess();
-		}, document);
-		await Promise.all([loading, writing]);
+		};
+		await Promise.all([loading, resume(() => this.enqueue(write, document))]);
 	}
 
 	/**
@@ -1738,9 +1751,10 @@ export class Edit {
 	 */
 	public async setFonts(fonts: Array<{ src: string }>): Promise<void> {
 		const { document } = this;
+		const resume = this.resuming();
 		await this.preflightAssetUrls(fonts.map(f => f.src));
 		await Promise.all(fonts.map(font => this.loadFont(font.src)));
-		await this.enqueue(() => this.writeFonts(fonts, "setFonts"), document);
+		await resume(() => this.enqueue(() => this.writeFonts(fonts, "setFonts"), document));
 	}
 
 	/** A font on its own changes nothing on screen, so it gets no undo step. */
@@ -1755,14 +1769,15 @@ export class Edit {
 	 * If an alias reference in the caption's src can't be resolved, link it automatically.
 	 */
 	private async autoLinkCaptionSources(trackIdx: number, clips: Clip[]): Promise<void> {
+		const resume = this.resuming();
 		for (let c = 0; c < clips.length; c += 1) {
 			const clip = clips[c];
 			const asset = clip.asset as { type?: string; src?: string };
 			if (asset.type === "rich-caption" && isAliasReference(asset.src)) {
 				const source = findCaptionSource(this);
 				if (source) {
-					const alias = await ensureClipAlias(this, source.trackIndex, source.clipIndex);
-					await this.updateClip(trackIdx, c, { asset: { src: `alias://${alias}` } } as Record<string, unknown>);
+					const alias = await resume(() => ensureClipAlias(this, source.trackIndex, source.clipIndex));
+					await resume(() => this.updateClip(trackIdx, c, { asset: { src: `alias://${alias}` } } as Record<string, unknown>));
 				}
 			}
 		}
@@ -1799,6 +1814,7 @@ export class Edit {
 	 */
 	public undo(): Promise<CommandResult> {
 		this.assertWritable();
+		if (this.entered) return Promise.resolve(CommandNoop(NOT_IN_GROUP));
 		return this.enqueue(async () => {
 			if (this.commandIndex < 0) return CommandNoop("Nothing to undo");
 			const command = this.commandHistory[this.commandIndex];
@@ -1827,6 +1843,7 @@ export class Edit {
 	 */
 	public redo(): Promise<CommandResult> {
 		this.assertWritable();
+		if (this.entered) return Promise.resolve(CommandNoop(NOT_IN_GROUP));
 		return this.enqueue(async () => {
 			if (this.commandIndex >= this.commandHistory.length - 1) return CommandNoop("Nothing to redo");
 			const nextIndex = this.commandIndex + 1;
@@ -2025,12 +2042,109 @@ export class Edit {
 
 	/** @internal Resolves once every change queued so far has landed and told its listeners */
 	public changesMade(): Promise<void> {
-		return this.commandQueue.enqueue(() => {});
+		this.entered?.goesOn();
+		return (this.entered?.queue ?? this.commandQueue).enqueue(() => {});
 	}
 
-	/** Runs a change when its turn comes, unless the edit it was made for has gone by then */
+	/** Runs a change when its turn comes, unless the edit it was made for has gone by then, or the group it's in */
 	private enqueue(change: () => CommandResult | Promise<CommandResult>, document = this.document, own?: Gesture): Promise<CommandResult> {
-		return this.commandQueue.enqueue(() => (this.document === document ? this.withoutPreviews(change, { own }) : CommandNoop(OVERTAKEN)));
+		const { entered } = this;
+		entered?.goesOn();
+		return (entered?.queue ?? this.commandQueue).enqueue(() => {
+			if (this.document !== document) return CommandNoop(OVERTAKEN);
+			if (entered?.refused !== undefined) return CommandNoop(entered.refused);
+			// Who hears of the change isn't the step that makes it
+			return this.within(null, () => this.withoutPreviews(change, { own }));
+		});
+	}
+
+	/** @internal Makes a call as a step of the group. One that is over, and stayed, takes no more. */
+	public within<T>(group: ChangeGroup | null, call: () => T): T {
+		const { entered } = this;
+		this.entered = group?.over && group.refused === undefined ? null : group;
+		try {
+			return call();
+		} finally {
+			this.entered = entered;
+		}
+	}
+
+	/** @internal For what a step calls once it has waited, which would pass for a change from elsewhere */
+	public resuming(): <T>(call: () => T) => T {
+		const { entered } = this;
+		return call => this.within(entered, call);
+	}
+
+	/** @internal Runs each action in turn as one undo step. Resolves to why nothing changed. */
+	public async runGroup(steps: readonly { action: string; payload?: unknown }[]): Promise<string | undefined> {
+		this.assertWritable();
+		let current = "";
+		const outer = this.entered;
+		const group = outer ?? new ChangeGroup(() => `${current} took too long, so nothing changed`);
+		const run = async (): Promise<string | undefined> => {
+			const resume = this.resuming();
+			for (const { action, payload } of steps) {
+				if (group.refused !== undefined) return group.refused;
+				current = action;
+				const reason = await resume(() => this.withoutPreviews(() => this.actions.run(action, payload)));
+				if (reason !== undefined) return `${action}: ${reason}`;
+				// A run can leave what it changes for later
+				await resume(() => this.changesMade());
+			}
+			return undefined;
+		};
+		if (outer) return outer.part(run);
+		const { status, message } = await this.enqueue(() => this.asOne(group, run));
+		return status === "success" ? undefined : message;
+	}
+
+	/** Runs the group from inside the command queue, as `runCommand` does a command. Its steps are changes that `runCommand` has made by then. */
+	private async asOne(group: ChangeGroup, run: () => Promise<string | undefined>): Promise<CommandResult> {
+		const hooks = this.plugins.transactionHooks.items();
+		const before = hooks.length > 0 ? readState(this.document) : null;
+		const kept = this.document.clone();
+		const mattes = new Map(this.lumaContentRelations);
+		const heard = new Map(this.heard);
+		const held = this.editorState.get();
+		const command = new CompositeCommand(group.made, "group");
+		const appended: EditCommand[] = [];
+		const events: Array<() => void> = [];
+		// A load or a dispose has ended it
+		const gone = (): boolean => this.group !== group;
+		const takeBack = async (): Promise<void> => {
+			this.group = null;
+			await this.rollBack(command, appended, mattes, kept, held, group.picked ? undefined : held);
+			this.heard = heard;
+		};
+		this.group = Object.assign(group, { kept });
+		let refusal: string | null | undefined;
+		try {
+			refusal = await this.holdingEvents(events, async () => {
+				const refused = await group.run(() => this.within(group, run));
+				if (refused !== undefined || gone() || group.made.length === 0) return refused;
+				return this.settle(hooks, before, appended, new Map(this.fits.get(this.lastStep)));
+			});
+		} catch (error) {
+			if (!gone()) await takeBack();
+			throw error;
+		}
+		if (gone()) return CommandNoop(group.refused ?? OVERTAKEN);
+		if (typeof refusal === "string") {
+			await takeBack();
+			return CommandNoop(refusal);
+		}
+		this.group = null;
+		const changed = group.made.length > 0;
+		group.made.push(...appended);
+		if (changed) this.pushCommandToHistory(command);
+		events.forEach(emit => emit());
+		if (changed) this.emitEditChanged(command.name);
+		return CommandSuccess();
+	}
+
+	private endGroup(reason: string): void {
+		this.group?.end(reason);
+		this.group = null;
 	}
 
 	/**
@@ -2052,12 +2166,12 @@ export class Edit {
 			gone.push(...gestures.filter(gesture => gesture.putBack()));
 		};
 		try {
-			if (afterLanding) putBack([...this.landing]);
+			if (afterLanding) putBack([...this.landing.keys()].filter(gesture => this.landing.get(gesture) === this.entered));
 			return change();
 		} finally {
 			// What lands first goes under what lands later, and what is open on top
 			const all = inThisEdit();
-			const layers = [...[...this.landing].filter(gesture => all.includes(gesture)), ...all.filter(gesture => !this.landing.has(gesture))];
+			const layers = [...[...this.landing.keys()].filter(gesture => all.includes(gesture)), ...all.filter(gesture => !this.landing.has(gesture))];
 			layers.forEach(gesture => {
 				this.gestures.delete(gesture);
 				this.gestures.set(gesture, this.document);
@@ -2224,7 +2338,8 @@ export class Edit {
 		return {
 			update: (clipId, updates) => {
 				this.assertWritable();
-				const hooks = this.plugins.transactionHooks.items();
+				// Plugins hear a group once it is done
+				const hooks = this.entered ? [] : this.plugins.transactionHooks.items();
 				const current = this.document.getClipById(clipId)?.clip;
 				if (!open || !current) return false;
 				const shared = !this.previewsLifted && [...this.gestures.keys()].some(other => other !== gesture && other.writes(clipId));
@@ -2283,7 +2398,7 @@ export class Edit {
 				const snappedBack = (): void => {
 					if (this.document === document) this.emitEditChanged("rollback:setUpdatedClip");
 				};
-				this.landing.add(gesture);
+				this.landing.set(gesture, this.entered);
 				const turn = async (): Promise<CommandResult> => {
 					this.gestures.delete(gesture);
 					if (this.shownStarts.size > 0) this.resolve();
@@ -2345,7 +2460,8 @@ export class Edit {
 		command: EditCommand,
 		{ applied, history = true }: { applied?: ReadonlyMap<string, ClipState>; history?: boolean } = {}
 	): Promise<CommandResult> {
-		const hooks = this.plugins.transactionHooks.items();
+		const { group } = this;
+		const hooks = group ? [] : this.plugins.transactionHooks.items();
 		let before: EditState | null = null;
 		if (hooks.length > 0) {
 			const now = readState(this.document);
@@ -2369,7 +2485,7 @@ export class Edit {
 		// The change was to an edit that is gone, and its hooks, events and history would land in the one loaded over it
 		if (overtaken()) return CommandNoop(OVERTAKEN);
 		if (result.status !== "success") {
-			events?.forEach(emit => emit());
+			events?.forEach(emit => this.onceKept(emit));
 			return result;
 		}
 
@@ -2384,16 +2500,22 @@ export class Edit {
 			// The events of a drag's commit go out once the previews of the others are back
 			else if (this.previewsLifted) await Promise.resolve();
 		} catch (error) {
-			if (!overtaken()) await this.rollBack(command, appended, before, mattes, kept, held);
+			if (!overtaken()) await this.rollBack(command, appended, mattes, kept, held);
 			if (overtaken()) return CommandNoop(OVERTAKEN);
 			throw error;
 		}
-		if (refusal && !overtaken()) await this.rollBack(command, appended, before, mattes, kept, held);
+		if (refusal && !overtaken()) await this.rollBack(command, appended, mattes, kept, held);
 		if (overtaken()) return CommandNoop(OVERTAKEN);
 		if (refusal) return CommandNoop(refusal);
 
-		if (history) this.pushCommandToHistory(appended.length > 0 ? new CompositeCommand([command, ...appended]) : command);
-		events?.forEach(emit => emit());
+		const step = appended.length > 0 ? new CompositeCommand([command, ...appended]) : command;
+		if (group) {
+			group.made.push(step);
+			// The group's next step goes by both
+			this.readClips();
+			this.selectionManager.followEdit();
+		} else if (history) this.pushCommandToHistory(step);
+		events?.forEach(emit => this.onceKept(emit));
 		if (history) this.emitEditChanged(applied ? `commit:${command.name}` : command.name);
 		return result;
 	}
@@ -2445,11 +2567,12 @@ export class Edit {
 	}
 
 	private async holdingEvents<T>(events: Array<() => void>, run: () => T | Promise<T>): Promise<T> {
+		const outer = this.heldEvents;
 		this.heldEvents = events;
 		try {
 			return await run();
 		} finally {
-			this.heldEvents = null;
+			this.heldEvents = outer;
 		}
 	}
 
@@ -2585,10 +2708,10 @@ export class Edit {
 	private async rollBack(
 		command: EditCommand,
 		appended: readonly EditCommand[],
-		before: EditState | null,
 		mattes: Map<string, string>,
 		kept: EditDocument,
-		held: EditorState
+		held: EditorState,
+		selection?: EditorState
 	): Promise<void> {
 		await this.inThisEdit(
 			() =>
@@ -2602,12 +2725,13 @@ export class Edit {
 				// A hook can start generating a clip whose add is then refused
 				this.onResolvedForGeneration();
 				// Disposing a clip prunes fonts outside the command's own undo
-				if (before && !same(before.fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(structuredClone(before.fonts));
+				const { fonts } = kept.getTimeline();
+				if (!same(fonts, this.document.getTimeline().fonts)) this.document.replaceFonts(fonts);
 				this.mergeFieldService.refreshBindings(this.document);
 				// A clip that follows another can show its fades for a length between two steps
 				this.resolve();
 				this.playerReconciler.redrawResized();
-				this.selectionManager.followEdit();
+				this.selectionManager.followEdit(selection);
 			},
 			kept,
 			held,
@@ -2633,7 +2757,7 @@ export class Edit {
 	 * @internal
 	 */
 	protected emitEditChanged(source: string): void {
-		if (this.isBatchingEvents) return;
+		if (this.isBatchingEvents || this.group) return;
 		this.readClips();
 		this.selectionManager.followEdit();
 		this.internalEvents.emit(EditEvent.EditChanged, { source, timestamp: Date.now() });
@@ -2883,7 +3007,11 @@ export class Edit {
 			findClipIndices: player => this.selectionManager.findClipIndices(player),
 			getClipAt: (trackIndex, clipIndex) => this.getPlayerClip(trackIndex, clipIndex),
 			getSelectedClip: () => this.selectionManager.getSelectedClip(),
-			setSelectedClip: clip => this.onceKept(() => this.selectionManager.setSelectedClip(clip)),
+			setSelectedClip: clip => {
+				// The next step of a group can go by the selection
+				if (this.group) this.selectionManager.setSelectedClip(clip);
+				else this.onceKept(() => this.selectionManager.setSelectedClip(clip));
+			},
 			movePlayerToTrackContainer: (player, fromTrackIdx, toTrackIdx) => this.movePlayerToTrackContainer(player, fromTrackIdx, toTrackIdx),
 			getEditState: () => this.getResolvedEdit(),
 			propagateTimingChanges: (trackIndex, startFromClipIndex) => this.propagateTimingChanges(trackIndex, startFromClipIndex),
@@ -3170,7 +3298,13 @@ export class Edit {
 
 	/** @internal */
 	public clearSelection(): void {
+		this.picks();
 		this.selectionManager.clearSelection();
+	}
+
+	/** @internal What is selected by hand stays when the group under way is taken back */
+	public picks(): void {
+		if (this.group && !this.entered) this.group.picked = true;
 	}
 
 	/** @internal */
@@ -3490,11 +3624,13 @@ export class Edit {
 				"setOutput: `size` and `resolution` are mutually exclusive — pick one. Use `size` for custom dimensions or `resolution` for a preset (preview, mobile, sd, hd, 1080, 4k)."
 			);
 		}
-		if (options.size) await this.setOutputSize(options.size.width, options.size.height);
-		if (options.resolution !== undefined) await this.setOutputResolution(options.resolution);
-		if (options.format !== undefined) await this.setOutputFormat(options.format);
-		if (options.fps !== undefined) await this.setOutputFps(options.fps);
-		if (options.aspectRatio !== undefined) await this.setOutputAspectRatio(options.aspectRatio);
+		const { size, resolution, format, fps, aspectRatio } = options;
+		const resume = this.resuming();
+		if (size) await this.setOutputSize(size.width, size.height);
+		if (resolution !== undefined) await resume(() => this.setOutputResolution(resolution));
+		if (format !== undefined) await resume(() => this.setOutputFormat(format));
+		if (fps !== undefined) await resume(() => this.setOutputFps(fps));
+		if (aspectRatio !== undefined) await resume(() => this.setOutputAspectRatio(aspectRatio));
 	}
 
 	public getOutputAspectRatio(): string | undefined {

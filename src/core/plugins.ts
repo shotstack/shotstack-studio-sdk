@@ -2,6 +2,7 @@ import type { Tween } from "@schemas";
 import type { Container } from "pixi.js";
 
 import type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from "./actions";
+import type { ChangeGroup } from "./change-group";
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
 import type { ClipActionPayloads, ClipRules, Live } from "./editing/clip-changes";
@@ -78,10 +79,11 @@ const EDIT_VALUES = ["playbackTime", "totalDuration", "isPlaying", "canUndo", "c
 
 export type StudioEdit = Readonly<Pick<Edit, (typeof EDIT_CALLS)[number] | (typeof EDIT_VALUES)[number]>>;
 
-function publicCalls(edit: Edit): StudioEdit {
+function publicCalls(edit: Edit, as: <T>(call: () => T) => T): StudioEdit {
 	const calls: Record<string, unknown> = {};
 	EDIT_CALLS.forEach(name => {
-		calls[name] = (edit[name] as (...args: unknown[]) => unknown).bind(edit);
+		const call = (edit[name] as (...args: unknown[]) => unknown).bind(edit);
+		calls[name] = (...args: unknown[]) => as(() => call(...args));
 	});
 	EDIT_VALUES.forEach(name => Object.defineProperty(calls, name, { get: () => edit[name], enumerable: true }));
 	return Object.freeze(calls) as StudioEdit;
@@ -97,6 +99,8 @@ export interface StudioActions {
 	can<Payload = void>(name: string, payload?: Payload): string | void;
 	/** Resolves to why nothing changed, worded for people: a refusal, as `can` gives it, or what the edit said. Undefined once it has run. */
 	run<Payload = void>(name: string, payload?: Payload): Promise<string | undefined>;
+	/** Runs each in turn as one undo step. Resolves to why nothing changed, as `run` does: one refusal takes back what came before it. */
+	group(steps: readonly { action: string; payload?: unknown }[]): Promise<string | undefined>;
 	onTransaction(hooks: TransactionHooks): void;
 	/** For the plugin's own drags. Removing the plugin cancels one still open. */
 	beginTransaction(): Transaction;
@@ -388,12 +392,9 @@ export class PluginHost {
 	private readonly installed = new Map<string, AbortController>();
 	private readonly apis = new Map<string, unknown>();
 	private readonly changes = new Listeners();
-	private readonly calls: StudioEdit;
 	private disposed = false;
 
-	constructor(private readonly edit: Edit) {
-		this.calls = publicCalls(edit);
-	}
+	constructor(private readonly edit: Edit) {}
 
 	use<Api>(plugin: StudioPlugin<Api>): Api {
 		const { name } = plugin;
@@ -453,11 +454,28 @@ export class PluginHost {
 				// Removal undoes a plugin's changes one by one, and each can reach a listener of its own that has yet to go
 				if (signal.aborted) return;
 				try {
-					await handler(payload);
+					// A step can be what it hears of, and what it changes then is no part of that
+					await edit.within(null, () => handler(payload));
 				} catch (error) {
 					console.error(`[${name}]`, error);
 				}
 			};
+		/** The group that an action or a wrapper of this plugin is running in */
+		let stepOf: ChangeGroup | null = null;
+		// What one calls through `studio` once it has waited is still part of the step
+		const as = <Result>(call: () => Result): Result => edit.within(edit.entered ?? (stepOf?.over ? null : stepOf), call);
+		const inStep = <Payload>(action: Action<Payload>): Action<Payload> => ({
+			button: action.button,
+			can: payload => action.can?.(payload),
+			run: payload => {
+				if (!edit.entered) return action.run(payload);
+				const outer = stepOf;
+				stepOf = edit.entered;
+				return Promise.resolve(action.run(payload)).finally(() => {
+					stepOf = outer;
+				});
+			}
+		});
 		const attempt = <Result>(call: () => Result): Result | undefined => {
 			try {
 				return call();
@@ -504,10 +522,10 @@ export class PluginHost {
 					// A plugin can pass on a whole clip it has read, id and all
 					const given = stripInternalProperties(updates as Clip);
 					if (clip && !ClipSchema.safeParse({ ...stripInternalProperties(clip), ...given }).success) return false;
-					return transaction.update(clipId, given);
+					return as(() => transaction.update(clipId, given));
 				},
 				commit: () => {
-					const committed = transaction.commit();
+					const committed = as(() => transaction.commit());
 					// A settled transaction holds the clips it began from, so the signal lets it go
 					cancel();
 					return committed;
@@ -517,7 +535,7 @@ export class PluginHost {
 		};
 
 		return {
-			edit: this.calls,
+			edit: publicCalls(edit, as),
 			signal,
 			on: (event, listener) => untilGivenBack(() => edit.events.on(event, logged(listener))),
 			state: {
@@ -546,8 +564,8 @@ export class PluginHost {
 				whileInstalled(() => waits.add(() => Promise.race([logged<void>(wait)(), gone])));
 			},
 			actions: {
-				add: (action, definition) => whileInstalled(() => actions.add(action, definition)),
-				wrap: (action, wrapper) => whileInstalled(() => actions.wrap(action, wrapper)),
+				add: (action, definition) => whileInstalled(() => actions.add(action, inStep(definition))),
+				wrap: (action, wrapper) => whileInstalled(() => actions.wrap(action, (given: Parameters<typeof wrapper>[0]) => inStep(wrapper(given)))),
 				bindKey: (key, ...bindings) =>
 					whileInstalled(() =>
 						actions.bindKey(
@@ -558,7 +576,8 @@ export class PluginHost {
 					),
 				bindGesture: (gesture, action) => whileInstalled(() => actions.bindGesture(name, gesture, action)),
 				can: (action, payload) => actions.can(action, payload),
-				run,
+				run: (action, payload) => as(() => run(action, payload)),
+				group: steps => as(() => edit.runGroup(steps)),
 				onTransaction: hooks => whileInstalled(() => transactionHooks.add({ plugin: name, hooks })),
 				beginTransaction,
 				live: action => edit.liveAction(action, beginTransaction),

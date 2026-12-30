@@ -29,6 +29,7 @@ const mockReadText = jest.mocked(readSystemClipboardText);
 function makeEdit() {
 	const edit = {
 		actions: new Actions(),
+		resuming: () => (call: () => unknown) => call(),
 		life: new AbortController(),
 		playbackTime: 0,
 		getSelectedClipInfo: jest.fn().mockReturnValue(null),
