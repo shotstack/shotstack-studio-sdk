@@ -25,7 +25,7 @@ export class ChangeGroup {
 
 	constructor(private readonly tooLong: () => string) {}
 
-	/** Gives the step under way its whole time again */
+	/** Starts its time again */
 	goesOn(): void {
 		clearTimeout(this.timer);
 		if (!this.over) this.timer = setTimeout(() => this.end(this.tooLong()), LIMIT_MS);

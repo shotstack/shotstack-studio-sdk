@@ -186,6 +186,19 @@ describe("a group of actions", () => {
 			await jest.advanceTimersByTimeAsync(0);
 			// What the plugin writes from then on is a change of its own, and the group goes no further
 			expect([clips(), edit.isPlaying]).toEqual([[image(0, { scale: 0.5, fit: "contain" }), image(5)], false]);
+
+			studio.actions.add("acme.poll", {
+				run: async () => {
+					await new Promise(resolve => {
+						setTimeout(resolve, 10_000);
+					});
+					await studio.actions.run("clip.set", { clipId: first, path: "scale", value: 0.5 });
+					await studio.actions.run("acme.poll");
+				}
+			});
+			const idle = studio.actions.group([{ action: "acme.poll" }]);
+			await jest.advanceTimersByTimeAsync(36_000);
+			expect(await Promise.race([idle, "Still going"])).toBe("acme.poll took too long, so nothing changed");
 		} finally {
 			jest.useRealTimers();
 		}

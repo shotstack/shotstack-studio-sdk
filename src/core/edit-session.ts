@@ -2075,14 +2075,12 @@ export class Edit {
 
 	/** @internal Resolves once every change queued so far has landed and told its listeners */
 	public changesMade(): Promise<void> {
-		this.entered?.goesOn();
 		return (this.entered?.queue ?? this.commandQueue).enqueue(() => {});
 	}
 
 	/** Runs a change when its turn comes, unless the edit it was made for has gone by then, or the group it's in */
 	private enqueue(change: () => CommandResult | Promise<CommandResult>, document = this.document, own?: Gesture): Promise<CommandResult> {
 		const { entered } = this;
-		entered?.goesOn();
 		return (entered?.queue ?? this.commandQueue).enqueue(() => {
 			if (this.document !== document) return CommandNoop(OVERTAKEN);
 			if (entered?.refused !== undefined) return CommandNoop(entered.refused);
@@ -2543,6 +2541,7 @@ export class Edit {
 		const step = appended.length > 0 ? new CompositeCommand([command, ...appended]) : command;
 		if (group) {
 			group.made.push(step);
+			group.goesOn();
 			// The group's next step goes by both
 			this.readClips();
 			this.selectionManager.followEdit();
