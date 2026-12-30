@@ -92,27 +92,67 @@ describe.each(["image", "video"] as const)("changing the crop of a clip: %s", ty
 	});
 });
 
-describe("a luma mask over a cropped picture", () => {
-	it("takes the new size of the picture it masks", async () => {
-		const clip = (type: string) => ({ asset: { type, src: `https://example.com/${type}` }, start: 0, length: 2 }) as Clip;
-		const { edit, canvas } = await mountStudio();
+describe("a luma mask over a picture that changes", () => {
+	const clip = (type: string) => ({ asset: { type, src: `https://example.com/${type}` }, start: 0, length: 2 }) as Clip;
+	const cropped = { asset: { ...clip("image").asset, crop: { left: 0.5 } } } as Partial<Clip>;
+	let edit: Edit;
+	let canvas: Awaited<ReturnType<typeof mountStudio>>["canvas"];
+
+	const content = () => edit.getPlayerClip(0, 1)!;
+	const mask = () => content().getLumaWrapper().mask as pixi.Sprite | null;
+
+	beforeEach(async () => {
+		({ edit, canvas } = await mountStudio());
 		await edit.loadEdit({
 			timeline: { tracks: [{ clips: [clip("luma"), clip("image")] }] },
 			output: { format: "mp4", size: { width: 1280, height: 720 } }
 		});
-		const content = () => edit.getPlayerClip(0, 1)!;
-		const mask = () =>
-			content()
-				.getContainer()
-				.children.find(child => child instanceof pixi.Sprite) as pixi.Sprite;
 		frames(canvas, 1);
-		expect(mask().width).toBe(100);
+		expect(mask()?.width).toBe(100);
+	});
 
-		await edit.updateClip(0, 1, { asset: { ...clip("image").asset, crop: { left: 0.5 } } } as Partial<Clip>);
-		frames(canvas, 1);
-
-		expect(mask().width).toBe(50);
+	afterEach(() => {
 		canvas.dispose();
 		edit.dispose();
+	});
+
+	it("takes the new size of a cropped picture", async () => {
+		await edit.updateClip(0, 1, cropped);
+		frames(canvas, 1);
+
+		expect(mask()?.width).toBe(50);
+	});
+
+	it("follows a crop through a transaction, as it previews and once committed", async () => {
+		const transaction = edit.beginTransaction();
+		transaction.update(content().clipId!, cropped);
+		frames(canvas, 1);
+		expect(mask()?.width).toBe(50);
+
+		await transaction.commit();
+		frames(canvas, 1);
+		expect(mask()?.width).toBe(50);
+	});
+
+	it("stays on while a new file loads, then takes its size", async () => {
+		let land!: (texture: pixi.Texture) => void;
+		(edit.assetLoader.load as jest.Mock).mockImplementationOnce(
+			() =>
+				new Promise<pixi.Texture>(resolve => {
+					land = resolve;
+				})
+		);
+
+		const changed = edit.updateClip(0, 1, { asset: { type: "image", src: "https://example.com/next" } } as Partial<Clip>);
+		frames(canvas, 1);
+		expect(mask()?.width).toBe(100);
+
+		land(picture());
+		await changed;
+		await new Promise(resolve => {
+			setTimeout(resolve);
+		});
+		frames(canvas, 1);
+		expect(mask()?.width).toBe(SIZE.width);
 	});
 });

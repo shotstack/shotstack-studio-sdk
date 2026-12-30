@@ -4,7 +4,7 @@ import { type Size } from "@layouts/geometry";
 import { type ResolvedClip, type ImageAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
-import { cropTexture } from "./crop-texture";
+import { cropTexture, recutTexture } from "./crop-texture";
 import { createPlaceholderGraphic } from "./placeholder-graphic";
 import { Player, PlayerType } from "./player";
 
@@ -91,12 +91,9 @@ export class ImagePlayer extends Player {
 	}
 
 	public override recrop(): void {
-		const previous = this.texture;
-		if (!previous || !this.wholeTexture) return;
+		if (!this.texture || !this.wholeTexture) return;
 
-		this.texture = cropTexture(this.wholeTexture, (this.clipConfiguration.asset as ImageAsset).crop);
-		if (this.sprite) this.sprite.texture = this.texture;
-		if (previous !== this.wholeTexture) previous.destroy();
+		this.texture = recutTexture(this.wholeTexture, this.texture, (this.clipConfiguration.asset as ImageAsset).crop, this.sprite);
 		this.applyFixedDimensions();
 	}
 

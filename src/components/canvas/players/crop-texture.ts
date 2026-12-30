@@ -14,3 +14,17 @@ export function cropTexture<T extends pixi.TextureSource>(whole: pixi.Texture<T>
 
 	return new pixi.Texture({ source: whole.source, frame: new pixi.Rectangle(left, top, width - left - right, height - top - bottom) });
 }
+
+/** Cuts the picture again for the sprite and frees the cut it replaces, never the whole picture */
+export function recutTexture<T extends pixi.TextureSource>(
+	whole: pixi.Texture<T>,
+	previous: pixi.Texture<T>,
+	crop: Crop | undefined,
+	sprite: pixi.Sprite | null
+): pixi.Texture<T> {
+	const next = cropTexture(whole, crop);
+	// eslint-disable-next-line no-param-reassign -- showing the new cut is the point
+	if (sprite) sprite.texture = next;
+	if (previous !== whole) previous.destroy();
+	return next;
+}

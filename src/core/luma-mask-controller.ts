@@ -218,6 +218,8 @@ export class LumaMaskController {
 		}
 		if (!renderer) return;
 
+		this.rebuildResizedMasks();
+
 		for (const mask of this.activeLumaMasks) {
 			this.applyPlayingMask(mask.contentClip);
 
@@ -227,6 +229,19 @@ export class LumaMaskController {
 				renderer.render({ container: mask.tempContainer, target: mask.maskTexture, clear: true });
 			}
 		}
+	}
+
+	/** Checked each tick, because a transaction's preview changes a clip's size without an event */
+	private rebuildResizedMasks(): void {
+		const resized = this.activeLumaMasks.filter(mask => {
+			const { width, height } = mask.contentClip.getSize();
+			// A clip measures nothing while its new file loads, and keeps its mask until then
+			return width > 0 && height > 0 && (width !== mask.width || height !== mask.height);
+		});
+		if (resized.length === 0) return;
+
+		resized.forEach(({ lumaPlayer }) => this.cleanupForPlayer(lumaPlayer));
+		this.rebuildLumaMasksIfNeeded();
 	}
 
 	private setupEventListeners(): void {
@@ -282,9 +297,8 @@ export class LumaMaskController {
 				const contentClip = findContentForLuma(trackClips, lumaPlayer, this.getContentClipIdForLuma);
 				let existingMask = this.activeLumaMasks.find(m => m.lumaPlayer === lumaPlayer);
 
-				// A relation or timing change can move a luma to a different clip, and a crop can resize the one it masks
-				const size = contentClip?.getSize();
-				if (existingMask && (existingMask.contentClip !== contentClip || existingMask.width !== size?.width || existingMask.height !== size.height)) {
+				// A relation or timing change can move a luma to a different clip
+				if (existingMask && existingMask.contentClip !== contentClip) {
 					this.cleanupForPlayer(lumaPlayer);
 					existingMask = undefined;
 				}
