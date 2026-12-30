@@ -192,12 +192,15 @@ describe("a group of actions", () => {
 					await new Promise(resolve => {
 						setTimeout(resolve, 10_000);
 					});
-					await studio.actions.run("clip.set", { clipId: first, path: "scale", value: 0.5 });
+					await studio.actions.run("clip.set", { clipId: first, path: "scale", value: 0.4 });
 					await studio.actions.run("acme.poll");
 				}
 			});
+			// Only its first call changes anything, 10 s in
 			const idle = studio.actions.group([{ action: "acme.poll" }]);
-			await jest.advanceTimersByTimeAsync(36_000);
+			await jest.advanceTimersByTimeAsync(44_000);
+			expect(await Promise.race([idle, "Still going"])).toBe("Still going");
+			await jest.advanceTimersByTimeAsync(2_000);
 			expect(await Promise.race([idle, "Still going"])).toBe("acme.poll took too long, so nothing changed");
 		} finally {
 			jest.useRealTimers();
