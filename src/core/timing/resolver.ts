@@ -92,13 +92,19 @@ export function probeMediaDuration(src: string, deadlineMs?: number): Promise<nu
 	return probeMedia(src, ({ duration }) => duration, deadlineMs);
 }
 
+/** Whether its length is an "end" one, which where the video ends can't go by */
+const runsToEnd = (clip: Player): boolean => {
+	const { length } = clip.getTimingIntent();
+	return isAliasReference(length) ? clip.followsEnd() : length === "end";
+};
+
 export function resolveAutoStart(trackIndex: number, clipIndex: number, tracks: Player[][]): Seconds {
 	if (clipIndex === 0) {
 		return sec(0);
 	}
 
 	const previousClip = tracks[trackIndex][clipIndex - 1];
-	return previousClip.getTimingIntent().length === "end" ? sec(previousClip.getStart() + PENDING_END_LENGTH) : previousClip.getEnd();
+	return runsToEnd(previousClip) ? sec(previousClip.getStart() + PENDING_END_LENGTH) : previousClip.getEnd();
 }
 
 export function resolveEndLength(clipStart: Seconds, timelineEnd: Seconds): Seconds {
@@ -111,7 +117,7 @@ export function calculateTimelineEnd(tracks: Player[][]): Seconds {
 	for (const track of tracks) {
 		for (const clip of track) {
 			// Exclude "end" clips to avoid circular dependency
-			if (clip.getTimingIntent().length !== "end") {
+			if (!runsToEnd(clip)) {
 				max = sec(Math.max(max, clip.getEnd()));
 			}
 		}

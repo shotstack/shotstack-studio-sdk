@@ -99,6 +99,37 @@ describe("caption.add", () => {
 		expect(srcs()).toEqual([`alias://${alias}`, `alias://${alias}`, "https://example.com/a.mp3"]);
 	});
 
+	it("captions of a sound that runs to the end last as long as it", async () => {
+		const follower = { ...image, start: 8, length: "alias://said" } as unknown as Clip;
+		const after = { ...image, start: "auto", length: 1 } as unknown as Clip;
+		const toEnd = speech({ length: "end", alias: "said" });
+		const [id, picture] = await open(toEnd, image, { ...image, length: "end" } as unknown as Clip);
+		await edit.addTrack(3, { clips: [follower, after] });
+		await edit.actions.run("caption.add", { clipId: id });
+		const shown = () =>
+			tracks().map((clips, track) => clips.map((_, clip) => edit.getPlayerClip(track, clip)!).map(p => [p.getStart(), p.getLength()]));
+
+		expect(shown()).toEqual([
+			[[1, 9]],
+			[[1, 9]],
+			[[0, 10]],
+			[[0, 10]],
+			[
+				[8, 9],
+				[9, 1]
+			]
+		]);
+		// Where the video ends and an "auto" start come out the same when a track is retimed
+		edit.propagateTimingChanges(4, 0);
+		expect(shown()[3]).toEqual([[0, 10]]);
+		expect(shown()[4]).toEqual([
+			[8, 9],
+			[9, 1]
+		]);
+		await edit.actions.run("clip.timing", { clipId: picture, length: 12 });
+		expect(shown().slice(0, 2)).toEqual([[[1, 11]], [[1, 11]]]);
+	});
+
 	it("says why it can't", async () => {
 		const [sound, picture] = await open(speech(), image);
 

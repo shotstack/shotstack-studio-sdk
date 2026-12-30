@@ -213,6 +213,37 @@ describe("Resolver", () => {
 			expect(resolved.timeline.tracks[0].clips[0].length).toBeGreaterThanOrEqual(0.1);
 		});
 
+		it("gives a clip that takes its length from an 'end' clip that clip's length", () => {
+			const followers = (length: number) =>
+				new EditDocument({
+					timeline: {
+						tracks: [
+							{ clips: [{ asset: { type: "image", src: "a.jpg" }, start: 8, length: "alias://again" }] },
+							{ clips: [{ asset: { type: "image", src: "b.jpg" }, start: "alias://said", length: "alias://said", alias: "again" }] },
+							{ clips: [{ asset: { type: "image", src: "c.jpg" }, start: 0, length }] },
+							{ clips: [{ asset: { type: "audio", src: "d.mp3" }, start: 1, length: "end", alias: "said" }] }
+						]
+					},
+					output: { size: { width: 1920, height: 1080 }, format: "mp4" }
+				});
+			const times = (document: EditDocument) =>
+				resolve(document, { mergeFields: createMergeFieldService(document) }).timeline.tracks.map(({ clips: [clip] }) => [clip.start, clip.length]);
+
+			// The one that starts at 8 runs past the picture, and leaves where the video ends alone
+			expect(times(followers(10))).toEqual([
+				[8, 9],
+				[1, 9],
+				[0, 10],
+				[1, 9]
+			]);
+			expect(times(followers(6))).toEqual([
+				[8, 5],
+				[1, 5],
+				[0, 6],
+				[1, 5]
+			]);
+		});
+
 		describe("alias validation", () => {
 			it("throws when start alias reference points to non-existent alias", () => {
 				const edit: Edit = {

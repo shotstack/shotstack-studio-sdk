@@ -42,7 +42,8 @@ type InternalClip = Clip & { id?: string };
 /** Resolved clip with guaranteed ID and pending flag */
 interface PartialResolvedClip extends ResolvedClip {
 	id: string;
-	pendingEndLength?: boolean;
+	/** Where the "end" clip starts whose length it has: its own start, or that of the one its alias leads to */
+	endFrom?: Seconds;
 }
 
 // ─── Alias Types ──────────────────────────────────────────────────────────────
@@ -56,6 +57,7 @@ interface AliasValue {
 	start: Seconds;
 	/** The resolved length of the aliased clip */
 	length: Seconds;
+	endFrom?: Seconds;
 }
 
 interface ClipLocation {
@@ -274,19 +276,19 @@ function resolveClipWithAliases(
 
 	// Resolve length (partially - "end" deferred to second pass)
 	let length: Seconds;
-	let pendingEndLength = false;
+	let endFrom: Seconds | undefined;
 
 	if (clip.length === "end") {
 		// Mark for second pass - needs timeline end calculation
 		length = PENDING_END_LENGTH;
-		pendingEndLength = true;
+		endFrom = start;
 	} else if (clip.length === "auto") {
 		length = autoLength(clip.asset, mediaDurations);
 	} else if (isAliasReference(clip.length)) {
 		const aliasName = parseAliasName(clip.length);
 		const aliasValue = resolvedAliases.get(aliasName);
 		if (!aliasValue) throw new Error(`Internal error: Alias "${aliasName}" not resolved.`);
-		length = aliasValue.length;
+		({ length, endFrom } = aliasValue);
 	} else {
 		length = sec(clip.length as number);
 	}
@@ -296,7 +298,7 @@ function resolveClipWithAliases(
 		id: clip.id ?? generateUuid(),
 		start,
 		length,
-		pendingEndLength: pendingEndLength || undefined
+		endFrom
 	};
 }
 
@@ -305,8 +307,8 @@ function calculateTimelineEndFromTracks(tracks: Array<{ clips: PartialResolvedCl
 
 	for (const track of tracks) {
 		for (const clip of track.clips) {
-			// Exclude clips with pending "end" length
-			if (!clip.pendingEndLength) {
+			// An "end" length follows this, so it can't count towards it
+			if (clip.endFrom === undefined) {
 				const end = clip.start + clip.length;
 				if (end > max) {
 					max = end;
@@ -319,9 +321,11 @@ function calculateTimelineEndFromTracks(tracks: Array<{ clips: PartialResolvedCl
 }
 
 function cleanupPendingFlags(clip: PartialResolvedClip): ResolvedClip {
-	const { pendingEndLength, ...cleanClip } = clip;
+	const { endFrom, ...cleanClip } = clip;
 	return cleanClip;
 }
+
+const endLength = (endFrom: Seconds, timelineEnd: number): Seconds => sec(Math.max(timelineEnd - endFrom, 0.1));
 
 // ─── Single-Clip Resolution ───────────────────────────────────────────────────
 
@@ -389,8 +393,8 @@ export function resolveClip(document: EditDocument, clipId: string, context: Sin
 	const resolvedClip = resolveClipWithAliases(processedClip, context.previousClipEnd, resolvedAliases, context.mediaDurations);
 
 	// 4. Handle "end" length (second pass for this single clip)
-	if (resolvedClip.pendingEndLength) {
-		resolvedClip.length = sec(Math.max(context.timelineEnd() - resolvedClip.start, 0.1));
+	if (resolvedClip.endFrom !== undefined) {
+		resolvedClip.length = endLength(resolvedClip.endFrom, context.timelineEnd());
 	}
 
 	// 5. Clean up and return
@@ -467,7 +471,8 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 			if (clip.alias) {
 				resolvedAliases.set(clip.alias, {
 					start: resolvedClip.start,
-					length: resolvedClip.length
+					length: resolvedClip.length,
+					endFrom: resolvedClip.endFrom
 				});
 			}
 		}
@@ -493,11 +498,8 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 
 	const tracks: ResolvedTrack[] = partialTracks.map(track => ({
 		clips: track.clips.map(clip => {
-			if (clip.pendingEndLength) {
-				// Resolve "end" length now that we know the timeline end
-				const resolvedLength = sec(Math.max(timelineEnd - clip.start, 0.1));
-				return cleanupPendingFlags({ ...clip, length: resolvedLength });
-			}
+			// Resolve "end" lengths now that we know the timeline end
+			if (clip.endFrom !== undefined) return cleanupPendingFlags({ ...clip, length: endLength(clip.endFrom, timelineEnd) });
 			return cleanupPendingFlags(clip);
 		})
 	}));

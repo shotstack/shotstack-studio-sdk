@@ -15,6 +15,7 @@ import {
 	type TimingIntent,
 	type TimingValue,
 	isAliasReference,
+	parseAliasName,
 	sec
 } from "@core/timing/types";
 import { Pointer } from "@inputs/pointer";
@@ -518,6 +519,21 @@ export abstract class Player extends Entity {
 			start: this.clipConfiguration.start,
 			length: this.clipConfiguration.length
 		};
+	}
+
+	/** @internal Whether its alias length leads to an "end" one */
+	public followsEnd(): boolean {
+		const clips =
+			this.edit
+				.getDocument()
+				?.getTracks()
+				.flatMap(track => track.clips) ?? [];
+		let { length } = this.getTimingIntent() as { length: unknown };
+		while (isAliasReference(length)) {
+			const alias = parseAliasName(length);
+			length = clips.find(clip => clip.alias === alias)?.length;
+		}
+		return length === "end";
 	}
 
 	public getResolvedTiming(): ResolvedTiming {
