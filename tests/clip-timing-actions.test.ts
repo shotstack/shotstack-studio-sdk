@@ -315,4 +315,55 @@ describe("clip timing actions", () => {
 		await Promise.all([1, 2, 3].map(() => trim("end", -1)));
 		expect(saved().length).toBe(5);
 	});
+
+	it("refuses a clip's change where its matte can't follow", async () => {
+		await open([film(0, 4), { ...matte(0, 4), length: "{{ LENGTH }}" as never }]);
+		await actions.run("merge.set", { find: "LENGTH", replace: "4" });
+		const before = row();
+		const refusal = "Merge field: {{ LENGTH }}";
+		expect(actions.can("clip.speed", { clipId, speed: 0.5 })).toBe(refusal);
+		expect(await actions.run("clip.speed", { clipId, speed: 0.5 })).toBe(refusal);
+		const trimming = actions.live("clip.trim");
+		trimming.show({ clipId, edge: "end", by: -1 });
+		expect([row(), await trimming.commit()]).toEqual([before, refusal]);
+		expect(await actions.run("clip.slip", { clipId, by: 1 })).toBeUndefined();
+		// Nor when the matte is one of the clips
+		const both = { clipIds: [clipId, edit.getClipId(0, 1)!], length: 2 };
+		expect(await actions.run("clip.timing", both)).toBe(refusal);
+		expect(actions.can("clip.timing", { ...both, length: undefined })).toBeUndefined();
+	});
+
+	it("sets one clip's length as `live` does, unless its start is given too", async () => {
+		await open([film(0, 4, { trim: 2 }), matte(0, 4)]);
+		const set = async (timing: object) => {
+			const refused = await actions.run("clip.timing", { clipId, ...timing });
+			const changed = row();
+			if (refused === undefined) await edit.undo();
+			return refused ?? changed;
+		};
+		expect(await set({ length: 3 })).toEqual([
+			[0, 3, 2],
+			[0, 3]
+		]);
+		expect(await set({ length: 12 })).toEqual([
+			[0, 8, 2],
+			[0, 8]
+		]);
+		expect(await set({ start: 0, length: 12 })).toEqual([
+			[0, 12, 2],
+			[0, 4]
+		]);
+		expect(await set({ length: "auto" })).toEqual([
+			[0, "auto", 2],
+			[0, 4]
+		]);
+
+		// A matte that is one of the clips takes the length as well, and doesn't follow
+		await open([film(0, 4), matte(3.5, 0.5)]);
+		await actions.run("clip.timing", { clipIds: [edit.getClipId(0, 1)!, clipId], length: 2 });
+		expect(row()).toEqual([
+			[0, 2],
+			[3.5, 2]
+		]);
+	});
 });

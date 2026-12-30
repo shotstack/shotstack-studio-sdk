@@ -120,6 +120,7 @@ const uncut = (clip: ResolvedClip): string | undefined => {
 export const TIMING: Pick<ClipActions, "clip.timing" | "clip.trim" | "clip.slip" | "clip.speed"> = {
 	"clip.timing": {
 		reads: fileOf,
+		refuses: (_clip, { length }) => (length === undefined || length >= 0 ? undefined : `length can't be ${length}: give seconds from 0`),
 		change(clip, { length: asked }, facts) {
 			const { trim, length } = partOf(clip, facts);
 			const most = Math.max(length, roomOf(clip, facts.lasts) ?? Infinity);

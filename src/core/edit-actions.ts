@@ -57,9 +57,13 @@ function timingRefusal(path: "start" | "length", value: unknown): string | undef
 	return `${path} can't be ${value}: give seconds from 0, or ${words.map(word => `"${word}"`).join(" or ")}`;
 }
 
-/** One action for two payloads: `keyed` takes those with `key`, and `other` the rest */
-function either<Keyed extends object, Other extends object>(key: string, keyed: Action<Keyed>, other: Action<Other>): Action<Keyed | Other> {
-	const of = (payload: Keyed | Other) => (key in payload ? keyed : other) as Action<Keyed | Other>;
+/** One action for two payloads: `one` takes those that `fits`, and `other` the rest */
+function either<One extends object, Other extends object>(
+	fits: (payload: One | Other) => boolean,
+	one: Action<One>,
+	other: Action<Other>
+): Action<One | Other> {
+	const of = (payload: One | Other) => (fits(payload) ? one : other) as Action<One | Other>;
 	return { can: payload => of(payload).can?.(payload), run: payload => of(payload).run(payload) };
 }
 
@@ -125,7 +129,8 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			atClip(clipId, () => actions.can("clip.set", { clipId, path, template }) ?? templateRefusal(edit, clipId, path, template)),
 		run: ({ clipId, path, template }) => atClip(clipId, (track, index) => edit.updateClipTemplate(track, index, path, template))
 	});
-	const retime: Action<{ clipId: string; start?: number | "auto"; length?: number | "auto" | "end" }> = {
+	type Timing = { clipId: string; start?: number | "auto"; length?: number | "auto" | "end" };
+	const retime: Action<Timing> = {
 		can: ({ clipId, ...timing }) =>
 			atClip(clipId, () => {
 				const given = (["start", "length"] as const).filter(path => timing[path] !== undefined);
@@ -135,7 +140,8 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		run: ({ clipId, start, length }) =>
 			atClip(clipId, (track, index) => edit.updateClipTiming(track, index, { start: asSeconds(start), length: asSeconds(length) }))
 	};
-	add("clip.timing", either("clipIds", changes.action("clip.timing"), retime));
+	const onlySeconds = (payload: Partial<Timing>) => "clipIds" in payload || (payload.start === undefined && typeof payload.length === "number");
+	add("clip.timing", either(onlySeconds, changes.action("clip.timing"), retime));
 	add<{ x: number; y: number }>("clip.nudge", {
 		can: needsClip,
 		// A refused move still takes the key, so the arrows don't seek with a locked clip selected
@@ -273,7 +279,10 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		can: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.getTrimRefusal(track, index, edge, time)) ?? undefined,
 		run: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.trimClipToPlayhead(track, index, edge, time))
 	};
-	add("clip.trim", either("by", changes.action("clip.trim"), trimTo));
+	add(
+		"clip.trim",
+		either(payload => "by" in payload, changes.action("clip.trim"), trimTo)
+	);
 	type Step = { clipId: string; direction: -1 | 1 };
 	const stepping = (kind: "nudge" | "track") => ({
 		can: ({ clipId, direction }: Step) => atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind, direction })) ?? undefined,

@@ -748,11 +748,11 @@ Four calls change the time of a video or a sound by what its file holds, and lea
 - `clip.trim` with `by` moves an edge that many seconds to the right, or to the left below 0.
 - `clip.slip` plays another part of the file, `by` seconds later, for as long as before.
 - `clip.speed` plays the same part at another speed, so the clip's length changes. Given a `length`, it finds the speed, from 0.1 to 10, that plays the whole part in it. A slower clip stops at the next one on its track, unless it plays over that one already, or that one follows it with an `"auto"` start. A `length` asked for is brought down to that first, so nothing is cut off.
-- `clip.timing` with `clipIds` gives each clip one length, as far as its file lasts. Pictures and text take all of it.
+- `clip.timing` with only a length in seconds sets it as far as the file lasts, and `clipIds` gives several clips the same one. Pictures and text take all of it. With a start too, or a word for the length, it sets just what it's given, whatever the file and the matte.
 
 All four read the file's length first where nothing has yet, and a file that can't be read is trimmed and slipped only within the part in use. A clip gets no shorter than 0.1 seconds, and one that runs past the end of its file already goes no further past it. A length of `"auto"` or `"end"` stays while it comes to the same. A speed that changes along the clip can't be trimmed, slipped or changed.
 
-A matte follows its clip's length in the same undo step. One over the whole clip takes the new length, and a video one skips as much more of its file as a trim at the start does. One that only ends with the clip still does, as long as before.
+A matte follows its clip's length in the same undo step. One over the whole clip takes the new length, and a video one skips as much more of its file as a trim at the start does. One that only ends with the clip still does, as long as before. A change is refused where a merge field or a plugin keeps the matte from following.
 
 `clip.change` lays `change` over the clip at every depth, and takes off a value set to `undefined`, as `updateClip()` does. `clip.flip` turns a clip over, or back. `clip.crop` cuts a picture or a video, and a side you leave out stays as it is. All three, and the four above, ask `clip.set` about each path they change, so a wrapper that refuses a path keeps their changes out too. They refuse to write over a merge field, or to take off a crop or a list with one inside. Text is the exception: give `asset.text` with its placeholders.
 
@@ -768,7 +768,7 @@ slider.addEventListener("change", () => cropping.commit());
 - `commit` settles what shows as one undo step, and resolves to why nothing changed, as `run` does. `cancel` puts the clip back. Either way, the next `show` starts a new change.
 - Each `show` asks `can` first, so a wrapper's refusal holds. A refused `show` leaves the one before it in place.
 - A wrapper's `run` doesn't see a live change. `onTransaction` does.
-- `clip.trim` takes `by` here, not `time`, and `clip.timing` a length in seconds, which stops at the end of the file for one clip too. Neither waits for a file: its length counts from the first `show` after it's read.
+- `clip.trim` takes `by` here, not `time`, and `clip.timing` a length in seconds with no start. Neither waits for a file: its length counts from the first `show` after it's read.
 
 `clip.focus` highlights a clip on the timeline without selecting it, and on the canvas too while a clip is selected. `clip.blur` ends the highlight, as do a load, the clip's deletion and the removal of the plugin whose `run` focused it last. A key bound to `clip.focus` leaves its highlight behind.
 

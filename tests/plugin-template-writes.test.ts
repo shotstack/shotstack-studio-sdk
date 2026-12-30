@@ -101,10 +101,10 @@ describe("clip.timing", () => {
 		expect([ran, length, clips()[1].length]).toEqual([undefined, "auto", 1]);
 	});
 
-	it("takes a length of 0", async () => {
+	it("takes a length of 0 as the shortest a clip gets", async () => {
 		const [clipId] = await mount(TEXT);
 
-		expect([await run("clip.timing", { clipId, length: 0 }), clips()[1].length, valid()]).toEqual([undefined, 0, true]);
+		expect([await run("clip.timing", { clipId, length: 0 }), clips()[1].length, valid()]).toEqual([undefined, 0.1, true]);
 	});
 
 	it("sets a start and a length in one undo step", async () => {

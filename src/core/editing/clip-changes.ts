@@ -171,15 +171,14 @@ export function clipChanges(edit: Edit) {
 			const change = changeOf(clip, payload, facts);
 			const step = stepOf(clip, kept, change);
 			if (step.refused !== undefined) return [step];
+			const mattes = (name in TIMING ? lumaChanges(edit, clip, change, facts) : []).flatMap(matte => {
+				const found = find(matte.id);
+				return found.clip && found.kept ? [stepOf(found.clip, found.kept, matte.change)] : [];
+			});
+			const held = mattes.find(matte => matte.refused !== undefined)?.refused;
+			if (held !== undefined) return [{ clipId, refused: held }];
 			// A matte that is one of the clips takes what was asked for it
-			const mattes = name in TIMING ? lumaChanges(edit, clip, change, facts).filter(({ id }) => !clipIds.includes(id)) : [];
-			return [
-				{ ...step, unread: lasts === undefined ? src : undefined },
-				...mattes.flatMap(matte => {
-					const found = find(matte.id);
-					return found.clip && found.kept ? [stepOf(found.clip, found.kept, matte.change)] : [];
-				})
-			];
+			return [{ ...step, unread: lasts === undefined ? src : undefined }, ...mattes.filter(matte => !clipIds.includes(matte.clipId))];
 		});
 	};
 	const read = (steps: readonly Step[]) => steps.flatMap(({ unread }) => (unread === undefined ? [] : [edit.files.length(unread)]));
