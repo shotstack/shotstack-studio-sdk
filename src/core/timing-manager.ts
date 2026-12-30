@@ -70,7 +70,7 @@ export class TimingManager {
 		// The length is known by then, so its asker isn't told
 		try {
 			// The edit was saved with this length, so it's no change
-			if (followers.some(({ clipId }) => this.unread.get(clipId!) === src)) this.edit.dropFits();
+			if (followers.some(({ clipId }) => this.unread.get(clipId!) === src)) this.edit.forgetMoved(src);
 			this.edit.resolve();
 			this.edit.fitLate();
 			this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });

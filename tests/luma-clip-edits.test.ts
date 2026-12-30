@@ -24,12 +24,13 @@ jest.mock("@loaders/asset-loader", () => ({
 }));
 
 // jsdom loads no media: any film lasts 10 seconds, once `arrive` lets it be read, and a lost one can't be
-let arrive: () => void = () => {};
 let lost = false;
+const reading: [src: string, media: HTMLVideoElement][] = [];
+const arrive = (name = "") => reading.filter(([src]) => src.includes(name)).forEach(([, media]) => media.dispatchEvent(new Event("loadedmetadata")));
 Object.defineProperties(HTMLVideoElement.prototype, {
 	src: {
-		set(this: HTMLVideoElement) {
-			arrive = () => this.dispatchEvent(new Event("loadedmetadata"));
+		set(this: HTMLVideoElement, src: string) {
+			reading.push([src, this]);
 			if (lost) setTimeout(() => this.dispatchEvent(new Event("error")));
 		}
 	},
@@ -426,9 +427,9 @@ describe("editing a clip that several lumas mask", () => {
 			await edit.updateClip(0, 1, { opacity: 0.5 });
 			const [before, sources] = [snapshot(), [] as string[]];
 			edit.events.on("edit:changed", ({ source }) => sources.push(source));
-			const reading = edit.files.length("https://example.com/film.mp4");
+			const read = edit.files.length("https://example.com/film.mp4");
 			arrive();
-			await reading;
+			await read;
 			expect([snapshot(), sources, starts()]).toEqual([before, [], [10, 10, 17.5]]);
 
 			await edit.undo();
@@ -441,6 +442,24 @@ describe("editing a clip that several lumas mask", () => {
 			]);
 			await edit.updateClip(0, 0, { length: 6 });
 			expect(starts()).toEqual([6, 6, 13.5]);
+		});
+
+		it("takes a wipe along in a change that a film the edit came with is read in the middle of", async () => {
+			lost = true;
+			await mount(
+				[image("lead", 0, 4), { ...image("photo", 0, 4), start: "auto" } as Clip, luma("in", 5, 0.5), luma("out", 7.5, 0.5)],
+				[{ ...image("film", 0, 1), asset: FILM, length: "auto" } as Clip]
+			);
+			lost = false;
+			const other = { ...FILM, src: "https://example.com/other.mp4" } as Clip["asset"];
+			const changing = edit.updateClip(...at("lead"), { asset: other, length: "auto" });
+			await settled();
+			const read = edit.files.length("https://example.com/film.mp4");
+			arrive("film");
+			await read;
+			arrive("other");
+			await changing;
+			expect(starts()).toEqual([10, 11, 13.5]);
 		});
 
 		it("takes a wipe along that was moved under it, and leaves one that was moved away", async () => {

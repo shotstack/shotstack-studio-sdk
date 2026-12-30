@@ -2462,9 +2462,22 @@ export class Edit {
 		});
 	}
 
-	/** @internal For a length that changes how the clips play and is no change to the edit: nothing goes by how they fitted before it */
-	public dropFits(): void {
-		this.fits = new WeakMap();
+	/** @internal For a file whose length is no change to the edit: nothing goes by how the clips that it moves fitted before it */
+	public forgetMoved(src: string): void {
+		const { mediaDurations } = this.timingManager;
+		const played = (durations: ReadonlyMap<string, number>) =>
+			resolveDocument(this.document, { mergeFields: this.mergeFieldService, mediaDurations: durations }).timeline.tracks.flatMap(
+				({ clips }) => clips
+			);
+		const fits = new Map(this.fits.get(this.lastStep));
+		this.withoutPreviews(() => {
+			const before = played(new Map([...mediaDurations].filter(([known]) => known !== src)));
+			played(mediaDurations).forEach(({ id, start, length }, i) => {
+				if (start !== before[i].start || length !== before[i].length) fits.delete(id!);
+			});
+		});
+		// It can move others at another step
+		this.fits = new WeakMap([[this.lastStep, fits]]);
 	}
 
 	/** @internal Writes what follows from a length or a merge value that came outside the history, once the change under way has landed */
