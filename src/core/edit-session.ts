@@ -1931,10 +1931,10 @@ export class Edit {
 	}
 
 	/**
-	 * Runs a change on the clips as they are without what gestures preview, so that its undo steps hold none of it.
+	 * @internal Runs a change on the clips as they are without what gestures preview, so that its undo steps hold none of it.
 	 * What the change does after waiting needs this again. `own` is the gesture that the change commits.
 	 */
-	private withoutPreviews<T>(change: () => T, own?: Gesture): T {
+	public withoutPreviews<T>(change: () => T, own?: Gesture): T {
 		const inThisEdit = (): Gesture[] => [...this.gestures.keys()].filter(gesture => this.gestures.get(gesture) === this.document);
 		const lifted = inThisEdit();
 		if (this.previewsLifted || lifted.every(gesture => gesture === own)) return change();

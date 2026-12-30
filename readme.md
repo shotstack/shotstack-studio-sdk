@@ -751,7 +751,7 @@ slider.addEventListener("input", () => cropping.show({ clipId, crop: { left: sli
 slider.addEventListener("change", () => cropping.commit());
 ```
 
-- `show` changes the clip on screen, starting each time from the clip as it was before the first one. So give it the whole change, not what is new since the last.
+- `show` changes the clip on screen, starting each time from the clip as it is without the `show` before. So give it the whole change, not what is new since the last. A generated file that lands meanwhile stays.
 - `commit` settles what shows as one undo step, and resolves to why nothing changed, as `run` does. `cancel` puts the clip back. Either way, the next `show` starts a new change.
 - Each `show` asks `can` first, so a wrapper's refusal holds. A refused `show` leaves the one before it in place.
 - A wrapper's `run` doesn't see a live change. `onTransaction` does.
