@@ -165,6 +165,53 @@ describe("clip.split", () => {
 	});
 });
 
+describe("several clips at once", () => {
+	it("deletes all that are selected, and their mattes, as one undo step", async () => {
+		await mount();
+		const before = timing();
+		edit.selectClips([id(0, 0), id(0, 1), id(1, 0), id(2, 0)]);
+		await actions.run("selection.delete");
+
+		expect([timing(), edit.editorState.get().selection]).toEqual([[[["c", 0, 1]]], []]);
+		await edit.undo();
+		expect(timing()).toEqual(before);
+	});
+
+	it("deletes none when one is locked, or when no clip would be left", async () => {
+		await mount();
+		const before = timing();
+		// The first one's matte would go too
+		const all = { clipIds: [id(0, 0), id(1, 0), id(1, 1), id(2, 0), id(2, 1)] };
+		const none = "Can't delete every clip on the timeline";
+		expect([actions.can("clip.delete", all), await actions.run("clip.delete", all)]).toEqual([none, none]);
+
+		const locked = id(1, 1);
+		actions.wrap<{ clipId?: string }>("clip.delete", action => ({
+			...action,
+			can: payload => (payload.clipId === locked ? "This clip is locked" : action.can?.(payload))
+		}));
+		const both = { clipIds: [id(0, 0), locked] };
+		expect([actions.can("clip.delete", both), await actions.run("clip.delete", both)]).toEqual(Array(2).fill("This clip is locked"));
+		expect(timing()).toEqual(before);
+	});
+
+	it("splits those under the time, as one undo step, and is refused where none is", async () => {
+		await mount();
+		const before = timing();
+		const clipIds = [id(0, 0), id(0, 1), id(1, 0), id(1, 1)];
+		await actions.run("clip.split", { clipIds, time: 0.5 });
+
+		expect(timing().map(track => track.map(clip => clip.join(" ")))).toEqual([
+			["a 0 0.5", "m 0 0.5", "a 0.5 1.5", "m 0.5 1.5"],
+			["b 0 0.5", "b 0.5 0.5", "c 1 1"],
+			["n 0 2", "d 0.5 2"]
+		]);
+		await edit.undo();
+		expect(timing()).toEqual(before);
+		expect(actions.can("clip.split", { clipIds, time: 5 })).toBe("Move the playhead over one of these clips");
+	});
+});
+
 describe("clip.trim", () => {
 	it("trims a clip and its matte to a time, as one undo step each", async () => {
 		await mount();

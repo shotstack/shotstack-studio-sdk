@@ -26,6 +26,8 @@ import { captionAction } from "./editing/captions";
 import { type ClipChanges, clipChanges } from "./editing/clip-changes";
 import { motionOf } from "./editing/motion";
 import { type Edge, EDGES, isAcross, isSeen, toEdge } from "./editing/picture";
+import { isInsideClip } from "./editing/split-plan";
+import { lumasOf } from "./editing/timing";
 import type { StudioActions } from "./plugins";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
@@ -91,6 +93,9 @@ function either<One extends object, Other extends object>(
 	return { can: payload => of(payload).can?.(payload), run: payload => of(payload).run(payload) };
 }
 
+type Several = { clipIds: readonly string[] };
+const isSeveral = (payload: object) => "clipIds" in payload;
+
 const asSeconds = <T>(value: number | T) => (typeof value === "number" ? sec(value) : value);
 
 /** @internal Our actions, keys and gestures, under any a plugin adds. Returns what has one that changes clips follow a control. */
@@ -111,6 +116,18 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	const atClip = <T>(clipId: string, call: (trackIndex: number, clipIndex: number) => T): T | string => {
 		const found = edit.getClipPositionById(clipId);
 		return found ? call(found.trackIndex, found.clipIndex) : `No clip with id ${clipId}`;
+	};
+
+	const mattesOf = (clipIds: readonly string[]) => clipIds.flatMap(clipId => lumasOf(edit, clipId).map(({ id }) => id));
+	/** Runs the action for one clip on each, so what a plugin refuses for one stops them all. A matte goes along with its clip. */
+	const forEach = (action: string, clipIds: readonly string[], more: object = {}) => {
+		const along = mattesOf(clipIds);
+		const steps = clipIds.filter(clipId => !along.includes(clipId)).map(clipId => ({ action, payload: { ...more, clipId } }));
+		return {
+			steps,
+			can: () => steps.map(({ payload }) => actions.can(action, payload)).find(Boolean),
+			run: () => edit.runGroup(steps)
+		};
 	};
 
 	add("playback.toggle", { can: needsContent, run: () => (edit.isPlaying ? edit.pause() : edit.play()) });
@@ -187,7 +204,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		run: ({ clipId, start, length }) =>
 			atClip(clipId, (track, index) => edit.updateClipTiming(track, index, { start: asSeconds(start), length: asSeconds(length) }))
 	};
-	const onlySeconds = (payload: Partial<Timing>) => "clipIds" in payload || (payload.start === undefined && typeof payload.length === "number");
+	const onlySeconds = (payload: Partial<Timing>) => isSeveral(payload) || (payload.start === undefined && typeof payload.length === "number");
 	add("clip.timing", either(onlySeconds, changes.action("clip.timing"), retime));
 	add<{ x: number; y: number }>("clip.nudge", {
 		can: needsClip,
@@ -197,13 +214,23 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			return clipId ? actions.run("clip.move", { clipId, x, y }) : undefined;
 		}
 	});
-	add<{ clipId: string }>("clip.delete", {
+	const deleteOne: Action<{ clipId: string }> = {
 		can: ({ clipId }) => atClip(clipId, (track, index) => (edit.canDeleteClip(track, index) ? undefined : DELETE_DISABLED_REASON)),
 		run: ({ clipId }) => edit.deleteClipById(clipId)
-	});
+	};
+	const deleteSeveral: Action<Several> = {
+		can: ({ clipIds }) => {
+			const leaves = new Set([...clipIds, ...mattesOf(clipIds)]).size < edit.getDocument()!.getClipCount();
+			return forEach("clip.delete", clipIds).can() ?? (leaves ? undefined : "Can't delete every clip on the timeline");
+		},
+		run: ({ clipIds }) => forEach("clip.delete", clipIds).run()
+	};
+	add("clip.delete", either(isSeveral, deleteSeveral, deleteOne));
 	add("selection.delete", {
 		can: needsClip,
 		run: () => {
+			const { selection } = edit.editorState.get();
+			if (selection.length > 1) return actions.run("clip.delete", { clipIds: selection });
 			const clipId = selected()?.player.clipId;
 			return clipId ? actions.run("clip.delete", { clipId }) : undefined;
 		}
@@ -336,10 +363,23 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		can: placing => atClip(placing.clipId, (track, index) => edit.getMoveRefusal(track, index, place(placing, track))) ?? undefined,
 		run: placing => atClip(placing.clipId, (track, index) => edit.moveClipWithMatte(track, index, place(placing, track)))
 	});
-	add<{ clipId: string; time?: number }>("clip.split", {
+	const splitOne: Action<{ clipId: string; time?: number }> = {
 		can: ({ clipId, time }) => atClip(clipId, (track, index) => edit.getSplitRefusal(track, index, time)) ?? undefined,
 		run: ({ clipId, time }) => atClip(clipId, (track, index) => edit.splitClip(track, index, time))
-	});
+	};
+	type Cuts = Several & { time?: number };
+	const splitUnder = ({ clipIds, time = edit.playbackTime }: Cuts) => {
+		const under = clipIds.filter(clipId => {
+			const clip = edit.getResolvedClipById(clipId);
+			return !clip || isInsideClip(clip.start, clip.length, time, 1 / edit.getOutputFps());
+		});
+		return forEach("clip.split", under, { time });
+	};
+	const splitSeveral: Action<Cuts> = {
+		can: cuts => (splitUnder(cuts).steps.length ? splitUnder(cuts).can() : "Move the playhead over one of these clips"),
+		run: cuts => splitUnder(cuts).run()
+	};
+	add("clip.split", either(isSeveral, splitSeveral, splitOne));
 	const trimTo: Action<{ clipId: string; edge: "start" | "end"; time?: number }> = {
 		can: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.getTrimRefusal(track, index, edge, time)) ?? undefined,
 		run: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.trimClipToPlayhead(track, index, edge, time))

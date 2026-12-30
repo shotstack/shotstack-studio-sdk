@@ -75,7 +75,8 @@ export function retimeLuma(luma: Player, clip: Player, start: Seconds, length: S
 	return atEnd && endShift !== 0 ? { start: sec(Math.max(0, Math.round((luma.getStart() + endShift) * 1e6) / 1e6)) } : {};
 }
 
-const lumasOf = (edit: Edit, clipId: string) => {
+/** @internal */
+export const lumasOf = (edit: Edit, clipId: string) => {
 	const player = edit.getPlayerByClipId(clipId);
 	return player ? edit.getLumasForClip(player).map(luma => ({ luma, player, id: luma.clipId! })) : [];
 };
