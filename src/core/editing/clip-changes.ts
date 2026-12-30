@@ -11,7 +11,7 @@ import { same } from "../transactions";
 
 import { type Adjustment, type Filter, LOOK, type TextStyle } from "./look";
 import { type Motion, MOTION, type SlowMotion, type WordMotion } from "./motion";
-import { PICTURE } from "./picture";
+import { isCaptioned, PICTURE } from "./picture";
 import { type Heard, SOUND } from "./sound";
 import { lumaChanges, startOfNext, TIMING } from "./timing";
 
@@ -26,6 +26,8 @@ export interface ClipActionPayloads {
 	"clip.flip": { clipId: string; axis: "horizontal" | "vertical" };
 	/** The share cut from each side, from 0 to 1. A side that isn't given stays, and null takes the crop off. */
 	"clip.crop": { clipId: string; crop: Crop | null };
+	/** Puts another file in the clip's place. The clip gets no longer, and ends with the file where that is shorter. */
+	"clip.replace": { clipId: string; type: "image" | "video" | "audio"; src: string };
 	/** `length` in seconds. Each clip takes it as far as its file lasts. */
 	"clip.timing": { clipId: string; length: number } | { clipIds: readonly string[]; length: number };
 	/** `by` in seconds of the clip, to the right. The clip keeps its start. */
@@ -83,6 +85,8 @@ export interface Facts {
 	heard?: Heard;
 	/** What other clips name a clip by. Undefined for one that isn't in the edit. */
 	aliasOf?(clipId: string): string | undefined;
+	/** Whether captions are written from what is said in it */
+	captioned?: boolean;
 	/** Another clip, as the edit keeps it */
 	other?(clipId: string): Clip | null | undefined;
 	named?: ClipRules["named"];
@@ -234,8 +238,8 @@ export function clipChanges(edit: Edit) {
 			.find(Boolean);
 	};
 
-	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>): Step => {
-		const next = keepPlaceholders(withoutEmpty(deepMerge({ ...kept }, change)), clip, kept);
+	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>, changed: object = deepMerge({ ...kept }, change)): Step => {
+		const next = keepPlaceholders(withoutEmpty({ ...changed }), clip, kept);
 		const refused = schemaRefusal(next) ?? clashOf(clip, change) ?? lockOf(clip.id, clip, kept, change, next);
 		return refused ? { clipId: clip.id, refused } : { clipId: clip.id, change, next };
 	};
@@ -256,6 +260,9 @@ export function clipChanges(edit: Edit) {
 					return startOfNext(edit, clip, facts);
 				},
 				heard: edit.heard.get(clipId),
+				get captioned() {
+					return isCaptioned(edit, kept.alias);
+				},
 				aliasOf: id => {
 					const named = find(id).kept;
 					return named ? (named.alias ?? freeAlias(edit, id)) : undefined;
@@ -269,10 +276,11 @@ export function clipChanges(edit: Edit) {
 			const change = whole
 				? Object.fromEntries(Object.entries(made).map(([field, value]) => [field, instead(kept[field as keyof Clip], value)]))
 				: made;
-			const step = stepOf(clip, kept, change);
+			// An asset of another type refuses the old one's fields, even undefined
+			const step = stepOf(clip, kept, change, whole && { ...kept, ...made });
 			if (step.refused !== undefined) return [step];
 			const named = (names?.(payload) ?? []).filter(id => !find(id).kept?.alias).map(id => ({ id, change: { alias: freeAlias(edit, id) } }));
-			const others = [...(name in TIMING ? lumaChanges(edit, clip, change, facts) : []), ...named].flatMap(other => {
+			const others = [...(reads ? lumaChanges(edit, clip, change, facts) : []), ...named].flatMap(other => {
 				const found = find(other.id);
 				return found.clip && found.kept ? [stepOf(found.clip, found.kept, other.change)] : [];
 			});

@@ -37,7 +37,7 @@ import { updateSvgViewBox, isSimpleRectSvg } from "@core/shared/svg-utils";
 import { same } from "@core/transactions";
 import { Pointer } from "@inputs/pointer";
 import type { Size, Vector } from "@layouts/geometry";
-import { absoluteToRelative } from "@layouts/position-builder";
+import { absoluteToRelative, toEdit } from "@layouts/position-builder";
 import type { Clip, ResolvedClip, SvgAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -134,13 +134,6 @@ function place(target: pixi.Container, frame: ClipFrame): void {
 	target.pivot.set(frame.pivotX, frame.pivotY);
 	target.scale.set(frame.scaleX, frame.scaleY);
 	target.angle = frame.rotation; // eslint-disable-line no-param-reassign -- moving the target is the point
-}
-
-const RADIANS = Math.PI / 180;
-
-/** From the clip's own pixels to the edit's */
-function toEdit({ x, y, pivotX, pivotY, scaleX, scaleY, rotation, skewX, skewY }: ClipFrame): pixi.Matrix {
-	return new pixi.Matrix().setTransform(x, y, pivotX, pivotY, scaleX, scaleY, rotation * RADIANS, skewX * RADIANS, skewY * RADIANS);
 }
 
 function isInside({ x, y }: Vector, { width, height }: Size): boolean {

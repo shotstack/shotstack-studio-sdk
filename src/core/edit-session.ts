@@ -57,7 +57,7 @@ import { deepMerge, generateUuid, getNestedValue, isObject, nextFrame, setNested
 import { calculateTimelineEnd, mediaSrc, resolveAutoStart } from "@core/timing/resolver";
 import { type Milliseconds, type Seconds, sec, isAliasReference } from "@core/timing/types";
 import { TimingManager } from "@core/timing-manager";
-import type { Size } from "@layouts/geometry";
+import type { Size, Vector } from "@layouts/geometry";
 import { AssetLoader } from "@loaders/asset-loader";
 import { FontLoadParser, type LoadedFontFace } from "@loaders/font-load-parser";
 import {
@@ -1816,12 +1816,15 @@ export class Edit {
 	}
 
 	/** @internal Moves a clip on the canvas by a distance in pixels */
-	public moveOnCanvas(clipId: string, x: number, y: number): Promise<CommandResult> {
+	public moveOnCanvas(clipId: string, by: (player: Player) => Vector | string): Promise<CommandResult> {
 		// A load has its clips before it has their players
 		if (!this.getPlayerByClipId(clipId)) return Promise.resolve(this.noClip(`No clip with id ${clipId}`));
 		return this.changeClip(clipId, ({ trackIndex, clipIndex }) => {
+			const player = this.getPlayerByClipId(clipId)!;
+			const delta = by(player);
+			if (typeof delta === "string") return delta;
 			const clip = structuredClone(this.getResolvedClipById(clipId)!);
-			const offset = this.getPlayerByClipId(clipId)!.calculateMoveOffset(x, y);
+			const offset = player.calculateMoveOffset(delta.x, delta.y);
 			return new SetUpdatedClipCommand(clip, { ...clip, offset }, { trackIndex, clipIndex });
 		});
 	}

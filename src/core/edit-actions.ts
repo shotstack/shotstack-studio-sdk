@@ -10,6 +10,7 @@ import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
 
 import type { Action, KeyBinding } from "./actions";
 import { type ClipChanges, clipChanges } from "./editing/clip-changes";
+import { type Edge, isSeen, toEdge } from "./editing/picture";
 import type { StudioActions } from "./plugins";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
@@ -17,6 +18,7 @@ type Place = "start" | "end" | "clipStart" | "clipEnd";
 const FRAME = 1 / 60;
 const ZOOM_STEP = 1.2;
 const LAYERS: readonly Layer[] = ["forward", "backward", "front", "back"];
+const EDGES: readonly Edge[] = ["left", "center", "right", "top", "middle", "bottom"];
 
 export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
 
@@ -107,7 +109,24 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			// A move writes a plain position over an animated or bound one
 			return isKeyframedValue(offset?.x) || isKeyframedValue(offset?.y) ? "Position is keyframed" : undefined;
 		},
-		run: ({ clipId, x, y }) => edit.moveOnCanvas(clipId, x, y)
+		run: ({ clipId, x, y }) => edit.moveOnCanvas(clipId, () => ({ x, y }))
+	});
+	add<{ clipId: string; to: Edge }>("clip.align", {
+		can: ({ clipId, to }) => {
+			const clip = edit.getResolvedClipById(clipId);
+			if (!clip) return "This clip isn't in the edit";
+			if (!isSeen(clip)) return "Only what shows can be aligned";
+			if (!EDGES.includes(to)) return 'Give to as "left", "center", "right", "top", "middle" or "bottom"';
+			return actions.can("clip.move", { clipId, x: 0, y: 0 });
+		},
+		run: ({ clipId, to }) =>
+			edit.moveOnCanvas(clipId, player =>
+				toEdge(
+					player.atRest(() => edit.getClipFrame(clipId)!),
+					edit.getOutputSize(),
+					to
+				)
+			)
 	});
 	add<{ clipId: string; path: string; value?: unknown; template?: string }>("clip.set", {
 		can: ({ clipId, path, template }) => {
@@ -300,6 +319,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add("clip.change", changes.action("clip.change"));
 	add("clip.flip", changes.action("clip.flip"));
 	add("clip.crop", changes.action("clip.crop"));
+	add("clip.replace", changes.action("clip.replace"));
 	add("clip.slip", changes.action("clip.slip"));
 	add("clip.speed", changes.action("clip.speed"));
 	add("clip.volume", changes.action("clip.volume"));

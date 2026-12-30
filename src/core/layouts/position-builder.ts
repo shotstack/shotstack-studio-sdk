@@ -1,6 +1,15 @@
+import type { ClipFrame } from "@core/plugins";
 import { type ClipAnchor } from "@schemas";
+import * as pixi from "pixi.js";
 
 import { type Size, type Vector } from "./geometry";
+
+const RADIANS = Math.PI / 180;
+
+/** From the clip's own pixels to the edit's */
+export function toEdit({ x, y, pivotX, pivotY, scaleX, scaleY, rotation, skewX, skewY }: ClipFrame): pixi.Matrix {
+	return new pixi.Matrix().setTransform(x, y, pivotX, pivotY, scaleX, scaleY, rotation * RADIANS, skewX * RADIANS, skewY * RADIANS);
+}
 
 export function relativeToAbsolute(containerSize: Size, entitySize: Size, anchor: ClipAnchor, relativePosition: Vector): Vector {
 	switch (anchor) {
