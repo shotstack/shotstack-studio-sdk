@@ -469,12 +469,10 @@ export class EditDocument {
 		}
 	}
 
-	/** Returns the fonts it replaced. Undefined leaves the edit with no `fonts` at all. */
-	replaceFonts(fonts: ReadonlyArray<{ src: string }> | undefined): Array<{ src: string }> | undefined {
-		const previous = this.data.timeline.fonts;
+	/** Undefined leaves the edit with no `fonts` at all. */
+	replaceFonts(fonts: ReadonlyArray<{ src: string }> | undefined): void {
 		if (fonts) this.data.timeline.fonts = ingest([...fonts]);
 		else delete this.data.timeline.fonts;
-		return previous;
 	}
 
 	// ─── Output Mutations ─────────────────────────────────────────────────────

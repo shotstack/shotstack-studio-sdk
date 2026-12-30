@@ -1831,7 +1831,7 @@ export class Edit {
 
 	/** A font on its own changes nothing on screen, so it gets no undo step. */
 	private async writeFonts(fonts: Array<{ src: string }>, source: string): Promise<CommandResult> {
-		const result = await this.runCommand(new SetFontsCommand(fonts), { history: false });
+		const result = await this.runCommand(new SetFontsCommand(this.document.getTimeline().fonts, fonts), { history: false });
 		if (result.status === "success") this.emitEditChanged(source);
 		return result;
 	}
@@ -3810,7 +3810,9 @@ export class Edit {
 		return this.enqueue(async () => {
 			const unused = this.unusedFonts();
 			if (unused.size === 0) return CommandNoop("No unused fonts");
-			return this.runCommand(new SetFontsCommand(this.document.getFonts().filter(font => !unused.has(font.src))), { history: false });
+			const fonts = this.document.getFonts();
+			const left = fonts.filter(font => !unused.has(font.src));
+			return this.runCommand(new SetFontsCommand(fonts, left), { history: false });
 		});
 	}
 

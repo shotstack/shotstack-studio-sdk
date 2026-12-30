@@ -6,6 +6,8 @@ import type { Clip, EditConfig } from "@schemas";
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
 
 const FONT = "https://example.com/brand.ttf";
+const LATER = "https://example.com/later.ttf";
+const GOOGLE = "https://fonts.gstatic.com/s/roboto/v1/unused.ttf";
 const track = (start = 0) => ({ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start, length: 1 } as Clip] });
 const config = (output: object = { size: { width: 1920, height: 1080 } }, background?: string): EditConfig =>
 	({ timeline: { tracks: [track(), track()], ...(background && { background }) }, output: { format: "mp4", ...output } }) as EditConfig;
@@ -181,5 +183,27 @@ describe("the actions for the output, the fonts and the tracks", () => {
 		expect(edit.getEdit().timeline).toEqual({ tracks: [track(2), track()], fonts: [{ src: FONT }], background: "#112233" });
 		await edit.undo();
 		expect([state(), edit.canUndo]).toEqual([before, false]);
+	});
+
+	it.each<[string, string[], string[]]>([
+		["the undo of a group", ["group", "later", "undo"], [LATER]],
+		["the redo of a group", ["group", "undo", "later", "redo"], [FONT, LATER]],
+		["the redo of a group and a step after it", ["group", "later", "fade", "undo", "undo", "redo", "redo"], [FONT, LATER]],
+		["the undo of a group that adds it too", ["group", "undo", "same", "redo", "undo"], [FONT]],
+		["the undo of a group that took one out", ["google", "prune", "later", "undo"], [GOOGLE, LATER]]
+	])("a font added since stays through %s", async (_, calls, fonts) => {
+		const fade = { action: "clip.set", payload: { clipId: edit.getClipId(0, 0), path: "opacity", value: 0.5 } };
+		const does: Record<string, () => Promise<unknown>> = {
+			group: () => studio.actions.group([{ action: "font.add", payload: { src: FONT } }, fade]),
+			prune: () => studio.actions.group([{ action: "font.prune" }, fade]),
+			fade: () => edit.updateClip(0, 0, { opacity: 0.2 }),
+			google: () => edit.addFont(GOOGLE),
+			later: () => edit.addFont(LATER),
+			same: () => edit.addFont(FONT),
+			undo: () => edit.undo(),
+			redo: () => edit.redo()
+		};
+		await calls.reduce((before, call) => before.then(does[call]), Promise.resolve<unknown>(null));
+		expect(edit.getEdit().timeline.fonts?.map(({ src }) => src)).toEqual(fonts);
 	});
 });
