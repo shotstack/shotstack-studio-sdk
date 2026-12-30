@@ -47,20 +47,21 @@ export class TimingManager {
 
 		const follows = (clip: Player): boolean => clip.getTimingIntent().length === "auto" && mediaSrc(clip.clipConfiguration.asset) === src;
 		if (!this.edit.getTracks().some(track => track.some(follows))) return;
-		this.edit.resolve();
-		this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });
+		// The length is known by then, so its asker isn't told
+		try {
+			this.edit.resolve();
+			this.edit.fitLate();
+			this.edit.getInternalEvents().emit(EditEvent.TimelineUpdated, { current: this.edit.getEdit() });
+		} catch (error) {
+			console.warn("A listener failed on a file's length:", error);
+		}
 	}
 
 	/** How long a file lasts in seconds, or undefined when it can't be read. "auto" lengths on it take what this finds. */
 	async measure(src: string): Promise<number | undefined> {
 		if (!this.mediaDurations.has(src)) {
 			const duration = await this.probe(src);
-			try {
-				if (typeof duration === "number") this.recordDuration(src, duration);
-			} catch (error) {
-				// The length is known by then, so its asker isn't told
-				console.warn("A listener failed on a file's length:", error);
-			}
+			if (typeof duration === "number") this.recordDuration(src, duration);
 		}
 		return this.mediaDurations.get(src);
 	}

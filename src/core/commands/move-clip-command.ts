@@ -27,7 +27,8 @@ export class MoveClipCommand implements EditCommand {
 		private readonly fromTrackIndex: number,
 		private readonly fromClipIndex: number,
 		private readonly toTrackIndex: number,
-		private readonly newStart: Seconds
+		/** Without one, the clip starts when it did */
+		private readonly newStart?: Seconds
 	) {
 		this.effectiveToTrackIndex = toTrackIndex;
 	}
@@ -59,8 +60,10 @@ export class MoveClipCommand implements EditCommand {
 
 		// The document sorts an auto start as 0, so the clip goes before the first other clip that plays after it, past float noise
 		const others = (context.getTrack(this.toTrackIndex) ?? []).filter(other => other !== player);
-		const after = others.findIndex(other => other.getStart() > this.newStart + TIME_EPSILON);
-		doc.moveClip(this.fromTrackIndex, this.fromClipIndex, this.toTrackIndex, { start: this.newStart }, after === -1 ? others.length : after);
+		const { newStart: start = player.getStart() } = this;
+		const after = others.findIndex(other => other.getStart() > start + TIME_EPSILON);
+		const updates = this.newStart === undefined ? undefined : { start };
+		doc.moveClip(this.fromTrackIndex, this.fromClipIndex, this.toTrackIndex, updates, after === -1 ? others.length : after);
 
 		if (this.fromTrackIndex !== this.toTrackIndex) {
 			// Cross-track move: check if source track is now empty and should be deleted

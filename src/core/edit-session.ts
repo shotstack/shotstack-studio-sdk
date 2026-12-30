@@ -17,6 +17,7 @@ import { CompositeCommand } from "@core/commands/composite-command";
 import { CreateTrackAndMoveClipCommand } from "@core/commands/create-track-and-move-clip-command";
 import { DeleteClipCommand } from "@core/commands/delete-clip-command";
 import { DeleteTrackCommand } from "@core/commands/delete-track-command";
+import { FitClipsCommand } from "@core/commands/fit-clips-command";
 import { MoveClipCommand } from "@core/commands/move-clip-command";
 import { MoveClipWithMatteCommand } from "@core/commands/move-clip-with-matte-command";
 import { SetOutputAspectRatioCommand } from "@core/commands/set-output-aspect-ratio-command";
@@ -34,12 +35,12 @@ import { type TimingUpdateParams, UpdateClipTimingCommand } from "@core/commands
 import { UpdateTextContentCommand } from "@core/commands/update-text-content-command";
 import { drawOrder } from "@core/draw-order";
 import type { ClipLookupResult, MergeFieldBinding } from "@core/edit-document";
-import { refaded, type Volume } from "@core/editing/fades";
 import { EditFiles } from "@core/editing/files";
 import { hear, type Heard } from "@core/editing/sound";
 import { isInsideClip, planSplit } from "@core/editing/split-plan";
 import { EditEvent, InternalEvent, type EditEventMap, type InternalEventMap } from "@core/events/edit-events";
 import { EventEmitter, type ReadonlyEventEmitter } from "@core/events/event-emitter";
+import { type Fit, type Fits, fitsOf, updatesDue, volumeDue } from "@core/fits";
 import { parseFontFamily, resolveGoogleFontUrl } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
@@ -323,8 +324,8 @@ export class Edit {
 	private readonly gestures = new Map<Gesture, EditDocument>();
 	/** Those that are committed and wait their turn, in the order they land */
 	private readonly landing = new Set<Gesture>();
-	/** How long each clip was when its volume was made to fit: in the edit as it was loaded, and after each command that an undo can go back to */
-	private readonly lengths = new WeakMap<EditDocument | EditCommand, ReadonlyMap<string, number>>();
+	/** How the clips were when what goes by them was made to fit: in the edit as it was loaded, and after each command that an undo can go back to */
+	private readonly fits = new WeakMap<EditDocument | EditCommand, Fits>();
 	/** @internal How each clip sounded when it last did, for those that are muted */
 	public readonly heard = new Map<string, Heard>();
 	private previewsLifted = false;
@@ -964,19 +965,17 @@ export class Edit {
 		return this.commandHistory[this.commandIndex] ?? this.document;
 	}
 
-	/** The volume with its fades at the ends of a clip whose length isn't what it was, or undefined where they are there */
-	private volumeDue(clipId: string, length: number, was: number | undefined): Volume | undefined {
-		if (was === undefined || was === length) return undefined;
-		const { volume } = (this.document.getTemplateClip(clipId)?.asset ?? {}) as { volume?: Volume };
-		return Array.isArray(volume) ? refaded(volume, was, length) : undefined;
-	}
-
-	/** Previews and late files change lengths without a step in the history, so what `settle` writes with the next one shows before that. */
+	/** Previews change lengths without a step in the history, so what `settle` writes with the next one shows before that. */
 	private showFades(clip: ResolvedClip): void {
 		// A loaded edit keeps the volumes it comes with
-		const was = this.isBatchingEvents ? undefined : this.lengths.get(this.lastStep)?.get(clip.id!);
-		const volume = this.volumeDue(clip.id!, clip.length, was);
+		const was = this.isBatchingEvents ? undefined : this.fits.get(this.lastStep)?.get(clip.id!);
+		const volume = volumeDue(this, clip.id!, clip.length, was);
 		if (volume) Object.assign(clip.asset, { volume });
+	}
+
+	/** @internal Whether a merge field, an alias or a word says when the clip starts */
+	public isStartHeld(clipId: string): boolean {
+		return typeof this.document.getTemplateClip(clipId)?.start !== "number";
 	}
 
 	/** @internal */
@@ -1559,7 +1558,7 @@ export class Edit {
 		const masked = selected.playerType === PlayerType.Luma ? findContentForLuma(track, selected, relatedId) : null;
 		const player = masked ?? selected;
 		const lumas = this.getLumasForClip(player);
-		// A nudge carries the auto starts behind the clip, so their mattes move by the same distance
+		// A nudge carries the auto starts behind the clip
 		const isLuma = player.playerType === PlayerType.Luma;
 		const sameKind = track.filter(other => (other.playerType === PlayerType.Luma) === isLuma);
 		const followers: Player[] = [];
@@ -1569,13 +1568,8 @@ export class Edit {
 				followers.push(next);
 			}
 		}
-		const mattes = [...lumas, ...followers.flatMap(follower => this.getLumasForClip(follower))];
 		// A move rewrites start, so a start that is smart, an alias or bound to a merge field can't be kept
-		const fixed = [player, ...mattes].some(clip => {
-			const start = clip.clipId ? this.document.getClipById(clip.clipId)?.clip.start : undefined;
-			return !clip.clipId || typeof start !== "number" || this.document.getClipBinding(clip.clipId, "start") !== undefined;
-		});
-		if (fixed) return { refused: "This clip's timing is linked, so it can't be moved" };
+		if (!player.clipId || this.isStartHeld(player.clipId)) return { refused: "This clip's timing is linked, so it can't be moved" };
 
 		const overlaps = (other: Player, from: number, to: number) => calculateOverlap(from, to, other.getStart(), other.getEnd()) > TIME_EPSILON;
 		// A matte overlaps its own clip by design, so only clips of the same kind get in the way
@@ -1584,7 +1578,8 @@ export class Edit {
 
 		const start = player.getStart();
 		// The mattes move by the clip's distance, so the earliest of the starts is the one that reaches zero first
-		const earliest = Math.min(start, ...lumas.map(luma => luma.getStart()));
+		const moving = lumas.filter(luma => luma.clipId && !this.isStartHeld(luma.clipId));
+		const earliest = Math.min(start, ...moving.map(luma => luma.getStart()));
 		let toTrack = found.trackIndex;
 		let addsTrack = false;
 		let newStart: number = start;
@@ -1642,7 +1637,7 @@ export class Edit {
 			command: new MoveClipWithMatteCommand(
 				addsTrack ? new CreateTrackAndMoveClipCommand(toTrack, ...from, sec(newStart)) : new MoveClipCommand(...from, toTrack, sec(newStart)),
 				player.clipId ?? clipId,
-				mattes.flatMap(matte => matte.clipId ?? []),
+				lumas.flatMap(luma => luma.clipId ?? []),
 				clipId
 			)
 		};
@@ -1805,8 +1800,9 @@ export class Edit {
 
 	private backTo(index: number): void {
 		this.commandIndex = index;
-		// Which fades are due goes by the lengths kept with the step
 		this.resolve();
+		// The length of a file can have come since the step
+		this.fitAgain();
 	}
 
 	/** True when there is a command to undo (the history pointer is not before the first command). */
@@ -1850,6 +1846,7 @@ export class Edit {
 		while (this.commandHistory.length > Edit.MAX_HISTORY_SIZE) {
 			const pruned = this.commandHistory.shift();
 			pruned?.dispose?.();
+			if (pruned) this.fits.set(this.document, this.fits.get(pruned) ?? new Map());
 			this.commandIndex -= 1;
 		}
 	}
@@ -2087,6 +2084,7 @@ export class Edit {
 					console.warn("A listener failed on a merge value set live:", error);
 				}
 			});
+			if (result) this.fitLate();
 		}
 	}
 
@@ -2304,7 +2302,7 @@ export class Edit {
 		const kept = document.clone();
 		const mattes = new Map(this.lumaContentRelations);
 		const held = this.editorState.get();
-		const lengths = new Map(history && !this.isBatchingEvents ? this.lengths.get(this.lastStep) : []);
+		const was = new Map(history && !this.isBatchingEvents ? this.fits.get(this.lastStep) : []);
 		let result = CommandSuccess();
 		try {
 			if (!applied) result = await (events ? this.holdingEvents(events, execute) : execute());
@@ -2324,8 +2322,8 @@ export class Edit {
 		let refusal: string | null = null;
 		try {
 			applied?.forEach((_, clipId) => this.assertClip(clipId));
-			const settle = () => this.settle(hooks, before, appended, lengths);
-			if (before || this.updatesDue(lengths).length > 0) refusal = await (events ? this.holdingEvents(events, settle) : settle());
+			const settle = () => this.settle(hooks, before, appended, was);
+			if (before || !this.updatesDue(was).next().done) refusal = await (events ? this.holdingEvents(events, settle) : settle());
 			// The events of a drag's commit go out once the previews of the others are back
 			else if (this.previewsLifted) await Promise.resolve();
 		} catch (error) {
@@ -2398,29 +2396,49 @@ export class Edit {
 		}
 	}
 
-	/** What has to hold after every change and doesn't yet: a clip's fades are at its ends. `lengths` are those the volumes were made for. */
-	private updatesDue(lengths: ReadonlyMap<string, number>): ClipUpdate[] {
-		return this.withoutPreviews(() =>
-			[...this.lengthsNow()].flatMap(([id, length]) => {
-				const volume = this.volumeDue(id, length, lengths.get(id));
-				return volume ? [{ id, updates: { asset: { volume } } as ClipUpdate["updates"] }] : [];
-			})
-		);
+	/** What a change leaves to do, in the order it can be done: each part goes by what the one before it has written, and no clip is in two of them */
+	private *updatesDue(was: Fits, back = false): Generator<ClipUpdate[]> {
+		const given = new Set<string>();
+		for (;;) {
+			const next = this.withoutPreviews(() => updatesDue(this, was, { back, given }));
+			if (next.length === 0) return;
+			next.forEach(({ id }) => given.add(id));
+			yield next;
+		}
 	}
 
-	private lengthsNow(): Map<string, number> {
-		return new Map(this.tracks.flat().flatMap(player => (player.clipId ? [[player.clipId, player.getLength()]] : [])));
+	/** Writes what is due outside the history, where no change of its own made it so. Returns whether anything was. */
+	private fitAgain(): boolean {
+		const was = this.fits.get(this.lastStep) ?? new Map<string, Fit>();
+		return this.withoutPreviews(() => {
+			let wrote = false;
+			for (const updates of this.updatesDue(was, true)) {
+				new FitClipsCommand(updates).execute(this.createCommandContext());
+				wrote = true;
+			}
+			return wrote;
+		});
 	}
 
-	/** Keeps how long the clips are and how they sound. A volume that is still due stays with the length it was made for. */
+	/** @internal Writes what follows from a length or a merge value that came outside the history, once the change under way has landed */
+	public fitLate(): void {
+		this.enqueue(() => {
+			if (this.isBatchingEvents) return CommandNoop();
+			if (this.fitAgain()) this.emitEditChanged("fitClips");
+			else this.readClips();
+			return CommandSuccess();
+		}).catch(error => console.warn("A listener failed on a change outside the history:", error));
+	}
+
+	/** Keeps how the clips fit together and how they sound. What is still due stays with what it was made for. */
 	private readClips(): void {
 		this.withoutPreviews(() => {
-			const was = this.lengths.get(this.lastStep) ?? new Map<string, number>();
-			const lengths = this.lengthsNow();
-			this.updatesDue(was).forEach(({ id }) => lengths.set(id, was.get(id)!));
-			this.lengths.set(this.lastStep, lengths);
+			const was = this.fits.get(this.lastStep) ?? new Map<string, Fit>();
+			const fits = fitsOf(this);
+			for (const updates of this.updatesDue(was)) updates.forEach(({ id }) => fits.set(id, was.get(id)!));
+			this.fits.set(this.lastStep, fits);
 			const clips = this.document.getTracks().map(track => track.clips);
-			hear(clips, lengths, this.heard);
+			hear(clips, fits, this.heard);
 		});
 	}
 
@@ -2432,16 +2450,16 @@ export class Edit {
 		hooks: readonly InstalledHooks[],
 		before: EditState | null,
 		appended: EditCommand[],
-		lengths: Map<string, number>
+		was: Map<string, Fit>
 	): Promise<string | null> {
-		const { document } = this;
 		for (let round = 0; ; round += 1) {
-			for (const update of this.updatesDue(lengths)) {
-				await this.appendStep(update, appended);
-				if (this.document !== document) return null;
+			for (const updates of this.updatesDue(was)) {
+				const step = new FitClipsCommand(updates);
+				appended.push(step);
+				this.withoutPreviews(() => step.execute(this.createCommandContext()));
 			}
 			if (!before) return null;
-			this.withoutPreviews(() => this.lengthsNow()).forEach((length, id) => lengths.set(id, length));
+			this.withoutPreviews(() => fitsOf(this)).forEach((fit, id) => was.set(id, fit));
 			const change = this.withoutPreviews(() => changeSince(before, readState(this.document), "commit"));
 			const refusal = this.inHook(() => vetoOf(hooks, change));
 			if (refusal) return refusal;

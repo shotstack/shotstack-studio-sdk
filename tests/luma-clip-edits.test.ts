@@ -23,6 +23,17 @@ jest.mock("@loaders/asset-loader", () => ({
 	}))
 }));
 
+// jsdom loads no media: any film lasts 10 seconds, once `arrive` lets it be read
+let arrive: () => void = () => {};
+Object.defineProperties(HTMLVideoElement.prototype, {
+	src: {
+		set(this: HTMLVideoElement) {
+			arrive = () => this.dispatchEvent(new Event("loadedmetadata"));
+		}
+	},
+	duration: { value: 10 }
+});
+
 const PPS = 50;
 const PADDING = 16;
 const ROW = 72;
@@ -72,6 +83,7 @@ describe("editing a clip that several lumas mask", () => {
 			return [trackIndex, player.getStart(), player.getLength()].map(value => Math.round(value * 1e6) / 1e6);
 		});
 	const snapshot = () => JSON.stringify(edit.getDocument()!.toJSON({ includeIds: true }));
+	const historyLength = () => (edit as unknown as { commandHistory: unknown[] }).commandHistory.length;
 
 	/** Presses on the clip, or a handle at its edge, and lets go `seconds` later on the timeline, at height `toY` */
 	async function drag(name: string, seconds: number, { toY = 30, handle = "" } = {}): Promise<void> {
@@ -308,5 +320,139 @@ describe("editing a clip that several lumas mask", () => {
 		await edit.deleteClip(0, find("photo").clipIndex);
 
 		expect(edit.getDocument()!.getClipsInTrack(0)).toHaveLength(1);
+	});
+
+	describe("moving a clip that wipes in and out", () => {
+		const FILM = { type: "video", src: "https://example.com/film.mp4" } as Clip["asset"];
+		const starts = () => placed("photo", "in", "out").map(([, start]) => start);
+		/** Where the edit says that the wipes start */
+		const written = () => ["in", "out"].map(name => find(name).clip.start);
+		const settled = () =>
+			new Promise(resolve => {
+				setTimeout(resolve);
+			});
+		/** The photo follows another clip, and so does the last clip follow the photo's last wipe */
+		const following = () => {
+			const [wipeIn, photo, wipeOut] = wiped();
+			return [
+				image("gone", 0, 2),
+				image("lead", 2, 3),
+				{ ...photo, start: "auto" } as Clip,
+				wipeIn,
+				wipeOut,
+				{ ...image("last", 0, 1), start: "auto" } as Clip,
+				luma("mask", 9, 1)
+			];
+		};
+		const at = (name: string) => [0, find(name).clipIndex] as const;
+
+		it.each<[string, () => Promise<unknown>, number]>([
+			["a start of its own", () => edit.updateClip(...at("photo"), { start: 6 }), 6],
+			["the length of the clip before it", () => edit.updateClip(...at("lead"), { length: 4 }), 6],
+			["a drag of that clip's end", () => drag("lead", 2, { handle: ".ss-clip-resize-handle.right" }), 7],
+			["a start for the clip before it", () => edit.updateClip(...at("lead"), { start: 1 }), 4],
+			["a merge field's value", () => edit.actions.run("merge.set", { find: "LEAD", replace: "5" }) as Promise<unknown>, 7]
+		])("takes its wipes along with %s, in the same undo step", async (_, move, start) => {
+			await mount(following());
+			await edit.actions.run("merge.set", { find: "LEAD", replace: "3" });
+			await edit.updateClip(...at("lead"), { length: "{{ LEAD }}" as never });
+			const before = snapshot();
+
+			await move();
+			const after = snapshot();
+			expect(starts()).toEqual([start, start, start + 3.5]);
+			expect(written()).toEqual([start, start + 3.5]);
+			expect(placed("last", "mask").map(([, last]) => last)).toEqual([start + 4, start + 4]);
+
+			await edit.undo();
+			expect(snapshot()).toBe(before);
+			await edit.redo();
+			expect(snapshot()).toBe(after);
+		});
+
+		it("takes its wipes along when a clip before it goes", async () => {
+			await mount(
+				[{ ...image("photo", 0, 4), start: "auto" } as Clip].flatMap(photo => [image("lead", 0, 5), photo, luma("in", 5, 0.5), luma("out", 8.5, 0.5)])
+			);
+			const before = snapshot();
+			await edit.deleteClip(...at("lead"));
+			expect(starts()).toEqual([0, 0, 3.5]);
+			await edit.undo();
+			expect(snapshot()).toBe(before);
+		});
+
+		it("takes its wipes along once a film before it is read, whatever is undone then", async () => {
+			await mount(following());
+			const before = snapshot();
+			await edit.updateClip(...at("lead"), { asset: FILM });
+			const film = () => edit.updateClipTiming(0, 1, { length: "auto" });
+			await film();
+			const unread = starts()[0];
+			await edit.updateClip(...at("last"), { opacity: 0.5 });
+			const steps = historyLength();
+			arrive();
+			await settled();
+			expect([starts(), written(), historyLength()]).toEqual([[12, 12, 15.5], [12, 15.5], steps]);
+			expect(unread).not.toBe(12);
+
+			await edit.undo();
+			expect([starts(), written()]).toEqual([
+				[12, 12, 15.5],
+				[12, 15.5]
+			]);
+			await edit.undo();
+			await edit.undo();
+			expect(snapshot()).toBe(before);
+			await edit.redo();
+			await edit.redo();
+			expect([starts(), written()]).toEqual([
+				[12, 12, 15.5],
+				[12, 15.5]
+			]);
+		});
+
+		it("takes its wipes along with a merge field's value as it is typed, outside the history", async () => {
+			await mount(following());
+			await edit.actions.run("merge.set", { find: "LEAD", replace: "3" });
+			await edit.updateClip(...at("lead"), { length: "{{ LEAD }}" as never });
+			const [before, steps] = [snapshot(), historyLength()];
+			edit.updateMergeFieldValueLive("LEAD", "5");
+			expect([starts(), written(), historyLength()]).toEqual([[7, 7, 10.5], [7, 10.5], steps]);
+			edit.updateMergeFieldValueLive("LEAD", "3");
+			await settled();
+			expect(snapshot()).toBe(before);
+		});
+
+		it("leaves a wipe that a merge field or an alias holds in place, on the track its clip goes to", async () => {
+			const [wipeIn, photo, wipeOut] = wiped();
+			await mount(
+				[image("other", 0, 2)],
+				[{ ...image("lead", 5, 1), alias: "lead" } as Clip],
+				[{ ...wipeIn, start: "alias://lead" } as Clip, photo, wipeOut]
+			);
+			await edit.actions.run("merge.set", { find: "OUT", replace: "8.5" });
+			await edit.updateClip(2, find("out").clipIndex, { start: "{{ OUT }}" as never });
+			const held = () => ["in", "out"].map(name => [find(name).trackIndex, edit.getDocument()!.templateOf(find(name).clip).start]);
+			const photoId = () => edit.getClipId(find("photo").trackIndex, find("photo").clipIndex)!;
+
+			expect(await edit.actions.run("clip.timing", { clipId: photoId(), length: 3 })).toBeUndefined();
+			expect(await edit.actions.run("clip.place", { clipId: photoId(), start: 6 })).toBeUndefined();
+			await edit.updateClip(2, find("photo").clipIndex, { start: 7 });
+			expect([starts(), held()]).toEqual([
+				[7, 5, 8.5],
+				[
+					[2, "alias://lead"],
+					[2, "{{ OUT }}"]
+				]
+			]);
+			expect(await edit.actions.run("clip.stepTrack", { clipId: photoId(), direction: -1 })).toBeUndefined();
+			expect([find("photo").trackIndex, held()]).toEqual([
+				1,
+				[
+					[1, "alias://lead"],
+					[1, "{{ OUT }}"]
+				]
+			]);
+		});
 	});
 });

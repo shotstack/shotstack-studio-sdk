@@ -99,6 +99,14 @@ describe("clips that follow the one before", () => {
 		]);
 	});
 
+	it("follow a film that a listener fails on the length of", async () => {
+		edit.events.on("timeline:updated", () => {
+			throw new Error("listener");
+		});
+		expect(await edit.updateClip(1, 0, { asset: FILM, length: "auto" })).toEqual({ status: "success" });
+		expect(times()).toEqual(["0+13", "0+10 10+2 12+1"]);
+	});
+
 	it("keep their places as one is shown as another type, so that a length set next is its own", async () => {
 		await edit.updateClip(1, 1, { start: 4 });
 		const preview = edit.beginTransaction();

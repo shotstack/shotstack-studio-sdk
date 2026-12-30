@@ -225,18 +225,18 @@ describe("clip sounds", () => {
 		expect([kept(), edit.canUndo]).toEqual([[made, 10], false]);
 	});
 
-	it("shows a fade out at the end that a late file gives the clip, and writes it with the next change", async () => {
+	it("writes a fade out at the end that a late file gives the clip, outside the history", async () => {
 		const brief = { level: 0.8, in: 0, out: 1 };
 		const following = song({ volume: faded(brief, 3) }, "end");
 		const arrives = async () => {
-			const before = edit.getEdit();
+			const undoable = edit.canUndo;
 			await edit.files.length(SONG);
-			expect([edit.getEdit(), shown()[0]]).toEqual([before, faded(brief, 20)]);
+			expect([kept(), shown()[0], edit.canUndo]).toEqual([[brief, 20], faded(brief, 20), undoable]);
+			const before = edit.getEdit();
 			const dimming = actions.live("clip.change");
 			dimming.show({ clipId, change: { opacity: 0.5 } });
 			expect(shown()[0]).toEqual(faded(brief, 20));
 			await dimming.commit();
-			expect(kept()).toEqual([brief, 20]);
 			await edit.undo();
 			expect([edit.getEdit(), shown()[0]]).toEqual([before, faded(brief, 20)]);
 		};
@@ -250,8 +250,9 @@ describe("clip sounds", () => {
 		await actions.run("clip.timing", { clipId: edit.getClipId(1, 0)!, length: "auto" });
 		await arrives();
 		await edit.undo();
+		expect(kept()).toEqual([brief, 3]);
 		await edit.redo();
-		expect(shown()[0]).toEqual(faded(brief, 20));
+		expect([kept(), shown()[0]]).toEqual([[brief, 20], faded(brief, 20)]);
 	});
 
 	it("leaves the volumes of a loaded edit as they came, and shows the fades of a refused change where they were", async () => {

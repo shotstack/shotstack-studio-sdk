@@ -763,9 +763,13 @@ Four calls change the time of a video or a sound by what its file holds, and lea
 
 All four read the file's length first where nothing has yet, and a file that can't be read is trimmed and slipped only within the part in use. A clip gets no shorter than 0.1 seconds, and one that runs past the end of its file already goes no further past it. A length of `"auto"` or `"end"` stays while it comes to the same. A speed that changes along the clip can't be trimmed, slipped or changed.
 
-A matte follows its clip's length in the same undo step. One over the whole clip takes the new length, and a video one skips as much more of its file as a trim at the start does. One that only ends with the clip still does, as long as before. A change is refused where a merge field or a plugin keeps the matte from following.
+A matte follows its clip's length in the same undo step. One over the whole clip takes the new length, and a video one skips as much more of its file as a trim at the start does. One that only ends with the clip still does, as long as before. A change is refused where a merge field or a plugin keeps the matte's length from following.
 
-A fade out made of volume keyframes ends with its clip, whatever changes the clip's length: an action, the timeline, `updateClip()`, or another clip that an `"end"` length follows. Both are one undo step. A file whose length is read late is no change to the edit: the fade plays at the new end from then on, and the next change writes it there. This goes for a volume that fades in, out or both in straight lines from and to 0, with one level between them. One that moves in another way stays as it is, and so does one that doesn't end with its clip.
+A matte also stays as far from its clip's start as it is, whatever moves the clip: an action, the timeline, `updateClip()`, or a clip before it that an `"auto"` start follows. Both are one undo step. A matte whose own start is a merge field, an alias or `"auto"` stays where that puts it.
+
+A fade out made of volume keyframes ends with its clip, whatever changes the clip's length: an action, the timeline, `updateClip()`, or another clip that an `"end"` length follows. Both are one undo step. This goes for a volume that fades in, out or both in straight lines from and to 0, with one level between them. One that moves in another way stays as it is, and so does one that doesn't end with its clip.
+
+A file whose length is read late can move clips and their ends too. The edit then writes where the mattes start and the fades end, with no undo step of its own, and sends `edit:changed`.
 
 `clip.change` lays `change` over the clip at every depth, and takes off a value set to `undefined`, as `updateClip()` does. `clip.flip` turns a clip over, or back. `clip.crop` cuts a picture or a video, and a side you leave out stays as it is. All three, and the four above, ask `clip.set` about each path they change, so a wrapper that refuses a path keeps their changes out too. They refuse to write over a merge field, or to take off a crop or a list with one inside. Text is the exception: give `asset.text` with its placeholders.
 

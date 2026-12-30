@@ -3230,22 +3230,6 @@ describe("Edit.moveClipWithMatte", () => {
 			() => undefined,
 			[1, 0, { kind: "nudge", direction: 1 }],
 			linked
-		],
-		[
-			"a merge field on its matte's start",
-			[[image("a", 2, 3), matte("a-matte", 2, 3)]],
-			target =>
-				target.getDocument()!.setClipBinding(target.getDocument()!.getClipId(0, 1)!, "start", { placeholder: "{{ START }}", resolvedValue: "2" }),
-			[0, 0, { kind: "nudge", direction: 1 }],
-			linked
-		],
-		[
-			"a merge field on the start of an auto start's matte behind it",
-			[[image("a", 0, 2), image("b", "auto" as never, 2), matte("b-matte", 2, 2)]],
-			target =>
-				target.getDocument()!.setClipBinding(target.getDocument()!.getClipId(0, 2)!, "start", { placeholder: "{{ START }}", resolvedValue: "2" }),
-			[0, 0, { kind: "nudge", direction: 1 }],
-			linked
 		]
 	])("refuses without recording history for %s", async (_, tracks, setup, [trackIdx, clipIdx, move], message) => {
 		await load(...tracks);

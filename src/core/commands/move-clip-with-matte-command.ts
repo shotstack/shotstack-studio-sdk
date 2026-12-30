@@ -8,7 +8,7 @@ const microseconds = (seconds: number): Seconds => sec(Math.max(0, Math.round(se
 
 /**
  * Compound command that runs `move`, which moves the clip with `clipId`, then takes each luma matte in `matteIds` onto the same track by
- * the same distance, as one undo step. `selectedId`, the clip the user had selected, ends up selected.
+ * the same distance, as one undo step. A matte whose start is held keeps it. `selectedId`, the clip the user had selected, ends up selected.
  */
 export class MoveClipWithMatteCommand implements EditCommand {
 	readonly name = "moveClipWithMatte";
@@ -47,7 +47,8 @@ export class MoveClipWithMatteCommand implements EditCommand {
 				const to = Number(at.clip.start);
 				// The timeline pairs a matte with its clip by exact timing, so equal starts stay equal
 				const start = offsets[i] === 0 ? sec(to) : microseconds(to + offsets[i]);
-				return new MoveClipCommand(matteAt.trackIndex, matteAt.clipIndex, at.trackIndex, start);
+				const isHeld = context.getEditSession().isStartHeld(matteId);
+				return new MoveClipCommand(matteAt.trackIndex, matteAt.clipIndex, at.trackIndex, isHeld ? undefined : start);
 			});
 			if (matteMoved.status !== "success") {
 				await this.undo(context);

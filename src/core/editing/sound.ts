@@ -64,14 +64,14 @@ const volumeOf = (clip: ResolvedClip, { volume, length = 0 }: Partial<Heard> = {
 /** @internal Keeps how the clips of each track sound in `heard`, which one that is muted has its last sound in. */
 export function hear(
 	tracks: ReadonlyArray<ReadonlyArray<Clip & { id?: string }>>,
-	lengths: ReadonlyMap<string, number>,
+	lengths: ReadonlyMap<string, { length: number }>,
 	heard: Map<string, Heard>
 ): void {
 	const all = tracks.flat();
 	tracks.forEach(clips =>
 		clips.forEach((clip, index) => {
 			const { src, volume, duck } = clip.asset as Sound;
-			const length = lengths.get(clip.id!);
+			const length = lengths.get(clip.id!)?.length;
 			if (!isHeard(clip) || length === undefined) return;
 			if (volume !== 0) {
 				heard.set(clip.id!, structuredClone({ src, volume, dip: duck?.volume, length }));

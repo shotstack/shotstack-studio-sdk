@@ -29,8 +29,8 @@ export function faded({ level, in: enters, out: leaves }: Fades, length: number)
 	return parts.filter(part => part.length! > 0).map(part => ({ ...part, interpolation: "linear" }));
 }
 
-/** When a volume's last change ends */
-const ends = (volume: Tween[]) => (volume.at(-1)?.start ?? 0) + (volume.at(-1)?.length ?? 0);
+/** @internal When a volume's last change ends */
+export const ends = (volume: Tween[]) => (volume.at(-1)?.start ?? 0) + (volume.at(-1)?.length ?? 0);
 
 /** The fades in a volume, whatever length they were made for, or undefined when it moves in another way */
 export function fades(volume: Volume): Fades | undefined {

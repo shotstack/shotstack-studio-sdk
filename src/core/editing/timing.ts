@@ -88,9 +88,12 @@ export function lumaChanges(edit: Edit, clip: ResolvedClip, change: Part<Clip>, 
 	const skipped = "speed" in asset ? 0 : trim - trimOf(clip);
 	return lumasOf(edit, clip.id).map(({ luma, player, id }) => {
 		if (near(length, clip.length)) return { id, change: {} };
-		const timing = retimeLuma(luma, player, player.getStart(), sec(length), edit.getOutputFps());
+		const { start, ...timing } = retimeLuma(luma, player, player.getStart(), sec(length), edit.getOutputFps());
 		const cut = skipped !== 0 && timing.length !== undefined && luma.getStartTrim(skipped);
-		return { id, change: { ...timing, ...(cut && { asset: { trim: round(cut.trim) } }) } };
+		return {
+			id,
+			change: { ...timing, ...(start !== undefined && !edit.isStartHeld(id) && { start }), ...(cut && { asset: { trim: round(cut.trim) } }) }
+		};
 	});
 }
 
