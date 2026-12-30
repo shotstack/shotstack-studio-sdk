@@ -86,6 +86,7 @@ describe("a group of actions", () => {
 			can: payload => (payload.clipId === second ? "This clip is locked" : action.can?.(payload))
 		}));
 		studio.actions.add("acme.fail", { run: () => Promise.reject(new Error("The server is down")) });
+		studio.actions.add("acme.generate", { run: () => studio.edit.generateClip(second) });
 		const gone = { action: "clip.delete", payload: { clipId: first } };
 		const state = () => [saved(), studio.state.get().selection, edit.canUndo, edit.canRedo];
 		const heard: unknown[] = [];
@@ -99,7 +100,8 @@ describe("a group of actions", () => {
 
 		await expect(studio.actions.group([gone, { action: "acme.fail" }])).rejects.toThrow("The server is down");
 		expect(state()).toEqual([before, [first], false, true]);
-		expect(heard).toEqual(Array(2).fill(["rollback:group", before, [first], false, true]));
+		await expect(studio.actions.group([gone, { action: "acme.generate" }])).rejects.toThrow("Generating can't be one of several actions");
+		expect(heard).toEqual(Array(3).fill(["rollback:group", before, [first], false, true]));
 
 		await edit.redo();
 		expect(clips()[0].scale).toBe(0.5);

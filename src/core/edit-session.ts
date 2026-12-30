@@ -849,7 +849,8 @@ export class Edit {
 	/**
 	 * Generate the asset for a prompt-bearing clip and write the result to it.
 	 *
-	 * Rejects only when no generator is registered or the clip has nothing to generate from.
+	 * Rejects only when no generator is registered, the clip has nothing to generate from, or
+	 * an action that is part of a group calls it.
 	 * A generation failure resolves and surfaces as a `clip:generationFailed` event. Removing
 	 * the clip, reloading the edit or disposing it resolves writing nothing, and no completed
 	 * or failed event follows the `clip:generationStarted` already emitted. Clearing the prompt
@@ -857,6 +858,8 @@ export class Edit {
 	 * for the same clip is ignored.
 	 */
 	public generateClip(clipId: string): Promise<void> {
+		// It can take minutes, which would hold up every other change
+		if (this.entered) return Promise.reject(new Error("Generating can't be one of several actions"));
 		return this.assetGenerator.generate(clipId);
 	}
 
