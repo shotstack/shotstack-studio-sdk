@@ -1200,10 +1200,12 @@ export class Edit {
 	}
 
 	/** Add a clip to the timeline from a Clip object or JSON string. */
-	public addClipFromJson(
-		clipOrJson: Clip | string,
-		opts: { trackIndex?: number; start?: Seconds; length?: Seconds; id?: string } = {}
-	): Promise<CommandResult> {
+	public addClipFromJson(clipOrJson: Clip | string, opts: { trackIndex?: number; start?: Seconds; length?: Seconds } = {}): Promise<CommandResult> {
+		return this.addClipFromJsonAs(undefined, clipOrJson, opts);
+	}
+
+	/** @internal */
+	public addClipFromJsonAs(newId: string | undefined, ...[clipOrJson, opts = {}]: Parameters<Edit["addClipFromJson"]>): Promise<CommandResult> {
 		const parsed = typeof clipOrJson === "string" ? tryParseClipJson(clipOrJson) : (structuredClone(clipOrJson) as Clip);
 		if (!parsed) {
 			return Promise.reject(new Error("addClipFromJson: invalid clip JSON or schema validation failed"));
@@ -1221,7 +1223,7 @@ export class Edit {
 		if (opts.length !== undefined) parsed.length = opts.length;
 
 		const preferredTrackIdx = opts.trackIndex ?? this.selectionManager.getSelectedClipInfo()?.trackIndex ?? 0;
-		return insertClipWithOverlapPolicy(this, preferredTrackIdx, parsed, opts.id);
+		return insertClipWithOverlapPolicy(this, preferredTrackIdx, parsed, newId);
 	}
 
 	/** Paste one or more Track JSONs onto the timeline as new top tracks. */

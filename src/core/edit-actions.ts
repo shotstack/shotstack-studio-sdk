@@ -291,7 +291,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add<{ clip: Clip; trackIndex?: number; start?: number; clipId?: string }>("clip.add", {
 		can: ({ clip, clipId }) => (ClipSchema.safeParse(clip).success ? edit.getNewIdRefusal(clipId) : "Not a clip"),
 		run: ({ clip, trackIndex, start, clipId }) =>
-			edit.addClipFromJson(clip, { trackIndex, start: start === undefined ? undefined : sec(start), id: clipId })
+			edit.addClipFromJsonAs(clipId, clip, { trackIndex, start: start === undefined ? undefined : sec(start) })
 	});
 	type Placing = { clipId: string; start: number; trackIndex?: number };
 	const place = ({ start, trackIndex }: Placing, from: number): ClipMove => ({ kind: "place", start, trackIndex: trackIndex ?? from });
