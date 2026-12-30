@@ -776,7 +776,7 @@ All four read the file's length first where nothing has yet, and a file that can
 
 A matte follows its clip's length in the same undo step. One over the whole clip takes the new length, and a video one skips as much more of its file as a trim at the start does. One that only ends with the clip still does, as long as before. A change is refused where a merge field or a plugin keeps the matte's length from following.
 
-A matte also stays as far from its clip's start as it is, whatever moves the clip: an action, the timeline, `updateClip()`, or a clip before it that an `"auto"` start follows. Both are one undo step. A matte whose own start is a merge field, an alias or `"auto"` stays where that puts it.
+A matte also stays as far from its clip's start as it is, whatever moves the clip: an action, the timeline, `updateClip()`, or a clip before it that an `"auto"` start follows. Both are one undo step. One that you move under another clip goes with that clip. A matte whose own start is a merge field, an alias or `"auto"` stays where that puts it.
 
 A fade out made of volume keyframes ends with its clip, whatever changes the clip's length: an action, the timeline, `updateClip()`, or another clip that an `"end"` length follows. Both are one undo step. This goes for a volume that fades in, out or both in straight lines from and to 0, with one level between them. One that moves in another way stays as it is, and so does one that doesn't end with its clip.
 

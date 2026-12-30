@@ -443,6 +443,27 @@ describe("editing a clip that several lumas mask", () => {
 			expect(starts()).toEqual([6, 6, 13.5]);
 		});
 
+		it("takes a wipe along that was moved under it, and leaves one that was moved away", async () => {
+			await mount([image("other", 0, 4), image("photo", 4, 4), luma("in", 5, 0.5), luma("out", 7.5, 0.5)]);
+			const before = snapshot();
+			await edit.updateClip(...at("in"), { start: 1 });
+			const masks = (name: string) =>
+				edit.getLumasForClip(edit.getPlayerClip(...at(name))!).map(({ clipConfiguration }) => (clipConfiguration.asset as { src: string }).src);
+			expect([masks("other"), masks("photo")]).toEqual([[url("in")], [url("out")]]);
+
+			await edit.updateClip(...at("photo"), { start: 10 });
+			expect(starts()).toEqual([10, 1, 13.5]);
+			await edit.updateClip(...at("other"), { start: 5 });
+			expect(starts()).toEqual([10, 6, 13.5]);
+
+			await edit.undo();
+			await edit.undo();
+			await edit.undo();
+			expect(snapshot()).toBe(before);
+			await edit.updateClip(...at("photo"), { start: 10 });
+			expect(starts()).toEqual([10, 11, 13.5]);
+		});
+
 		it("takes its wipes along with a merge field's value as it is typed, outside the history", async () => {
 			await mount(following());
 			await edit.actions.run("merge.set", { find: "LEAD", replace: "3" });

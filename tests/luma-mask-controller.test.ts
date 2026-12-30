@@ -839,7 +839,7 @@ describe("LumaMaskController", () => {
 
 		it("re-pairs a mask that started on the wrong clip when clips change", () => {
 			const [a, b] = [content("a", 0), content("b", 3)];
-			const la = luma("la", 0);
+			const la = luma("la", 1.5);
 			const relations = new Map<string, string>();
 			const { controller, events } = setup([[a, la, b]], relations);
 			events.emit("player:loaded", { player: la, trackIndex: 0, clipIndex: 1 });
