@@ -171,6 +171,7 @@ const UNDRAWN = new Set([PlayerType.Luma, PlayerType.Audio, PlayerType.TextToSpe
 
 /** What a gesture shows on its clips before it commits */
 interface Gesture {
+	writes(clipId: string): boolean;
 	/** Takes the previews off */
 	lift(): void;
 	/** Puts them back over what the clips have by then. Says whether one is gone, as the edit can't have it any more. */
@@ -2080,6 +2081,7 @@ export class Edit {
 			return states;
 		};
 		const gesture: Gesture = {
+			writes: clipId => written.has(clipId),
 			lift: () => {
 				lifted = [startStates(), now()];
 				lifted[0].forEach(restore);
@@ -2108,39 +2110,50 @@ export class Edit {
 			update: (clipId, updates) => {
 				this.assertWritable();
 				const hooks = this.plugins.transactionHooks.items();
-				if (!open || !this.document.getClipById(clipId)) return false;
-				// A load since the last step has brought clips of its own
-				if (this.gestures.get(gesture) !== this.document) [initial, shown, written].forEach(of => of.clear());
-				this.gestures.set(gesture, this.document);
-				// A listener can call this while a change has the previews off, and they go off again for the rest of it
-				gesture.putBack();
-				const previous = readState(this.document, new Set([clipId])).clips.get(clipId)!;
-				if (!initial.has(clipId)) {
-					initial.set(clipId, previous);
-					shown.set(clipId, this.getResolvedClipById(clipId));
-				}
-				const kept = keepPlaceholders(updates, shown.get(clipId), initial.get(clipId)?.clip);
-				const keys = written.get(clipId) ?? new Set<string>();
-				written.set(clipId, keys);
-				Object.keys(updates).forEach(key => keys.add(key));
-				const found = this.document.getClipById(clipId);
-				if (found) this.document.updateClip(found.trackIndex, found.clipIndex, kept);
-				refusal = null;
-				try {
-					show(clipId);
-					if (hooks.length > 0) {
-						const state = readState(this.document, new Set(initial.keys()));
-						refusal = this.inHook(() => vetoOf(hooks, changeSince({ ...state, clips: startStates() }, state, "preview")));
+				const current = this.document.getClipById(clipId)?.clip;
+				if (!open || !current) return false;
+				const shared = !this.previewsLifted && [...this.gestures.keys()].some(other => other !== gesture && other.writes(clipId));
+				// A caller builds on the clip it sees, and what others preview in it isn't this change's to write
+				const seen: Record<string, unknown> | null = shared ? this.document.templateOf(current) : null;
+				const step = (): boolean => {
+					// A load since the last step has brought clips of its own
+					if (this.gestures.get(gesture) !== this.document) [initial, shown, written].forEach(of => of.clear());
+					this.gestures.set(gesture, this.document);
+					// A listener can call this while a change has the previews off, and they go off again for the rest of it
+					gesture.putBack();
+					const previous = readState(this.document, new Set([clipId])).clips.get(clipId)!;
+					if (!initial.has(clipId)) {
+						initial.set(clipId, previous);
+						shown.set(clipId, this.getResolvedClipById(clipId));
 					}
-				} catch (error) {
-					refusal = error instanceof Error ? error.message : String(error);
-					// UI input handlers call this, so what the edit can't resolve or a plugin throws refuses the preview and goes no further
-					console.warn("Snapped back a change the edit refused:", error);
-				}
-				const taken = refusal === null;
-				if (!taken) restore(previous, clipId);
-				if (this.previewsLifted) gesture.lift();
-				return taken;
+					const kept: Record<string, unknown> = keepPlaceholders(updates, shown.get(clipId), initial.get(clipId)?.clip);
+					const own: Record<string, unknown> = previous.clip;
+					Object.keys(kept).forEach(key => {
+						if (seen && isObject(kept[key]) && !same(seen[key], own[key])) kept[key] = previewOver(own[key], seen[key], kept[key]);
+					});
+					const keys = written.get(clipId) ?? new Set<string>();
+					written.set(clipId, keys);
+					Object.keys(updates).forEach(key => keys.add(key));
+					const found = this.document.getClipById(clipId);
+					if (found) this.document.updateClip(found.trackIndex, found.clipIndex, kept);
+					refusal = null;
+					try {
+						show(clipId);
+						if (hooks.length > 0) {
+							const state = readState(this.document, new Set(initial.keys()));
+							refusal = this.inHook(() => vetoOf(hooks, changeSince({ ...state, clips: startStates() }, state, "preview")));
+						}
+					} catch (error) {
+						refusal = error instanceof Error ? error.message : String(error);
+						// UI input handlers call this, so what the edit can't resolve or a plugin throws refuses the preview and goes no further
+						console.warn("Snapped back a change the edit refused:", error);
+					}
+					const taken = refusal === null;
+					if (!taken) restore(previous, clipId);
+					if (this.previewsLifted) gesture.lift();
+					return taken;
+				};
+				return shared ? this.withoutPreviews(step) : step();
 			},
 			commit: () => {
 				this.assertWritable();

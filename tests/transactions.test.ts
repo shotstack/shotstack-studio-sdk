@@ -619,6 +619,26 @@ describe("transactions", () => {
 			expect(clip()).toEqual({ opacity: 0.2, scale: undefined });
 		});
 
+		it.each([
+			["over the clip as it shows", true, [0, 1]],
+			["by itself", false, [1, 0]]
+		])("keeps the latest of two that take turns on one field, each written %s", async (_how, spread, order) => {
+			const transform = () => edit.getEdit().timeline.tracks[0].clips[0].transform;
+			const [turning, flipping] = [edit.beginTransaction(), edit.beginTransaction()];
+			[90, 180].forEach(angle => {
+				turning.update(ids[0], { transform: { ...(spread && transform()), rotate: { angle } } });
+				flipping.update(ids[0], { transform: { ...(spread && transform()), flip: { horizontal: angle === 90, vertical: true } } });
+			});
+			const shown = transform();
+			await Promise.all(order.map(index => [turning, flipping][index].commit()));
+
+			const both = { rotate: { angle: 180 }, flip: { horizontal: false, vertical: true } };
+			expect([shown, transform()]).toEqual([both, both]);
+
+			await edit.undo();
+			expect(transform()).toEqual(spread ? { rotate: both.rotate } : { flip: both.flip });
+		});
+
 		it("adds no history when every clip ends where it started", async () => {
 			const transaction = edit.beginTransaction();
 			transaction.update(ids[0], { opacity: 0.2 });
