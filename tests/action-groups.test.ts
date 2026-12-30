@@ -262,6 +262,45 @@ describe("a group of actions", () => {
 		expect(changed.mock.calls).toEqual([["load"]]);
 	});
 
+	it("is taken back whole before a load begins or the edit closes, though an undo waits for a file", async () => {
+		studio.actions.add("acme.never", { run: () => new Promise(() => {}) });
+		/** Gives the call that lets the undo of the first action go on */
+		const begin = async (last: string) => {
+			await edit.loadEdit(config(image(0), image(5, { length: "auto" })));
+			let read = () => {};
+			const file = new Promise<void>(resolve => {
+				read = resolve;
+			});
+			const lengths = jest.spyOn(edit as unknown as { resolveClipAutoLength: () => Promise<void> }, "resolveClipAutoLength");
+			lengths.mockResolvedValueOnce().mockReturnValueOnce(file);
+			const group = studio.actions.group([set(edit.getClipId(0, 1)!, "asset.src", "https://example.com/b.jpg"), { action: last }]);
+			await tick();
+			return { group, read };
+		};
+
+		const { read } = await begin("acme.never");
+		const earlier = edit.loadEdit(config(image(0)));
+		await tick();
+		const later = edit.loadEdit(config(image(0), image(5)));
+		await tick();
+		let last: Promise<void> | undefined;
+		edit.events.on("edit:changed", ({ source }) => {
+			if (source === "rollback:group") last ??= edit.loadEdit(config(image(0), image(5), image(10)));
+		});
+		read();
+		await Promise.all([earlier, later]);
+		await last;
+		expect(clips()).toEqual([image(0), image(5), image(10)]);
+
+		const closing = await begin("nope");
+		const changed = jest.fn();
+		edit.events.on("edit:changed", changed);
+		edit.dispose();
+		closing.read();
+		await closing.group;
+		expect(changed).not.toHaveBeenCalled();
+	});
+
 	it("adds a clip and changes it by the id it chose", async () => {
 		const steps = [
 			{ action: "clip.add", payload: { clip: image(10), clipId: "film" } },

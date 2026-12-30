@@ -339,6 +339,8 @@ export class Edit {
 	public life = new AbortController();
 	/** What the last load to bring players of its own began with */
 	private latestLoad: EditDocument | null = null;
+	/** The edit asked for last, which one that waited for a group gives way to */
+	private newestLoad?: EditDocument;
 	/** The last load begun that hasn't failed */
 	private begunLoad: Promise<void> | null = null;
 	private lastResolved: ResolvedEdit | null = null;
@@ -691,8 +693,9 @@ export class Edit {
 		});
 
 		const { signal } = this.life;
+		this.newestLoad = incoming;
 		if (this.group) await this.endGroups();
-		if (signal.aborted) return;
+		if (signal.aborted || this.newestLoad !== incoming) return;
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
 		this.blurClip();
@@ -2158,41 +2161,43 @@ export class Edit {
 		const mattes = new Map(this.lumaContentRelations);
 		const heard = new Map(this.heard);
 		const held = this.editorState.get();
-		const command = new CompositeCommand(group.made, "group");
 		const appended: EditCommand[] = [];
 		const events: Array<() => void> = [];
-		// A dispose has ended it
-		const gone = (): boolean => this.group !== group;
+		const { signal } = this.life;
 		const takeBack = async (): Promise<void> => {
-			this.group = null;
-			await this.rollBack(command, appended, mattes, kept, held, group.picked ? undefined : held);
+			// Out of the group, so that `lastStep` is the history's again. A load waits for the group until they are undone.
+			const steps = group.made.splice(0);
+			try {
+				await this.rollBack(new CompositeCommand(steps, "group"), appended, mattes, kept, held, group.picked ? undefined : held);
+			} finally {
+				this.group = null;
+			}
 			this.heard = heard;
-			// Its steps were on screen
-			if (group.made.length > 0) this.emitEditChanged("rollback:group");
+			// They were on screen
+			if (steps.length > 0 && !signal.aborted) this.emitEditChanged("rollback:group");
 		};
 		this.group = group;
 		let refusal: string | null | undefined;
 		try {
 			refusal = await this.holdingEvents(events, async () => {
 				const refused = await group.run(() => this.within(group, run));
-				if (refused !== undefined || gone() || group.made.length === 0) return refused;
+				if (refused !== undefined || signal.aborted || group.made.length === 0) return refused;
 				return this.settle(hooks, before, appended, new Map(this.fits.get(this.lastStep)));
 			});
 		} catch (error) {
-			if (!gone()) await takeBack();
+			if (!signal.aborted) await takeBack();
 			throw error;
 		}
-		if (gone()) return CommandNoop(group.refused);
+		if (signal.aborted) return CommandNoop(group.refused);
 		if (typeof refusal === "string") {
 			await takeBack();
 			return CommandNoop(refusal);
 		}
 		this.group = null;
 		const changed = group.made.length > 0;
-		group.made.push(...appended);
-		if (changed) this.pushCommandToHistory(command);
+		if (changed) this.pushCommandToHistory(new CompositeCommand([...group.made, ...appended], "group"));
 		events.forEach(emit => emit());
-		if (changed) this.emitEditChanged(command.name);
+		if (changed) this.emitEditChanged("group");
 		return CommandSuccess();
 	}
 
