@@ -12,6 +12,11 @@ interface CachedThumbnail {
 	thumbnailWidth: number;
 }
 
+function release(video: HTMLVideoElement): void {
+	video.removeAttribute("src");
+	video.load();
+}
+
 export class ThumbnailGenerator {
 	private cache = new Map<string, CachedThumbnail>();
 	private pendingRequests = new Map<string, Promise<CachedThumbnail | null>>();
@@ -52,8 +57,11 @@ export class ThumbnailGenerator {
 		if (frame) this.lastFrames.set(video, frame);
 		const result = await frame;
 		if (!result) {
-			// The next request loads the video again
-			if (this.videoPool.get(videoSrc) === loading) this.videoPool.delete(videoSrc);
+			// The next request loads a broken video again. One that only missed a frame stays.
+			if ((!video || video.error) && this.videoPool.get(videoSrc) === loading) {
+				this.videoPool.delete(videoSrc);
+				if (video) release(video);
+			}
 			return null;
 		}
 
@@ -89,7 +97,7 @@ export class ThumbnailGenerator {
 			// Clamp to video duration
 			const clampedTime = Math.max(0, Math.min(time, video.duration || 0));
 
-			if (Math.abs(video.currentTime - clampedTime) < 0.01) {
+			if (!video.seeking && Math.abs(video.currentTime - clampedTime) < 0.01) {
 				resolve();
 				return;
 			}
@@ -139,6 +147,7 @@ export class ThumbnailGenerator {
 				if (cleanedUp) return;
 				cleanedUp = true;
 				cleanup();
+				release(video);
 				resolve(null);
 			};
 
@@ -150,12 +159,7 @@ export class ThumbnailGenerator {
 			};
 
 			// Timeout fallback for streaming videos that may not fire loadeddata quickly
-			timeout = setTimeout(() => {
-				if (cleanedUp) return;
-				cleanedUp = true;
-				cleanup();
-				resolve(video.readyState >= 2 ? video : null);
-			}, 10000);
+			timeout = setTimeout(() => (video.readyState >= 2 ? onLoaded() : onError()), 10000);
 
 			video.addEventListener("loadeddata", onLoaded);
 			video.addEventListener("error", onError);
@@ -190,10 +194,7 @@ export class ThumbnailGenerator {
 		this.pendingRequests.clear();
 
 		for (const loading of this.videoPool.values()) {
-			loading.then(video => {
-				video?.removeAttribute("src");
-				video?.load();
-			});
+			loading.then(video => video && release(video));
 		}
 		this.videoPool.clear();
 	}

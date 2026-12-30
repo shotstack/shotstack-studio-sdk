@@ -1083,7 +1083,7 @@ const drawWave = async (studio: Studio, src: string, box: HTMLElement) => {
 - `length(src)` gives a video's or a sound's length in seconds. A file is measured once, for this and for clips whose length is `"auto"`.
 - `size(src)` gives a picture's or a video's own `width` and `height`, whatever a clip crops.
 - `frame(src, { time, height })` gives a video's picture at `time` as a data URL, `height` pixels high. Ask for a strip's frames all at once: they share one `<video>`, and each resolves as it is drawn.
-- `wave(src)` gives a sound's shape, with up to 20 points a second and 4,000 in all, and its `length`. It downloads and decodes the whole file, once.
+- `wave(src)` gives a sound's shape, with up to 20 points a second and 4,000 in all, and its `length`. It downloads and decodes the whole file, once, as `length` does for a recording that doesn't say how long it is. Both give undefined for a file that takes over 30 seconds.
 
 ### Fonts
 

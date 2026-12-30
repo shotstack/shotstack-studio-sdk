@@ -112,15 +112,19 @@ export async function kWeightedBlocks(
 	return blocksFrom(hopEnergy, hop);
 }
 
+/** Every channel of a fetched file's sound. Null for a response that isn't the file. Throws when it can't be decoded. */
+export async function decodeSound(response: Response, sampleRate: number): Promise<{ channels: Float32Array[]; duration: number } | null> {
+	if (!response.ok) return null;
+
+	// decodeAudioData resamples to the context's rate and keeps the file's channel count.
+	const decoded = await new OfflineAudioContext(1, 1, sampleRate).decodeAudioData(await response.arrayBuffer());
+	return { channels: Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i)), duration: decoded.duration };
+}
+
 export async function decodeLoudnessBlocks(src: string, fetchImpl?: typeof fetch, scheduling: LoudnessScheduling = {}): Promise<Float64Array | null> {
 	try {
-		const response = await (fetchImpl ?? fetch)(src);
-		if (!response.ok) return null;
-
-		// decodeAudioData resamples to the context's rate and keeps the file's channel count.
-		const decoded = await new OfflineAudioContext(1, 1, SAMPLE_RATE).decodeAudioData(await response.arrayBuffer());
-		const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i));
-		return await kWeightedBlocks(channels, scheduling);
+		const sound = await decodeSound(await (fetchImpl ?? fetch)(src), SAMPLE_RATE);
+		return sound && (await kWeightedBlocks(sound.channels, scheduling));
 	} catch (error) {
 		console.warn("Loudness: could not measure", src, error);
 		return null;

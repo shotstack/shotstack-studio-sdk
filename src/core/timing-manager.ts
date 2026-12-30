@@ -17,7 +17,7 @@ export class TimingManager {
 	/** Measured media durations by src, so every resolve gives an "auto" length its media's duration */
 	readonly mediaDurations = new Map<string, number>();
 
-	/** The probes under way by src, so that all who ask at once share one */
+	/** The probes under way by src and deadline, so that all who ask at once and wait as long share one */
 	private readonly probes = new Map<string, Promise<number | null | "timeout">>();
 
 	/** Set while load creates its players, since load resolves once they have all loaded */
@@ -55,13 +55,19 @@ export class TimingManager {
 	async measure(src: string): Promise<number | undefined> {
 		if (!this.mediaDurations.has(src)) {
 			const duration = await this.probe(src);
-			if (typeof duration === "number") this.recordDuration(src, duration);
+			try {
+				if (typeof duration === "number") this.recordDuration(src, duration);
+			} catch (error) {
+				// The length is known by then, so its asker isn't told
+				console.warn("A listener failed on a file's length:", error);
+			}
 		}
 		return this.mediaDurations.get(src);
 	}
 
 	private probe(src: string, deadlineMs?: number): Promise<number | null | "timeout"> {
-		const begun = this.probes.get(src);
+		const key = `${deadlineMs} ${src}`;
+		const begun = this.probes.get(key);
 		if (begun) return begun;
 		const probe = probeMediaDuration(src, deadlineMs)
 			.then(async duration => {
@@ -69,8 +75,8 @@ export class TimingManager {
 				// A recording made in the browser doesn't say how long it is
 				return (await this.edit.files.wave(src))?.length ?? null;
 			})
-			.finally(() => this.probes.delete(src));
-		this.probes.set(src, probe);
+			.finally(() => this.probes.delete(key));
+		this.probes.set(key, probe);
 		return probe;
 	}
 

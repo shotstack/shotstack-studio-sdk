@@ -1,3 +1,4 @@
+import { decodeSound } from "@core/audio/loudness";
 import { inferAssetTypeFromUrl } from "@core/shared/asset-utils";
 import { MEDIA_LOAD_DEADLINE_MS, toLoadUrl } from "@core/shared/utils";
 import { probeMedia } from "@core/timing/resolver";
@@ -56,13 +57,22 @@ async function readSize(src: string): Promise<Size | undefined> {
 	return found && found !== "timeout" && found.width ? found : undefined;
 }
 
-async function readWave(src: string): Promise<Wave | undefined> {
+/** Aborts with `signal`, or at the deadline before that. `AbortSignal.any` needs Chrome 116, Safari 17.4 or Firefox 124. */
+function orDeadline(signal: AbortSignal): AbortSignal {
+	const either = new AbortController();
+	[signal, AbortSignal.timeout(MEDIA_LOAD_DEADLINE_MS)].forEach(each => {
+		if (each.aborted) either.abort(each.reason);
+		else each.addEventListener("abort", () => either.abort(each.reason));
+	});
+	return either.signal;
+}
+
+async function readWave(src: string, signal: AbortSignal): Promise<Wave | undefined> {
 	try {
-		const response = await fetch(toLoadUrl(src), { signal: AbortSignal.timeout(MEDIA_LOAD_DEADLINE_MS) });
-		if (!response.ok) return undefined;
-		const sound = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await response.arrayBuffer());
-		const channels = Array.from({ length: sound.numberOfChannels }, (_, at) => sound.getChannelData(at));
-		const points = Math.min(4000, Math.ceil(sound.duration * 20));
+		const sound = await decodeSound(await fetch(toLoadUrl(src), { signal: orDeadline(signal) }), 8000);
+		if (!sound) return undefined;
+		const { channels, duration } = sound;
+		const points = Math.min(4000, Math.ceil(duration * 20));
 		const step = channels[0].length / points;
 		const peaks = Array.from({ length: points }, (_, at) => {
 			let peak = 0;
@@ -73,8 +83,9 @@ async function readWave(src: string): Promise<Wave | undefined> {
 		});
 		const top = peaks.map((peak, at) => `${at} ${(1 - peak).toFixed(2)}`);
 		const bottom = peaks.map((peak, at) => `${at} ${(1 + peak).toFixed(2)}`).reverse();
-		return { path: `M${[...top, ...bottom].join("L")}z`, points, length: sound.duration };
-	} catch {
+		return { path: `M${[...top, ...bottom].join("L")}z`, points, length: duration };
+	} catch (error) {
+		if (!signal.aborted) console.warn("Files: no decodable audio for", src, error);
 		return undefined;
 	}
 }
@@ -82,7 +93,8 @@ async function readWave(src: string): Promise<Wave | undefined> {
 /** @internal */
 export class EditFiles implements StudioFiles {
 	readonly size = once(readSize);
-	readonly wave = once(readWave);
+	private readonly gone = new AbortController();
+	readonly wave = once(src => readWave(src, this.gone.signal));
 	private readonly frames = new ThumbnailGenerator();
 
 	constructor(private readonly timing: TimingManager) {}
@@ -101,6 +113,7 @@ export class EditFiles implements StudioFiles {
 	}
 
 	dispose(): void {
+		this.gone.abort();
 		this.frames.dispose();
 	}
 }
