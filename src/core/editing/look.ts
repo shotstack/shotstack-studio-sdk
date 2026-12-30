@@ -1,7 +1,7 @@
 import type { Clip, ResolvedClip, RichCaptionAsset, RichTextAsset } from "@schemas";
 
 import type { ClipActions, Facts, Part } from "./clip-changes";
-import { colorIn, painted } from "./color";
+import { colorIn, isColor, painted } from "./color";
 import { isSeen } from "./picture";
 
 export type Filter = NonNullable<Clip["filters"]>[number];
@@ -67,8 +67,12 @@ export const LOOK: Pick<ClipActions, "clip.filter" | "clip.adjust" | "clip.color
 		}
 	},
 	"clip.color": {
-		refuses: clip => (isWritten(clip) || colorIn(clip.asset) ? undefined : "This clip has no single colour"),
+		refuses(clip, { color }) {
+			if (!isWritten(clip) && !colorIn(clip.asset)) return "This clip has no single colour";
+			return isColor(color) ? undefined : "Give a colour such as #ff8800";
+		},
 		change({ asset }, { color }, { kept }) {
+			if (!color) return {};
 			if (asset.type === "svg") return { asset: { src: painted(asset, color) } };
 			const { font, stroke } = asset as RichTextAsset;
 			const { style } = kept.asset as RichTextAsset;

@@ -15,6 +15,7 @@ const image = (more: object = {}) => ({ asset: { type: "image", src: "https://ex
 const words = (more: object = {}) => image({ asset: { type: "rich-text", text: "Hi", ...more } });
 const captions = (more: object = {}) => image({ asset: { type: "rich-caption", src: "alias://said", ...more } });
 const drawing = (src: string) => image({ asset: { type: "svg", src } });
+const square = (fill: string, stroke: string) => `<svg><rect fill="${fill}" style="stroke: ${stroke}; stroke-width: 2"/></svg>`;
 
 const NAMED: Filter = { type: "grade", exposure: 0.3 };
 const contrast = (value: number): Filter => ({ type: "contrast", value });
@@ -259,7 +260,6 @@ describe("clip looks", () => {
 
 	it("tells the one color of words or a drawing, and gives it another", async () => {
 		jest.spyOn(console, "error").mockImplementation(); // No drawings load here
-		const square = (fill: string, stroke: string) => `<svg><rect fill="${fill}" style="stroke: ${stroke}; stroke-width: 2"/></svg>`;
 		await open(
 			[
 				words({ font: { color: "{{ BRAND }}" } }),
@@ -282,5 +282,28 @@ describe("clip looks", () => {
 			"Merge field: {{ BRAND }}"
 		]);
 		expect(saved(1)).toEqual(drawing(square("#0000ff", "none")));
+	});
+
+	it("tells the color an icon is drawn in, or null where a drawing's paint isn't a color", async () => {
+		jest.spyOn(console, "error").mockImplementation(); // No drawings load here
+		const icon = (color: string) => drawing(`<svg><path fill="${color}" stroke="transparent"><animate fill="freeze"/></path></svg>`);
+		await open([icon("currentColor"), drawing(square("url(#a)", "url(#a)"))]);
+
+		expect(ids.map(clipId => studio.clips.describe(clipId)?.color)).toEqual(["#000000", null]);
+		await run("clip.color", { color: "#0000ff" });
+		expect(saved()).toEqual(icon("#0000ff"));
+	});
+
+	it("gives words and a drawing a color, and nothing else", async () => {
+		jest.spyOn(console, "error").mockImplementation(); // No drawings load here
+		const clips = [words({ font: { color: "#ff0000" } }), drawing(square("#ff0000", "none"))];
+		await open(clips);
+		const paint = (payload: object) => Promise.all(ids.map(clipId => run("clip.color", { clipId, ...payload })));
+
+		const wrong = ["none", "", '#ff0000" onload="a()', '{{ A }}" onload="a()'].map(color => paint({ color }));
+		expect((await Promise.all(wrong)).flat()).toEqual(Array(8).fill("Give a colour such as #ff8800"));
+		expect(ids.map(clipId => studio.actions.can("clip.color", { clipId }))).toEqual([undefined, undefined]);
+		expect(await paint({})).toEqual(["Nothing changed", "Nothing changed"]);
+		expect([saved(0), saved(1)]).toEqual(clips);
 	});
 });
