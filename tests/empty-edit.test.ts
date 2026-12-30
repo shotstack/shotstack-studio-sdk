@@ -111,6 +111,16 @@ describe("an edit that can be empty", () => {
 		expect(await seen()).toEqual(all(0));
 	});
 
+	it("loses all its clips at once, and one undo brings them back", async () => {
+		await open(config([shape(0), matte], [shape(1)]));
+		const before = edit.getEdit();
+		const clipIds = studio.clips.tracks().flatMap(clips => clips.map(({ id }) => id));
+		expect(await studio.actions.run("clip.delete", { clipIds })).toBeUndefined();
+		expect(await seen()).toEqual(all(0));
+		await edit.undo();
+		expect([edit.getEdit(), edit.canUndo]).toEqual([before, false]);
+	});
+
 	it("puts the playhead at the start as its last clip goes, unless a plugin keeps the clip, so the next one starts there", async () => {
 		await open(config([shape(0)]));
 		const before = edit.getEdit();

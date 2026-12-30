@@ -216,7 +216,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	};
 	const deleteSeveral: Action<Several> = {
 		can: ({ clipIds }) => {
-			const leaves = new Set([...clipIds, ...mattesOf(clipIds)]).size < edit.getDocument()!.getClipCount();
+			const leaves = edit.allowEmpty || new Set([...clipIds, ...mattesOf(clipIds)]).size < edit.getDocument()!.getClipCount();
 			return forEach("clip.delete", clipIds).map(refusal).find(Boolean) ?? (leaves ? undefined : "Can't delete every clip on the timeline");
 		},
 		run: ({ clipIds }) => edit.runGroup(forEach("clip.delete", clipIds))

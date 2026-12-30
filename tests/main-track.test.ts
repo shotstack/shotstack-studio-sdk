@@ -91,6 +91,7 @@ describe("the main track", () => {
 	it.each<[string, () => Promise<unknown>, object]>([
 		["makes room for a longer clip", () => update("a", { length: 4 }), { a: 0, b: 4, c: 7 }],
 		["fills the gap of one that goes", () => edit.deleteClip(0, 0), { b: 0, c: 3 }],
+		["closes up as several go", () => edit.actions.run("clip.delete", { clipIds: [idOf("a"), idOf("b")] }), { c: 0 }],
 		["puts a new clip in front of the one that starts there", () => edit.addClip(0, image("n", 2, 4)), { a: 0, n: 2, b: 6, c: 9 }],
 		["takes a clip to where it's put", () => update("c", { start: 1 }), { a: 0, c: 2, b: 3 }],
 		["puts one that's put at another's start before it", () => update("c", { start: 0 }), { c: 0, a: 1, b: 3 }],
