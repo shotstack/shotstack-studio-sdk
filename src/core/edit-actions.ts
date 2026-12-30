@@ -97,6 +97,10 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add("playback.play", { run: () => edit.play() });
 	add("playback.pause", { run: () => edit.pause() });
 	add("playback.stop", { run: () => edit.stop() });
+	add<{ from: number; to: number }>("playback.range", {
+		can: ({ from, to }) => (from < to ? undefined : "Choose a start before the end"),
+		run: ({ from, to }) => edit.playRange(from, to)
+	});
 	add<number>("playhead.step", { run: seconds => edit.seek(sec(edit.playbackTime + seconds)) });
 	add<Place>("playhead.goTo", {
 		can: place => (place === "clipStart" || place === "clipEnd" ? needsClip() : undefined),

@@ -223,6 +223,8 @@ export class Edit {
 	private soundtrack: Player | null = null;
 	public totalDuration: number;
 	public isPlaying: boolean;
+	/** The part that plays: where it ends, and where the playhead goes back to */
+	private range: { to: number; back: number } | null = null;
 	private playWallAnchorMs = 0;
 	private playTimeAnchorSeconds = 0;
 	/** @internal The time the players draw while a thumbnail draws */
@@ -443,6 +445,7 @@ export class Edit {
 	 */
 	public async load(): Promise<void> {
 		const { signal } = this.life;
+		this.range = null;
 		this.blurClip();
 		await this.beginLoad(this.initializeFromDocument("load", signal));
 	}
@@ -562,7 +565,8 @@ export class Edit {
 		if (this.isPlaying) {
 			const wallElapsedSeconds = (performance.now() - this.playWallAnchorMs) / 1000;
 			this.playbackTime = sec(Math.max(0, Math.min(this.playTimeAnchorSeconds + wallElapsedSeconds, this.totalDuration)));
-			if (this.playbackTime === this.totalDuration) this.pause();
+			if (this.range && this.playbackTime >= Math.min(this.range.to, this.totalDuration)) this.seek(this.range.back);
+			else if (this.playbackTime === this.totalDuration) this.pause();
 		}
 	}
 
@@ -583,6 +587,7 @@ export class Edit {
 	public dispose(): void {
 		this.life.abort();
 		this.life = new AbortController();
+		this.range = null;
 		// Before a plugin's generator goes, which would fail the generations under way
 		this.assetGenerator.abortAll();
 		this.plugins.dispose();
@@ -622,8 +627,17 @@ export class Edit {
 		this.internalEvents.emit(EditEvent.PlaybackPlay);
 	}
 
+	/** @internal Plays from `from` to `to`, then puts the playhead back. A pause or a seek ends it there. */
+	public playRange(from: number, to: number): void {
+		const back = this.range?.back ?? this.playbackTime;
+		this.seek(from);
+		this.range = { to, back };
+		this.play();
+	}
+
 	public pause(): void {
 		this.isPlaying = false;
+		this.range = null;
 		this.internalEvents.emit(EditEvent.PlaybackPause);
 	}
 

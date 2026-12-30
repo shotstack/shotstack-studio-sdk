@@ -1,4 +1,5 @@
 import { Edit } from "@core/edit-session";
+import type { Milliseconds } from "@core/timing/types";
 import type { Clip } from "@schemas";
 import * as pixi from "pixi.js";
 
@@ -21,6 +22,7 @@ const template = (clips: Clip[]) => ({
 });
 
 let edit: Edit;
+let now: number;
 
 async function open(...clips: Clip[]): Promise<string[]> {
 	edit = new Edit(template(clips));
@@ -28,11 +30,20 @@ async function open(...clips: Clip[]): Promise<string[]> {
 	return clips.map((_, track) => edit.getClipId(track, 0)!);
 }
 
-beforeEach(() => {});
+beforeEach(() => {
+	now = 0;
+	jest.spyOn(performance, "now").mockImplementation(() => now);
+});
 afterEach(() => {
 	edit.dispose();
 	jest.restoreAllMocks();
 });
+
+/** Plays on for this long, one frame at the end of it */
+function play(seconds: number, of = edit): void {
+	now += seconds * 1000;
+	of.update(0, 0 as Milliseconds);
+}
 
 const tracks = () => edit.getEdit().timeline.tracks.map(({ clips }) => clips);
 const srcs = () => tracks().map(([clip]) => (clip.asset as { src: string }).src);
@@ -96,5 +107,74 @@ describe("caption.add", () => {
 		expect(await edit.actions.run("caption.add", { clipId: "gone" })).toBe("This clip isn't in the edit");
 		expect(await edit.actions.run("caption.add", { clipId: sound, look: { font: { color: "red" } } })).toContain("asset.font.color");
 		expect(tracks()).toEqual([[speech()], [image]]);
+	});
+});
+
+describe("playback.range", () => {
+	const run = (from: number, to: number) => edit.actions.run("playback.range", { from, to });
+	const at = () => [edit.isPlaying, edit.playbackTime];
+
+	it("puts the playhead back, past the end too", async () => {
+		await open(image);
+		edit.seek(7);
+
+		expect(await run(2, 4)).toBeUndefined();
+		expect(at()).toEqual([true, 2]);
+		play(1);
+		expect(at()).toEqual([true, 3]);
+		play(1.5);
+		expect(at()).toEqual([false, 7]);
+
+		await run(8, 60);
+		play(1);
+		// Takes its place, and keeps the playhead of the first
+		await run(9, 60);
+		play(5);
+		expect(at()).toEqual([false, 7]);
+		expect(await run(4, 4)).toBe("Choose a start before the end");
+		expect(at()).toEqual([false, 7]);
+	});
+
+	it("pausing before the end leaves it where it is, as a seek and a load do", async () => {
+		await open(image);
+		const playOn = () => {
+			edit.play();
+			play(3);
+		};
+
+		await run(2, 4);
+		play(1);
+		edit.pause();
+		expect(at()).toEqual([false, 3]);
+		playOn();
+		expect(at()).toEqual([true, 6]);
+
+		await run(2, 4);
+		edit.seek(5);
+		expect(at()).toEqual([false, 5]);
+
+		await run(2, 4);
+		await edit.load();
+		playOn();
+		expect(at()).toEqual([true, 5]);
+
+		await run(2, 4);
+		await edit.loadEdit(template([speech({ length: 9 })]));
+		playOn();
+		expect(at()).toEqual([true, 5]);
+
+		await run(2, 4);
+		const other = new Edit(template([image]));
+		await other.load();
+		other.play();
+		play(5, other);
+		expect([other.isPlaying, other.playbackTime, edit.playbackTime]).toEqual([true, 5, 2]);
+		other.dispose();
+
+		edit.dispose();
+		await edit.load();
+		playOn();
+		expect(at()[0]).toBe(true);
+		expect(edit.playbackTime).toBeGreaterThan(4);
 	});
 });
