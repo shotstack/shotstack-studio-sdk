@@ -779,7 +779,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.place`, `clip.split`, `clip.trim`, `clip.stepFrame`, `clip.stepTrack` and `clip.layer` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip. `clip.stepFrame` moves a clip a frame, and the clips that follow it with an `"auto"` start go with it. `clip.duplicate` copies a clip to straight after its end, without its matte.
 
-With `clipIds`, `clip.delete` and `clip.split` change several clips as one undo step. A split leaves the clips that `time` isn't in, and is refused where it's in none. A wrapper sees `{ clipIds }`, then `{ clipId }` for each clip, and refusing one stops them all. A matte goes along with its clip.
+With `clipIds`, `clip.delete` and `clip.split` change several clips as one undo step. A delete is refused where one of them can't go. A split leaves the clips that `time` isn't in or that can't be split, and is refused where that leaves none. A wrapper sees `{ clipIds }`, then `{ clipId }` for each clip, so one that it refuses stays whole in a split, and stops a delete. A matte goes along with its clip.
 
 `clip.add` takes a `clipId`, and `clip.duplicate` and `caption.add` a `newId`, for the clip they make, so a later action of a group can name it. It's made of letters, digits, `-` and `_`. One that another clip has is refused.
 

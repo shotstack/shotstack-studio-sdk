@@ -210,6 +210,33 @@ describe("several clips at once", () => {
 		expect(timing()).toEqual(before);
 		expect(actions.can("clip.split", { clipIds, time: 5 })).toBe("Move the playhead over one of these clips");
 	});
+
+	it("leaves the clips that can't be split, and says why where none can", async () => {
+		await mount();
+		// The third track's clip gives another its start
+		await edit.updateClip(2, 0, { alias: "said" });
+		await edit.addClip(3, image("e", "alias://said" as "auto", 1));
+		actions.wrap<{ clipId?: string }>("clip.split", action => ({
+			...action,
+			can: payload => (payload.clipId === id(0, 0) ? "This clip is locked" : action.can?.(payload))
+		}));
+		const before = timing();
+		await actions.run("clip.split", { clipIds: [id(0, 0), id(1, 0), id(2, 0)], time: 0.8 });
+
+		expect(timing()).toEqual([
+			before[0],
+			[
+				["b", 0, 0.8],
+				["b", 0.8, expect.closeTo(0.2)],
+				["c", 1, 1]
+			],
+			before[2],
+			before[3]
+		]);
+		const kept = { clipIds: [id(1, 2), id(2, 0), id(0, 0)], time: 0.8 };
+		const reason = "Another clip is linked to this one";
+		expect([actions.can("clip.split", kept), await actions.run("clip.split", kept)]).toEqual([reason, reason]);
+	});
 });
 
 describe("clip.trim", () => {

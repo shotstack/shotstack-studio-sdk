@@ -119,16 +119,12 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	};
 
 	const mattesOf = (clipIds: readonly string[]) => clipIds.flatMap(clipId => lumasOf(edit, clipId).map(({ id }) => id));
-	/** Runs the action for one clip on each, so what a plugin refuses for one stops them all. A matte goes along with its clip. */
+	/** The action for one clip, for each. A matte goes along with its clip. */
 	const forEach = (action: string, clipIds: readonly string[], more: object = {}) => {
 		const along = mattesOf(clipIds);
-		const steps = clipIds.filter(clipId => !along.includes(clipId)).map(clipId => ({ action, payload: { ...more, clipId } }));
-		return {
-			steps,
-			can: () => steps.map(({ payload }) => actions.can(action, payload)).find(Boolean),
-			run: () => edit.runGroup(steps)
-		};
+		return clipIds.filter(clipId => !along.includes(clipId)).map(clipId => ({ action, payload: { ...more, clipId } }));
 	};
+	const refusal = ({ action, payload }: { action: string; payload: object }) => actions.can(action, payload);
 
 	add("playback.toggle", { can: needsContent, run: () => (edit.isPlaying ? edit.pause() : edit.play()) });
 	add("playback.play", { can: needsContent, run: () => edit.play() });
@@ -221,9 +217,9 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	const deleteSeveral: Action<Several> = {
 		can: ({ clipIds }) => {
 			const leaves = new Set([...clipIds, ...mattesOf(clipIds)]).size < edit.getDocument()!.getClipCount();
-			return forEach("clip.delete", clipIds).can() ?? (leaves ? undefined : "Can't delete every clip on the timeline");
+			return forEach("clip.delete", clipIds).map(refusal).find(Boolean) ?? (leaves ? undefined : "Can't delete every clip on the timeline");
 		},
-		run: ({ clipIds }) => forEach("clip.delete", clipIds).run()
+		run: ({ clipIds }) => edit.runGroup(forEach("clip.delete", clipIds))
 	};
 	add("clip.delete", either(isSeveral, deleteSeveral, deleteOne));
 	add("selection.delete", {
@@ -368,16 +364,19 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		run: ({ clipId, time }) => atClip(clipId, (track, index) => edit.splitClip(track, index, time))
 	};
 	type Cuts = Several & { time?: number };
-	const splitUnder = ({ clipIds, time = edit.playbackTime }: Cuts) => {
+	const splitsUnder = ({ clipIds, time = edit.playbackTime }: Cuts) => {
 		const under = clipIds.filter(clipId => {
 			const clip = edit.getResolvedClipById(clipId);
-			return !clip || isInsideClip(clip.start, clip.length, time, 1 / edit.getOutputFps());
+			return clip && isInsideClip(clip.start, clip.length, time, 1 / edit.getOutputFps());
 		});
 		return forEach("clip.split", under, { time });
 	};
 	const splitSeveral: Action<Cuts> = {
-		can: cuts => (splitUnder(cuts).steps.length ? splitUnder(cuts).can() : "Move the playhead over one of these clips"),
-		run: cuts => splitUnder(cuts).run()
+		can: cuts => {
+			const refused = splitsUnder(cuts).map(refusal);
+			return refused.includes(undefined) ? undefined : (refused[0] ?? "Move the playhead over one of these clips");
+		},
+		run: cuts => edit.runGroup(splitsUnder(cuts).filter(split => refusal(split) === undefined))
 	};
 	add("clip.split", either(isSeveral, splitSeveral, splitOne));
 	const trimTo: Action<{ clipId: string; edge: "start" | "end"; time?: number }> = {
