@@ -148,10 +148,7 @@ export const TIMING: Pick<ClipActions, "clip.timing" | "clip.trim" | "clip.slip"
 	},
 	"clip.speed": {
 		reads: fileOf,
-		refuses(clip) {
-			if (isAnimated(clip)) return ANIMATED;
-			return "duck" in clip.asset && clip.asset.duck ? "Turn off ducking to change speed" : undefined;
-		},
+		refuses: clip => (isAnimated(clip) ? ANIMATED : undefined),
 		change(clip, payload, facts) {
 			const { speed, length: asked } = payload as { speed?: number; length?: number };
 			const { trim, length } = partOf(clip, facts);

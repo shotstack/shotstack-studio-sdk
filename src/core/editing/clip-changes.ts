@@ -1,7 +1,7 @@
 import { type Action, reasonOf } from "@core/actions";
 import type { Edit, Transaction } from "@core/edit-session";
 import { stripInternalProperties } from "@core/shared/clip-utils";
-import { generateAlias } from "@core/shared/source-clip-finder";
+import { freeAlias } from "@core/shared/source-clip-finder";
 import { deepMerge, getNestedValue, isObject } from "@core/shared/utils";
 import { type AudioAsset, ClipSchema, type Clip, type Crop, type ResolvedClip } from "@schemas";
 import type { z } from "zod";
@@ -156,15 +156,16 @@ const clashOf = (clip: ResolvedClip, change: Part<Clip>): string | undefined => 
 const refusalOf = (steps: readonly Step[]): string | undefined =>
 	steps.every(({ refused }) => refused) ? (steps[0]?.refused ?? "No clip is selected") : undefined;
 
-/** Writes each clip's fields whole. One in `fields`, which earlier steps wrote, goes back unless it's given again. */
-function take(transaction: Transaction, steps: readonly Step[], fields = new Map<string, Set<string>>()): void {
-	steps.forEach(step => {
-		if (step.refused !== undefined) return;
+/** Writes each clip's fields whole, up to one that is refused, and returns why. A field in `fields`, which earlier steps wrote, goes back unless it's given again. */
+function take(transaction: Transaction, steps: readonly Step[], fields = new Map<string, Set<string>>()): string | undefined {
+	const taken = steps.every(step => {
+		if (step.refused !== undefined) return true;
 		const { clipId, change, next } = step;
 		const all = new Set([...(fields.get(clipId) ?? []), ...Object.keys(change)]);
 		fields.set(clipId, all);
-		transaction.update(clipId, Object.fromEntries([...all].map(field => [field, next[field]])));
+		return transaction.update(clipId, Object.fromEntries([...all].map(field => [field, next[field]])));
 	});
+	return taken ? undefined : (transaction.refusal() ?? "Nothing changed");
 }
 
 /** @internal */
@@ -215,7 +216,7 @@ export function clipChanges(edit: Edit) {
 				heard: edit.heard.get(clipId),
 				aliasOf: id => {
 					const named = find(id).kept;
-					return named ? (named.alias ?? generateAlias(id)) : undefined;
+					return named ? (named.alias ?? freeAlias(edit, id)) : undefined;
 				}
 			};
 			const refused = refuses?.(clip, payload, facts);
@@ -223,7 +224,7 @@ export function clipChanges(edit: Edit) {
 			const change = changeOf(clip, payload, facts);
 			const step = stepOf(clip, kept, change);
 			if (step.refused !== undefined) return [step];
-			const named = (names?.(payload) ?? []).filter(id => !find(id).kept?.alias).map(id => ({ id, change: { alias: generateAlias(id) } }));
+			const named = (names?.(payload) ?? []).filter(id => !find(id).kept?.alias).map(id => ({ id, change: { alias: freeAlias(edit, id) } }));
 			const others = [...(name in TIMING ? lumaChanges(edit, clip, change, facts) : []), ...named].flatMap(other => {
 				const found = find(other.id);
 				return found.clip && found.kept ? [stepOf(found.clip, found.kept, other.change)] : [];
@@ -248,8 +249,10 @@ export function clipChanges(edit: Edit) {
 							const refused = refusalOf(steps);
 							if (refused !== undefined) return refused;
 							const transaction = edit.beginTransaction();
-							take(transaction, steps);
-							return transaction.commit();
+							const failed = take(transaction, steps);
+							if (failed === undefined) return transaction.commit();
+							transaction.cancel();
+							return failed;
 						},
 						{ afterLanding: true }
 					);
@@ -263,11 +266,21 @@ export function clipChanges(edit: Edit) {
 		live: <Key extends Name>(name: Key, begin: () => Transaction): Live<ClipActionPayloads[Key]> => {
 			let open: Transaction | undefined;
 			let refused: string | undefined;
+			let shown: ClipActionPayloads[Key] | undefined;
 			let fields = new Map<string, Set<string>>();
 			const end = () => {
 				const ended = { open, refused };
-				[open, refused, fields] = [undefined, undefined, new Map()];
+				[open, refused, shown, fields] = [undefined, undefined, undefined, new Map()];
 				return ended;
+			};
+			const lay = (transaction: Transaction, steps: readonly Step[]) => {
+				// A clip that only an earlier step changed goes back
+				const left = [...fields.keys()].filter(id => !steps.some(({ clipId }) => clipId === id));
+				const back = left.flatMap((clipId): Step[] => {
+					const kept = edit.getDocument()?.getTemplateClip(clipId);
+					return kept ? [{ clipId, change: {}, next: { ...kept } }] : [];
+				});
+				return take(transaction, [...steps, ...back], fields);
 			};
 			return {
 				// Written with the previews off too, so that another change showing in the same field is put back beside this one
@@ -282,10 +295,11 @@ export function clipChanges(edit: Edit) {
 							if (refused !== undefined) return;
 							if (!open) read(steps);
 							open ??= begin();
-							// A clip that only an earlier step changed goes back
-							const left = [...fields.keys()].filter(id => !steps.some(({ clipId }) => clipId === id));
-							const back = left.map((clipId): Step => ({ clipId, change: {}, next: { ...edit.getDocument()?.getTemplateClip(clipId) } }));
-							take(open, [...steps, ...back], fields);
+							const failed = lay(open, steps);
+							if (failed === undefined) shown = payload;
+							else if (shown) lay(open, plan(name, shown));
+							else end().open?.cancel();
+							refused = failed;
 						},
 						{ afterLanding: true }
 					),

@@ -276,9 +276,20 @@ describe("clip sounds", () => {
 		await run("clip.fade", { in: 0, out: 2 });
 		expect(saved()).toEqual({ ...song().asset, volume: 1, effect: "fadeOut" });
 
+		expect([-1, NaN].map(seconds => actions.can("clip.fade", { clipId, out: seconds }))).toEqual([
+			"out can't be -1: give seconds from 0",
+			"out can't be NaN: give seconds from 0"
+		]);
+
+		// Where the two sides that are given don't fit, both give way
+		await run("clip.fade", { clipId: filmId, in: 6, out: 3 });
+		expect(sound(filmId)).toMatchObject({ fadeIn: 2, fadeOut: 1 });
+		await run("clip.fade", { clipId: filmId, in: 3, out: 3 });
+		expect(saved(1)).toEqual({ ...film().asset, volume: 1, volumeEffect: "fadeInFadeOut" });
+		await run("clip.fade", { clipId: filmId, in: 0, out: 0 });
 		await run("clip.fade", { clipId: filmId, out: 1.5 });
 		expect([saved(1), sound(filmId)]).toEqual([
-			{ ...film().asset, volumeEffect: "fadeOut" },
+			{ ...film().asset, volume: 1, volumeEffect: "fadeOut" },
 			{ volume: 1, muted: false, fadeIn: 0, fadeOut: 1.5 }
 		]);
 		expect([sound(imageId), await run("clip.volume", { clipId: imageId, volume: 1 })]).toEqual([null, "This clip has no sound"]);
@@ -329,6 +340,9 @@ describe("clip sounds", () => {
 			ducked,
 			"Choose a level below the clip's volume"
 		]);
+		expect(actions.can("clip.speed", { clipId, speed: 2 })).toBe(ducked);
+		await open([song({ duck, speed: 2 })]);
+		expect([await run("clip.speed", { speed: 1 }), saved()]).toEqual([undefined, { ...song().asset, duck }]);
 	});
 
 	it("gives a muted clip the sound it had back, and its second half too", async () => {
@@ -362,6 +376,45 @@ describe("clip sounds", () => {
 		expect(await run("clip.fade", { out: 1 })).toBe("Turn the sound on to fade it");
 		await run("clip.volume", { volume: 0.2 });
 		expect(kept()).toEqual([{ level: 0.2, in: 0, out: 3 }, 4]);
+
+		// A copy has the sound of the muted clip, whatever else plays the same file. The clip after it sends the copy to another track.
+		await open([song({ volume: 0.9 })], [song({ volume: 0.3 }), { ...song({ volume: 0.6 }), start: 10 } as Clip]);
+		const original = edit.getClipId(1, 0)!;
+		const ids = () => edit.getTracks().flatMap(track => track.map(({ clipId: id }) => id!));
+		const before = ids();
+		await mute(true, [original]);
+		await actions.run("clip.duplicate", { clipId: original });
+		const copy = ids().find(id => !before.includes(id))!;
+		await mute(false, [copy]);
+		expect(sound(copy)).toMatchObject({ volume: 0.3, muted: false });
+	});
+
+	it("changes no clip when one of them is refused, and leaves what was shown before", async () => {
+		await open([song()], [song({ volume: 0.5 })]);
+		const locked = edit.getClipId(1, 0)!;
+		const both = { clipIds: [clipId, locked], on: true };
+		const muting = actions.live("clip.mute");
+		muting.show(both);
+		await edit.deleteClip(1, 0);
+		muting.show({ clipIds: [clipId], on: false });
+		expect(shown()).toEqual([undefined]);
+		muting.cancel();
+		await edit.undo();
+
+		edit.use({
+			name: "acme-lock",
+			setup: ({ actions: { onTransaction } }) =>
+				onTransaction({ veto: ({ clips }) => (clips.some(({ id }) => id === locked) ? "Locked" : undefined) })
+		});
+		const before = [edit.getEdit(), shown()];
+		expect([await actions.run("clip.mute", both), edit.getEdit(), shown(), edit.canUndo]).toEqual(["Locked", ...before, false]);
+
+		muting.show(both);
+		expect([await muting.commit(), edit.getEdit(), shown()]).toEqual(["Locked", ...before]);
+		muting.show({ clipIds: [clipId], on: true });
+		muting.show(both);
+		expect(shown()).toEqual([0, 0.5]);
+		expect([await muting.commit(), shown()]).toEqual([undefined, [0, 0.5]]);
 	});
 
 	it("ducks a sound under other clips, and a saved duck finds its clip in a fresh edit", async () => {
@@ -405,5 +458,23 @@ describe("clip sounds", () => {
 		expect(saved().duck).toBeUndefined();
 		await run("clip.speed", { speed: 2 });
 		expect(await run("clip.duck", { under: [first] })).toBe("Ducking needs normal speed");
+	});
+
+	it("ducks under the clip that is chosen when a load has given its id to another", async () => {
+		const voice = song({}, 3);
+		await open([song()], [voice, { ...voice, start: 5 } as Clip], [song({ volume: 0.5 })]);
+		await run("clip.duck", { under: [edit.getClipId(1, 0)!] });
+		const swapped = edit.getEdit();
+		const [first, second] = swapped.timeline.tracks[1].clips;
+		swapped.timeline.tracks[1].clips = [
+			{ ...second, start: 0 },
+			{ ...first, start: 5 }
+		];
+		await edit.loadEdit(swapped);
+
+		expect(await run("clip.duck", { clipId: edit.getClipId(2, 0)!, under: [edit.getClipId(1, 0)!] })).toBeUndefined();
+		const { aliases } = scanDucking(edit.getResolvedEdit());
+		const under = [0, 2].map(track => (targetOf(aliases, (saved(track).duck?.under as string[])[0]) as { id?: string })?.id);
+		expect(under).toEqual([edit.getClipId(1, 1), edit.getClipId(1, 0)]);
 	});
 });

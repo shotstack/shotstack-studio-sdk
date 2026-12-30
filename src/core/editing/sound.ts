@@ -78,8 +78,11 @@ export function hear(
 				return;
 			}
 			if (heard.has(clip.id!)) return;
-			// The second half of a split clip follows the first on its track, and a copy can be anywhere
-			const first = [...clips.slice(0, index).reverse(), ...all].map(({ id }) => heard.get(id!)).find(other => other && other.src === src);
+			// The second half of a split clip follows the first on its track, and a copy can be anywhere. Both come from a muted clip.
+			const first = [...clips.slice(0, index).reverse(), ...all]
+				.filter(({ asset }) => (asset as Sound).volume === 0)
+				.map(({ id }) => heard.get(id!))
+				.find(other => other && other.src === src);
 			if (first) heard.set(clip.id!, first);
 		})
 	);
@@ -107,19 +110,21 @@ export const SOUND: Pick<ClipActions, "clip.volume" | "clip.mute" | "clip.fade" 
 		}
 	},
 	"clip.fade": {
-		refuses(clip) {
+		refuses(clip, given) {
 			if (!isHeard(clip)) return SILENT;
 			if (isMuted(clip)) return "Turn the sound on to fade it";
+			const wrong = (["in", "out"] as const).find(side => given[side] !== undefined && !(given[side] >= 0));
+			if (wrong) return `${wrong} can't be ${given[wrong]}: give seconds from 0`;
 			return fadesOf(clip) ? undefined : "Remove the volume's keyframes to fade this sound";
 		},
 		change(clip, given) {
 			const was = fadesOf(clip) ?? NONE;
 			const [enters, leaves] = [given.in ?? was.in, given.out ?? was.out];
-			return sounding(clip, {
-				level: was.level,
-				in: given.in === undefined ? enters : Math.min(enters, Math.max(0, clip.length - leaves)),
-				out: given.out === undefined ? leaves : Math.min(leaves, Math.max(0, clip.length - enters))
-			});
+			const beside = (seconds: number, other: number) => Math.min(seconds, Math.max(0, clip.length - other));
+			if (given.in === undefined) return sounding(clip, { ...was, out: beside(leaves, enters) });
+			if (given.out === undefined) return sounding(clip, { ...was, in: beside(enters, leaves) });
+			const by = Math.min(1, clip.length / (enters + leaves));
+			return sounding(clip, { ...was, in: enters * by, out: leaves * by });
 		}
 	},
 	"clip.duck": {

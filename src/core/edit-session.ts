@@ -129,6 +129,8 @@ type ClipWithId = Clip & { id?: string };
 export interface Transaction {
 	/** Applies the updates as a preview. False when a plugin refuses them, leaving the clip as it was. */
 	update(clipId: string, updates: Partial<Clip>): boolean;
+	/** @internal Why the last update was refused */
+	refusal(): string | undefined;
 	/** Settles every update as one history entry, or snaps back when a plugin or the schema refuses it. */
 	commit(): Promise<CommandResult>;
 	cancel(): void;
@@ -2214,6 +2216,7 @@ export class Edit {
 				};
 				return shared ? this.withoutPreviews(step, { afterLanding: true }) : step();
 			},
+			refusal: () => refusal ?? undefined,
 			commit: () => {
 				this.assertWritable();
 				if (!open) return Promise.resolve(CommandNoop("The transaction has ended"));

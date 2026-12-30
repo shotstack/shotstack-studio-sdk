@@ -768,7 +768,7 @@ Four more set how a clip sounds. They ask `clip.set` too, and each is one undo s
 
 - `clip.volume` sets the volume, and the clip's fades stay.
 - `clip.mute` sets the volume to 0. With `on: false` each clip gets back the sound it had, for as long as the edit is open. It has nothing to do with the edit format's `mute`, which silences words.
-- `clip.fade` takes any number of seconds, and a side you leave out stays. A fade of 2 seconds, or of half a clip shorter than 4, is written as the format's own. Any other becomes keyframes in the volume.
+- `clip.fade` takes any number of seconds, and a side you leave out stays. Given alone, a side stops where the other begins, and two that don't fit in the clip are shortened alike. A fade of 2 seconds, or of half a clip shorter than 4, is written as the format's own. Any other becomes keyframes in the volume.
 - `clip.duck` plays a sound lower while the clips in `under` play, at `volume` where you give one. An empty list takes the duck off. A clip in `under` without an alias gets one in the same step, so a saved edit still finds it.
 
 `clip.volume` and `clip.fade` refuse a volume whose keyframes do more than fade in and out. `clip.duck` refuses one with any keyframes, so it goes only with the format's own fades.
