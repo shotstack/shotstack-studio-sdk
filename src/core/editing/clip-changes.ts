@@ -1,4 +1,4 @@
-import { type Action, reasonOf } from "@core/actions";
+import { type Action, NOTHING_CHANGED, reasonOf } from "@core/actions";
 import type { Edit, Transaction } from "@core/edit-session";
 import { keepPlaceholders } from "@core/merge";
 import { stripInternalProperties } from "@core/shared/clip-utils";
@@ -221,7 +221,7 @@ function take(transaction: Transaction, steps: readonly Step[], fields = new Map
 		fields.set(clipId, all);
 		return transaction.update(clipId, Object.fromEntries([...all].map(field => [field, next[field]])));
 	});
-	return taken ? undefined : (transaction.refusal() ?? "Nothing changed");
+	return taken ? undefined : (transaction.refusal() ?? NOTHING_CHANGED);
 }
 
 /** @internal */

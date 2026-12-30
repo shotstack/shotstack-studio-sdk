@@ -79,7 +79,7 @@ import { calculateOverlap } from "@timeline/interaction/interaction-calculations
 import * as pixi from "pixi.js";
 import { z } from "zod";
 
-import { type Action, Actions } from "./actions";
+import { type Action, Actions, NOTHING_CHANGED, reasonOf } from "./actions";
 import { type EditKeyframes, addKeyframeActions } from "./animations/keyframe-actions";
 import { ChangeGroup } from "./change-group";
 import type { DropTarget } from "./clip-drag";
@@ -1973,7 +1973,7 @@ export class Edit {
 	): EditCommand | string {
 		const initialConfig = structuredClone(clip) as ResolvedClip;
 		const mergedConfig = withUpdates(initialConfig, updates);
-		if (!bindings && !written && same(initialConfig, mergedConfig)) return "Nothing changed";
+		if (!bindings && !written && same(initialConfig, mergedConfig)) return NOTHING_CHANGED;
 
 		// Validate the merged clip before applying
 		ResolvedClipSchema.parse(mergedConfig);
@@ -2099,6 +2099,7 @@ export class Edit {
 	public async runGroup(steps: readonly { action: string; payload?: unknown }[]): Promise<string | undefined> {
 		this.assertWritable();
 		let current = "";
+		let changed = false;
 		const outer = this.entered;
 		const group = outer ?? new ChangeGroup(() => `${current} took too long, so nothing changed`);
 		const run = async (): Promise<string | undefined> => {
@@ -2107,15 +2108,15 @@ export class Edit {
 				if (group.refused !== undefined) return group.refused;
 				current = action;
 				const reason = await resume(() => this.withoutPreviews(() => this.actions.run(action, payload)));
-				if (reason !== undefined) return `${action}: ${reason}`;
+				if (reason !== undefined && reason !== NOTHING_CHANGED) return `${action}: ${reason}`;
+				changed ||= reason === undefined;
 				// A run can leave what it changes for later
 				await resume(() => this.changesMade());
 			}
 			return undefined;
 		};
-		if (outer) return outer.part(run);
-		const { status, message } = await this.enqueue(() => this.asOne(group, run));
-		return status === "success" ? undefined : message;
+		const refused = reasonOf(await (outer ? outer.part(run) : this.enqueue(() => this.asOne(group, run))));
+		return refused ?? (changed ? undefined : NOTHING_CHANGED);
 	}
 
 	/** Runs the group from inside the command queue, as `runCommand` does a command. Its steps are changes that `runCommand` has made by then. */
@@ -2439,7 +2440,7 @@ export class Edit {
 							await Promise.resolve();
 							snappedBack();
 						}
-						return CommandNoop(refusal ?? "Nothing changed");
+						return CommandNoop(refusal ?? NOTHING_CHANGED);
 					}
 					const result = await this.runCommand(steps.length === 1 ? steps[0] : new CompositeCommand([steps[0], ...steps.slice(1)]), {
 						applied: states

@@ -68,12 +68,15 @@ function stacked<T>(stack: Registry<Owned<T>>, entry: Owned<T>, describe: string
 	return stack.add(entry);
 }
 
+/** @internal The reason of a run that found the edit as it would leave it. A group goes on past it. */
+export const NOTHING_CHANGED = "Nothing changed";
+
 /** @internal Why nothing changed, from what a run gave */
 export function reasonOf(result: unknown): string | undefined {
 	// The reason of another action it ran
 	if (typeof result === "string") return result;
 	const { status, message } = (result ?? {}) as Partial<CommandResult>;
-	return status === "noop" ? (message ?? "Nothing changed") : undefined;
+	return status === "noop" ? (message ?? NOTHING_CHANGED) : undefined;
 }
 
 /** @internal Entries with an empty owner are ours, and replacing them never warns. Its listeners hear an action come or go. */

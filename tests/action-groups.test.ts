@@ -100,6 +100,23 @@ describe("a group of actions", () => {
 		expect(clips()[0].scale).toBe(0.5);
 	});
 
+	it("goes on past an action with nothing to change, and says so when none had", async () => {
+		const fade = (clipId: string) => set(clipId, "opacity", 0.5);
+		const again = { action: "acme.again" };
+		studio.actions.add("acme.same", { run: () => ({ status: "noop" }) });
+		studio.actions.add("acme.again", { run: () => studio.actions.group([fade(second), { action: "acme.same" }]) });
+
+		expect(await studio.actions.group([again, fade(first), again])).toBeUndefined();
+		expect(clips()).toEqual([image(0, { opacity: 0.5 }), image(5, { opacity: 0.5 })]);
+
+		await edit.updateClipById(first, { scale: 0.5 });
+		await edit.undo();
+		expect(await studio.actions.group([fade(first), again])).toBe("Nothing changed");
+		expect(edit.canRedo).toBe(true);
+		await edit.undo();
+		expect([clips(), edit.canUndo]).toEqual([[image(0), image(5)], false]);
+	});
+
 	it("has a change from elsewhere wait, which gets a step of its own", async () => {
 		const answer = asking();
 		const other = setup("other");

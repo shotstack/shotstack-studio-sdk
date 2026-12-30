@@ -1,3 +1,4 @@
+import { NOTHING_CHANGED } from "@core/actions";
 import type { Edit } from "@core/edit-session";
 import type { ClipFrame } from "@core/plugins";
 import type { Size, Vector } from "@layouts/geometry";
@@ -37,7 +38,7 @@ export function toEdge(frame: ClipFrame, { width, height }: Size, to: Edge): Vec
 		middle: { y: (height - box.minY - box.maxY) / 2 },
 		bottom: { y: height - box.maxY }
 	}[to];
-	return Math.hypot(x, y) < 0.01 ? "Nothing changed" : { x, y };
+	return Math.hypot(x, y) < 0.01 ? NOTHING_CHANGED : { x, y };
 }
 
 /** @internal */
