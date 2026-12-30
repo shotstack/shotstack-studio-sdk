@@ -143,6 +143,12 @@ describe("clip looks", () => {
 		expect(edit.getEdit().timeline.tracks[0].clips[0].asset).not.toHaveProperty("stroke.width");
 	});
 
+	it("changes nothing where two clips look the same, however each is written", async () => {
+		const font = { family: "Open Sans", size: 40, color: "#ffffff" };
+		await open([words({ font, shadow: { blur: 4, color: "#000000" } }), words({ shadow: { color: "#000000", blur: 4 }, font })]);
+		expect([await copy(ids[0], 1), edit.canUndo]).toEqual(["Nothing changed", false]);
+	});
+
 	it("keeps words and captions as the format has them in every look", async () => {
 		jest.spyOn(console, "error").mockImplementation(); // No captions load here
 		await open([...WORDS.map(words), ...CAPTIONS.map(captions)]);

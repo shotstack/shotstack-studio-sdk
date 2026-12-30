@@ -684,11 +684,11 @@ export abstract class Player extends Entity {
 		};
 	}
 
-	/** @internal What `read` gives where the clip is by its own values, without the transition or slow effect that is under way */
-	public atRest<T>(read: () => T): T {
+	/** @internal What `read` gives where the clip is by its own values, without a transition, or a slow effect but for the one given */
+	public atRest<T>(read: () => T, effect?: ResolvedClip["effect"]): T {
 		const { clipConfiguration } = this;
 		try {
-			this.clipConfiguration = { ...clipConfiguration, transition: undefined, effect: undefined };
+			this.clipConfiguration = { ...clipConfiguration, transition: undefined, effect };
 			this.configureKeyframes();
 			return read();
 		} finally {

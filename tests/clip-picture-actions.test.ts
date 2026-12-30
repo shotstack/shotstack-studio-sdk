@@ -104,6 +104,7 @@ describe("clip.replace", () => {
 		const [sound, picture] = ["A sound can only give way to a sound", "A picture can't give way to a sound"];
 		expect([refusal(0, "audio"), refusal(0, "image"), refusal(1, "audio"), refusal(1, "image")]).toEqual([undefined, sound, picture, undefined]);
 		expect(refusal(2, "image")).toBe("Only a picture, a video or a sound can be replaced");
+		expect(refusal(1, "luma")).toBe('Give type as "image", "video" or "audio"');
 
 		await open([[said], [captions]]);
 		expect([refusal(0, "image"), refusal(0, "video")]).toEqual(["This clip has captions, so it needs a video", undefined]);
@@ -192,6 +193,22 @@ describe("clip.align", () => {
 		// The second is worked out once the first has landed
 		expect(await Promise.all([align("left"), align("left")])).toEqual([undefined, "Nothing changed"]);
 		expect(offset()).toEqual(still);
+	});
+
+	it("a clip that pans lines up across the way it goes, as big as the pan makes it", async () => {
+		await open({ effect: "slideLeft", scale: 0.5 });
+		const can = (to: string) => studio.actions.can("clip.align", { clipId: edit.getClipId(0, 0), to });
+		const refusal = "This clip pans that way. Take its slow motion off to line it up";
+		expect(["left", "center", "right", "top"].map(can)).toEqual([refusal, refusal, refusal, undefined]);
+
+		await align("top");
+		expect(spaces()[2]).toBeCloseTo(0, 1);
+		await align("bottom");
+		expect(spaces()[3]).toBeCloseTo(0, 1);
+		expect(offset()).toEqual({ x: expect.closeTo(0), y: expect.any(Number) });
+
+		await edit.updateClip(0, 0, { effect: "slideUpFast" });
+		expect(["left", "top", "middle", "bottom"].map(can)).toEqual([undefined, refusal, refusal, refusal]);
 	});
 
 	it("a clip with a keyframed position refuses, as does one that a plugin keeps in place", async () => {

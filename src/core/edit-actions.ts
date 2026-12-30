@@ -6,11 +6,12 @@ import { fromSerialized } from "@core/merge/types";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { deepMerge, getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
-import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
+import { ClipSchema, ResolvedClipSchema, type Clip, type ResolvedClip } from "@schemas";
 
 import type { Action, KeyBinding } from "./actions";
 import { type ClipChanges, clipChanges } from "./editing/clip-changes";
-import { type Edge, isSeen, toEdge } from "./editing/picture";
+import { motionOf } from "./editing/motion";
+import { type Edge, EDGES, isAcross, isSeen, toEdge } from "./editing/picture";
 import type { StudioActions } from "./plugins";
 
 type Place = "start" | "end" | "clipStart" | "clipEnd";
@@ -18,7 +19,8 @@ type Place = "start" | "end" | "clipStart" | "clipEnd";
 const FRAME = 1 / 60;
 const ZOOM_STEP = 1.2;
 const LAYERS: readonly Layer[] = ["forward", "backward", "front", "back"];
-const EDGES: readonly Edge[] = ["left", "center", "right", "top", "middle", "bottom"];
+
+const panOf = (clip: ResolvedClip) => motionOf(clip)?.slow?.way;
 
 export const DELETE_DISABLED_REASON = "Can't delete the only clip on the timeline";
 
@@ -117,16 +119,17 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			if (!clip) return "This clip isn't in the edit";
 			if (!isSeen(clip)) return "Only what shows can be aligned";
 			if (!EDGES.includes(to)) return 'Give to as "left", "center", "right", "top", "middle" or "bottom"';
+			const pan = panOf(clip);
+			if (pan && isAcross(pan) === isAcross(to)) return "This clip pans that way. Take its slow motion off to line it up";
 			return actions.can("clip.move", { clipId, x: 0, y: 0 });
 		},
 		run: ({ clipId, to }) =>
-			edit.moveOnCanvas(clipId, player =>
-				toEdge(
-					player.atRest(() => edit.getClipFrame(clipId)!),
-					edit.getOutputSize(),
-					to
-				)
-			)
+			edit.moveOnCanvas(clipId, player => {
+				// A pan sets the clip's scale for its whole length
+				const { effect } = player.clipConfiguration;
+				const frame = player.atRest(() => edit.getClipFrame(clipId)!, panOf(player.clipConfiguration) && effect);
+				return toEdge(frame, edit.getOutputSize(), to);
+			})
 	});
 	add<{ clipId: string; path: string; value?: unknown; template?: string }>("clip.set", {
 		can: ({ clipId, path, template }) => {

@@ -133,6 +133,10 @@ const withoutEmpty = (clip: Record<string, unknown>): Record<string, unknown> =>
 		])
 	);
 
+/** Without the keys that hold undefined, at every depth */
+const defined = (value: unknown): unknown =>
+	isObject(value) ? Object.fromEntries(Object.entries(value).flatMap(([key, part]) => (part === undefined ? [] : [[key, defined(part)]]))) : value;
+
 /** What an action does to one clip, or why it can't. `unread` is a file it depends on whose length isn't known yet. */
 type Step = { clipId: string; unread?: string } & ({ refused: string } | { refused?: undefined; change: Part<Clip>; next: Record<string, unknown> });
 
@@ -238,8 +242,10 @@ export function clipChanges(edit: Edit) {
 			.find(Boolean);
 	};
 
-	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>, changed: object = deepMerge({ ...kept }, change)): Step => {
-		const next = keepPlaceholders(withoutEmpty({ ...changed }), clip, kept);
+	const stepOf = (clip: ResolvedClip, kept: Clip, change: Part<Clip>, whole = false): Step => {
+		const laid = deepMerge({ ...kept }, change);
+		// An asset of another type refuses the old one's fields, even undefined
+		const next = keepPlaceholders(withoutEmpty(whole ? (defined(laid) as typeof laid) : laid), clip, kept);
 		const refused = schemaRefusal(next) ?? clashOf(clip, change) ?? lockOf(clip.id, clip, kept, change, next);
 		return refused ? { clipId: clip.id, refused } : { clipId: clip.id, change, next };
 	};
@@ -276,8 +282,7 @@ export function clipChanges(edit: Edit) {
 			const change = whole
 				? Object.fromEntries(Object.entries(made).map(([field, value]) => [field, instead(kept[field as keyof Clip], value)]))
 				: made;
-			// An asset of another type refuses the old one's fields, even undefined
-			const step = stepOf(clip, kept, change, whole && { ...kept, ...made });
+			const step = stepOf(clip, kept, change, whole);
 			if (step.refused !== undefined) return [step];
 			const named = (names?.(payload) ?? []).filter(id => !find(id).kept?.alias).map(id => ({ id, change: { alias: freeAlias(edit, id) } }));
 			const others = [...(reads ? lumaChanges(edit, clip, change, facts) : []), ...named].flatMap(other => {

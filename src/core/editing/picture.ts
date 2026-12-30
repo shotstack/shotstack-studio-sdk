@@ -16,7 +16,13 @@ export const isSeen = ({ asset }: { asset: { type: string } }): boolean => !UNSE
 export const isCaptioned = (edit: Edit, alias = ""): boolean =>
 	(edit.getDocument()?.getTracks() ?? []).some(({ clips }) => clips.some(({ asset }) => (asset as { src?: string }).src === `alias://${alias}`));
 
-export type Edge = "left" | "center" | "right" | "top" | "middle" | "bottom";
+/** @internal */
+export const EDGES = ["left", "center", "right", "top", "middle", "bottom"] as const;
+export type Edge = (typeof EDGES)[number];
+/** @internal Whether an edge, or the way a clip pans, is to a side and not up or down */
+export const isAcross = (way: string): boolean => ["left", "center", "right"].includes(way);
+
+const FILES = ["image", "video", "audio"];
 
 /** @internal How far a clip is from an edge of the frame, or its middle, by the box around the clip as it's turned. Or why it can't go there. */
 export function toEdge(frame: ClipFrame, { width, height }: Size, to: Edge): Vector | string {
@@ -54,6 +60,7 @@ export const PICTURE: Pick<ClipActions, "clip.flip" | "clip.crop" | "clip.replac
 		refuses({ asset }, { type }, { captioned }) {
 			const isSound = asset.type === "audio";
 			if (!isSound && (!isSeen({ asset }) || asset.type.startsWith("rich-"))) return "Only a picture, a video or a sound can be replaced";
+			if (type && !FILES.includes(type)) return 'Give type as "image", "video" or "audio"';
 			if (type && isSound !== (type === "audio")) return isSound ? "A sound can only give way to a sound" : "A picture can't give way to a sound";
 			return type === "image" && captioned ? "This clip has captions, so it needs a video" : undefined;
 		},
