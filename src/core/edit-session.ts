@@ -1099,7 +1099,13 @@ export class Edit {
 		}
 
 		// Update the player via the reconciler's single-player update
+		const end = player.getEnd();
 		const updated = this.playerReconciler.updateSinglePlayer(player, result.resolved, result.trackIndex, result.clipIndex);
+
+		// Two kinds of clip go by where this one ends: the next with an "auto" start, and any with an "end" length
+		const next = track[clipIndex + 1];
+		const nextMoves = next?.getTimingIntent().start === "auto" && next.getStart() !== resolveAutoStart(trackIndex, clipIndex + 1, this.tracks);
+		if (nextMoves || (player.getEnd() !== end && this.tracks.flat().some(other => other.getTimingIntent().length === "end"))) this.resolve();
 
 		return updated !== false;
 	}

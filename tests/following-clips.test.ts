@@ -1,0 +1,66 @@
+/**
+ * @jest-environment jsdom
+ */
+import type { Edit } from "@core/edit-session";
+import type { Studio } from "@core/plugins";
+import { sec } from "@core/timing/types";
+import type { Clip } from "@schemas";
+import { TIMELINE_PADDING } from "@timeline/timeline.types";
+
+import mountTimeline, { shape } from "./helpers/mount-timeline";
+
+const PIXELS_PER_SECOND = 50;
+
+describe("clips that follow the one before", () => {
+	let edit: Edit;
+	let studio: Studio;
+
+	/** A clip that lasts to the end, over three that follow each other */
+	beforeEach(async () => {
+		jest.spyOn(console, "warn").mockImplementation(); // Pixi's deprecations
+		const clip = (start: Clip["start"], length: Clip["length"]): Clip => ({ ...shape(0), start, length });
+		({ edit } = await mountTimeline([{ clips: [clip(0, "end")] }, { clips: [clip(0, 4), clip("auto", 2), clip("auto", 1)] }]));
+		edit.use({
+			name: "acme-reads",
+			setup: given => {
+				studio = given;
+			}
+		});
+	});
+	afterEach(() => jest.restoreAllMocks());
+
+	/** Each track's clips as start+length, as a plugin reads them */
+	const times = () => studio.clips.tracks().map(track => track.map(({ start, length }) => `${start}+${length}`).join(" "));
+
+	/** Drags an edge of the lower track's first clip */
+	async function drag(edge: "left" | "right", seconds: number): Promise<void> {
+		const point = (type: string, by: number) =>
+			Object.assign(new Event(type, { bubbles: true }), { clientX: TIMELINE_PADDING + by, clientY: 0, button: 0, buttons: 1, pointerId: 1 });
+		const handle = document.querySelector(`.ss-clip[data-track-index="1"][data-clip-index="0"] .${edge}`)!;
+		handle.dispatchEvent(point("pointerdown", 0));
+		["pointermove", "pointerup"].forEach(type => document.dispatchEvent(point(type, seconds * PIXELS_PER_SECOND)));
+		await new Promise(resolve => {
+			setTimeout(resolve);
+		});
+	}
+	const first = () => edit.getClipId(1, 0)!;
+
+	it.each<[string, () => Promise<unknown>, length: number, start?: number]>([
+		["`clip.timing` with a start and a length", () => studio.actions.run("clip.timing", { clipId: first(), start: 0, length: 6 }), 6],
+		["`clip.trim` to a time", () => studio.actions.run("clip.trim", { clipId: first(), edge: "end", time: 1 }), 1],
+		["`updateClipTiming`", () => edit.updateClipTiming(1, 0, { length: sec(6) }), 6],
+		["a drag of its right edge", () => drag("right", 2), 6],
+		["a drag of its left edge", () => drag("left", 1), 3, 1]
+	])("read where they play after %s, undone and redone", async (_, change, length, start = 0) => {
+		const end = start + length;
+		const before = times();
+		const after = [`0+${end + 3}`, `${start}+${length} ${end}+2 ${end + 2}+1`];
+
+		await change();
+		const changed = times();
+		await edit.undo();
+		const undone = times();
+		await edit.redo();
+		expect([changed, undone, times()]).toEqual([after, before, after]);
+	});
+});
