@@ -169,8 +169,8 @@ function wanted(issue: z.core.$ZodIssue): string | undefined {
 	return issue.pattern?.includes("#") ? "give a colour such as #ff8800" : undefined;
 }
 
-/** Why the edit's schema refuses the clip */
-function schemaRefusal(clip: Record<string, unknown>): string | undefined {
+/** @internal Why the edit's schema refuses the clip */
+export function schemaRefusal(clip: Record<string, unknown>): string | undefined {
 	const { error } = ClipSchema.safeParse(clip);
 	if (!error) return undefined;
 	const issue = deepest(error.issues[0]);

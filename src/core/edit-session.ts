@@ -1670,6 +1670,25 @@ export class Edit {
 		return result;
 	}
 
+	/** @internal Adds a track on top, as given, and makes `updates` to other clips in the same undo step. A plan can give why there is nothing to do instead. */
+	public addTrackOnTop(plan: () => { track: Track; updates: readonly ClipUpdate[] } | string): Promise<CommandResult> {
+		this.assertWritable();
+		return this.enqueue(() => {
+			const planned = plan();
+			if (typeof planned === "string") return CommandNoop(planned);
+			// They go first: the track can name what they give, and it moves the other tracks down
+			const [first, ...rest] = [
+				...planned.updates.map(({ id, updates }) => {
+					const { clip, trackIndex, clipIndex } = this.document.getClipById(id)!;
+					const was = structuredClone(clip) as ResolvedClip;
+					return new SetUpdatedClipCommand(was, withUpdates(was, updates), { trackIndex, clipIndex });
+				}),
+				new AddTrackCommand(0, planned.track)
+			];
+			return this.runCommand(new CompositeCommand([first, ...rest]));
+		});
+	}
+
 	/**
 	 * Add a font to the timeline.
 	 */

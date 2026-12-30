@@ -9,6 +9,7 @@ import { sec } from "@core/timing/types";
 import { ClipSchema, ResolvedClipSchema, type Clip, type ResolvedClip } from "@schemas";
 
 import type { Action, KeyBinding } from "./actions";
+import { captionAction } from "./editing/captions";
 import { type ClipChanges, clipChanges } from "./editing/clip-changes";
 import { motionOf } from "./editing/motion";
 import { type Edge, EDGES, isAcross, isSeen, toEdge } from "./editing/picture";
@@ -335,6 +336,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 	add("clip.color", changes.action("clip.color"));
 	add("clip.style", changes.action("clip.style"));
 	add("clip.copyLook", changes.action("clip.copyLook"));
+	add("caption.add", captionAction(edit));
 	add<{ clipId: string }>("clip.duplicate", {
 		can: ({ clipId }) => atClip(clipId, () => undefined),
 		run: ({ clipId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index))
