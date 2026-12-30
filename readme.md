@@ -690,7 +690,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.move`                                                           | `{ clipId, x, y }` in pixels                                                                               |                                                                                                 |
 | `clip.set`                                                            | `{ clipId, path, value }`, as `path: "opacity"`                                                            |                                                                                                 |
 | `clip.template`                                                       | `{ clipId, path, template }`, as `path: "asset.text"` with `template: "Hi {{ NAME }}"`                     |                                                                                                 |
-| `clip.timing`                                                         | `{ clipId, start?, length? }`, start a number of seconds or `"auto"`, length a number, `"auto"` or `"end"` |                                                                                                 |
+| `clip.timing`                                                         | `{ clipId, start?, length? }`, each in seconds or `"auto"`, lengths also `"end"`, or `{ clipIds, length }` |                                                                                                 |
 | `clip.nudge`                                                          | `{ x, y }` in pixels                                                                                       | the arrows on a selected clip, 10 px with Shift                                                 |
 | `clip.delete`                                                         | `{ clipId }`                                                                                               |                                                                                                 |
 | `selection.delete`                                                    |                                                                                                            | Delete or Backspace                                                                             |
@@ -714,7 +714,9 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 | `clip.add`                                                            | `{ clip, trackIndex?, start? }`, start in seconds                                                          |                                                                                                 |
 | `clip.place`                                                          | `{ clipId, start, trackIndex? }`, start in seconds                                                         |                                                                                                 |
 | `clip.split`                                                          | `{ clipId, time? }`, the playhead by default                                                               |                                                                                                 |
-| `clip.trim`                                                           | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default                              |                                                                                                 |
+| `clip.trim`                                                           | `{ clipId, edge, time? }`, edge `"start"` or `"end"`, the playhead by default, or `{ clipId, edge, by }`   |                                                                                                 |
+| `clip.slip`                                                           | `{ clipId, by }` in seconds                                                                                |                                                                                                 |
+| `clip.speed`                                                          | `{ clipId, speed }`, or `{ clipId, length }` in seconds                                                    |                                                                                                 |
 | `clip.stepFrame`, `clip.stepTrack`                                    | `{ clipId, direction }`, -1 for earlier or the track above                                                 |                                                                                                 |
 | `clip.layer`                                                          | `{ clipId, to, above? }`, to `"forward"`, `"backward"`, `"front"` or `"back"`, above a track's index       |                                                                                                 |
 | `clip.change`                                                         | `{ clipId, change }`, as `change: { opacity: 0.5 }`                                                        |                                                                                                 |
@@ -741,9 +743,18 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `clip.layer` takes a clip over or under the clips that show at the same time: past the next track that has one, or past them all with `"front"` and `"back"`. The clip goes to the track beside where that has room, or to a new one, and a track it leaves empty is removed. No clip's timing changes. So it refuses a clip whose start is `"auto"`, an alias or a merge field, and one that the next clip follows with an `"auto"` start. It also refuses sound, and a clip already at the front or the back. Give `above` a track's index to keep the clip over that track: it passes no clip there or below, and gets a new track before it lands there.
 
-`clip.change` lays `change` over the clip at every depth, and takes off a value set to `undefined`, as `updateClip()` does. `clip.flip` turns a clip over, or back. `clip.crop` cuts a picture or a video, and a side you leave out stays as it is. All three ask `clip.set` about each path they change, so a wrapper that refuses a path keeps their changes out too. They refuse to write over a merge field, or to take off a crop or a list with one inside. Text is the exception: give `asset.text` with its placeholders.
+Four calls change the time of a video or a sound by what its file holds, and leave the clip's start where it is:
 
-`actions.live(name)` has any of these three follow a control:
+- `clip.trim` with `by` moves an edge that many seconds to the right, or to the left below 0.
+- `clip.slip` plays another part of the file, `by` seconds later, for as long as before.
+- `clip.speed` plays the same part at another speed, so the clip's length changes. Given a `length`, it finds the speed, from 0.1 to 10. A slower clip stops at the next one on its track, unless it plays over that one already, or that one follows it with an `"auto"` start.
+- `clip.timing` with `clipIds` gives each clip one length, as far as its file lasts. Pictures and text take all of it.
+
+All but `clip.speed` read the file's length first where nothing has yet, and a file that can't be read is trimmed and slipped only within the part in use. A length of `"auto"` or `"end"` stays while it comes to the same. A speed that changes along the clip can't be trimmed, slipped or changed.
+
+`clip.change` lays `change` over the clip at every depth, and takes off a value set to `undefined`, as `updateClip()` does. `clip.flip` turns a clip over, or back. `clip.crop` cuts a picture or a video, and a side you leave out stays as it is. All three, and the four above, ask `clip.set` about each path they change, so a wrapper that refuses a path keeps their changes out too. They refuse to write over a merge field, or to take off a crop or a list with one inside. Text is the exception: give `asset.text` with its placeholders.
+
+`actions.live(name)` has `clip.change`, `clip.flip`, `clip.crop`, `clip.trim`, `clip.slip`, `clip.speed` or `clip.timing` follow a control:
 
 ```typescript
 const cropping = actions.live("clip.crop");
@@ -755,6 +766,7 @@ slider.addEventListener("change", () => cropping.commit());
 - `commit` settles what shows as one undo step, and resolves to why nothing changed, as `run` does. `cancel` puts the clip back. Either way, the next `show` starts a new change.
 - Each `show` asks `can` first, so a wrapper's refusal holds. A refused `show` leaves the one before it in place.
 - A wrapper's `run` doesn't see a live change. `onTransaction` does.
+- `clip.trim` takes `by` here, not `time`, and `clip.timing` a length in seconds, which stops at the end of the file for one clip too. Neither waits for a file: its length counts from the first `show` after it's read.
 
 `clip.focus` highlights a clip on the timeline without selecting it, and on the canvas too while a clip is selected. `clip.blur` ends the highlight, as do a load, the clip's deletion and the removal of the plugin whose `run` focused it last. A key bound to `clip.focus` leaves its highlight behind.
 
@@ -1060,10 +1072,11 @@ const outline: StudioPlugin = {
 };
 ```
 
-Two more calls read one clip. Each gives a copy, or null for a clip that isn't in the edit.
+Three more calls read one clip. Each gives a copy, or null for a clip that isn't in the edit.
 
 - `clips.resolved(clipId)` gives the clip as it plays: `start` and `length` in seconds, and merge fields filled with their values. Read it to draw or measure.
 - `clips.template(clipId)` gives the clip as `getEdit()` writes it, with `"auto"`, `"end"` and placeholders such as `{{ NAME }}` in place. Read it to show text a user edits, or to copy a clip with `edit.addClip()`. `edit.getClipById(clipId)` can hold a merge field's value where this holds its placeholder.
+- `clips.describe(clipId)` gives what a toolbar shows and the fields alone don't say. `file` is null unless the clip plays a video or a sound. It holds the `trim`, the `speed`, how long the whole file `lasts`, and the `room`: the longest the clip can be. The last two are there once the file has been read, as `files.length(src)` does.
 
 `timeline.clipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
 

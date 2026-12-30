@@ -8,6 +8,7 @@ import type { z } from "zod";
 import { same } from "../transactions";
 
 import { PICTURE } from "./picture";
+import { startOfNext, TIMING } from "./timing";
 
 /** Some of it, at any depth. A list is given whole. */
 type Part<T> = T extends readonly unknown[] ? T : T extends object ? { [Key in keyof T]?: Part<T[Key]> } : T;
@@ -20,6 +21,14 @@ export interface ClipActionPayloads {
 	"clip.flip": { clipId: string; axis: "horizontal" | "vertical" };
 	/** The share cut from each side, from 0 to 1. A side that isn't given stays, and null takes the crop off. */
 	"clip.crop": { clipId: string; crop: Crop | null };
+	/** `length` in seconds. Each clip takes it as far as its file lasts. */
+	"clip.timing": { clipId: string; length: number } | { clipIds: readonly string[]; length: number };
+	/** `by` in seconds of the clip, to the right. The clip keeps its start. */
+	"clip.trim": { clipId: string; edge: "start" | "end"; by: number };
+	/** Plays another part of the file, as long as the one before it. `by` in seconds of the clip, towards the end of the file. */
+	"clip.slip": { clipId: string; by: number };
+	/** Plays the same part of the file at this speed, or in this many seconds */
+	"clip.speed": { clipId: string; speed: number } | { clipId: string; length: number };
 }
 
 /** A change that follows a control, such as a slider, and settles as one undo step */
@@ -35,10 +44,16 @@ export interface Live<Payload> {
 export interface Facts {
 	/** The clip as the edit keeps it, with its merge fields and its words for times */
 	kept: Clip;
+	/** How long the file that the action `reads` is, in seconds. Undefined until something has read it, and where nothing can. */
+	lasts?: number;
+	/** When the next clip on its track starts that it doesn't play over, and that wouldn't move along with it */
+	nextStart?: number;
 }
 
 /** @internal How an action changes a clip */
 export interface ClipAction<Payload> {
+	/** The file whose length it depends on */
+	reads?(clip: ResolvedClip, payload: Payload): string | undefined;
 	/** Why it can't, worded for people */
 	refuses?(clip: ResolvedClip, payload: Payload, facts: Facts): string | undefined;
 	/** Only what is new, which is laid over the clip key by key. `can` calls this too, with a payload that can lack what isn't chosen yet. */
@@ -52,11 +67,12 @@ export type ClipActions = { [Key in Name]: ClipAction<ClipActionPayloads[Key]> }
 const CLIP_ACTIONS: ClipActions = {
 	// A whole clip that was read has an id
 	"clip.change": { change: (_clip, { change = {} }) => stripInternalProperties(change as Clip) },
-	...PICTURE
+	...PICTURE,
+	...TIMING
 };
 
-/** What an action does to one clip, or why it can't */
-type Step = { clipId: string } & ({ refused: string } | { refused?: undefined; change: Part<Clip>; next: Record<string, unknown> });
+/** What an action does to one clip, or why it can't. `unread` is a file it depends on whose length isn't known yet. */
+type Step = { clipId: string; unread?: string } & ({ refused: string } | { refused?: undefined; change: Part<Clip>; next: Record<string, unknown> });
 
 /** The paths of all that a change writes, such as "asset.volume" */
 const written = (change: object, under = ""): string[] =>
@@ -130,27 +146,46 @@ export function clipChanges(edit: Edit) {
 
 	const plan = <Key extends Name>(name: Key, payload: ClipActionPayloads[Key]): Step[] => {
 		const { clipId: only, clipIds = [only] } = payload as { clipId: string; clipIds?: readonly string[] };
-		const { refuses, change: changeOf } = CLIP_ACTIONS[name];
+		const { reads, refuses, change: changeOf } = CLIP_ACTIONS[name];
 		return clipIds.map(clipId => {
 			const clip = edit.getResolvedClipById(clipId);
 			const kept = edit.getDocument()?.getTemplateClip(clipId);
 			if (!clip || !kept) return { clipId, refused: `No clip with id ${clipId}` };
-			const refused = refuses?.(clip, payload, { kept });
+			const src = reads?.(clip, payload);
+			const lasts = src === undefined ? undefined : edit.files.knownLength(src);
+			const facts: Facts = {
+				kept,
+				lasts,
+				get nextStart() {
+					return startOfNext(edit, clipId);
+				}
+			};
+			const refused = refuses?.(clip, payload, facts);
 			if (refused) return { clipId, refused };
-			const change = changeOf(clip, payload, { kept });
+			const change = changeOf(clip, payload, facts);
 			const next: Record<string, unknown> = deepMerge({ ...kept }, change);
 			const held = schemaRefusal(next) ?? lockOf(clipId, clip, kept, change, next);
-			return held ? { clipId, refused: held } : { clipId, change, next };
+			return held ? { clipId, refused: held } : { clipId, change, next, unread: lasts === undefined ? src : undefined };
 		});
 	};
+	const read = (steps: readonly Step[]) => steps.flatMap(({ unread }) => (unread === undefined ? [] : [edit.files.length(unread)]));
 
 	return {
 		action: <Key extends Name>(name: Key): Action<ClipActionPayloads[Key]> => ({
 			can: payload => refusalOf(plan(name, payload)),
 			run: payload => {
-				const transaction = edit.beginTransaction();
-				take(transaction, plan(name, payload));
-				return transaction.commit();
+				const settle = (steps: readonly Step[]) => {
+					// What the file allows can be refused where `can` saw nothing to change
+					const refused = refusalOf(steps);
+					if (refused !== undefined) return refused;
+					const transaction = edit.beginTransaction();
+					take(transaction, steps);
+					return transaction.commit();
+				};
+				const steps = plan(name, payload);
+				const reading = read(steps);
+				// Only a run with a file to read waits, so that the others land in the order they were asked for
+				return reading.length ? Promise.all(reading).then<unknown>(() => settle(plan(name, payload))) : settle(steps);
 			}
 		}),
 		live: <Key extends Name>(name: Key, begin: () => Transaction): Live<ClipActionPayloads[Key]> => {
@@ -172,6 +207,7 @@ export function clipChanges(edit: Edit) {
 						const steps = plan(name, payload);
 						refused = refusalOf(steps);
 						if (refused !== undefined) return;
+						if (!open) read(steps);
 						open ??= begin();
 						take(open, steps, fields);
 					}),

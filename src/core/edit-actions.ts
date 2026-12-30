@@ -8,7 +8,7 @@ import { deepMerge, getNestedValue, setNestedValue } from "@core/shared/utils";
 import { sec } from "@core/timing/types";
 import { ClipSchema, ResolvedClipSchema, type Clip } from "@schemas";
 
-import type { KeyBinding } from "./actions";
+import type { Action, KeyBinding } from "./actions";
 import { type ClipChanges, clipChanges } from "./editing/clip-changes";
 import type { StudioActions } from "./plugins";
 
@@ -57,12 +57,19 @@ function timingRefusal(path: "start" | "length", value: unknown): string | undef
 	return `${path} can't be ${value}: give seconds from 0, or ${words.map(word => `"${word}"`).join(" or ")}`;
 }
 
+/** One action for two payloads: `keyed` takes those with `key`, and `other` the rest */
+function either<Keyed extends object, Other extends object>(key: string, keyed: Action<Keyed>, other: Action<Other>): Action<Keyed | Other> {
+	const of = (payload: Keyed | Other) => (key in payload ? keyed : other) as Action<Keyed | Other>;
+	return { can: payload => of(payload).can?.(payload), run: payload => of(payload).run(payload) };
+}
+
 const asSeconds = <T>(value: number | T) => (typeof value === "number" ? sec(value) : value);
 
 /** @internal Our actions, keys and gestures, under any a plugin adds. Returns what has one that changes clips follow a control. */
 export function addEditActions(edit: Edit): ClipChanges["live"] {
 	const { actions } = edit;
 	const add = actions.add.bind(actions);
+	const changes = clipChanges(edit);
 	const selected = () => edit.getSelectedClipInfo();
 	const needsClip = () => (selected() ? undefined : "No clip is selected");
 	const mergeValue = (find: string) => {
@@ -118,7 +125,7 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			atClip(clipId, () => actions.can("clip.set", { clipId, path, template }) ?? templateRefusal(edit, clipId, path, template)),
 		run: ({ clipId, path, template }) => atClip(clipId, (track, index) => edit.updateClipTemplate(track, index, path, template))
 	});
-	add<{ clipId: string; start?: number | "auto"; length?: number | "auto" | "end" }>("clip.timing", {
+	const retime: Action<{ clipId: string; start?: number | "auto"; length?: number | "auto" | "end" }> = {
 		can: ({ clipId, ...timing }) =>
 			atClip(clipId, () => {
 				const given = (["start", "length"] as const).filter(path => timing[path] !== undefined);
@@ -127,7 +134,8 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 			}),
 		run: ({ clipId, start, length }) =>
 			atClip(clipId, (track, index) => edit.updateClipTiming(track, index, { start: asSeconds(start), length: asSeconds(length) }))
-	});
+	};
+	add("clip.timing", either("clipIds", changes.action("clip.timing"), retime));
 	add<{ x: number; y: number }>("clip.nudge", {
 		can: needsClip,
 		// A refused move still takes the key, so the arrows don't seek with a locked clip selected
@@ -261,10 +269,11 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 		can: ({ clipId, time }) => atClip(clipId, (track, index) => edit.getSplitRefusal(track, index, time)) ?? undefined,
 		run: ({ clipId, time }) => atClip(clipId, (track, index) => edit.splitClip(track, index, time))
 	});
-	add<{ clipId: string; edge: "start" | "end"; time?: number }>("clip.trim", {
+	const trimTo: Action<{ clipId: string; edge: "start" | "end"; time?: number }> = {
 		can: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.getTrimRefusal(track, index, edge, time)) ?? undefined,
 		run: ({ clipId, edge, time }) => atClip(clipId, (track, index) => edit.trimClipToPlayhead(track, index, edge, time))
-	});
+	};
+	add("clip.trim", either("by", changes.action("clip.trim"), trimTo));
 	type Step = { clipId: string; direction: -1 | 1 };
 	const stepping = (kind: "nudge" | "track") => ({
 		can: ({ clipId, direction }: Step) => atClip(clipId, (track, index) => edit.getMoveRefusal(track, index, { kind, direction })) ?? undefined,
@@ -279,10 +288,11 @@ export function addEditActions(edit: Edit): ClipChanges["live"] {
 				: 'Give to as "forward", "backward", "front" or "back"',
 		run: ({ clipId, to, above }) => atClip(clipId, (track, index) => edit.moveClipWithMatte(track, index, { kind: "layer", to, above }))
 	});
-	const changes = clipChanges(edit);
 	add("clip.change", changes.action("clip.change"));
 	add("clip.flip", changes.action("clip.flip"));
 	add("clip.crop", changes.action("clip.crop"));
+	add("clip.slip", changes.action("clip.slip"));
+	add("clip.speed", changes.action("clip.speed"));
 	add<{ clipId: string }>("clip.duplicate", {
 		can: ({ clipId }) => atClip(clipId, () => undefined),
 		run: ({ clipId }) => atClip(clipId, (track, index) => edit.duplicateClip(track, index))

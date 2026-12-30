@@ -5,6 +5,7 @@ import type { Action, ActionButton, ActionWrapper, Gesture, KeyBinding } from ".
 import { dragClip } from "./clip-drag";
 import type { Edit, Transaction } from "./edit-session";
 import type { ClipActionPayloads, Live } from "./editing/clip-changes";
+import { type ClipDescription, describeClip } from "./editing/describe";
 import type { StudioFiles } from "./editing/files";
 import type { EditorState } from "./editor-state";
 import { EditEvent, type EditEventMap, InternalEvent } from "./events/edit-events";
@@ -292,6 +293,8 @@ export interface Studio {
 		resolved(clipId: string): ResolvedClip | null;
 		/** As `getEdit()` writes it, placeholders included */
 		template(clipId: string): Clip | null;
+		/** What a toolbar shows of the clip, worked out from its fields and its file. A change still being made counts. */
+		describe(clipId: string): ClipDescription | null;
 		/** Drags `clip` in from your own UI. Call it from an item's `pointerdown` listener, and a copy of the item follows the pointer. Dropped on a timeline track, the clip starts under the pointer, and below the last track it gets a track of its own. Dropped on the canvas, it starts at the playhead, on top. */
 		drag(press: PointerEvent, clip: Clip): void;
 		readonly keyframes: StudioKeyframes;
@@ -576,6 +579,7 @@ export class PluginHost {
 				tracks: () => structuredClone(edit.getResolvedEdit().timeline.tracks.map(track => track.clips)),
 				resolved: clipId => structuredClone(edit.getResolvedClipById(clipId)),
 				template: clipId => edit.getDocument()?.getTemplateClip(clipId) ?? null,
+				describe: clipId => describeClip(edit, clipId),
 				drag: (press, clip) => dragClip(edit, press, clip, signal),
 				keyframes: {
 					get: (clipId, path) => edit.keyframes.get(clipId, path),
