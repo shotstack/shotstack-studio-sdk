@@ -293,6 +293,14 @@ describe("our selection handles", () => {
 		pointer("pointerup", x + 137, y + 100);
 
 		expect(offset(id)).toEqual({ x: expect.closeTo(137 / 1280, 4), y: expect.closeTo(-100 / 720, 4) });
+
+		// Comes to rest 3 px from the frame's left edge, and snaps to it
+		await settle();
+		frames(canvas, 1);
+		const from = edit.getClipFrame(id)!;
+		drag([from.x, from.y], [from.x - 724, from.y]);
+		pointer("pointerup", from.x - 724, from.y);
+		expect(offset(id)?.x).toBeCloseTo(-590 / 1280, 4);
 	});
 
 	it("take a press on the part a skew pushes out of the clip's box", async () => {
