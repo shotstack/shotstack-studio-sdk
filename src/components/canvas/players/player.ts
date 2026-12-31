@@ -57,7 +57,8 @@ export enum PlayerType {
 	TextToImage = "text-to-image",
 	ImageToVideo = "image-to-video",
 	TextToSpeech = "text-to-speech",
-	RichCaption = "rich-caption"
+	RichCaption = "rich-caption",
+	Adjustment = "adjustment"
 }
 
 // Clip types whose render applies the clip filter, whether it draws them as an image or plays them as video.
@@ -72,7 +73,8 @@ const FILTERED_PLAYERS = new Set([
 	PlayerType.Html5,
 	PlayerType.Svg,
 	PlayerType.TextToImage,
-	PlayerType.RichCaption
+	PlayerType.RichCaption,
+	PlayerType.Adjustment
 ]);
 
 /**

@@ -286,6 +286,7 @@ export class ExportCoordinator {
 				try {
 					await Promise.all(active.map(clip => clip.prepareStaticRender({ strict: true })));
 					throwIfStopped();
+					this.edit.drawBackdrops();
 					// The identity transform stands in for the container's own, so the editor's pan and zoom never reach
 					// these pixels; the texture's resolution pins them to output pixels.
 					this.app.renderer.render({ container, target: frameTarget, transform: frameTransform, clearColor: [0, 0, 0, 0] });

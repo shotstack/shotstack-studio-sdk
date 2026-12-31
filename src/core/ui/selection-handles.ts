@@ -289,7 +289,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 	private getVisualPlayer(trackIndex: number, clipIndex: number): Player | null {
 		const player = this.edit.getPlayerClip(trackIndex, clipIndex);
 		const type = player?.clipConfiguration.asset.type;
-		return type === "audio" || type === "text-to-speech" ? null : player;
+		return type === "audio" || type === "text-to-speech" || type === "adjustment" ? null : player;
 	}
 
 	private onClipSelected({ trackIndex, clipIndex }: { trackIndex: number; clipIndex: number }): void {

@@ -4,7 +4,7 @@ import { AssetLoadTracker } from "@core/events/asset-load-tracker";
 import { EventEmitter } from "@core/events/event-emitter";
 import { sec } from "@core/timing/types";
 
-async function mountClips(clips: Array<{ asset: Record<string, unknown> }>) {
+async function mountClips(clips: Array<{ asset: Record<string, unknown>; filters?: unknown[] }>) {
 	const events = new EventEmitter();
 	const config = { timeline: { tracks: clips.map((clip, i) => ({ clips: [{ id: `clip-${i}`, start: 0, length: 5, ...clip }] })) } };
 	const edit = {
@@ -94,5 +94,25 @@ it("labels a rich caption with what it captions, under the caption icon", async 
 	expect(clips).toEqual([
 		{ icon: "≡", label: "Captions · voiceover" },
 		{ icon: "≡", label: "Captions · race.srt" }
+	]);
+});
+
+it("labels an adjustment clip with what it does", async () => {
+	const clips = await mountClips([
+		{
+			asset: { type: "adjustment" },
+			filters: [
+				{ type: "blur", value: 10 },
+				{ type: "rgbSplit", x: 0.1 }
+			]
+		},
+		{ asset: { type: "adjustment" }, filters: [] },
+		{ asset: { type: "adjustment" } }
+	]);
+
+	expect(clips).toEqual([
+		{ icon: "✦", label: "Blur, Rgb split" },
+		{ icon: "✦", label: "Adjustment" },
+		{ icon: "✦", label: "Adjustment" }
 	]);
 });

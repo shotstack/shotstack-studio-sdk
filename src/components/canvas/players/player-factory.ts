@@ -2,6 +2,7 @@ import type { Edit } from "@core/edit-session";
 import { isPendingAiAsset } from "@core/shared/ai-asset-utils";
 import type { ResolvedClip } from "@schemas";
 
+import { AdjustmentPlayer } from "./adjustment-player";
 import { AudioPlayer } from "./audio-player";
 import { CaptionPlayer } from "./caption-player";
 import { HtmlPlayer } from "./html-player";
@@ -50,6 +51,8 @@ export class PlayerFactory {
 				return pending ? new ImageToVideoPlayer(edit, clipConfiguration) : new VideoPlayer(edit, clipConfiguration);
 			case "audio":
 				return pending ? new TextToSpeechPlayer(edit, clipConfiguration) : new AudioPlayer(edit, clipConfiguration);
+			case "adjustment":
+				return new AdjustmentPlayer(edit, clipConfiguration);
 			case "luma":
 				return new LumaPlayer(edit, clipConfiguration);
 			case "caption":
