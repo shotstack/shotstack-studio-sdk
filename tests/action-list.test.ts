@@ -82,7 +82,7 @@ describe("the list of actions", () => {
 
 	it("each action takes the example in its input", () => {
 		jest.spyOn(edit, "getCanvas").mockReturnValue({ getFrame: () => ({}) } as never);
-		edit.zoomTargets.add({ run: () => {}, clipAt: () => null });
+		edit.zoomTargets.add({ run: () => {}, clipAt: () => null, timeAt: () => null });
 		edit.selectClips(["photo"]);
 
 		const inputs = studio.actions.list().flatMap(({ name, input }) => (input ? [{ name, input: input as Schema }] : []));

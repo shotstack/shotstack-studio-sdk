@@ -938,7 +938,7 @@ export class InteractionController implements TimelineInteractionRegistration {
 	}
 
 	/** Timeline time under the pointer */
-	private pointerTime({ clientX }: { clientX: number }): Seconds {
+	public pointerTime({ clientX }: { clientX: number }): Seconds {
 		const rect = this.tracksContainer.getBoundingClientRect();
 		const { pixelsPerSecond, origin } = this.stateManager.getViewport();
 		return viewXToTime(clientX - rect.left + this.tracksContainer.scrollLeft, pixelsPerSecond, origin);

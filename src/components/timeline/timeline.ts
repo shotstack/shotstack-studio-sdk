@@ -21,6 +21,8 @@ import { createTimelineResizeHandle, type TimelineResizeHandle } from "./timelin
 import { TimelineStateManager } from "./timeline-state";
 
 const DEFAULT_SNAP_THRESHOLD = 10;
+/** What a point on the headers' column lands in */
+const HEADERS = ".ss-track-headers, .ss-track-headers-back";
 /** A fling's scroll events keep coming after its finger lifts, so a hold lasts until they have stopped this long */
 const HOLD_SETTLE_MS = 150;
 /** Phones start a pan once a finger has moved about this far, so a smaller move is still a tap and shows no direction */
@@ -207,7 +209,11 @@ export class Timeline {
 				if (this.edit.totalDuration > 0) this.setZoom((viewport.width - taken) / this.edit.totalDuration);
 				return this.scrollTo(sec(0));
 			},
-			clipAt: hit => (this.trackList?.element.contains(hit) && hit.closest<HTMLElement>(".ss-clip")?.dataset["clipId"]) || null
+			clipAt: hit => (this.trackList?.element.contains(hit) && hit.closest<HTMLElement>(".ss-clip")?.dataset["clipId"]) || null,
+			timeAt: (hit, x) => {
+				if (!this.rulerTracksWrapper?.contains(hit) || hit.closest(HEADERS)) return null;
+				return this.interactionController?.pointerTime({ clientX: x }) ?? null;
+			}
 		};
 		this.removeZoom = this.edit.zoomTargets.add(this.zoomTarget);
 		const stops = [
@@ -888,7 +894,7 @@ export class Timeline {
 
 	private readonly onContextMenu = (e: MouseEvent): void => {
 		// The headers' column is the plugins', and a field there wants the browser's own menu
-		if ((e.target as Element).closest(".ss-track-headers, .ss-track-headers-back")) return;
+		if ((e.target as Element).closest(HEADERS)) return;
 		// Android fires contextmenu on a touch long press, mid-gesture. A pen's barrel button is a right click.
 		if ((e as Partial<PointerEvent>).pointerType === "touch") {
 			e.preventDefault();

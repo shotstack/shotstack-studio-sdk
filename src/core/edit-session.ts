@@ -157,6 +157,8 @@ export type TimelineZoom = "in" | "out" | "fit" | number;
 export interface TimelineTarget extends Action<TimelineZoom> {
 	/** The clip whose block `hit` is in, or null outside this timeline's tracks */
 	clipAt(hit: Element): string | null;
+	/** The time under a client `x`, or null where `hit` is outside this timeline's ruler and tracks */
+	timeAt(hit: Element, x: number): number | null;
 }
 
 export interface EditOptions {

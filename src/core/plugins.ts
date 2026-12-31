@@ -362,6 +362,8 @@ export interface Studio {
 		setTrackRows(rows: PluginTrackRows): void;
 		/** The clip whose timeline block shows at a client point. Null where something covers the block, and during a drag never the clip dragged. */
 		clipAt(x: number, y: number): string | null;
+		/** The time under a client point on a timeline's ruler or tracks, in seconds, without snapping. Null anywhere else, and where something covers the timeline. */
+		timeAt(x: number, y: number): number | null;
 	};
 	readonly generation: StudioGeneration;
 }
@@ -765,6 +767,11 @@ export class PluginHost {
 					const hit = document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
 					const found = hit && edit.zoomTargets.items().map(timeline => timeline.clipAt(hit));
 					return found?.find(clipId => clipId !== null) ?? null;
+				},
+				timeAt: (x, y) => {
+					const hit = document.elementFromPoint(x, y);
+					const found = hit && edit.zoomTargets.items().map(timeline => timeline.timeAt(hit, x));
+					return found?.find(time => time !== null) ?? null;
 				}
 			},
 			generation: {

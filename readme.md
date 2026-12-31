@@ -1191,6 +1191,8 @@ Three more calls read one clip. Each gives a copy, or null for a clip that isn't
 
 `timeline.clipAt(x, y)` gives the clip whose block shows at a point, in client pixels, on any of the edit's timelines. It is null where an element of yours covers the block, unless that element has `pointer-events: none`. During a drag it gives the clip under the pointer, never the one dragged.
 
+`timeline.timeAt(x, y)` gives the time at a point on the ruler or the tracks, in seconds, to seek to or to show beside the pointer. It is never below 0, doesn't snap, and can be past the end of the video. It is null anywhere else, on the [tracks' headers](#track-headers), and where something outside the timeline covers it.
+
 `timeline.setRulerFormat(format)` labels the timeline's ruler from `format(seconds, fps)`, such as ``(seconds, fps) => `${Math.round(seconds * fps)}f` `` for frames, until the plugin goes. The format set last wins. It runs once for each label when the zoom, the length, the frame rate or the format changes, up to 1,801 times for a ten-minute edit at full zoom, so keep it cheap. Labels are text, at least 75 pixels apart. A format that throws or returns anything but a string is logged once and dropped, and the ruler goes back to the format before it. The time shown during a drag stays in seconds.
 
 ### Reading files
