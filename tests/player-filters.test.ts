@@ -5,6 +5,7 @@ import { ColorFilter } from "@canvas/players/color-filter";
 import { GradeFilter, gradePixel } from "@canvas/players/grade-filter";
 import { HueFilter, huePixel } from "@canvas/players/hue-filter";
 import { ImagePlayer } from "@canvas/players/image-player";
+import { LookFilter, lookPixel, LOOKS } from "@canvas/players/look-filter";
 import { PixelateFilter, pixelateBlocks } from "@canvas/players/pixelate-filter";
 import { RgbSplitFilter, rgbSplitSource } from "@canvas/players/rgb-split-filter";
 import { ShapePlayer } from "@canvas/players/shape-player";
@@ -274,6 +275,10 @@ describe("Player clip filters", () => {
 			const filter = built({ type: "grade", exposure: 9, temperature: 0.5, tint: -0.25, highlights: -3, shadows: 0.75, vibrance: 1 });
 			expect(filter).toBeInstanceOf(GradeFilter);
 			expect(uniformsIn(filter)).toMatchObject({ uExposure: 4, uTemperature: 0.5, uTint: -0.25, uHighlights: -1, uShadows: 0.75, uVibrance: 1 });
+		});
+
+		it.each(["dusk", "faded", "mono", "noir", "sepia", "silver"] as const)("gives a clip the %s look", type => {
+			expect(built({ type })).toBeInstanceOf(LookFilter);
 		});
 
 		it("sharpens with the amount and a default radius of 3", () => {
@@ -556,6 +561,18 @@ describe("Player clip filters", () => {
 			["exposure", { exposure: 1 }, grey(64), [128, 128, 128]]
 		])("grades %s as the render measures it", (_name, grade, rgb, expected) => {
 			expectBytes(gradePixel(rgb, { ...noGrade, ...grade }), expected);
+		});
+
+		it.each([
+			["dusk", [190, 40, 54], [35, 35, 33]],
+			["faded", [177, 97, 86], [36, 35, 34]],
+			["mono", [122, 122, 122], [60, 60, 60]],
+			["noir", [111, 111, 111], [43, 43, 43]],
+			["sepia", [86, 77, 71], [62, 55, 53]],
+			["silver", [53, 53, 53], [76, 76, 76]]
+		] as const)("turns red and dark grey %s as the render measures it", (look, red, dark) => {
+			expectBytes(lookPixel([1, 0, 0], LOOKS[look]), [...red]);
+			expectBytes(lookPixel(grey(64), LOOKS[look]), [...dark]);
 		});
 
 		it("sharpens luma only, limiting halos", () => {

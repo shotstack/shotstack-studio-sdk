@@ -58,15 +58,18 @@ ${names.map(uniform => `uniform float ${uniform};`).join("\n")}
 void main(void)
 {${glMain}}
 `;
-		const gpuSource = `${WGSL_FILTER_HEADER}
+		// WGSL has no empty struct, so a filter without uniforms declares none.
+		const gpuUniforms = `
 struct FilterUniforms {
 ${names.map(uniform => `  ${uniform}:f32,`).join("\n")}
 };
 @group(1) @binding(0) var<uniform> filterUniforms : FilterUniforms;
-
+`;
+		const gpuSource = `${WGSL_FILTER_HEADER}${names.length > 0 ? gpuUniforms : ""}
 @fragment
-fn mainFragment(@location(0) uv: vec2<f32>, @builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let u = filterUniforms;${wgslMain}}
+fn mainFragment(@location(0) uv: vec2<f32>, @builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {${
+			names.length > 0 ? "\n    let u = filterUniforms;" : ""
+		}${wgslMain}}
 `;
 		// pixi's vertex stage declares uInputSize too, at highp, and WebGL links a program only if a uniform has one
 		// precision across both stages. highp also keeps single-texel offsets apart on textures wider than 1024 pixels.
@@ -78,7 +81,7 @@ fn mainFragment(@location(0) uv: vec2<f32>, @builtin(position) position: vec4<f3
 		const filterUniforms = new UniformGroup(
 			Object.fromEntries(names.map(uniform => [uniform, { value: initial[uniform as U], type: "f32" as const }]))
 		);
-		super({ glProgram, gpuProgram, resources: { filterUniforms }, padding: 0 });
+		super({ glProgram, gpuProgram, resources: names.length > 0 ? { filterUniforms } : {}, padding: 0 });
 		this.uniforms = filterUniforms.uniforms as Record<U, number>;
 	}
 }
