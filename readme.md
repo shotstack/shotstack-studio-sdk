@@ -40,7 +40,7 @@ npx create-video-editor my-editor --template react --yes
 
 ## Features
 
-- A whole editor from one call, in a layout of your own
+- A whole editor from one call, in a ready-made layout or one of your own
 - Template-driven editing with undo/redo command model
 - Canvas preview rendering
 - Visual timeline with drag, resize, selection, and snapping
@@ -52,16 +52,16 @@ npx create-video-editor my-editor --template react --yes
 To add the SDK to an existing app, install it directly:
 
 ```bash
-npm install @shotstack/shotstack-studio
+npm install @shotstack/shotstack-studio@rc
 ```
 
 ```bash
-yarn add @shotstack/shotstack-studio
+yarn add @shotstack/shotstack-studio@rc
 ```
 
 ## Quick Start
 
-`openStudio` puts a video editor in an element of your page. Give it the video, as an `Edit`, and a layout. The layout is your own HTML, and it says where the canvas and the timeline go.
+`openStudio` puts a video editor in an element of your page. Give it the video, as an `Edit`, and a layout. The layout is your own HTML, and it says where the canvas and the timeline go. For an editor that is finished already, use a [ready-made one](#ready-made-layouts-and-plugins).
 
 ```typescript
 import { Edit, openStudio, type Layout } from "@shotstack/shotstack-studio";
@@ -136,6 +136,33 @@ function VideoEditor({ edit }: { edit: Edit }) {
 ```
 
 [`examples/small-layout`](examples/small-layout) goes further, with panels, buttons for the selected clip and a phone's screen. To try it, clone this repository and run `npm install`, `npm run build` and `npx vite examples/small-layout`.
+
+### Ready-made layouts and plugins
+
+Two layouts are packages of their own, with their panels, buttons and a phone's screen:
+
+- [`@shotstack/studio-design-first`](https://www.npmjs.com/package/@shotstack/studio-design-first) has pages of pictures with text on top, for posts and slideshows.
+- [`@shotstack/studio-timeline-first`](https://www.npmjs.com/package/@shotstack/studio-timeline-first) has clips on tracks, for cutting footage together.
+
+```bash
+npm install @shotstack/shotstack-studio@rc @shotstack/studio-timeline-first@rc
+```
+
+```typescript
+import timelineFirst from "@shotstack/studio-timeline-first";
+
+const editor = await openStudio(document.querySelector("#editor")!, { edit, layout: timelineFirst });
+```
+
+Each of these [plugins](#plugins) adds its panels and buttons to either layout:
+
+| Package                                                                                  | What it adds                                      |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| [`@shotstack/studio-media`](https://www.npmjs.com/package/@shotstack/studio-media)       | People's own pictures, videos and sounds          |
+| [`@shotstack/studio-brand`](https://www.npmjs.com/package/@shotstack/studio-brand)       | Your brand's colours, logos and fonts             |
+| [`@shotstack/studio-ai`](https://www.npmjs.com/package/@shotstack/studio-ai)             | Pictures, video, voices and music made from words |
+| [`@shotstack/studio-director`](https://www.npmjs.com/package/@shotstack/studio-director) | A chat that edits the video                       |
+| [`@shotstack/studio-project`](https://www.npmjs.com/package/@shotstack/studio-project)   | A name, saving and an Export button               |
 
 ## Main Components
 
