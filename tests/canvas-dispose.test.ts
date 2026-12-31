@@ -317,6 +317,29 @@ describe("Canvas dispose", () => {
 			canvas.dispose();
 		});
 
+		it("refits after a capture that the root changed size during", async () => {
+			const canvas = await load();
+			let finish!: (picture: string) => void;
+			jest.spyOn(canvas.application.renderer.extract, "base64").mockReturnValue(
+				new Promise(resolve => {
+					finish = resolve;
+				})
+			);
+			const capture = canvas.captureFrame();
+
+			size = { width: 800, height: 400 };
+			fire();
+			frame();
+			expect(canvas.getViewportContainer().scale.x).toBe(1);
+			finish("data:");
+			await capture;
+			frame();
+
+			expect(canvas.getZoom()).toBeCloseTo(fitZoom(800, 400));
+			expect(canvas.getViewportContainer().scale.x).toBeCloseTo(fitZoom(800, 400));
+			canvas.dispose();
+		});
+
 		it("keeps a zoom the user chose when only the height changes, but still sizes the renderer", async () => {
 			const canvas = await load();
 			const fit = jest.spyOn(canvas, "zoomToFit");

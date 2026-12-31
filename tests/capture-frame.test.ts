@@ -56,7 +56,8 @@ describe("Canvas.captureFrame", () => {
 			edit: { editorState: new EditorStateStore(), size: { width: 1920, height: 1080 } },
 			application: { ticker, renderer: { extract: { base64 } } },
 			viewportContainer,
-			onTickBound: jest.fn()
+			onTickBound: jest.fn(),
+			queueRefit: jest.fn()
 		});
 		return { canvas, ticker, viewportContainer, duringExtract };
 	}

@@ -84,6 +84,7 @@ export class Canvas {
 	private layoutTier?: LayoutTierObserver;
 	private rootObserver?: ResizeObserver;
 	private refitFrame = 0;
+	private capturing = false;
 	private fitView?: View;
 	private readonly bufferingNotice = new BufferingNotice();
 	private readonly overlayLayers = new Map<PluginCanvasOverlay, pixi.Container>();
@@ -402,6 +403,8 @@ export class Canvas {
 		if (this.refitFrame || (!this.followsRoot && this.layoutTier?.tier === "desktop")) return;
 		this.refitFrame = requestAnimationFrame(() => {
 			this.refitFrame = 0;
+			// A capture has moved the view, and queues a refit as it ends
+			if (this.capturing) return;
 			// A WebView's keyboard shrinks the root, so typing holds the refit until focusout queues it again
 			if (this.layoutTier?.tier === "desktop" || !isEditable(document.activeElement)) this.refit();
 		});
@@ -497,6 +500,7 @@ export class Canvas {
 		const wasRunning = ticker.started;
 		const { x: posX, y: posY } = container.position;
 		const { x: scaleX, y: scaleY } = container.scale;
+		this.capturing = true;
 		ticker.stop();
 		container.position.set(0, 0);
 		container.scale.set(1, 1);
@@ -509,6 +513,8 @@ export class Canvas {
 		} finally {
 			container.position.set(posX, posY);
 			container.scale.set(scaleX, scaleY);
+			this.capturing = false;
+			this.queueRefit();
 			if (wasRunning) ticker.start();
 		}
 	}
