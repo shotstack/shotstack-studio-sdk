@@ -59,6 +59,13 @@ describe("planSplit", () => {
 		expect(second.transition).toEqual({ out: "fade" });
 	});
 
+	it("keeps each transition's length with it", () => {
+		const { first, second } = plan(input({ ...image, transition: { in: "fade", inLength: 0.3, out: "zoom", outLength: 0.7 } }, 1));
+
+		expect(first.transition).toEqual({ in: "fade", inLength: 0.3 });
+		expect(second.transition).toEqual({ out: "zoom", outLength: 0.7 });
+	});
+
 	it("drops the transition from the first half when it only had an out", () => {
 		const { first, second } = plan(input({ ...image, transition: { out: "wipeLeft" } }, 1));
 

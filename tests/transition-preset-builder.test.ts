@@ -35,6 +35,18 @@ describe("TransitionPresetBuilder", () => {
 	});
 
 	it.each([
+		["fade", 0.3, 0.3],
+		["fadeSlow", 0.3, 0.3],
+		["zoom", 1.2, 1.2],
+		["fade", 60, 5]
+	])("runs %s with a length of %s for %s seconds", (name, length, seconds) => {
+		const { in: phaseIn, out: phaseOut } = build({ in: name as never, inLength: length, out: name as never, outLength: length });
+
+		expect(phaseIn.opacityKeyframes.map(({ time }) => time)).toEqual([0, seconds]);
+		expect(phaseOut.opacityKeyframes.map(({ time }) => time)).toEqual([5 - seconds, 5]);
+	});
+
+	it.each([
 		["shuffleBottomLeft", 17, -1.6, 0.5],
 		["shuffleBottomRight", -17, 2.6, 0.5],
 		["shuffleTopLeft", -17, -1.6, 0.5],

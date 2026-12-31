@@ -8,9 +8,12 @@ export interface TransitionState {
 	inEffect: string;
 	inDirection: string;
 	inSpeed: number;
+	/** The clip's own length for the transition, which overrides `inSpeed`. */
+	inLength?: number;
 	outEffect: string;
 	outDirection: string;
 	outSpeed: number;
+	outLength?: number;
 }
 
 /**
@@ -18,7 +21,9 @@ export interface TransitionState {
  */
 export interface ParsedTransition {
 	in?: string;
+	inLength?: number;
 	out?: string;
+	outLength?: number;
 }
 
 /**
@@ -146,9 +151,11 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 		this.state.inEffect = parsedIn.effect;
 		this.state.inDirection = parsedIn.direction;
 		this.state.inSpeed = parsedIn.speed;
+		this.state.inLength = transition?.inLength;
 		this.state.outEffect = parsedOut.effect;
 		this.state.outDirection = parsedOut.direction;
 		this.state.outSpeed = parsedOut.speed;
+		this.state.outLength = transition?.outLength;
 
 		this.updateUI();
 	}
@@ -164,10 +171,12 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 			return undefined;
 		}
 
-		const result: ParsedTransition = {};
-		if (transitionIn) result.in = transitionIn;
-		if (transitionOut) result.out = transitionOut;
-		return result;
+		// Updates merge into the clip, so a cleared length has to be present as undefined to remove the clip's own
+		const { inLength, outLength } = this.state;
+		return {
+			...(transitionIn && { in: transitionIn, inLength }),
+			...(transitionOut && { out: transitionOut, outLength })
+		};
 	}
 
 	/**
@@ -203,26 +212,30 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 			return;
 		}
 
-		const speeds = TransitionPanel.SPEEDS;
-		const currentSpeed = this.state.tab === "in" ? this.state.inSpeed : this.state.outSpeed;
-
-		let currentIdx = speeds.indexOf(currentSpeed);
-		if (currentIdx === -1) {
-			currentIdx = speeds.findIndex(v => v >= currentSpeed);
-			if (currentIdx === -1) currentIdx = speeds.length - 1;
-		}
-
-		const newIdx = Math.max(0, Math.min(speeds.length - 1, currentIdx + direction));
-		const newSpeed = speeds[newIdx];
+		const newSpeed = this.nextSpeed(direction);
+		if (newSpeed === undefined) return;
 
 		if (this.state.tab === "in") {
 			this.state.inSpeed = newSpeed;
+			this.state.inLength = undefined;
 		} else {
 			this.state.outSpeed = newSpeed;
+			this.state.outLength = undefined;
 		}
 
 		this.updateUI();
 		this.emit(this.state);
+	}
+
+	private currentSpeed(): number {
+		const { tab, inLength, inSpeed, outLength, outSpeed } = this.state;
+		return tab === "in" ? (inLength ?? inSpeed) : (outLength ?? outSpeed);
+	}
+
+	/** The closest named speed above or below the current one. */
+	private nextSpeed(direction: number): number | undefined {
+		const current = this.currentSpeed();
+		return direction > 0 ? TransitionPanel.SPEEDS.find(speed => speed > current) : TransitionPanel.SPEEDS.filter(speed => speed < current).pop();
 	}
 
 	private needsDirection(effect: string): boolean {
@@ -241,7 +254,6 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 		const { tab } = this.state;
 		const effect = tab === "in" ? this.state.inEffect : this.state.outEffect;
 		const direction = tab === "in" ? this.state.inDirection : this.state.outDirection;
-		const speed = tab === "in" ? this.state.inSpeed : this.state.outSpeed;
 
 		// Update tabs
 		this.tabButtons?.forEach(btn => {
@@ -267,14 +279,13 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 
 		// Update speed
 		if (this.speedLabel) {
-			this.speedLabel.textContent = `${speed.toFixed(2)}s`;
+			this.speedLabel.textContent = `${this.currentSpeed().toFixed(2)}s`;
 		}
 
 		// Update stepper states — disable when the effect has no Slow/Fast API variants
 		const canAdjustSpeed = this.supportsSpeedVariants(effect);
-		const speedIdx = TransitionPanel.SPEEDS.indexOf(speed);
-		if (this.speedDecreaseBtn) this.speedDecreaseBtn.disabled = !canAdjustSpeed || speedIdx <= 0;
-		if (this.speedIncreaseBtn) this.speedIncreaseBtn.disabled = !canAdjustSpeed || speedIdx >= TransitionPanel.SPEEDS.length - 1;
+		if (this.speedDecreaseBtn) this.speedDecreaseBtn.disabled = !canAdjustSpeed || this.nextSpeed(-1) === undefined;
+		if (this.speedIncreaseBtn) this.speedIncreaseBtn.disabled = !canAdjustSpeed || this.nextSpeed(1) === undefined;
 	}
 
 	// ─── Transition Value Parsing/Building ───────────────────────────────────
