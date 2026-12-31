@@ -398,6 +398,11 @@ function undoWith(signal: AbortSignal, undo: () => void): () => void {
 	return undoOnce;
 }
 
+/** The topmost element at a client point, past a clip being dragged. That clip lets presses through, but what is drawn on it can still take them. */
+function hitAt(x: number, y: number): Element | undefined {
+	return document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
+}
+
 /** @internal */
 export class PluginHost {
 	readonly transactionHooks = new Registry<InstalledHooks>();
@@ -765,13 +770,12 @@ export class PluginHost {
 					whileInstalled(() => edit.trackRows.add({ heights: Object.fromEntries(guarded), align, resizable }));
 				},
 				clipAt: (x, y) => {
-					// A dragged clip lets presses through, but what is drawn on it can still take them
-					const hit = document.elementsFromPoint(x, y).find(under => under.closest<HTMLElement>(".ss-clip")?.style.pointerEvents !== "none");
+					const hit = hitAt(x, y);
 					const found = hit && edit.zoomTargets.items().map(timeline => timeline.clipAt(hit));
 					return found?.find(clipId => clipId !== null) ?? null;
 				},
 				timeAt: (x, y) => {
-					const hit = document.elementFromPoint(x, y);
+					const hit = hitAt(x, y);
 					const found = hit && edit.zoomTargets.items().map(timeline => timeline.timeAt(hit, x));
 					return found?.find(time => time !== null) ?? null;
 				}

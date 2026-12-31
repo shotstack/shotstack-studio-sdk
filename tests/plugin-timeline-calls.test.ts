@@ -24,7 +24,6 @@ beforeEach(() => {
 	made = [];
 	stubMatchMedia(media => media === "(pointer: coarse)" && tier !== "desktop");
 	document.elementsFromPoint = () => under;
-	document.elementFromPoint = () => under[0] ?? null;
 	// So the edit needs no network
 	jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 	jest.spyOn(AssetLoader.prototype, "load").mockImplementation(async () => {
@@ -146,8 +145,8 @@ describe("timeline.clipAt", () => {
 
 describe("timeline.timeAt", () => {
 	const LEFT = 40;
-	const at = (found: Element | null, x: number) => {
-		under = found ? [found] : [];
+	const at = (x: number, ...found: Element[]) => {
+		under = found;
 		return context.timeline.timeAt(x, 20);
 	};
 	/** Where the browser would lay the timeline out */
@@ -166,7 +165,7 @@ describe("timeline.timeAt", () => {
 		/** 100 pixels past time 0 as the timeline opens, and the time a click on the ruler there seeks to */
 		const seen = () => {
 			const x = LEFT + 16 + 100;
-			const times = [part(".ss-timeline-ruler"), part(".ss-track"), block(id(0, 0))].map(found => at(found, x));
+			const times = [part(".ss-timeline-ruler"), part(".ss-track"), block(id(0, 0))].map(found => at(x, found));
 			pointer(part(".ss-timeline-ruler"), "click", x);
 			return [...times, edit.playbackTime];
 		};
@@ -182,7 +181,7 @@ describe("timeline.timeAt", () => {
 		await mount([[image(0)]]);
 		place();
 
-		expect([part(".ss-timeline-ruler"), part(".ss-track")].map(found => at(found, LEFT + 4))).toEqual([0, 0]);
+		expect([part(".ss-timeline-ruler"), part(".ss-track")].map(found => at(LEFT + 4, found))).toEqual([0, 0]);
 	});
 
 	it("is null outside them, on the column that heads the tracks, and where something covers them", async () => {
@@ -196,9 +195,27 @@ describe("timeline.timeAt", () => {
 		const other = await newTimeline(await newEdit([[image(0)]]));
 		const cover = document.body.appendChild(document.createElement("div"));
 		const column = [...timeline.element.querySelectorAll(".ss-track-headers-back"), part(".ss-track-header input")];
-		const off = [null, cover, part(".ss-timeline-divider"), part(".ss-track", other), ...column];
+		const off = [cover, part(".ss-timeline-divider"), part(".ss-track", other), ...column];
 
-		expect([off.map(found => at(found, LEFT + 60)), at(part(".ss-track"), LEFT + 136 + 50)]).toEqual([Array(7).fill(null), 1]);
+		expect([at(LEFT + 60), off.map(found => at(LEFT + 60, found)), at(LEFT + 136 + 50, part(".ss-track"))]).toEqual([null, Array(6).fill(null), 1]);
+	});
+
+	it("is null off the timeline while a clip is dragged there, though a button on the clip still takes hits", async () => {
+		await mount([[image(0)]]);
+		place();
+		edit.use({
+			name: "acme-buttons",
+			setup: ({ timeline: { addClipDecoration: draw } }) => draw({ render: (_, layer) => layer.replaceChildren(document.createElement("button")) })
+		});
+		const cover = document.body.appendChild(document.createElement("div"));
+		const button = () => block(id(0, 0)).querySelector(".ss-clip-decoration button")!;
+		const x = LEFT + 16 + 100;
+		pointer(block(id(0, 0)), "pointerdown", x, 10);
+		pointer(document, "pointermove", x + 50, 10);
+		const during = [at(x, button(), cover), at(x, button()), at(x, button(), part(".ss-track"))];
+		pointer(document, "pointercancel");
+
+		expect([during, at(x, button(), cover)]).toEqual([[null, null, 2], 2]);
 	});
 });
 
