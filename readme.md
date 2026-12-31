@@ -110,7 +110,7 @@ The SDK draws the video and the timeline, and brings the keyboard shortcuts. Eve
 
 - The canvas and the timeline follow the size of the element they are mounted in. A canvas whose element has no height is 200 px high, and a timeline is as high as its tracks.
 - Mount the timeline in the flex or grid item itself: in a `height: 100%` box inside the item, it makes the item grow to fit every track, unless the item has `min-height: 0`.
-- `mount` receives everything a [plugin's](#plugins) `setup` does, plus `whenOpen()`, `canvas.mount()` and `timeline.mount()`. The edit may still be loading: `whenOpen()` resolves once it has loaded.
+- `mount` receives everything a [plugin's](#plugins) `setup` does, plus `whenOpen()`, `canvas.mount()` and `timeline.mount()`. The edit may still be loading: `whenOpen()` resolves once it has loaded. The `signal` it receives aborts when the editor closes.
 - Call `canvas.mount()` before `mount` returns: a framework that draws its elements later leaves `openStudio` resolved with no canvas, so an export at once is refused.
 - `await editor.exportBlob()` gives you an MP4 of the edit. [Exporting](#exporting) shows its progress and how to cancel it.
 - `await editor.close()` takes the editor out of the page. The edit stays loaded, so you can open it again, in another layout too, and undo what was done before. Call `edit.dispose()` when you have finished with it.
@@ -204,6 +204,8 @@ A mutation or `loadEdit()` the edit can't resolve, such as a `start` of `alias:/
 
 Changes run one at a time. `updateClip()` changes the clip that has that place when you call it, and `deleteClip()` the one that has it when its turn comes. A change whose edit another `loadEdit()` has replaced by then resolves `{ status: "noop", message }`.
 
+`edit.canUndo` and `edit.canRedo` say whether there is a change to take back or to make again. Read them again on each `edit:changed`.
+
 `loadEdit()` starts a new undo history. It keeps the one there only when the edit it loads has the same kinds of clip in the same places, and the same fonts, merge fields and soundtrack.
 
 An edit needs at least one clip. An editor that starts blank can open one without:
@@ -242,6 +244,8 @@ showPreparing();
 A `blob:` address has no file name of its own, so add one after a `#`, for example `` `${URL.createObjectURL(file)}#photo.jpg` ``.
 
 #### How a clip plays
+
+The types of a clip's fields, such as `position`, `offset` and `fit`, come from this package's own dependency `@shotstack/schemas`, which describes each.
 
 - At a constant `speed`, a clip plays its file from `speed × (trim + time)`, with `time` counted from the clip's start. At `speed: 2`, a `trim` of 3 starts 6 seconds into the file.
 - The first track is on top. Clips on one track can overlap: the one that starts later is on top, and of clips that start together, the last in the list. The [`clip.layer`](#actions-keys-and-gestures) action changes what is on top.
@@ -405,7 +409,7 @@ controls.dispose();
 
 ### Exporting
 
-`editor.exportBlob()` draws an open editor's video in the browser and resolves with the MP4 as a `Blob`, for you to save or upload.
+`editor.exportBlob()` draws an open editor's video in the browser and resolves with the MP4 as a `Blob`, for you to save or upload. It is on the editor that `openStudio` returns and not in what a layout receives, so a layout can't export by itself: its host gives it a button, through a [plugin](#buttons-and-panels) for example. Browsers encode video only on a page served over https or from localhost, and on any other the export rejects with the code `browser`.
 
 ```typescript
 import { ExportError } from "@shotstack/shotstack-studio";
@@ -643,7 +647,7 @@ const finish: StudioPlugin = {
 - A layout reads `actions.list()` and `panels.list()`, and draws them again when `actions.on(listener)` or `panels.on(listener)` says that one came or went. `actions.list()` holds the editor's own actions too, which have no `button`.
 - `panel.open(element, { showVideo })` draws a panel from the list, and returns a function that closes it. It closes by itself when its plugin goes.
 
-[`examples/small-layout`](examples/small-layout) has both sides: `plugin.ts` offers, and `layout.ts` shows.
+[`examples/small-layout`](examples/small-layout), which is in this repository and not in the package, has both sides: `plugin.ts` offers, and `layout.ts` shows.
 
 ### Refusing and extending changes
 
@@ -691,10 +695,10 @@ const skip: StudioPlugin = {
 ```
 
 - `add` names a new action. A second action with the same name throws, so prefix names with your plugin's.
-- `wrap` receives an action as it stands and returns the one to use. It can change the payload, refuse in `can` or replace `run`. Wrappers run in install order. A wrapper is built again on each `can` and `run`, so it keeps no state of its own.
+- `wrap` receives an action as it stands and returns the one to use. It can change the payload, refuse in `can` or replace `run`. Wrappers run in install order. A wrapper is built again on each `can` and `run`, so it keeps no state of its own. A call of the edit such as `addClip()`, `updateClip()`, `splitClip()` or `addTracksFromJson()` runs no action, so a wrapper doesn't see it, but [`onTransaction`](#refusing-and-extending-changes) does.
 - `can` returns a reason to refuse. Buttons and handles ask it often, so keep it cheap.
 - `run` resolves to why nothing changed, worded for people, or `undefined` once it has run. So check for a reason, as `if (await actions.run(name))` is true when nothing changed. An action can pass `can` and still change nothing, as a paste does with an empty clipboard. Your own action says so by returning `{ status: "noop", message }`, or what another `run` resolved to. `run` rejects where the action throws.
-- `group` runs several actions as one undo step, which `onTransaction` sees as one change: `await actions.group([{ action: "clip.crop", payload }, { action: "clip.flip", payload }])`. Each is asked when its turn comes, on the edit as the ones before left it. One that is refused or throws takes back them all, and the reason names it. One that resolves to `"Nothing changed"`, as yours does with `{ status: "noop" }` and no `message`, doesn't stop the group. If they all resolve to that, so does the group. What isn't in the edit, such as `playback.play` or a panel you open, isn't taken back. Changes from elsewhere wait for the group, and get undo steps of their own.
+- `group` runs several actions as one undo step. Two changes that a `run` awaits one after the other are two without it. `onTransaction` sees a group as one change: `await actions.group([{ action: "clip.crop", payload }, { action: "clip.flip", payload }])`. Each is asked when its turn comes, on the edit as the ones before left it. One that is refused or throws takes back them all, and the reason names it. One that resolves to `"Nothing changed"`, as yours does with `{ status: "noop" }` and no `message`, doesn't stop the group. If they all resolve to that, so does the group. What isn't in the edit, such as `playback.play` or a panel you open, isn't taken back. Changes from elsewhere wait for the group, and get undo steps of their own.
 - An action that waits, say for a server, then makes its changes through its `studio`, or a group takes them for changes from elsewhere. Whatever else your plugin changes meanwhile counts as the action's. A group is taken back once an action of it has changed nothing for 35 seconds, or when another edit loads.
 - Undo, redo and `generateClip` are refused in a group. Closing the editor waits for the group, and loading the edit again or `whenSettled()` can, so an action that waits for one of those runs out of time.
 - `list()` says what each action does, for a layout that shows shortcuts, or an assistant that runs actions it has never seen. It gives the `description` in a sentence, the payload in `input`, as a JSON Schema with an example, and the `keys` that run it now, as `bindKey` takes them. The schema refuses nothing: `can` does. An assistant can run several as one undo step with `group`. Give your own actions a `description` and an `input` too, as above.
@@ -702,7 +706,7 @@ const skip: StudioPlugin = {
 - A plugin that binds a key or gesture replaces what it did until the plugin is removed. `bindKey(key)` with no bindings, or `bindGesture(gesture)` with no action, makes it do nothing.
 - `doubleTap` runs its action with `{ clipId }`.
 
-Our own actions sit under anything a plugin binds, so a plugin can rebind their keys or wrap them. Times are in seconds and distances in pixels of the output, and `list()` says the rest. The arrows move the selected clip, by 10 pixels with Shift, or the playhead where no clip is selected. `Comma` and `Period` move the playhead by a frame. A double tap runs `clip.open`.
+Our own actions sit under anything a plugin binds, so a plugin can rebind their keys or wrap them. Times are in seconds and distances in pixels of the output. `actions.list()` says the rest, such as what goes in a payload's `object`, and has an example of each. The arrows move the selected clip, by 10 pixels with Shift, or the playhead where no clip is selected. `Comma` and `Period` move the playhead by a frame. A double tap runs `clip.open`.
 
 | Action                | Payload                                                                                                                                                                                                                                                  | Keys                                                                                                                         |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -779,7 +783,7 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 
 `playback.range` plays from `from` to `to`, or to the end if that comes first, then puts the playhead back. A pause or a seek before that leaves the playhead where it put it. Another range takes its place, and the playhead still goes back to where it was before the first.
 
-`clip.paste` reads the clipboard and pastes at the playhead. A clip's JSON goes in through `clip.add`, so a plugin that wraps that can change or refuse what is pasted. An SVG and whole tracks don't, nor does a clip copied in the editor where the browser withholds the clipboard. Run `clip.paste` from a click or a key, as a browser asks for either. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clips with `clip.delete`, which refuses to leave the timeline empty unless the edit has `allowEmpty`. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
+`clip.paste` reads the clipboard and pastes at the playhead. A clip's JSON goes in through `clip.add`, so a plugin that wraps that can change or refuse what is pasted. An SVG and whole tracks don't, nor does a clip copied in the editor where the browser withholds the clipboard. Run `clip.paste` from a click or a key, as a browser asks for either, and on a page served over https or from localhost: on any other it finds only a clip copied in the editor. One runs at a time, and one still reading as its `signal` aborts, or the edit is disposed, does nothing. `timeline.zoom` zooms the timeline loaded last, and refuses while none is. `"fit"` shows the whole edit from its start. `clip.nudge` moves the selected clip with `clip.move`, which refuses a keyframed position. `selection.delete` deletes the selected clips with `clip.delete`, which refuses to leave the timeline empty unless the edit has `allowEmpty`. The canvas handles ask `clip.move` with `x` and `y` of 0 before they move a clip, so a wrapper that refuses it locks the clip everywhere.
 
 `output.set` changes the parts of the output it's given as one undo step, and leaves the rest. Several parts send one `edit:changed`, with the source `setOutput`. `setOutput()` and each `setOutput…()` run it, `setTimelineBackground()` runs `timeline.background`, `addFont()` runs `font.add`, and `addTrack()` and `deleteTrack()` run `track.add` and `track.delete`. So a wrapper that refuses the action refuses the call too, which then resolves `{ status: "noop", message }`, or to nothing for `setOutput()` and `addFont()`. A value the edit format can't take still makes the call reject. In a wrapper, run the action it was given: the edit's method would run the wrapper again. `setFonts()` and `loadEdit()` ask none of them.
 
@@ -796,6 +800,8 @@ Our own actions sit under anything a plugin binds, so a plugin can rebind their 
 `clip.place`, `clip.split`, `clip.trim`, `clip.stepFrame`, `clip.stepTrack` and `clip.layer` change a clip and its matte as one undo step. `clip.place` keeps the clip's track unless given one, and refuses a place another clip holds. `clip.trim` takes an edge to a time inside the clip. `clip.stepFrame` moves a clip a frame, and the clips that follow it with an `"auto"` start go with it. `clip.duplicate` copies a clip to straight after its end, without its matte.
 
 With `clipIds`, `clip.delete` and `clip.split` change several clips as one undo step. A delete is refused where one of them can't go. A split leaves the clips that `time` isn't in or that can't be split, and is refused where that leaves none. A wrapper sees `{ clipIds }`, then `{ clipId }` for each clip, so one that it refuses stays whole in a split, and stops a delete. A matte goes along with its clip.
+
+Without a `trackIndex`, `clip.add` puts a clip on the track of the clip selected last, or on the top one where none is selected. Where another clip is in the way, it goes on a new track on top, with a `trackIndex` too.
 
 `clip.add` takes a `clipId`, `clip.insert` a `clipIds` with one for each clip, and `clip.duplicate` and `caption.add` a `newId`, for what they make, so a later action of a group can name it. An id is made of letters, digits, `-` and `_`. One that another clip has is refused.
 
@@ -834,7 +840,7 @@ Four more set how a clip sounds. They ask `clip.set` too, and each is one undo s
 
 - `clip.volume` sets the volume, and the clip's fades stay.
 - `clip.mute` sets the volume to 0. With `on: false` each clip gets back the sound it had, for as long as the edit is open. It has nothing to do with the edit format's `mute`, which silences words.
-- `clip.fade` takes any number of seconds, and a side you leave out stays. Given alone, a side stops where the other begins, and two that don't fit in the clip are shortened alike. A fade of 2 seconds, or of half a clip shorter than 4, is written as the format's own. Any other becomes keyframes in the volume.
+- `clip.fade` takes any number of seconds, and a side you leave out stays. Given alone, a side stops where the other begins, and two that don't fit in the clip are shortened alike. A fade of 2 seconds, or of half a clip shorter than 4, is written as the format's own, in `asset.effect`, or in `asset.volumeEffect` for a video. Any other becomes keyframes in the volume.
 - `clip.duck` plays a sound lower while the clips in `under` play, at `volume` where you give one. An empty list takes the duck off. A clip in `under` without an alias gets one in the same step, so a saved edit still finds it.
 
 `clip.volume` and `clip.fade` refuse a volume whose keyframes do more than fade in and out. `clip.duck` refuses one with any keyframes, so it goes only with the format's own fades.
@@ -1219,6 +1225,8 @@ const drawWave = async (studio: Studio, src: string, box: HTMLElement) => {
 ### Fonts
 
 `edit.addFont(src)` adds a font to the edit, and `fonts` reads what the editor knows of them.
+
+Rich text loads its text engine and the font it falls back on from `js.shotstack.io`, the built-in fonts come from `templates.shotstack.io`, Google's from `fonts.gstatic.com`, emoji from `cdn.jsdelivr.net`, and what draws emoji and SVG clips and unpacks `.woff2` fonts from `unpkg.com`. A content security policy has to allow those a video uses, and `'unsafe-eval'` for the canvas to draw; where the text engine can't load, rich text shows in a plain font of the browser's.
 
 - `list()` gives Google's fonts, the most used first, each with its `displayName`, `category` and `url`. To use one, call `edit.addFont(url)` and set the clip's `asset.font.family` to its `filename`, the name a render looks it up by.
 - `metadata()` gives each font's family name and weight by its URL. It holds the fonts of every edit loaded so far, so read it by the URLs in `getEdit()`. A font added since the load isn't there.
