@@ -68,7 +68,7 @@
 		"@semantic-release/github": "^12.0.6",
 		"@semantic-release/npm": "^13.1.5",
 		"@semantic-release/release-notes-generator": "^14.1.0",
-		"@shotstack/shotstack-canvas": "2.17.0",
+		"@shotstack/shotstack-canvas": "2.17.3",
 		"@types/howler": "^2.2.12",
 		"@types/jest": "^30.0.0",
 		"@types/node": "^22.9.0",
