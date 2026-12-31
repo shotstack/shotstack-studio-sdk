@@ -171,10 +171,11 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 			return undefined;
 		}
 
+		// Updates merge into the clip, so a cleared length has to be present as undefined to remove the clip's own
 		const { inLength, outLength } = this.state;
 		return {
-			...(transitionIn && { in: transitionIn, ...(inLength && { inLength }) }),
-			...(transitionOut && { out: transitionOut, ...(outLength && { outLength }) })
+			...(transitionIn && { in: transitionIn, inLength }),
+			...(transitionOut && { out: transitionOut, outLength })
 		};
 	}
 
@@ -234,9 +235,7 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 	/** The closest named speed above or below the current one. */
 	private nextSpeed(direction: number): number | undefined {
 		const current = this.currentSpeed();
-		return direction > 0
-			? TransitionPanel.SPEEDS.find(speed => speed > current)
-			: TransitionPanel.SPEEDS.filter(speed => speed < current).pop();
+		return direction > 0 ? TransitionPanel.SPEEDS.find(speed => speed > current) : TransitionPanel.SPEEDS.filter(speed => speed < current).pop();
 	}
 
 	private needsDirection(effect: string): boolean {
