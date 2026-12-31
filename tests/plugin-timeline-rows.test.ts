@@ -344,6 +344,43 @@ describe("track heights", () => {
 	});
 });
 
+describe("track resizing", () => {
+	const handles = () => rowElements().map(row => row.querySelectorAll(".ss-track-resize-handle").length);
+
+	it("rows that can't be resized have no handle", async () => {
+		await mount([[image(0)], [shape(0)]]);
+		const ours = handles();
+		edit.use(laying("acme-fixed", { heights: { image: 100 }, resizable: false }));
+		await edit.addTrack(0, { clips: [shape(0)] });
+
+		expect([ours, handles(), heights()]).toEqual([
+			[1, 1],
+			[0, 0, 0],
+			[36, 100, 36]
+		]);
+	});
+
+	it("takes the answer set last, one it doesn't know keeps the one before, and the handles go back with the plugin", async () => {
+		await mount([[image(0)]]);
+		const seen: number[] = [];
+		const add = (name: string, layout: object) => {
+			edit.use(laying(name, layout));
+			seen.push(...handles());
+		};
+		add("acme-fixed", { resizable: false });
+		add("acme-odd", { resizable: "yes" });
+		add("acme-tall", { heights: { image: 100 } });
+		add("acme-loose", { resizable: true });
+		["acme-loose", "acme-fixed"].forEach(name => {
+			edit.removePlugin(name);
+			seen.push(...handles());
+		});
+		resizeRow(0, 30);
+
+		expect([seen, heights()]).toEqual([[0, 0, 0, 1, 0, 1], [130]]);
+	});
+});
+
 describe("track alignment", () => {
 	const centred = laying("acme-centred", { align: "center" });
 

@@ -206,6 +206,8 @@ export interface PluginTrackRows {
 	heights?: Partial<Record<string, TrackHeight>>;
 	/** Where the rows sit while they are shorter than the timeline. `"start"` is the top, as by default. */
 	align?: "start" | "center";
+	/** Whether the user can drag a row's bottom edge to change its height. True by default. */
+	resizable?: boolean;
 }
 
 export type TrackHeight = number | ((track: { index: number; clips: readonly ResolvedClip[] }) => number | undefined);
@@ -755,12 +757,12 @@ export class PluginHost {
 					});
 					whileInstalled(() => edit.rulerFormats.add(label));
 				},
-				setTrackRows: ({ heights = {}, align }) => {
+				setTrackRows: ({ heights = {}, align, resizable }) => {
 					const guarded = Object.entries(heights).map(([type, height]) => [
 						type,
 						typeof height === "function" ? untilThrows((track: Parameters<typeof height>[0]) => height(structuredClone(track))) : height
 					]);
-					whileInstalled(() => edit.trackRows.add({ heights: Object.fromEntries(guarded), align }));
+					whileInstalled(() => edit.trackRows.add({ heights: Object.fromEntries(guarded), align, resizable }));
 				},
 				clipAt: (x, y) => {
 					// A dragged clip lets presses through, but what is drawn on it can still take them

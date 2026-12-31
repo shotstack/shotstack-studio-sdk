@@ -19,7 +19,7 @@ export class TrackListComponent {
 	private currentPixelsPerSecond = 50;
 	private needsUpdate = true;
 	private touchRows = false;
-	private rows: Required<PluginTrackRows> = { heights: {}, align: "start" };
+	private rows: Required<PluginTrackRows> = { heights: {}, align: "start", resizable: true };
 
 	// Scroll sync callback
 	private onScroll?: (scrollX: number, scrollY: number) => void;
@@ -62,7 +62,7 @@ export class TrackListComponent {
 		while (this.trackComponents.length < tracks.length) {
 			const trackIndex = this.trackComponents.length;
 			const trackComponent = new TrackComponent(trackIndex, this.options);
-			trackComponent.setHeights(this.touchRows, this.rows.heights);
+			trackComponent.setRow(this.touchRows, this.rows);
 			this.trackComponents.push(trackComponent);
 			this.contentElement.appendChild(trackComponent.element);
 		}
@@ -116,7 +116,7 @@ export class TrackListComponent {
 	public setRows(touch: boolean, rows: Required<PluginTrackRows>): void {
 		this.touchRows = touch;
 		this.rows = rows;
-		for (const track of this.trackComponents) track.setHeights(touch, rows.heights);
+		for (const track of this.trackComponents) track.setRow(touch, rows);
 		this.alignRows();
 	}
 

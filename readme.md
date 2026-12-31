@@ -1101,7 +1101,7 @@ const names: StudioPlugin = {
 
 ### Track rows
 
-`timeline.setTrackRows({ heights, align })` sizes the timeline's rows. `heights` maps an asset type, or `default`, to pixels, or to a function of the track's clips. `align: "center"` stacks a few tracks in the middle of the timeline. What you leave out keeps its value, and rows stay at least 52 px tall on a touch screen. Removing the plugin puts the rows back.
+`timeline.setTrackRows({ heights, align, resizable })` sizes the timeline's rows. `heights` maps an asset type, or `default`, to pixels, or to a function of the track's clips. `align: "center"` stacks a few tracks in the middle of the timeline. `resizable: false` takes away the handle a user drags to change a row's height. What you leave out keeps its value, and rows stay at least 52 px tall on a touch screen. Removing the plugin puts the rows back.
 
 ### Dragging clips in
 

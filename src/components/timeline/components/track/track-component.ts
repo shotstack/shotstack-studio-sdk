@@ -1,4 +1,4 @@
-import type { PluginClipDecoration, PluginTrackDecoration, PluginTrackHeader } from "@core/plugins";
+import type { PluginClipDecoration, PluginTrackDecoration, PluginTrackHeader, PluginTrackRows } from "@core/plugins";
 
 import type { TrackState, ClipState, ClipRenderer, TrackHeights } from "../../timeline.types";
 import { getTrackHeight, limitTrackHeight } from "../../timeline.types";
@@ -66,7 +66,6 @@ export class TrackComponent {
 
 		this.resizeHandle = document.createElement("div");
 		this.resizeHandle.className = "ss-track-resize-handle";
-		this.element.appendChild(this.resizeHandle);
 		this.headersElement.className = "ss-track-headers";
 		this.setupResizeDrag();
 	}
@@ -128,11 +127,14 @@ export class TrackComponent {
 	}
 
 	/** Switches between the desktop and touch row heights, with plugins' over them; `updateTrack` skips an unchanged track, so this applies the height itself */
-	public setHeights(touch: boolean, laid: TrackHeights): void {
+	public setRow(touch: boolean, { heights, resizable }: Required<PluginTrackRows>): void {
 		this.touch = touch;
-		this.laid = laid;
+		this.laid = heights;
 		this.layOut();
 		this.applyHeight();
+		if (!resizable) this.resizeHandle.remove();
+		// First, so it stays under what a plugin draws on the row
+		else if (!this.resizeHandle.parentElement) this.element.prepend(this.resizeHandle);
 	}
 
 	private layOut(): void {

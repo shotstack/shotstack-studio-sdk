@@ -141,7 +141,8 @@ export const mergeTrackRows = (rows: readonly PluginTrackRows[]): Required<Plugi
 	heights: Object.fromEntries(
 		rows.flatMap(({ heights = {} }) => Object.entries(heights).filter(([, height]) => typeof height === "function" || Number.isFinite(height)))
 	),
-	align: rows.findLast(({ align }) => align === "start" || align === "center")?.align ?? "start"
+	align: rows.findLast(({ align }) => align === "start" || align === "center")?.align ?? "start",
+	resizable: rows.findLast(({ resizable }) => typeof resizable === "boolean")?.resizable ?? true
 });
 
 /** Get track height for an asset type, with plugins' heights over ours */
