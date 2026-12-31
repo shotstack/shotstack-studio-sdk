@@ -8,7 +8,7 @@ import { duckedVolumeFor, scanDucking } from "@shotstack/shotstack-canvas/duck";
 import * as howler from "howler";
 import * as pixi from "pixi.js";
 
-import { Player, PlayerType } from "./player";
+import { keyframeValueOrDefault, Player, PlayerType } from "./player";
 
 export class AudioPlayer extends Player {
 	private audioResource: howler.Howl | null;
@@ -227,7 +227,7 @@ export class AudioPlayer extends Player {
 		}
 
 		if (!effect || effect === "none" || Array.isArray(volume)) {
-			return volume ?? 1;
+			return keyframeValueOrDefault(volume, baseVolume);
 		}
 
 		const clipLength = this.getLength();

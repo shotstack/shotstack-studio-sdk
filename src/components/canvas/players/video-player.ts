@@ -7,7 +7,7 @@ import { type ResolvedClip, type VideoAsset } from "@schemas";
 import * as pixi from "pixi.js";
 
 import { createPlaceholderGraphic } from "./placeholder-graphic";
-import { Player, PlayerType } from "./player";
+import { keyframeValueOrDefault, Player, PlayerType } from "./player";
 
 // Chrome throws NotSupportedError for playbackRate outside this range.
 const MIN_PLAYBACK_RATE = 0.0625;
@@ -86,7 +86,7 @@ export class VideoPlayer extends Player {
 
 		const videoAsset = this.clipConfiguration.asset as VideoAsset;
 
-		this.volumeKeyframeBuilder = new KeyframeBuilder(videoAsset.volume ?? 1);
+		this.volumeKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(videoAsset.volume, 1));
 		this.animatedSpeed = createAnimatedSpeed(videoAsset.speed, this.getLength());
 		this.syncTimer = 0;
 		this.activeSyncTimer = 0;
@@ -244,7 +244,7 @@ export class VideoPlayer extends Player {
 		super.reconfigureAfterRestore();
 
 		const videoAsset = this.clipConfiguration.asset as VideoAsset;
-		this.volumeKeyframeBuilder = new KeyframeBuilder(videoAsset.volume ?? 1);
+		this.volumeKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(videoAsset.volume, 1));
 		this.animatedSpeed = createAnimatedSpeed(videoAsset.speed, this.getLength());
 	}
 
