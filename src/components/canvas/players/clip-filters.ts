@@ -11,6 +11,7 @@ import { PixelateFilter } from "./pixelate-filter";
 import { RgbSplitFilter } from "./rgb-split-filter";
 import { SharpenFilter } from "./sharpen-filter";
 import type { UniformFilter } from "./uniform-filter";
+import { VignetteFilter } from "./vignette-filter";
 
 // pixi's Gaussian at this strength spreads as far as the render's radius-10 box blur (σ ≈ 6.06 px).
 export const CLIP_BLUR_STRENGTH = 4.69;
@@ -21,9 +22,9 @@ export interface BuiltClipFilter {
 	filter: pixi.Filter;
 	/**
 	 * time is seconds into the clip; scale is screen pixels per pixel of the frame the render filters, and frame is that
-	 * frame's size in render pixels, as sizeBlurs computes them.
+	 * frame's size in render pixels, as sizeBlurs computes them. angle is the clip's rotation in radians.
 	 */
-	update(time: number, scale: number, frame: Size): void;
+	update(time: number, scale: number, frame: Size, angle: number): void;
 }
 
 interface Range {
@@ -83,7 +84,7 @@ function buildUniformFilter<U extends string>(
 	const uniforms = built.uniforms as Record<string, number>;
 	return {
 		filter: built,
-		update: (time, scale, frame) => {
+		update: (time, scale, frame, angle) => {
 			Object.entries<Reading | undefined>(readings).forEach(([name, reading]) => {
 				if (reading) uniforms[name] = reading.at(time);
 			});
@@ -92,6 +93,7 @@ function buildUniformFilter<U extends string>(
 				uniforms["uFrameWidth"] = frame.width;
 				uniforms["uFrameHeight"] = frame.height;
 			}
+			if ("uAngle" in uniforms) uniforms["uAngle"] = angle;
 		}
 	};
 }
@@ -142,6 +144,8 @@ function buildClipFilter(entry: ClipFilterEntry): BuiltClipFilter | null {
 			return buildUniformFilter(() => new PixelateFilter(), { uValue: readField(entry.value, { neutral: 0, low: 0, high: 0.9999 }) });
 		case "rgbSplit":
 			return buildUniformFilter(() => new RgbSplitFilter(), { uX: readField(entry.x, UNIT), uY: readField(entry.y, UNIT) });
+		case "vignette":
+			return buildUniformFilter(() => new VignetteFilter(), { uValue: readField(entry.value, { neutral: 0, low: 0, high: 1 }) });
 		case "blur":
 			return buildBlur(entry);
 		case "dusk":
