@@ -171,11 +171,13 @@ export class TransitionPanel extends UIComponent<TransitionState> {
 			return undefined;
 		}
 
-		// Updates merge into the clip, so a cleared length has to be present as undefined to remove the clip's own
+		// Updates merge into the clip, so a cleared field has to be present as undefined to remove the clip's own
 		const { inLength, outLength } = this.state;
 		return {
-			...(transitionIn && { in: transitionIn, inLength }),
-			...(transitionOut && { out: transitionOut, outLength })
+			in: transitionIn || undefined,
+			inLength: transitionIn ? inLength : undefined,
+			out: transitionOut || undefined,
+			outLength: transitionOut ? outLength : undefined
 		};
 	}
 

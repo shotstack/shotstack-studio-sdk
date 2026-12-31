@@ -118,11 +118,13 @@ describe("TransitionPanel", () => {
 		});
 
 		it.each([
-			["in", "increase", { in: "fade", out: "fade", outLength: 1.2 }],
-			["in", "decrease", { in: "fadeFast", out: "fade", outLength: 1.2 }],
-			["out", "increase", { in: "fade", inLength: 0.7, out: "fadeSlow" }],
-			["out", "decrease", { in: "fade", inLength: 0.7, out: "fade" }]
-		])("clears the %s length from the clip on %s, and undo restores it", async (tab, button, expected) => {
+			["in", "speed-increase", { in: "fade", out: "fade", outLength: 1.2 }],
+			["in", "speed-decrease", { in: "fadeFast", out: "fade", outLength: 1.2 }],
+			["out", "speed-increase", { in: "fade", inLength: 0.7, out: "fadeSlow" }],
+			["out", "speed-decrease", { in: "fade", inLength: 0.7, out: "fade" }],
+			["in", 'effect=""', { out: "fade", outLength: 1.2 }],
+			["out", 'effect=""', { in: "fade", inLength: 0.7 }]
+		])("takes what the %s tab clears off the clip on %s, and undo restores it", async (tab, button, expected) => {
 			const transition = { in: "fade", inLength: 0.7, out: "fade", outLength: 1.2 };
 			const edit = new Edit({
 				timeline: { tracks: [{ clips: [{ asset: { type: "image", src: "https://example.com/a.jpg" }, start: 0, length: 4, transition }] }] },
@@ -132,7 +134,7 @@ describe("TransitionPanel", () => {
 			const saved = () => edit.getEdit().timeline.tracks[0].clips[0].transition;
 			panel.setFromClip(transition);
 			simulateClick(container.querySelector(`[data-tab="${tab}"]`));
-			simulateClick(container.querySelector(`[data-speed-${button}]`));
+			simulateClick(container.querySelector(`[data-${button}]`));
 
 			await edit.updateClip(0, 0, { transition: panel.getClipValue() } as Parameters<Edit["updateClip"]>[2]);
 			expect(saved()).toEqual(expected);
