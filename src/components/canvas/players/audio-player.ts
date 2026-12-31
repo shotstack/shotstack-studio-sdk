@@ -226,7 +226,10 @@ export class AudioPlayer extends Player {
 			return duckedVolumeFor(clip, scanDucking(resolved).aliases, this.edit.getDuckLevels().levelsFor(clip.id));
 		}
 
-		if (!effect || effect === "none" || Array.isArray(volume)) {
+		// Let the curve builder report invalid tween lists.
+		if (Array.isArray(volume)) return volume;
+
+		if (!effect || effect === "none") {
 			return keyframeValueOrDefault(volume, baseVolume);
 		}
 
