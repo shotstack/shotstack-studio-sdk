@@ -86,7 +86,7 @@ export const PICTURE: Pick<ClipActions, "clip.flip" | "clip.crop" | "clip.replac
 		reads: (_clip, { type, src }) => (type === "image" ? undefined : src),
 		refuses({ asset }, { type }, { captioned }) {
 			const isSound = asset.type === "audio";
-			if (!isSound && (!isSeen({ asset }) || asset.type.startsWith("rich-"))) return "Only a picture, a video or a sound can be replaced";
+			if (!isSound && (!isSeen({ asset }) || /^(rich-|adjustment)/.test(asset.type))) return "Only a picture, a video or a sound can be replaced";
 			if (type && !FILES.includes(type)) return 'Give type as "image", "video" or "audio"';
 			if (type && isSound !== (type === "audio")) return isSound ? "A sound can only give way to a sound" : "A picture can't give way to a sound";
 			return type === "image" && captioned ? "This clip has captions, so it needs a video" : undefined;

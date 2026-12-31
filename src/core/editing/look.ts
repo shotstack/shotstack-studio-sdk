@@ -63,7 +63,7 @@ export const LOOK: Pick<ClipActions, "clip.filter" | "clip.adjust" | "clip.color
 				filters: orNull(
 					list(
 						object(
-							{ type: choice(FilterSchema.options.map(({ shape }) => shape.type.options[0])) },
+							{ type: choice(FilterSchema.options.flatMap(({ shape }) => shape.type.options)) },
 							"With its values beside the type, as for clip.adjust. rgbSplit has x and y, from -1 to 1, and negative has none."
 						),
 						"In a layout that tells a look from other filters, a new one takes the place of the last, and null removes it. To set all the filters of a clip, run clip.set with the path filters."
@@ -177,11 +177,12 @@ export const LOOK: Pick<ClipActions, "clip.filter" | "clip.adjust" | "clip.color
 		change(clip, { from, only }, facts) {
 			const { kept } = facts;
 			const source = sourceOf(from, facts)!;
-			const { opacity, filter, filters, transition, effect } = source;
+			const { opacity, blendMode, filter, filters, transition, effect } = source;
 			const wearing = (keys: readonly string[]) => ({ asset: dressed(source.asset, kept.asset, keys) });
 			if (only === "text") return wearing(TEXT);
 			if (only === "motion") return { transition, effect, ...(isWritten(clip) && wearing(["animation"])) };
-			if (only !== "adjustments") return isWritten(clip) ? wearing([...TEXT, "animation"]) : { opacity, filter, filters, transition, effect };
+			if (only !== "adjustments")
+				return isWritten(clip) ? wearing([...TEXT, "animation"]) : { opacity, blendMode, filter, filters, transition, effect };
 			const [look, own] = parts(kept, facts);
 			const adjustments = parts(source, facts)[1].filter(({ type }) => type in RESTS);
 			return { filters: listed([...look, ...own.filter(({ type }) => !(type in RESTS)), ...adjustments]) };

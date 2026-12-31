@@ -117,10 +117,29 @@ describe("clip.motion", () => {
 		expect(saved()).toEqual(image());
 	});
 
+	it("keeps a transition's own length while only its style or way changes", async () => {
+		const own = { in: "slideLeftSlow", inLength: 3, out: "fade", outLength: 2 } as const;
+		await open(image({ transition: own }));
+
+		await run({ in: { style: "slide", way: "up", speed: "slow" } });
+		expect(saved().transition).toEqual({ ...own, in: "slideUpSlow" });
+		await run({ in: { style: "slide", way: "up" }, out: null });
+		expect(saved().transition).toEqual({ in: "slideUp" });
+
+		await edit.undo();
+		// A zoom has one speed, so none was chosen
+		await run({ in: { style: "zoom" }, out: { style: "fade" } });
+		expect(saved().transition).toEqual({ in: "zoom", inLength: 3, out: "fade" });
+	});
+
 	it("gives each transition the seconds that the preview plays", async () => {
 		await open(image());
 		const played = (name: string, side: Side) => {
-			const phase = new TransitionPresetBuilder({ ...image(), id: "a", transition: { [side]: name } } as ResolvedClip).buildRelative()[side];
+			const phase = new TransitionPresetBuilder({
+				...image(),
+				id: "a",
+				transition: { [side]: name } as Clip["transition"]
+			} as ResolvedClip).buildRelative()[side];
 			const times = Object.values(phase).flatMap(points => (Array.isArray(points) ? points.map(({ time }) => time) : []));
 			return Math.max(...times) - Math.min(...times);
 		};

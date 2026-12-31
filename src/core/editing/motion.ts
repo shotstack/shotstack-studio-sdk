@@ -99,6 +99,17 @@ function writeMotion(motion: Motion, side: Side, { transition }: Clip): string {
 	return was && now && nameOf(now, side) === name ? was : name;
 }
 
+/** One side of a transition. A length of its own overrides the speed, so it stays only while the style or the way changes. */
+function writeSide(motion: Motion | null, side: Side, kept: Clip) {
+	const length = `${side}Length` as const;
+	const was = kept.transition?.[side];
+	const name = motion ? writeMotion(motion, side, kept) : undefined;
+	const now = readMotion(was, side);
+	const isPaced = motion && motion.style !== "zoom" && now?.style !== "zoom";
+	const goes = !name || name === was || (isPaced && motion.speed !== now?.speed);
+	return { [side]: name, ...(goes && kept.transition?.[length] !== undefined && { [length]: undefined }) };
+}
+
 const readSlow = (effect = ""): SlowMotion | undefined => {
 	const [, style, way, speed] = /^(zoomIn|zoomOut|slide)(.*?)(Slow|Fast)?$/.exec(effect) ?? [];
 	return style ? { style: style as SlowMotion["style"], ...given(way, speed) } : undefined;
@@ -175,8 +186,8 @@ export const MOTION: Pick<ClipActions, "clip.motion"> = {
 		},
 		change({ asset }, { in: enters, out: leaves, slow, words }, { kept }) {
 			const transition = {
-				...(enters !== undefined && { in: enters ? writeMotion(enters, "in", kept) : undefined }),
-				...(leaves !== undefined && { out: leaves ? writeMotion(leaves, "out", kept) : undefined })
+				...(enters !== undefined && writeSide(enters, "in", kept)),
+				...(leaves !== undefined && writeSide(leaves, "out", kept))
 			};
 			return {
 				...(Object.keys(transition).length && { transition }),

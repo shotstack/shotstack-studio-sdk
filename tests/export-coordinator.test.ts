@@ -97,6 +97,7 @@ function createHarness() {
 		getClipError: jest.fn<{ error: string; assetType: string } | null, [number, number]>(() => null),
 		executeEditCommand: jest.fn(),
 		updateLumaMasks: jest.fn(),
+		drawBackdrops: jest.fn(),
 		getViewportContainer: () => viewport,
 		// Like the editor's own: seeking pauses, and both report it.
 		pause: jest.fn(() => events.emit(EditEvent.PlaybackPause)),

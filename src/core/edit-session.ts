@@ -1,4 +1,5 @@
 import { TIME_EPSILON } from "@animations/keyframe-builder";
+import { AdjustmentPlayer } from "@canvas/players/adjustment-player";
 import { type Player, PlayerType } from "@canvas/players/player";
 import { PlayerFactory } from "@canvas/players/player-factory";
 import type { RichTextPlayer } from "@canvas/players/rich-text-player";
@@ -609,6 +610,7 @@ export class Edit {
 		this.disposeClips();
 
 		this.updateLumaMasks();
+		this.drawBackdrops();
 
 		if (this.isPlaying) {
 			const wallElapsedSeconds = (performance.now() - this.playWallAnchorMs) / 1000;
@@ -629,6 +631,14 @@ export class Edit {
 	/** @internal */
 	public updateLumaMasks(): void {
 		this.lumaMaskController.update();
+	}
+
+	/** @internal Redraws what each playing adjustment clip covers, lowest first so a clip shows the ones beneath it. */
+	public drawBackdrops(): void {
+		if (!this.canvas) return;
+		for (const player of this.tracks.flat().reverse()) {
+			if (player instanceof AdjustmentPlayer && player.isActive()) player.drawBackdrop(this.canvas.application.renderer);
+		}
 	}
 
 	/** Call it last: disposing the UI can still save text the user has just typed. */
@@ -3769,6 +3779,7 @@ export class Edit {
 			// Apply playhead-driven visibility, transforms + wipe mask explicitly: the per-frame tick may not
 			// run during a static capture (e.g. a hidden document), which would leave them stale.
 			this.clips.forEach(player => player.applyPlayheadState());
+			this.drawBackdrops();
 			return await draw();
 		} finally {
 			activePlayers.forEach(player => player.endStaticRender());

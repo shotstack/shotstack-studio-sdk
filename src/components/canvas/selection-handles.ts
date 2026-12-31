@@ -366,7 +366,7 @@ export class SelectionHandles {
 
 	private onClipSelected(): void {
 		const clipId = this.edit.editorState.get().selection.at(-1);
-		if (!clipId || !this.edit.getClipFrame(clipId)) {
+		if (!clipId || !this.getFrame(clipId)) {
 			this.onSelectionCleared();
 			return;
 		}
@@ -923,8 +923,10 @@ export class SelectionHandles {
 
 	// ─── Helpers ─────────────────────────────────────────────────────────────────
 
+	/** Null for a clip without handles. An adjustment clip has none, as it lies over the ones that it adjusts. */
 	private getFrame(clipId = this.selectedClipId): ClipFrame | null {
-		return clipId === null ? null : this.edit.getClipFrame(clipId);
+		if (clipId === null || this.edit.getPlayerByClipId(clipId)?.clipConfiguration.asset.type === "adjustment") return null;
+		return this.edit.getClipFrame(clipId);
 	}
 
 	private getClip(): Clip | null {

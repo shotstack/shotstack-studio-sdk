@@ -763,6 +763,8 @@ export class Canvas {
 			width: this.viewportSize.width,
 			height: this.viewportSize.height,
 			antialias: true,
+			// Lets blend modes read what is already drawn, which WebGL can't do from the screen itself.
+			useBackBuffer: true,
 			// Draws at the screen's pixel density, so text and frames stay sharp on phones and retina screens. 2 caps the fill cost on 3x phones.
 			resolution: Math.min(window.devicePixelRatio || 1, 2),
 			autoDensity: true,

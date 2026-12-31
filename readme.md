@@ -509,15 +509,16 @@ The editor's colours, corners and fonts are CSS variables. Set them on `:root`, 
 | `--ss-clip-highlight`       | `#ffffff` | Highlights on clips, and text over thumbnails                          |
 | `--ss-clip-focus`           | `#ffab00` | A clip highlighted with `clip.focus`                                   |
 
-| Clips                    | Background                       | Text                             | Border                               |
-| ------------------------ | -------------------------------- | -------------------------------- | ------------------------------------ |
-| Any other type           | `--ss-clip-bg` `#71717a`         | `--ss-clip-fg` `#333333`         | `--ss-clip-border` `#555555`         |
-| Video and image to video | `--ss-clip-video-bg` `#e8def8`   | `--ss-clip-video-fg` `#4a148c`   | `--ss-clip-video-border` `#7c4dff`   |
-| Image and text to image  | `--ss-clip-image-bg` `#d1e8ff`   | `--ss-clip-image-fg` `#0d47a1`   | `--ss-clip-image-border` `#2196f3`   |
-| Audio and text to speech | `--ss-clip-audio-bg` `#b8e6d4`   | `--ss-clip-audio-fg` `#004d40`   | `--ss-clip-audio-border` `#00897b`   |
-| Text and rich text       | `--ss-clip-text-bg` `#ffe4c9`    | `--ss-clip-text-fg` `#bf360c`    | `--ss-clip-text-border` `#e65100`    |
-| Caption and rich caption | `--ss-clip-caption-bg` `#fce4ec` | `--ss-clip-caption-fg` `#880e4f` | `--ss-clip-caption-border` `#c2185b` |
-| SVG, shape and HTML      | `--ss-clip-svg-bg` `#fbe9e7`     | `--ss-clip-svg-fg` `#bf360c`     | `--ss-clip-svg-border` `#e64a19`     |
+| Clips                    | Background                          | Text                                | Border                                  |
+| ------------------------ | ----------------------------------- | ----------------------------------- | --------------------------------------- |
+| Any other type           | `--ss-clip-bg` `#71717a`            | `--ss-clip-fg` `#333333`            | `--ss-clip-border` `#555555`            |
+| Video and image to video | `--ss-clip-video-bg` `#e8def8`      | `--ss-clip-video-fg` `#4a148c`      | `--ss-clip-video-border` `#7c4dff`      |
+| Image and text to image  | `--ss-clip-image-bg` `#d1e8ff`      | `--ss-clip-image-fg` `#0d47a1`      | `--ss-clip-image-border` `#2196f3`      |
+| Audio and text to speech | `--ss-clip-audio-bg` `#b8e6d4`      | `--ss-clip-audio-fg` `#004d40`      | `--ss-clip-audio-border` `#00897b`      |
+| Text and rich text       | `--ss-clip-text-bg` `#ffe4c9`       | `--ss-clip-text-fg` `#bf360c`       | `--ss-clip-text-border` `#e65100`       |
+| Caption and rich caption | `--ss-clip-caption-bg` `#fce4ec`    | `--ss-clip-caption-fg` `#880e4f`    | `--ss-clip-caption-border` `#c2185b`    |
+| SVG, shape and HTML      | `--ss-clip-svg-bg` `#fbe9e7`        | `--ss-clip-svg-fg` `#bf360c`        | `--ss-clip-svg-border` `#e64a19`        |
+| Adjustment               | `--ss-clip-adjustment-bg` `#f8d7f5` | `--ss-clip-adjustment-fg` `#6a0f63` | `--ss-clip-adjustment-border` `#c026b3` |
 
 - Each variable is one colour. Our styles mix it with transparency where they use it, so `--ss-timeline-line-soft` also sets an empty track's tint.
 
@@ -849,7 +850,7 @@ A render takes no speed, no volume keyframes and no duck beside the format's `mu
 
 `clip.motion` sets how a clip moves, in one undo step. A part you leave out stays, and null takes it off:
 
-- `in` and `out` are how the clip comes and goes: `{ style, way?, speed? }`. A style that has ways goes its first without a `way`, and is refused one it doesn't go. `speed` is `"slow"` or `"fast"`, and normal without one. A zoom has one speed.
+- `in` and `out` are how the clip comes and goes: `{ style, way?, speed? }`. A style that has ways goes its first without a `way`, and is refused one it doesn't go. `speed` is `"slow"` or `"fast"`, and normal without one. A zoom has one speed. The clip's own `inLength` or `outLength` stays while you change only the style or the way.
 - `slow` lasts as long as the clip: `"zoomIn"`, `"zoomOut"` or `"slide"` as the `style`, with a `way` for a slide.
 - `words` is how a rich text's words come in, in the edit format's own `animation` fields. Give one to change just that. A field that the preset has no use for is dropped.
 

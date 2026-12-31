@@ -99,11 +99,16 @@ describe("clip.replace", () => {
 	it("a sound gives way only to a sound, and a clip with captions only to a video", async () => {
 		const said = clip("video", "film.mp4", {}, { alias: "said" });
 		const captions = { asset: { type: "rich-caption", src: "alias://said" }, start: 0, length: 4 } as Clip;
-		await open([[clip("audio", "a.mp3")], [clip("video", "film.mp4")], [clip("luma", "matte.jpg"), clip("image", "a.jpg")]]);
+		await open([
+			[clip("audio", "a.mp3")],
+			[clip("video", "film.mp4")],
+			[clip("luma", "matte.jpg"), clip("image", "a.jpg")],
+			[{ asset: { type: "adjustment" }, start: 0, length: 4 }]
+		]);
 		const refusal = (track: number, type: string) => studio.actions.can("clip.replace", { clipId: edit.getClipId(track, 0), type });
 		const [sound, picture] = ["A sound can only give way to a sound", "A picture can't give way to a sound"];
 		expect([refusal(0, "audio"), refusal(0, "image"), refusal(1, "audio"), refusal(1, "image")]).toEqual([undefined, sound, picture, undefined]);
-		expect(refusal(2, "image")).toBe("Only a picture, a video or a sound can be replaced");
+		expect([refusal(2, "image"), refusal(3, "image")]).toEqual(Array(2).fill("Only a picture, a video or a sound can be replaced"));
 		expect(refusal(1, "luma")).toBe('Give type as "image", "video" or "audio"');
 
 		await open([[said], [captions]]);
@@ -181,6 +186,13 @@ describe("clip.align", () => {
 		expect(await after("top")).toEqual(near(across, 0, 0, down));
 		expect(await after("middle")).toEqual(near(across, 0, down / 2, down / 2));
 		expect(await after("bottom")).toEqual(near(across, 0, down, 0));
+	});
+
+	it("an adjustment clip lines up too, as it covers its own part of the frame", async () => {
+		await open();
+		await edit.addTrack(0, { clips: [{ asset: { type: "adjustment" }, start: 0, length: 4, scale: 0.5 }] });
+		expect(await align("left")).toBeUndefined();
+		expect(offset()?.x).toBeCloseTo(-0.25);
 	});
 
 	it("the same button gives the same place, whatever is under way", async () => {

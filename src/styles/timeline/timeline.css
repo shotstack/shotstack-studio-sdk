@@ -185,6 +185,9 @@
 .ss-track[data-asset-type="luma"] {
 	--track-tint: color-mix(in srgb, var(--ss-clip-bg) 10%, transparent);
 }
+.ss-track[data-asset-type="adjustment"] {
+	--track-tint: color-mix(in srgb, var(--ss-clip-adjustment-bg) 30%, transparent);
+}
 .ss-track[data-asset-type="empty"] {
 	--track-tint: color-mix(in srgb, var(--ss-timeline-line-soft) 50%, transparent);
 }
@@ -284,6 +287,11 @@
 	--clip-bg: var(--ss-clip-caption-bg);
 	--clip-fg: var(--ss-clip-caption-fg);
 	--clip-border: var(--ss-clip-caption-border);
+}
+.ss-clip[data-asset-type="adjustment"] {
+	--clip-bg: var(--ss-clip-adjustment-bg);
+	--clip-fg: var(--ss-clip-adjustment-fg);
+	--clip-border: var(--ss-clip-adjustment-border);
 }
 .ss-clip[data-asset-type="svg"],
 .ss-clip[data-asset-type="shape"],

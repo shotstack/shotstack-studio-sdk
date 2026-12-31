@@ -2,7 +2,7 @@ import { Edit } from "@core/edit-session";
 import type { ClipRules } from "@core/editing/clip-changes";
 import type { Filter, TextStyle } from "@core/editing/look";
 import type { Studio } from "@core/plugins";
-import { type Clip, ClipSchema, type MergeField } from "@schemas";
+import { type Clip, ClipSchema, FilterSchema, type MergeField } from "@schemas";
 import * as pixi from "pixi.js";
 
 jest.mock("@loaders/asset-loader", () => jest.requireActual("./helpers/blank-asset-loader"));
@@ -178,7 +178,7 @@ describe("clip looks", () => {
 		const own = [{ type: "negative" }, contrast(2)];
 		const still = image({ asset: { type: "video", src: "https://example.com/a.mp4" }, filters: own });
 		const film = { ...still, effect: "zoomIn" as const };
-		const look = { filters: [NAMED, contrast(1.2), contrast(0.8)], opacity: 0.5, transition: { in: "fade" } };
+		const look = { filters: [NAMED, contrast(1.2), contrast(0.8)], opacity: 0.5, blendMode: "multiply", transition: { in: "fade" } };
 		const sound = image({ asset: { type: "audio", src: "https://example.com/a.mp3" } });
 		await open([image(look), film, words({ font: { size: 40 } }), words({ font: { size: 20, weight: 700 }, padding: 4 }), sound]);
 		setRules("acme-names", { named });
@@ -201,6 +201,14 @@ describe("clip looks", () => {
 			"These clips can't share a look",
 			"Choose a clip to copy the look of"
 		]);
+	});
+
+	it("offers every filter of the format, each ready-made look by its name", async () => {
+		await open([image()]);
+		const { input } = studio.actions.list().find(({ name }) => name === "clip.filter")!;
+		const names = FilterSchema.options.flatMap(({ shape }) => shape.type.options);
+		expect(names).toContain("noir");
+		names.forEach(name => expect(JSON.stringify(input)).toContain(`"${name}"`));
 	});
 
 	it("counts every filter as the clip's own without the rule", async () => {

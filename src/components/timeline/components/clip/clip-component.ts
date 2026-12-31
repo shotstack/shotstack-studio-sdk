@@ -467,7 +467,8 @@ export class ClipComponent {
 			html5: "<>",
 			"rich-caption": "≡",
 			luma: "◐",
-			svg: "◇"
+			svg: "◇",
+			adjustment: "✦"
 		};
 		return icons[type] ?? "•";
 	}
@@ -503,6 +504,13 @@ export class ClipComponent {
 		// SVG special case
 		if (assetType === "svg") {
 			return "Shape";
+		}
+
+		if (assetType === "adjustment") {
+			const names = clip.filters?.map(
+				({ type }) => type.charAt(0).toUpperCase() + type.slice(1).replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`)
+			);
+			return truncateLabel(names?.join(", ") || "Adjustment");
 		}
 
 		if (assetType === "html5") {

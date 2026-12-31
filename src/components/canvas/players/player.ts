@@ -26,6 +26,7 @@ import * as pixi from "pixi.js";
 
 import { Entity } from "../../../core/shared/entity";
 
+import { BlendFilter } from "./blend-filter";
 import { type BuiltClipFilter, buildClipFilters, CLIP_BLUR_STRENGTH } from "./clip-filters";
 import { COLOR_FILTERS, ColorFilter } from "./color-filter";
 
@@ -58,7 +59,8 @@ export enum PlayerType {
 	TextToImage = "text-to-image",
 	ImageToVideo = "image-to-video",
 	TextToSpeech = "text-to-speech",
-	RichCaption = "rich-caption"
+	RichCaption = "rich-caption",
+	Adjustment = "adjustment"
 }
 
 // Clip types whose render applies the clip filter, whether it draws them as an image or plays them as video.
@@ -73,7 +75,8 @@ const FILTERED_PLAYERS = new Set([
 	PlayerType.Html5,
 	PlayerType.Svg,
 	PlayerType.TextToImage,
-	PlayerType.RichCaption
+	PlayerType.RichCaption,
+	PlayerType.Adjustment
 ]);
 
 /**
@@ -127,6 +130,8 @@ export abstract class Player extends Entity {
 	private zoomBlurBuilder?: KeyframeBuilder;
 	private zoomBlurFilter: pixi.BlurFilter | null = null;
 	private zoomBlurRadius = 0;
+	private blendMode: ResolvedClip["blendMode"];
+	private blendFilter: BlendFilter | null = null;
 	private clipFilterName: ResolvedClip["filter"];
 	private clipFilter: pixi.Filter | null = null;
 	private clipFilters: BuiltClipFilter[] = [];
@@ -299,6 +304,7 @@ export abstract class Player extends Entity {
 		this.updateWipeMask();
 		this.updateWipeFilter();
 		this.updateZoomBlur();
+		this.updateBlendMode();
 
 		if (this.shouldDiscardFrame()) {
 			this.contentContainer.alpha = 0;
@@ -412,17 +418,31 @@ export abstract class Player extends Entity {
 	private updateZoomBlur(): void {
 		if (!this.zoomBlurBuilder) {
 			if (!this.zoomBlurFilter) return;
-			this.getContainer().filters = [];
 			this.zoomBlurFilter.destroy();
 			this.zoomBlurFilter = null;
+			this.syncContainerFilters();
 			return;
 		}
 		if (!this.zoomBlurFilter) {
 			this.zoomBlurFilter = new pixi.BlurFilter();
-			this.getContainer().filters = [this.zoomBlurFilter];
+			this.syncContainerFilters();
 		}
 		this.zoomBlurRadius = Math.trunc(this.zoomBlurBuilder.getValue(this.getPlaybackTime()));
 		this.zoomBlurFilter.enabled = this.zoomBlurRadius > 0;
+	}
+
+	private updateBlendMode(): void {
+		const { blendMode } = this.clipConfiguration;
+		if (blendMode === this.blendMode) return;
+		this.blendFilter?.destroy();
+		this.blendFilter = blendMode && blendMode !== "normal" ? new BlendFilter(blendMode) : null;
+		this.blendMode = blendMode;
+		this.syncContainerFilters();
+	}
+
+	private syncContainerFilters(): void {
+		// Blending comes last, and outside the clip's mattes, so it mixes the finished clip with the tracks below.
+		this.getContainer().filters = [this.zoomBlurFilter, this.blendFilter].filter(filter => filter !== null);
 	}
 
 	// The render blurs by whole pixels before applying the clip's scale, so a blur grows with scale and the zoom it is
@@ -440,10 +460,10 @@ export abstract class Player extends Entity {
 			// Their frame is the content as pixi draws it: its bounds inside any mask, at the container's scale without the
 			// scaling the render applies after it filters. A clip scaled to nothing draws nothing, so its frame is left empty.
 			const bounds = this.contentContainer.getLocalBounds();
-			const drawn = this.getContainer().scale;
+			const { scale: drawn, rotation } = this.getContainer();
 			const afterFilter = clipScale * upscale || 1;
 			const frame = { width: (bounds.width * drawn.x) / afterFilter, height: (bounds.height * drawn.y) / afterFilter };
-			this.clipFilters.forEach(({ update }) => update(time, frameScale, frame));
+			this.clipFilters.forEach(({ update }) => update(time, frameScale, frame, rotation));
 		}
 		// pixi's Gaussian approximates the render's three box-blur passes.
 		if (this.zoomBlurFilter) this.zoomBlurFilter.strength = this.zoomBlurRadius * scale;
@@ -462,6 +482,9 @@ export abstract class Player extends Entity {
 		this.wipeFilter = null;
 		this.zoomBlurFilter?.destroy();
 		this.zoomBlurFilter = null;
+		this.blendFilter?.destroy();
+		this.blendFilter = null;
+		this.blendMode = undefined;
 		this.clipFilter?.destroy();
 		this.clipFilter = null;
 		this.clipFilterName = undefined;

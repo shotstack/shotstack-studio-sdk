@@ -9,7 +9,8 @@ afterEach(() => jest.restoreAllMocks());
 
 it.each([
 	{ type: "audio", src: "https://example.com/audio.mp3" },
-	{ type: "text-to-speech", text: "Hello", voice: "Matthew" }
+	{ type: "text-to-speech", text: "Hello", voice: "Matthew" },
+	{ type: "adjustment" }
 ] as const)("keeps $type selected on the timeline without canvas handles", async asset => {
 	const edit = new Edit({
 		timeline: {

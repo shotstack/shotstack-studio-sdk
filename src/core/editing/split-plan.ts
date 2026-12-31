@@ -221,9 +221,11 @@ function halves(clip: Clip, resolved: ResolvedClip, cut: Seconds, startTrim: Sta
 	second["asset"] = secondAsset;
 
 	const transition = clip.transition as Fields | undefined;
-	if (transition?.["out"] !== undefined) first["transition"] = transition["in"] === undefined ? undefined : { in: transition["in"] };
 	if (transition?.["out"] === undefined) delete second["transition"];
-	else second["transition"] = { out: transition["out"] };
+	else {
+		first["transition"] = transition["in"] === undefined ? undefined : without(without(transition, "out"), "outLength");
+		second["transition"] = without(without(transition, "in"), "inLength");
+	}
 
 	return { first: first as Partial<Clip>, second: second as Clip };
 }

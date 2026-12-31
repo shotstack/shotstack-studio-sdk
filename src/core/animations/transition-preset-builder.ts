@@ -73,7 +73,8 @@ export class TransitionPresetBuilder {
 
 		if (!motion) return keyframes;
 
-		const length = lengthOf(motion);
+		const own = this.clipConfiguration.transition?.[`${direction}Length`];
+		const length = own ? Math.min(own, this.clipConfiguration.length) : lengthOf(motion);
 		const transitionName = transition.replace(/Slow|Fast/, "");
 		const start = direction === "in" ? 0 : this.clipConfiguration.length - length;
 		const isIn = direction === "in";

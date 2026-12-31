@@ -1,14 +1,17 @@
 import { WipeFilter } from "@animations/wipe-filter";
+import { BLEND_FORMULAS, BlendFilter } from "@canvas/players/blend-filter";
 import { buildClipFilters } from "@canvas/players/clip-filters";
 import { ColorFilter } from "@canvas/players/color-filter";
 import { GradeFilter, gradePixel } from "@canvas/players/grade-filter";
 import { HueFilter, huePixel } from "@canvas/players/hue-filter";
 import { ImagePlayer } from "@canvas/players/image-player";
+import { LookFilter, lookPixel, LOOKS } from "@canvas/players/look-filter";
 import { PixelateFilter, pixelateBlocks } from "@canvas/players/pixelate-filter";
 import { RgbSplitFilter, rgbSplitSource } from "@canvas/players/rgb-split-filter";
 import { ShapePlayer } from "@canvas/players/shape-player";
 import { SharpenFilter, sharpenPixel } from "@canvas/players/sharpen-filter";
 import { SvgPlayer } from "@canvas/players/svg-player";
+import { VignetteFilter, vignetteShade } from "@canvas/players/vignette-filter";
 import { Player, PlayerType } from "@canvas/players/player";
 import type { Edit } from "@core/edit-session";
 import { sec } from "@core/timing/types";
@@ -248,7 +251,7 @@ describe("Player clip filters", () => {
 
 		const built = (entry: Entries[number], time = 0, scale = 1) => {
 			const [clipFilter] = buildClipFilters([entry]);
-			clipFilter.update(time, scale, { width: 1920, height: 1080 });
+			clipFilter.update(time, scale, { width: 1920, height: 1080 }, 0);
 			return clipFilter.filter;
 		};
 
@@ -260,9 +263,9 @@ describe("Player clip filters", () => {
 
 		it("follows a hue tween between frames", () => {
 			const [hue] = buildClipFilters([{ type: "hue", value: [{ from: 0, to: 480, start: 0, length: 1, interpolation: "linear" }] }]);
-			hue.update(0.25, 1, { width: 1920, height: 1080 });
+			hue.update(0.25, 1, { width: 1920, height: 1080 }, 0);
 			expect(uniformsIn(hue.filter)["uDegrees"]).toBeCloseTo(120);
-			hue.update(1, 1, { width: 1920, height: 1080 });
+			hue.update(1, 1, { width: 1920, height: 1080 }, 0);
 			expect(uniformsIn(hue.filter)["uDegrees"]).toBeCloseTo(480);
 		});
 
@@ -270,6 +273,10 @@ describe("Player clip filters", () => {
 			const filter = built({ type: "grade", exposure: 9, temperature: 0.5, tint: -0.25, highlights: -3, shadows: 0.75, vibrance: 1 });
 			expect(filter).toBeInstanceOf(GradeFilter);
 			expect(uniformsIn(filter)).toMatchObject({ uExposure: 4, uTemperature: 0.5, uTint: -0.25, uHighlights: -1, uShadows: 0.75, uVibrance: 1 });
+		});
+
+		it.each(["dusk", "faded", "mono", "noir", "sepia", "silver"] as const)("gives a clip the %s look", type => {
+			expect(built({ type })).toBeInstanceOf(LookFilter);
 		});
 
 		it("sharpens with the amount and a default radius of 3", () => {
@@ -291,6 +298,12 @@ describe("Player clip filters", () => {
 			expect(uniformsIn(filter)).toMatchObject({ uX: 0.1, uY: -1 });
 		});
 
+		it("darkens the edges by the entry's value", () => {
+			const filter = built({ type: "vignette", value: 1.5 });
+			expect(filter).toBeInstanceOf(VignetteFilter);
+			expect(uniformsIn(filter)).toMatchObject({ uValue: 1 });
+		});
+
 		it("blurs each axis by its radius, at the preset's strength per 10 and the clip's scale", () => {
 			const blur = built({ type: "blur", x: 20, y: 0 }, 0, 0.5) as unknown as { strengthX: number; strengthY: number; repeatEdgePixels: boolean };
 			expect(blur.strengthX).toBeCloseTo(4.69);
@@ -307,7 +320,8 @@ describe("Player clip filters", () => {
 				{ type: "blur", x: 0, y: 0 },
 				{ type: "sharpen", value: 0, radius: 5 },
 				{ type: "pixelate", value: 0 },
-				{ type: "rgbSplit" }
+				{ type: "rgbSplit" },
+				{ type: "vignette" }
 			];
 			expect(buildClipFilters(neutral)).toEqual([]);
 		});
@@ -345,12 +359,13 @@ describe("Player clip filters", () => {
 
 		afterEach(() => jest.restoreAllMocks());
 
-		it("measures pixelate, split and sharpen against the clip's frame wherever it sits", async () => {
+		it("measures pixelate, split, sharpen and vignette against the clip's frame wherever it sits", async () => {
 			const player = await loaded("image", {
 				filters: [
 					{ type: "pixelate", value: 0.5 },
 					{ type: "rgbSplit", x: 0.1 },
-					{ type: "sharpen", value: 4 }
+					{ type: "sharpen", value: 4 },
+					{ type: "vignette", value: 0.5 }
 				]
 			});
 			const before = framesOf(player);
@@ -363,10 +378,16 @@ describe("Player clip filters", () => {
 			expect(before).toEqual([
 				[1920, 1080],
 				[1920, 1080],
+				[1920, 1080],
 				[1920, 1080]
 			]);
 			expect(framesOf(player)).toEqual(before);
 			expect(filtersOf(player).every(filter => (filter as unknown as { clipToViewport: boolean }).clipToViewport === false)).toBe(true);
+		});
+
+		it("turns a vignette with its clip", async () => {
+			const player = await loaded("image", { transform: { rotate: { angle: 90 } }, filters: [{ type: "vignette", value: 0.5 }] });
+			expect(uniformsIn(filtersOf(player)[0])).toMatchObject({ uAngle: expect.closeTo(Math.PI / 2), uFrameWidth: 1920, uFrameHeight: 1080 });
 		});
 
 		it.each([
@@ -469,6 +490,67 @@ describe("Player clip filters", () => {
 		expect(wipe.clipToViewport).toBe(false);
 	});
 
+	describe("blend mode", () => {
+		const blendOf = (player: Player) => (player.getContainer().filters ?? []).filter(filter => filter instanceof BlendFilter);
+
+		it("mixes the finished clip, after its filters and its zoom", () => {
+			const player = draw(PlayerType.Image, { blendMode: "multiply", filter: "greyscale", transition: { in: "zoom" } }, 0.1);
+
+			expect(filtersOf(player).map(filter => filter.constructor)).toEqual([ColorFilter]);
+			expect(player.getContainer().filters?.map(filter => filter.constructor)).toEqual([pixi.BlurFilter, BlendFilter]);
+		});
+
+		it.each([undefined, "normal"] as const)("leaves a clip set to %s as it is", blendMode => {
+			expect(draw(PlayerType.Image, { blendMode }).getContainer().filters ?? []).toEqual([]);
+		});
+
+		it("follows a change of mode", () => {
+			const player = draw(PlayerType.Image, { blendMode: "screen" });
+			const [screen] = blendOf(player);
+			player.applyPlayheadState();
+			expect(blendOf(player)).toEqual([screen]);
+
+			player.clipConfiguration.blendMode = "overlay";
+			player.applyPlayheadState();
+			expect(blendOf(player)).toHaveLength(1);
+			expect(blendOf(player)[0]).not.toBe(screen);
+
+			player.clipConfiguration.blendMode = "normal";
+			player.applyPlayheadState();
+			expect(blendOf(player)).toEqual([]);
+		});
+
+		// Grey 64 over grey 160, by each mode's CSS formula. The shader source is plain arithmetic, so it runs here a channel at a time.
+		it.each([
+			["multiply", 40],
+			["screen", 184],
+			["overlay", 113],
+			["darken", 64],
+			["lighten", 160],
+			["color-dodge", 214],
+			["color-burn", 0],
+			["hard-light", 80],
+			["soft-light", 130],
+			["difference", 96],
+			["exclusion", 144],
+			["plus-lighter", 224]
+		] as const)("mixes by the CSS formula for %s", (mode, grey) => {
+			const glsl = {
+				vec3: (x: number) => x,
+				step: (edge: number, x: number) => Number(x >= edge),
+				mix: (x: number, y: number, a: number) => x * (1 - a) + y * a,
+				min: Math.min,
+				max: Math.max,
+				abs: Math.abs,
+				sqrt: Math.sqrt
+			};
+			// eslint-disable-next-line @typescript-eslint/no-implied-eval -- runs the shader's own source, which is a constant in this repo
+			const formula = new Function("b", "s", ...Object.keys(glsl), `return ${BLEND_FORMULAS[mode]}`);
+
+			expect(Math.abs(formula(160 / 255, 64 / 255, ...Object.values(glsl)) * 255 - grey)).toBeLessThan(1);
+		});
+	});
+
 	describe("shader maths", () => {
 		const bytes = (rgb: readonly number[]) => rgb.map(channel => Math.round(channel * 255));
 		const grey = (level: number) => [level / 255, level / 255, level / 255] as const;
@@ -493,6 +575,18 @@ describe("Player clip filters", () => {
 			expectBytes(gradePixel(rgb, { ...noGrade, ...grade }), expected);
 		});
 
+		it.each([
+			["dusk", [190, 40, 54], [35, 35, 33]],
+			["faded", [177, 97, 86], [36, 35, 34]],
+			["mono", [122, 122, 122], [60, 60, 60]],
+			["noir", [111, 111, 111], [43, 43, 43]],
+			["sepia", [86, 77, 71], [62, 55, 53]],
+			["silver", [53, 53, 53], [76, 76, 76]]
+		] as const)("turns red and dark grey %s as the render measures it", (look, red, dark) => {
+			expectBytes(lookPixel([1, 0, 0], LOOKS[look]), [...red]);
+			expectBytes(lookPixel(grey(64), LOOKS[look]), [...dark]);
+		});
+
 		it("sharpens luma only, limiting halos", () => {
 			const out = sharpenPixel([0.6, 0.6, 0.6], [0.5, 0.5, 0.5], 2);
 			expect(out[0]).toBeCloseTo(0.6 + 2 * 0.1 * 0.9);
@@ -504,6 +598,19 @@ describe("Player clip filters", () => {
 			expect(pixelateBlocks(640, 0.935)).toBe(1);
 			expect(pixelateBlocks(640, 0.8)).toBe(2);
 			expect(pixelateBlocks(640, 0.5)).toBe(20);
+		});
+
+		// The render's smoke test reads the same bytes off white at these points of a 640 × 360 frame.
+		it("shades a vignette as an oval as wide and as tall as the frame", () => {
+			const shades = [
+				[320.5 / 640, 180.5 / 360],
+				[600.5 / 640, 180.5 / 360],
+				[320.5 / 640, 340.5 / 360],
+				[4.5 / 640, 4.5 / 360]
+			].map(([x, y]) => Math.round(vignetteShade(x, y, 0.5) * 255));
+			expect(shades).toEqual([255, 194, 190, 89]);
+			expect(vignetteShade(0, 0, 1)).toBe(0);
+			expect(vignetteShade(0, 0, 0)).toBe(1);
 		});
 
 		it("wraps a split at the frame's edge, a whole frame showing no split", () => {
