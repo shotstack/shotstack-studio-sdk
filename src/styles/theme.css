@@ -7,6 +7,11 @@
 	--ss-timeline-line: #e5e7eb;
 	--ss-timeline-line-soft: #f3f4f6;
 	--ss-timeline-snap: #22c55e;
+	--ss-timeline-ruler-height: 32px;
+	--ss-timeline-ruler-font-size: 10px;
+	--ss-timeline-ruler-direction: column;
+	--ss-timeline-playhead-size: 12px;
+	--ss-timeline-playhead-shape: none;
 
 	--ss-accent: #3b82f6;
 	--ss-danger: #dc2626;

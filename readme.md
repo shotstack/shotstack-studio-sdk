@@ -517,23 +517,28 @@ The editor's colours, corners and fonts are CSS variables. Set them on `:root`, 
 
 - Each variable is one colour. Our styles mix it with transparency where they use it, so `--ss-timeline-line-soft` also sets an empty track's tint.
 
-| Variable                       | Default   | Sets                                                                                    |
-| ------------------------------ | --------- | --------------------------------------------------------------------------------------- |
-| `--ss-radius-scale`            | `1`       | A multiplier on every corner's radius. `0` squares them                                 |
-| `--ss-font`                    | None      | The typeface of the editor's text, in place of each part's system font stack            |
-| `--ss-font-mono`               | None      | The typeface of times, merge field names and shortcuts                                  |
-| `--ss-timeline-track`          | None      | The band behind each track's clips, in place of a tint of their colour                  |
-| `--ss-timeline-track-radius`   | None      | The band's rounding                                                                     |
-| `--ss-timeline-track-gap`      | None      | Space between the bands. The tracks keep their height                                   |
-| `--ss-timeline-playhead`       | None      | The playhead, in place of `--ss-accent`                                                 |
-| `--ss-clip-selected`           | None      | The ring around the selected clip on the timeline, in place of the clip's border colour |
-| `--ss-selection`               | `#0d99ff` | The outline and handles of the selected clip on the canvas                              |
-| `--ss-selection-active`        | `#40e0ff` | The outline and handles while the pointer is over the clip or dragging it               |
-| `--ss-selection-width`         | `1px`     | The outline's width                                                                     |
-| `--ss-selection-handle`        | None      | The handles' fill, in place of the outline's colour                                     |
-| `--ss-selection-handle-border` | None      | A 1px border around the handles                                                         |
-| `--ss-selection-handle-size`   | `8px`     | The corner handles' size. The side handles keep their proportions                       |
-| `--ss-selection-handle-radius` | `1px`     | The corner handles' rounding. Half their size makes them round                          |
+| Variable                        | Default   | Sets                                                                                                |
+| ------------------------------- | --------- | --------------------------------------------------------------------------------------------------- |
+| `--ss-radius-scale`             | `1`       | A multiplier on every corner's radius. `0` squares them                                             |
+| `--ss-font`                     | None      | The typeface of the editor's text, in place of each part's system font stack                        |
+| `--ss-font-mono`                | None      | The typeface of times, merge field names and shortcuts                                              |
+| `--ss-timeline-track`           | None      | The band behind each track's clips, in place of a tint of their colour                              |
+| `--ss-timeline-track-radius`    | None      | The band's rounding                                                                                 |
+| `--ss-timeline-track-gap`       | None      | Space between the bands. The tracks keep their height                                               |
+| `--ss-timeline-playhead`        | None      | The playhead, in place of `--ss-accent`                                                             |
+| `--ss-timeline-playhead-size`   | `12px`    | The width and height of the playhead's handle                                                       |
+| `--ss-timeline-playhead-shape`  | `none`    | A `clip-path` for the handle, such as `polygon(0 0, 100% 0, 50% 100%)`. What it cuts takes no press |
+| `--ss-timeline-ruler-height`    | `32px`    | The ruler's height                                                                                  |
+| `--ss-timeline-ruler-font-size` | `10px`    | The size of its labels                                                                              |
+| `--ss-timeline-ruler-direction` | `column`  | `row` puts each label beside its tick, where `column` puts it below                                 |
+| `--ss-clip-selected`            | None      | The ring around the selected clip on the timeline, in place of the clip's border colour             |
+| `--ss-selection`                | `#0d99ff` | The outline and handles of the selected clip on the canvas                                          |
+| `--ss-selection-active`         | `#40e0ff` | The outline and handles while the pointer is over the clip or dragging it                           |
+| `--ss-selection-width`          | `1px`     | The outline's width                                                                                 |
+| `--ss-selection-handle`         | None      | The handles' fill, in place of the outline's colour                                                 |
+| `--ss-selection-handle-border`  | None      | A 1px border around the handles                                                                     |
+| `--ss-selection-handle-size`    | `8px`     | The corner handles' size. The side handles keep their proportions                                   |
+| `--ss-selection-handle-radius`  | `1px`     | The corner handles' rounding. Half their size makes them round                                      |
 
 The canvas draws the selection itself, so the `--ss-selection` variables take colours as hex, `rgb()`, `hsl()` or a name, and lengths in px. A value it can't read keeps its default.
 

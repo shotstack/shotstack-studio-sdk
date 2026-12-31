@@ -31,7 +31,7 @@
 .ss-timeline-ruler {
 	touch-action: pan-y pinch-zoom;
 	position: relative;
-	height: 32px;
+	height: var(--ss-timeline-ruler-height);
 	background: var(--ss-timeline-bg);
 	border-bottom: 1px solid var(--ss-timeline-line);
 	overflow: hidden;
@@ -51,19 +51,31 @@
 	position: absolute;
 	bottom: 0;
 	display: flex;
-	flex-direction: column;
+	flex-direction: var(--ss-timeline-ruler-direction);
 	align-items: center;
+	/* Shows in a row, between a tick and its label */
+	column-gap: 4px;
 	transform: translateX(-50%);
 }
 
+/* As wide as the label in a row, which keeps the tick in the middle, on its time */
+.ss-ruler-marker:not(.minor)::before {
+	content: "";
+	flex: 1;
+}
+
 .ss-ruler-marker-line {
+	/* In a row, stands the tick on the ruler's edge with the small ones */
+	margin-top: auto;
 	width: 1px;
 	height: 8px;
 	background: var(--ss-timeline-line-strong);
 }
 
 .ss-ruler-marker-label {
-	font-size: 10px;
+	flex: 1;
+	min-width: 0;
+	font-size: var(--ss-timeline-ruler-font-size);
 	color: var(--ss-timeline-muted);
 	white-space: nowrap;
 	margin-bottom: 2px;
@@ -710,8 +722,9 @@
 	top: 0;
 	left: 50%;
 	transform: translateX(-50%);
-	width: 12px;
-	height: 12px;
+	width: var(--ss-timeline-playhead-size);
+	height: var(--ss-timeline-playhead-size);
+	clip-path: var(--ss-timeline-playhead-shape);
 	background: var(--ss-timeline-playhead, var(--ss-accent));
 	border-radius: calc(2px * var(--ss-radius-scale)) calc(2px * var(--ss-radius-scale)) 50% 50%;
 	cursor: grab;

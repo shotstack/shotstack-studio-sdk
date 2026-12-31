@@ -75,6 +75,20 @@ describe("the timeline's rows and playhead", () => {
 		expect(playhead.filter(body => /(?<!--ss-timeline-playhead, )var\(--ss-accent\)/.test(body))).toEqual([]);
 	});
 
+	it.each([
+		["--ss-timeline-ruler-height", "32px", ".ss-timeline-ruler", "height"],
+		["--ss-timeline-ruler-font-size", "10px", ".ss-ruler-marker-label", "font-size"],
+		["--ss-timeline-ruler-direction", "column", ".ss-ruler-marker", "flex-direction"],
+		["--ss-timeline-playhead-size", "12px", ".ss-playhead-handle", "width"],
+		["--ss-timeline-playhead-size", "12px", ".ss-playhead-handle", "height"],
+		["--ss-timeline-playhead-shape", "none", ".ss-playhead-handle", "clip-path"]
+	])("takes %s, %s by default, as the %s's %s", (name, value, selector, property) => {
+		const [body] = blocks(new RegExp(`\\n\\${selector}(?= \\{)`));
+
+		expect(styles("theme.css")).toContain(`\t${name}: ${value};`);
+		expect(body).toContain(`\t${property}: var(${name});`);
+	});
+
 	it("rings the selected clip from its own variable, and from the clip's border where that is unset", () => {
 		const rings = blocks(/\.ss-clip\.(?:selected|resizing|ss-clip--lifted)/).filter(body => body.includes("outline:"));
 
