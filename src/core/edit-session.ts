@@ -2167,8 +2167,8 @@ export class Edit {
 		}, document);
 	}
 
-	/** Runs the action behind a method, so that what refuses the action refuses the method too. `check` throws for a value that the action refuses in words. */
-	private async byAction(name: string, payload: unknown, check?: () => unknown): Promise<CommandResult> {
+	/** @internal Runs the action behind a method, so that what refuses the action refuses the method too. `check` throws for a value that the action refuses in words. */
+	public async byAction(name: string, payload: unknown, check?: () => unknown): Promise<CommandResult> {
 		check?.();
 		const reason = await this.actions.run(name, payload);
 		return reason === undefined ? CommandSuccess() : CommandNoop(reason);

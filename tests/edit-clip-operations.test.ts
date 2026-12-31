@@ -6,6 +6,7 @@ import type { GenerationStatus, GenerationStatusProvider, GenerationStatusReques
  * These are the core editing operations that modify timeline content.
  */
 
+import type { ActionWrapper } from "@core/actions";
 import { DuckLevelService } from "@core/audio/duck-levels";
 import { restoreAliasReferences } from "@core/commands/alias-reference-utils";
 import { pasteFromClipboard } from "@core/clipboard/paste-from-clipboard";
@@ -2052,6 +2053,27 @@ describe("Edit Clip Operations", () => {
 			edit.use({ name: "acme", setup: studio => studio.actions.onTransaction({ veto: () => "Locked by Acme" }) });
 
 			expect(await pasteFromClipboard(edit, () => false)).toEqual({ status: "noop", message: "Locked by Acme" });
+		});
+
+		const wrapAdd = (wrapper: ActionWrapper<{ clip: Clip }>): void => {
+			readLate(readSystemClipboardText, JSON.stringify(image));
+			edit.use({ name: "acme", setup: studio => studio.actions.wrap("clip.add", wrapper) });
+		};
+
+		it("a wrap of clip.add changes a pasted clip, in one undo step", async () => {
+			const before = edit.getEdit();
+			wrapAdd(add => ({ ...add, run: payload => add.run({ ...payload, clip: { ...payload.clip, opacity: 0.5 } }) }));
+			const refused = await edit.actions.run("clip.paste", undefined);
+			const [, pasted] = edit.getEdit().timeline.tracks[0].clips;
+			await edit.undo();
+
+			expect([refused, pasted, edit.getEdit(), edit.canUndo]).toEqual([undefined, { ...image, start: 3, opacity: 0.5 }, before, false]);
+		});
+
+		it("a wrap of clip.add refuses a pasted clip with its own reason", async () => {
+			wrapAdd(add => ({ ...add, can: () => "Only photos of ours" }));
+
+			expect(await edit.actions.run("clip.paste", undefined)).toBe("Only photos of ours");
 		});
 	});
 

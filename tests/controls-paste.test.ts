@@ -3,7 +3,7 @@
  *
  * Verifies the Ctrl/Cmd+V priority ladder in pasteFromClipboard, and the clip.paste action over it:
  *   1. SVG MIME blob → addSvgClip
- *   2. Clip JSON in OS text → addClipFromJson
+ *   2. Clip JSON in OS text → clip.add
  *   3. SVG markup in OS text → addSvgClip
  *   4. Internal copiedClip fallback → pasteClip
  */
@@ -39,7 +39,7 @@ const { tryParseClipJson: mockParseClipJson, tryParseTracksJson: mockParseTracks
 
 function createMockEdit(): Edit & {
 	addSvgClip: jest.Mock;
-	addClipFromJson: jest.Mock;
+	byAction: jest.Mock;
 	addTracksFromJson: jest.Mock;
 	pasteClip: jest.Mock;
 	hasCopiedClip: jest.Mock;
@@ -53,12 +53,12 @@ function createMockEdit(): Edit & {
 		playbackTime: 0,
 		hasCopiedClip: jest.fn().mockReturnValue(true),
 		addSvgClip: jest.fn().mockResolvedValue(undefined),
-		addClipFromJson: jest.fn().mockResolvedValue(undefined),
+		byAction: jest.fn().mockResolvedValue(undefined),
 		addTracksFromJson: jest.fn().mockResolvedValue(undefined),
 		pasteClip: jest.fn().mockResolvedValue(undefined)
 	} as unknown as Edit & {
 		addSvgClip: jest.Mock;
-		addClipFromJson: jest.Mock;
+		byAction: jest.Mock;
 		addTracksFromJson: jest.Mock;
 		pasteClip: jest.Mock;
 		hasCopiedClip: jest.Mock;
@@ -83,11 +83,11 @@ describe("pasteFromClipboard — priority ladder", () => {
 
 		expect(edit.addSvgClip).toHaveBeenCalledWith(svg, { start: 0 });
 		expect(mockReadText).not.toHaveBeenCalled();
-		expect(edit.addClipFromJson).not.toHaveBeenCalled();
+		expect(edit.byAction).not.toHaveBeenCalled();
 		expect(edit.pasteClip).not.toHaveBeenCalled();
 	});
 
-	it("addClipFromJson wins when text is parseable clip JSON (and no MIME SVG)", async () => {
+	it("clip.add wins when text is parseable clip JSON (and no MIME SVG)", async () => {
 		const clipObj = { asset: { type: "image", src: "x" }, start: 0, length: 5 };
 		mockReadMime.mockResolvedValueOnce(null);
 		mockReadText.mockResolvedValueOnce(JSON.stringify(clipObj));
@@ -97,7 +97,7 @@ describe("pasteFromClipboard — priority ladder", () => {
 
 		await pasteFromClipboard(edit, () => false);
 
-		expect(edit.addClipFromJson).toHaveBeenCalledWith(clipObj, { start: 7 });
+		expect(edit.byAction).toHaveBeenCalledWith("clip.add", { clip: clipObj, start: 7 });
 		expect(edit.addSvgClip).not.toHaveBeenCalled();
 		expect(edit.pasteClip).not.toHaveBeenCalled();
 	});
@@ -114,7 +114,7 @@ describe("pasteFromClipboard — priority ladder", () => {
 		await pasteFromClipboard(edit, () => false);
 
 		expect(edit.addTracksFromJson).toHaveBeenCalledWith(tracksObj, { start: 12 });
-		expect(edit.addClipFromJson).not.toHaveBeenCalled();
+		expect(edit.byAction).not.toHaveBeenCalled();
 		expect(edit.addSvgClip).not.toHaveBeenCalled();
 		expect(edit.pasteClip).not.toHaveBeenCalled();
 	});
@@ -130,7 +130,7 @@ describe("pasteFromClipboard — priority ladder", () => {
 		await pasteFromClipboard(edit, () => false);
 
 		expect(edit.addSvgClip).toHaveBeenCalledWith(svg, { start: 0 });
-		expect(edit.addClipFromJson).not.toHaveBeenCalled();
+		expect(edit.byAction).not.toHaveBeenCalled();
 		expect(edit.addTracksFromJson).not.toHaveBeenCalled();
 		expect(edit.pasteClip).not.toHaveBeenCalled();
 	});
@@ -146,7 +146,7 @@ describe("pasteFromClipboard — priority ladder", () => {
 
 		expect(edit.pasteClip).toHaveBeenCalledTimes(1);
 		expect(edit.addSvgClip).not.toHaveBeenCalled();
-		expect(edit.addClipFromJson).not.toHaveBeenCalled();
+		expect(edit.byAction).not.toHaveBeenCalled();
 		expect(edit.addTracksFromJson).not.toHaveBeenCalled();
 	});
 
@@ -177,13 +177,13 @@ describe("pasteFromClipboard — priority ladder", () => {
 		expect(edit.pasteClip).toHaveBeenCalledTimes(1);
 	});
 
-	it("does NOT fall back to pasteClip when addClipFromJson throws — failure is logged only", async () => {
+	it("does NOT fall back to pasteClip when clip.add throws — failure is logged only", async () => {
 		const clipObj = { asset: { type: "image", src: "x" }, start: 0, length: 5 };
 		mockReadMime.mockResolvedValueOnce(null);
 		mockReadText.mockResolvedValueOnce("{}");
 		mockParseClipJson.mockReturnValueOnce(clipObj);
 		const edit = createMockEdit();
-		edit.addClipFromJson.mockRejectedValueOnce(new Error("schema validation failed"));
+		edit.byAction.mockRejectedValueOnce(new Error("schema validation failed"));
 		const consoleSpy = jest.spyOn(console, "warn").mockImplementation();
 
 		await pasteFromClipboard(edit, () => false);
@@ -274,7 +274,7 @@ describe("pasteFromClipboard — what it reports", () => {
 			edit => {
 				mockReadText.mockResolvedValueOnce("{}");
 				mockParseClipJson.mockReturnValueOnce({});
-				edit.addClipFromJson.mockRejectedValueOnce(new Error("bad clip"));
+				edit.byAction.mockRejectedValueOnce(new Error("bad clip"));
 			},
 			failed
 		],

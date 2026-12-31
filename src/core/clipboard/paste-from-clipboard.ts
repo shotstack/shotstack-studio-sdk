@@ -43,7 +43,7 @@ export async function pasteFromClipboard(edit: Edit, isStopped: () => boolean): 
 	if (text) {
 		const merge = edit.getDocument()?.getMergeFields();
 		const clip = tryParseClipJson(text, merge);
-		if (clip) return attempt("clip JSON", () => resume(() => edit.addClipFromJson(clip, { start })));
+		if (clip) return attempt("clip JSON", () => resume(() => edit.byAction("clip.add", { clip, start })));
 
 		const tracks = tryParseTracksJson(text, merge);
 		if (tracks) return attempt("tracks JSON", () => resume(() => edit.addTracksFromJson(tracks, { start })));

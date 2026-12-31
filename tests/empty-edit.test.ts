@@ -87,6 +87,15 @@ describe("an edit that can be empty", () => {
 		expect(await seen()).toEqual(all(2, 1));
 	});
 
+	it("takes a clip pasted as JSON", async () => {
+		await open(config());
+		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => JSON.stringify(shape(0)) } });
+		const refused = await studio.actions.run("clip.paste");
+		Reflect.deleteProperty(navigator, "clipboard");
+
+		expect([refused, await seen()]).toEqual([undefined, all(2, 1)]);
+	});
+
 	it("an export of an empty edit refuses", async () => {
 		await open(config());
 		await expect(editor.exportBlob()).rejects.toMatchObject({ name: "ExportError", phase: "init", message: "Add a clip to export" });
