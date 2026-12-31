@@ -171,6 +171,10 @@ describe("openStudio", () => {
 		await expect(openStudio(host, { edit, layout: other })).rejects.toThrow("This edit is already open. Close that editor first.");
 	});
 
+	it("says where to get a layout when there is none", async () => {
+		await expect(openStudio(host, { edit } as never)).rejects.toThrow("@shotstack/studio-timeline-first");
+	});
+
 	it.each([
 		[
 			"throws",

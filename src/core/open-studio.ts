@@ -60,6 +60,8 @@ const editors = new WeakMap<Edit, { closing: AbortSignal; closed: Promise<void> 
 
 export async function openStudio(element: HTMLElement, { edit, layout, plugins = [], signal }: OpenStudioOptions): Promise<OpenEditor> {
 	signal?.throwIfAborted();
+	// Nothing checks this for a host in plain JavaScript
+	if (!layout) throw new Error("openStudio needs a layout: your own, or one from a package such as @shotstack/studio-timeline-first.");
 	for (let last = editors.get(edit); last; last = editors.get(edit)) {
 		if (!last.closing.aborted) throw new Error("This edit is already open. Close that editor first.");
 		const gaveUp = new Promise<void>(resolve => {
