@@ -509,8 +509,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 		if (!clipId) return;
 
-		const asset = clip.asset as Record<string, unknown>;
-		const updates = { asset: { ...asset, volume: value / 100 } as typeof clip.asset };
+		const updates = { asset: { ...this.getAssetForUpdate(), volume: value / 100 } as typeof clip.asset };
 
 		if (this.dragManager.isDragging("volume")) {
 			this.edit.updateClipInDocument(clipId, updates);
@@ -608,7 +607,7 @@ export class TextToSpeechToolbar extends BaseToolbar {
 		if (!clip || clip.asset.type !== "text-to-speech") return;
 
 		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
-			asset: { ...clip.asset, ...updates } as TextToSpeechAsset
+			asset: { ...this.getAssetForUpdate(), ...updates } as TextToSpeechAsset
 		});
 	}
 

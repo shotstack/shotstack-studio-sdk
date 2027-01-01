@@ -1,6 +1,7 @@
 import type { MergeFieldBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
-import { setNestedValue } from "@core/shared/utils";
+import { clipEnumMergeFields } from "@core/merge/enum-merge-fields";
+import { getNestedValue, setNestedValue } from "@core/shared/utils";
 
 import { type EditCommand, type CommandContext, type CommandResult, CommandSuccess } from "./types";
 
@@ -43,6 +44,8 @@ export class SetMergeFieldCommand implements EditCommand {
 		const clip = lookup.clip as Record<string, unknown>;
 		if (raw) {
 			setNestedValue(clip, this.propertyPath, value);
+		} else if (value === "" && clipEnumMergeFields(clip).some(field => field.path === this.propertyPath)) {
+			setNestedValue(clip, this.propertyPath, undefined);
 		} else {
 			const trimmed = typeof value === "string" ? value.trim() : "";
 			const num = trimmed.length > 0 ? Number(value) : NaN;
@@ -57,6 +60,12 @@ export class SetMergeFieldCommand implements EditCommand {
 
 		// Save previous binding for undo (from document - source of truth)
 		this.storedPreviousBinding = context.getClipBinding(this.clipId, this.propertyPath);
+		if (!this.storedPreviousBinding && this.previousFieldName) {
+			const placeholder = getNestedValue(context.getDocument()?.getClipById(this.clipId)?.clip, this.propertyPath);
+			if (typeof placeholder === "string" && mergeFields.isMergeFieldTemplate(placeholder)) {
+				this.storedPreviousBinding = { placeholder, resolvedValue: mergeFields.resolve(placeholder) };
+			}
+		}
 
 		// 1. Update bindings (document = source of truth)
 		if (this.fieldName) {

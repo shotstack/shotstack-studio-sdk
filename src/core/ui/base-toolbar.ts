@@ -406,6 +406,14 @@ export abstract class BaseToolbar {
 		btn?.classList.toggle("active", active);
 	}
 
+	/** Start partial writes from the document so sibling placeholders survive. */
+	protected getAssetForUpdate(): ResolvedClip["asset"] | undefined {
+		return (
+			this.edit.getDocumentClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset ??
+			this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx)?.asset
+		);
+	}
+
 	/**
 	 * Snapshot the selected clip for a history entry.
 	 * Undo replays the snapshot into the document, so it holds document values —

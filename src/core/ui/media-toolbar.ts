@@ -1163,7 +1163,7 @@ export class MediaToolbar extends BaseToolbar {
 			this.syncState();
 			return;
 		}
-		const next = { ...asset, volume: value / 100 };
+		const next = { ...this.getAssetForUpdate(), volume: value / 100 };
 		// Drag ticks only preview; endSliderDrag settles the level when the drag commits.
 		const duck = this.dragManager.isDragging("volume") ? null : MediaToolbar.autoDuckAt(next);
 		const updates = { asset: (duck ? { ...next, duck } : next) as typeof clip.asset };
@@ -1212,7 +1212,7 @@ export class MediaToolbar extends BaseToolbar {
 		}
 
 		const asset = clip.asset as Record<string, unknown>;
-		const newAsset: Record<string, unknown> = { ...asset, speed: this.currentSpeed === 1 ? undefined : this.currentSpeed };
+		const newAsset: Record<string, unknown> = { ...this.getAssetForUpdate(), speed: this.currentSpeed === 1 ? undefined : this.currentSpeed };
 		const updates: Record<string, unknown> = { asset: newAsset };
 
 		// Rescale length and trim by oldSpeed/newSpeed so the clip keeps playing the same
@@ -1223,8 +1223,8 @@ export class MediaToolbar extends BaseToolbar {
 			if (typeof docClip?.length === "number") {
 				updates["length"] = Math.max(0.1, docClip.length * ratio);
 			}
-			if (typeof asset["trim"] === "number" && asset["trim"] > 0) {
-				newAsset["trim"] = asset["trim"] * ratio;
+			if (typeof newAsset["trim"] === "number" && newAsset["trim"] > 0) {
+				newAsset["trim"] *= ratio;
 			}
 		}
 
@@ -1308,9 +1308,8 @@ export class MediaToolbar extends BaseToolbar {
 		const clip = this.edit.getResolvedClip(this.selectedTrackIdx, this.selectedClipIdx);
 		if (!clip || !AUDIO_FADE_ASSET_TYPES.has(this.assetType)) return;
 
-		const asset = clip.asset as Record<string, unknown>;
 		this.edit.updateClip(this.selectedTrackIdx, this.selectedClipIdx, {
-			asset: { ...asset, effect: this.audioFadeEffect || undefined } as typeof clip.asset
+			asset: { ...this.getAssetForUpdate(), effect: this.audioFadeEffect || undefined } as typeof clip.asset
 		});
 	}
 

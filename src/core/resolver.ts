@@ -16,9 +16,10 @@
  */
 
 import type { EditDocument } from "./edit-document";
+import { clipEnumMergeFields, resolveEnumMergeField, WHOLE_MERGE_FIELD } from "./merge/enum-merge-fields";
 import type { MergeFieldService } from "./merge/merge-field-service";
 import type { Clip, ResolvedClip, ResolvedEdit, ResolvedTrack } from "./schemas";
-import { generateUuid } from "./shared/utils";
+import { generateUuid, setNestedValue } from "./shared/utils";
 import { autoLength } from "./timing/resolver";
 import { type Seconds, sec, isAliasReference, parseAliasName } from "./timing/types";
 
@@ -73,14 +74,16 @@ interface ClipLocation {
  * - Tries numeric conversion first (for timing, scale, offset, etc.)
  * - Falls back to string resolution (for text content)
  */
-const STRING_ONLY_KEYS = new Set(["text", "src", "prompt"]);
+const STRING_ONLY_KEYS = new Set(["text", "html", "src", "prompt"]);
 
-function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldService): InternalClip {
+export function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldService): InternalClip {
+	let hasWholeToken = false;
 	function processValue(value: unknown, key?: string): unknown {
 		if (typeof value === "string" && mergeFields.isMergeFieldTemplate(value)) {
 			if (key && STRING_ONLY_KEYS.has(key)) {
 				return mergeFields.resolve(value);
 			}
+			hasWholeToken ||= WHOLE_MERGE_FIELD.test(value);
 			const num = mergeFields.resolveToNumber(value);
 			return num !== null ? num : mergeFields.resolve(value);
 		}
@@ -97,7 +100,14 @@ function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldSer
 		return value;
 	}
 
-	return processValue(structuredClone(clip)) as InternalClip;
+	const resolved = processValue(structuredClone(clip)) as InternalClip;
+	if (hasWholeToken) {
+		const resolveDefault = (token: string) => mergeFields.resolve(token);
+		for (const { path, token } of clipEnumMergeFields(clip)) {
+			setNestedValue(resolved, path, resolveEnumMergeField(token, resolveDefault));
+		}
+	}
+	return resolved;
 }
 
 /**

@@ -2040,6 +2040,38 @@ describe("SelectionHandles fall-through dismiss", () => {
 		(handles as unknown as { onPointerDown: (e: unknown) => void }).onPointerDown(event);
 	}
 
+	it("restores the original enum token when undoing a canvas resize", async () => {
+		const config = edit.getEdit();
+		config.merge = [{ find: "FIT", replace: "cover" }];
+		config.timeline.tracks[0].clips[0].fit = "{{ FIT }}" as never;
+		await edit.loadEdit(config);
+		const clipId = edit.getClipId(0, 0);
+		if (!clipId) throw new Error("clip missing");
+
+		const drag = handles as unknown as {
+			selectedPlayer: ReturnType<Edit["getPlayerClip"]>;
+			selectedClipId: string;
+			initialClipConfiguration: ResolvedClip;
+			commit: (initial: ResolvedClip, moved: { width: number }, resized: boolean) => void;
+		};
+		drag.selectedClipId = clipId;
+		drag.selectedPlayer = edit.getPlayerClip(0, 0);
+		expect(edit.getResolvedClip(0, 0)?.fit).toBe("cover");
+		fireFallThroughClick(unrelatedContainer);
+		edit.updateClipInDocument(clipId, { width: 200 });
+		drag.commit(drag.initialClipConfiguration, { width: 200 }, true);
+		expect(edit.getDocumentClip(0, 0)).toMatchObject({ width: 200, fit: "contain" });
+		const saved = () => edit.getEdit().timeline.tracks[0].clips[0];
+		expect(saved().fit).toBe("contain");
+
+		await edit.undo();
+		expect(edit.getDocumentClip(0, 0)).toMatchObject({ width: 100, fit: "{{ FIT }}" });
+		expect(saved()).toMatchObject({ width: 100, fit: "{{ FIT }}" });
+		expect(edit.getResolvedClip(0, 0)?.fit).toBe("cover");
+		await edit.redo();
+		expect(saved()).toMatchObject({ width: 200, fit: "contain" });
+	});
+
 	function backgroundEmits(): unknown[] {
 		return emitSpy.mock.calls.filter(call => call[0] === InternalEvent.CanvasBackgroundClicked);
 	}

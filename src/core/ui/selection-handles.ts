@@ -475,6 +475,11 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		return playerScale * canvasZoom;
 	}
 
+	private snapshotForHistory(player: Player): ResolvedClip {
+		const { clipConfiguration } = player;
+		return structuredClone(this.edit.getDocumentClipById(clipConfiguration.id) ?? clipConfiguration) as ResolvedClip;
+	}
+
 	// ─── Pointer Event Handlers ──────────────────────────────────────────────────
 
 	private onPointerDown(event: pixi.FederatedPointerEvent): void {
@@ -489,7 +494,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const size = this.selectedPlayer.getSize();
 
 		// Store initial state for undo
-		this.initialClipConfiguration = structuredClone(this.selectedPlayer.clipConfiguration);
+		this.initialClipConfiguration = this.snapshotForHistory(this.selectedPlayer);
 
 		// Check for rotation zone (outside corners)
 		const rotationCorner = this.getRotationCorner(localPoint, size);
@@ -559,7 +564,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.touchOnClip = true;
 		event.stopPropagation();
 		this.slopFrom = { x: event.globalX, y: event.globalY };
-		this.initialClipConfiguration = structuredClone(this.selectedPlayer.clipConfiguration);
+		this.initialClipConfiguration = this.snapshotForHistory(this.selectedPlayer);
 		if (rotationCorner) {
 			this.startRotation(event, rotationCorner);
 			return;
@@ -706,7 +711,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		this.cancelInteraction();
 		if (!this.touchOnClip || !this.selectedPlayer || this.hasKeyframedOffset()) return;
 
-		const initial = structuredClone(this.selectedPlayer.clipConfiguration);
+		const initial = this.snapshotForHistory(this.selectedPlayer);
 		this.captureOriginalDimensions();
 		if (!this.originalDimensions) return;
 
@@ -741,7 +746,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 			if (turn === 0) moved.transform = structuredClone(pinch.initial.transform);
 			else {
 				const { angle } = snapRotation(pinch.angle + turn);
-				moved.transform = { ...this.selectedPlayer.clipConfiguration.transform, rotate: { angle: angle % 360 } };
+				moved.transform = { ...pinch.initial.transform, rotate: { angle: angle % 360 } };
 			}
 		}
 
@@ -973,13 +978,13 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		const { angle: snappedRotation } = snapRotation(rawRotation);
 		const normalizedRotation = snappedRotation % 360;
 
-		// Get current transform to preserve other properties (scale, etc.)
-		const currentTransform = this.selectedPlayer.clipConfiguration.transform ?? {};
+		// Keep merge tokens on the other transform properties.
+		const initialTransform = this.initialClipConfiguration?.transform ?? {};
 
 		// Store final state locally
 		this.finalDragState = {
 			transform: {
-				...currentTransform,
+				...initialTransform,
 				rotate: { angle: normalizedRotation }
 			}
 		};
@@ -987,7 +992,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 		// Document-first: Update document, then resolve
 		this.edit.updateClipInDocument(this.selectedClipId, {
 			transform: {
-				...currentTransform,
+				...initialTransform,
 				rotate: { angle: normalizedRotation }
 			}
 		});
