@@ -10,6 +10,9 @@ export const WHOLE_MERGE_FIELD = new RegExp(`^${MERGE_FIELD_TEST_PATTERN.source}
 
 const soundtrackPreviewSchema = soundtrackSchema.extend({
 	src: soundtrackSchema.shape.src.optional(),
+	volume: soundtrackSchema.shape.volume.pipe(z.number().optional())
+});
+const linkedVolumeSoundtrackSchema = soundtrackPreviewSchema.extend({
 	volume: audioAssetSchema.shape.volume.pipe(z.number()).optional()
 });
 
@@ -42,10 +45,12 @@ export function safeParseSoundtrackPreview(soundtrack: z.output<typeof soundtrac
 	const { src, effect, volume } = soundtrack;
 	const resolve = (value: string) => mergeFields.resolve(value);
 	const resolvedSrc = resolve(src);
-	return soundtrackPreviewSchema.safeParse({
+	const hasVolumeToken = typeof volume === "string" && WHOLE_MERGE_FIELD.test(volume);
+	const schema = hasVolumeToken ? linkedVolumeSoundtrackSchema : soundtrackPreviewSchema;
+	return schema.safeParse({
 		src: mergeFields.isMergeFieldTemplate(src) && (!resolvedSrc.trim() || mergeFields.isMergeFieldTemplate(resolvedSrc)) ? undefined : resolvedSrc,
 		effect: effect && WHOLE_MERGE_FIELD.test(effect) ? resolveEnumMergeField(effect, resolve) : effect,
-		volume: typeof volume === "string" && WHOLE_MERGE_FIELD.test(volume) ? resolveEnumMergeField(volume, resolve)?.trim() || undefined : volume
+		volume: hasVolumeToken ? resolveEnumMergeField(volume, resolve)?.trim() || undefined : volume
 	});
 }
 

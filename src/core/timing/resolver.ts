@@ -93,13 +93,13 @@ export function resolveEndLength(clipStart: Seconds, timelineEnd: Seconds): Seco
 	return sec(Math.max(0, timelineEnd - clipStart));
 }
 
-export function calculateTimelineEnd(tracks: Player[][]): Seconds {
+export function calculateTimelineEnd(tracks: Player[][], soundtrack: Player | null = null): Seconds {
 	let max = sec(0);
 
 	for (const track of tracks) {
 		for (const clip of track) {
-			// Exclude "end" clips to avoid circular dependency
-			if (clip.getTimingIntent().length !== "end") {
+			// These players follow the timeline end.
+			if (clip !== soundtrack && clip.getTimingIntent().length !== "end") {
 				max = sec(Math.max(max, clip.getEnd()));
 			}
 		}

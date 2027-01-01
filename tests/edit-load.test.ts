@@ -28,6 +28,8 @@
 import { DuckLevelService } from "@core/audio/duck-levels";
 import * as clipboard from "@core/clipboard/system-clipboard";
 import { ResizeClipCommand } from "@core/commands/resize-clip-command";
+import { TrimClipEndCommand } from "@core/commands/trim-clip-end-command";
+import { UpdateClipTimingCommand } from "@core/commands/update-clip-timing-command";
 import { Edit } from "@core/edit-session";
 import { sec } from "@core/timing/types";
 import { MediaToolbar } from "@core/ui/media-toolbar";
@@ -185,10 +187,7 @@ const createMockPlayer = (edit: Edit, config: ResolvedClip, type: PlayerType) =>
 	const container = createMockPlayerContainer();
 	const contentContainer = createMockPlayerContainer();
 
-	const startMs = typeof config.start === "number" ? config.start * 1000 : 0;
-	const lengthMs = typeof config.length === "number" ? config.length * 1000 : 3000;
-
-	let resolvedTiming = { start: startMs, length: lengthMs };
+	let resolvedTiming = { start: config.start, length: config.length };
 
 	// Mock player object - clipId will be set by reconciler after creation
 	const mockPlayer: Record<string, unknown> = {
@@ -225,8 +224,9 @@ const createMockPlayer = (edit: Edit, config: ResolvedClip, type: PlayerType) =>
 			};
 		},
 		getResolvedTiming: () => ({ ...resolvedTiming }),
-		setResolvedTiming: jest.fn((timing: { start: number; length: number }) => {
+		setResolvedTiming: jest.fn((timing: typeof resolvedTiming) => {
 			resolvedTiming = { ...timing };
+			Object.assign(config, timing);
 		}),
 		load: jest.fn().mockResolvedValue(undefined),
 		draw: jest.fn(),
@@ -1525,6 +1525,62 @@ describe("Edit loadEdit()", () => {
 	describe("soundtrack", () => {
 		const src = "https://example.com/music.mp3";
 		const token = "{{ SOUNDTRACK }}";
+
+		it.each([1.5, 2, -1, "1.5"])("preserves a literal soundtrack volume of %p", async volume => {
+			const config = createMinimalEdit();
+			config.timeline.soundtrack = { src, volume } as EditConfig["timeline"]["soundtrack"];
+			expect(edit.validateEdit(config).valid).toBe(true);
+			await edit.loadEdit(config);
+			expect(edit.getPlayerClip(1, 0)?.clipConfiguration.asset).toMatchObject({ volume: Number(volume) });
+			expect(edit.getEdit().timeline.soundtrack).toEqual({ src, volume });
+		});
+
+		it.each([false, true])("keeps soundtrack and export duration in sync after clip edits (end clip: %s)", async withEndClip => {
+			const clips: TestClip[] = [{ ...MINIMAL_CLIP, length: 10 }];
+			if (withEndClip) clips.push({ ...MINIMAL_CLIP, length: "end" });
+			const config = createMinimalEdit([{ clips }]);
+			config.timeline.soundtrack = { src, volume: 0.5 };
+			await edit.loadEdit(config);
+
+			const expectDuration = (duration: number) => {
+				expect(edit.totalDuration).toBe(duration);
+				expect(edit.getPlayerClip(1, 0)?.getLength()).toBe(duration);
+				if (withEndClip) expect(edit.getPlayerClip(0, 1)?.getLength()).toBe(duration);
+			};
+			const clipId = edit.getPlayerClip(0, 0)?.clipId;
+			if (!clipId) throw new Error("Expected a loaded clip");
+
+			expectDuration(10);
+			await edit.addClip(0, { ...MINIMAL_CLIP, start: 10, length: 2 });
+			expectDuration(12);
+			await edit.deleteClip(0, clips.length);
+			expectDuration(10);
+
+			await edit.executeEditCommand(new ResizeClipCommand(0, 0, sec(2)));
+			expectDuration(2);
+			await edit.executeEditCommand(new TrimClipEndCommand([clipId], sec(20)));
+			expectDuration(20);
+			await edit.undo();
+			expectDuration(2);
+			await edit.redo();
+			expectDuration(20);
+			await edit.executeEditCommand(new UpdateClipTimingCommand(0, 0, { length: sec(4) }));
+			expectDuration(4);
+		});
+
+		it("updates the soundtrack and export duration on the live clip resolution path", async () => {
+			const config = createMinimalEdit([{ clips: [{ ...MINIMAL_CLIP, length: 10 }] }]);
+			config.timeline.soundtrack = { src };
+			await edit.loadEdit(config);
+			const clipId = edit.getPlayerClip(0, 0)?.clipId;
+			if (!clipId) throw new Error("Expected a loaded clip");
+
+			edit.updateClipInDocument(clipId, { length: sec(2) });
+			edit.resolveClip(clipId);
+
+			expect(edit.totalDuration).toBe(2);
+			expect(edit.getPlayerClip(1, 0)?.getLength()).toBe(2);
+		});
 
 		it.each([
 			["src", src, src],

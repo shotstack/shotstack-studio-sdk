@@ -528,6 +528,11 @@ export class Edit {
 		}
 	}
 
+	/** @internal */
+	public getSoundtrackPlayer(): Player | null {
+		return this.soundtrackId ? this.getPlayerByClipId(this.soundtrackId) : null;
+	}
+
 	/** @internal The soundtrack is played on a separate track outside the editable tracks. */
 	public getSoundtrackClip(resolved: ResolvedEdit): ResolvedClip | null {
 		const { soundtrack, tracks } = resolved.timeline;
@@ -900,7 +905,9 @@ export class Edit {
 		}
 
 		// Update the player via the reconciler's single-player update
+		const previousEnd = player.getEnd();
 		const updated = this.playerReconciler.updateSinglePlayer(player, result.resolved, result.trackIndex, result.clipIndex);
+		if (player.getEnd() !== previousEnd && this.getSoundtrackPlayer()) this.updateTotalDuration();
 
 		return updated !== false;
 	}
@@ -2220,7 +2227,7 @@ export class Edit {
 				}
 
 				// 2. Timeline end excluding "end" clips (for length: "end")
-				const timelineEnd = calculateTimelineEnd(this.tracks);
+				const timelineEnd = calculateTimelineEnd(this.tracks, this.getSoundtrackPlayer());
 
 				// 3. Intrinsic duration if available (for length: "auto")
 				// Note: This may be null if asset metadata hasn't loaded yet
@@ -2415,18 +2422,22 @@ export class Edit {
 
 	/** @internal */
 	public updateTotalDuration(): void {
-		let maxDurationSeconds = 0;
+		const soundtrack = this.getSoundtrackPlayer();
+		let duration = sec(0);
 
 		for (const track of this.tracks) {
 			for (const clip of track) {
-				// clip.getEnd() returns Seconds
-				maxDurationSeconds = Math.max(maxDurationSeconds, clip.getEnd());
+				if (clip !== soundtrack) duration = sec(Math.max(duration, clip.getEnd()));
 			}
 		}
 
-		// Store in seconds (consistent with Seconds type)
+		if (soundtrack && soundtrack.getLength() !== duration) {
+			soundtrack.setResolvedTiming({ start: sec(0), length: duration });
+			soundtrack.reconfigureAfterRestore();
+		}
+
 		const previousDuration = this.totalDuration;
-		this.totalDuration = sec(maxDurationSeconds);
+		this.totalDuration = duration;
 
 		// Emit event if duration changed
 		if (previousDuration !== this.totalDuration) {
