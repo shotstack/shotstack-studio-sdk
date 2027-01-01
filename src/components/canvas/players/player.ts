@@ -33,6 +33,11 @@ import { COLOR_FILTERS, ColorFilter } from "./color-filter";
 /** Asset types whose schema has a `trim` in-point; a luma has one only when its source is a video. */
 const IN_POINT_ASSET_TYPES = new Set(["video", "audio", "caption", "text-to-speech"]);
 
+// A property that holds neither a number nor tweens, such as an unresolved merge field, plays its default.
+export function keyframeValueOrDefault(value: Keyframe[] | number | undefined, fallback: number): Keyframe[] | number {
+	return typeof value === "number" || (Array.isArray(value) && value.length > 0) ? value : fallback;
+}
+
 /**
  * Tracks a merge field binding for a specific property path.
  * Used to restore placeholders on export for properties that haven't changed.
@@ -183,17 +188,14 @@ export abstract class Player extends Entity {
 	protected configureKeyframes() {
 		const length = this.getLength();
 		const config = this.clipConfiguration;
-		// A property that holds neither a number nor tweens, such as an unresolved merge field, plays its default.
-		const curve = (value: Keyframe[] | number | undefined, fallback: number) =>
-			new KeyframeBuilder(typeof value === "number" || (Array.isArray(value) && value.length > 0) ? value : fallback);
 
-		this.offsetXKeyframeBuilder = curve(config.offset?.x, 0);
-		this.offsetYKeyframeBuilder = curve(config.offset?.y, 0);
-		this.scaleKeyframeBuilder = curve(config.scale, 1);
-		this.opacityKeyframeBuilder = curve(config.opacity, 1);
-		this.rotationKeyframeBuilder = curve(config.transform?.rotate?.angle, 0);
-		this.skewXKeyframeBuilder = curve(config.transform?.skew?.x, 0);
-		this.skewYKeyframeBuilder = curve(config.transform?.skew?.y, 0);
+		this.offsetXKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(config.offset?.x, 0));
+		this.offsetYKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(config.offset?.y, 0));
+		this.scaleKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(config.scale, 1));
+		this.opacityKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(config.opacity, 1));
+		this.rotationKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(config.transform?.rotate?.angle, 0));
+		this.skewXKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(config.transform?.skew?.x, 0));
+		this.skewYKeyframeBuilder = new KeyframeBuilder(keyframeValueOrDefault(config.transform?.skew?.y, 0));
 
 		// Build resolved clip config for preset builders
 		const resolvedClipConfig: ResolvedClip = {

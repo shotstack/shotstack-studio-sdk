@@ -29,6 +29,8 @@ jest.mock("@canvas/players/generation/pending-overlay", () => ({
 	}))
 }));
 
+jest.mock("pixi-filters", () => ({}));
+
 jest.mock("pixi.js", () => {
 	class MockPoint {
 		public x: number;
@@ -160,7 +162,7 @@ jest.mock("pixi.js", () => {
 		TextureSource: { from: (resource: unknown) => ({ resource, update: jest.fn() }) },
 		ImageSource: MockImageSource,
 		VideoSource: MockVideoSource,
-		Assets: { setPreferences: jest.fn() }
+		Assets: { setPreferences: jest.fn(), cache: { has: jest.fn().mockReturnValue(false) } }
 	};
 });
 
@@ -174,7 +176,17 @@ import { ImageToVideoPlayer } from "@canvas/players/image-to-video-player";
 // eslint-disable-next-line import/first
 import { VideoPlayer } from "@canvas/players/video-player";
 // eslint-disable-next-line import/first
-import type { ResolvedClip } from "@schemas";
+import { AudioPlayer } from "@canvas/players/audio-player";
+// eslint-disable-next-line import/first
+import { Edit } from "@core/edit-session";
+// eslint-disable-next-line import/first
+import { EditEvent } from "@core/events/edit-events";
+// eslint-disable-next-line import/first
+import { sec } from "@core/timing/types";
+// eslint-disable-next-line import/first
+import { EditSchema, type AudioAsset, type EditConfig, type ResolvedClip, type VideoAsset } from "@schemas";
+// eslint-disable-next-line import/first
+import { Howl } from "howler";
 // eslint-disable-next-line import/first
 import * as pixi from "pixi.js";
 
@@ -231,6 +243,26 @@ function createVideoTexture(width: number, height: number) {
 		width,
 		height
 	} as ConstructorParameters<typeof pixi.Texture>[0]);
+}
+
+const volumeTestVideo = { type: "video", src: "https://example.com/video.mp4" } as const;
+
+function createVolumeEdit(asset: Pick<VideoAsset | AudioAsset, "type" | "src">): EditConfig {
+	return EditSchema.parse({
+		timeline: { tracks: [{ clips: [{ asset: { ...asset, volume: "{{V}}" }, start: 0, length: 5 }] }] },
+		output: { format: "mp4", size: { width: 640, height: 360 } }
+	}) as EditConfig;
+}
+
+function mockVideoLoad(edit: Edit) {
+	const video = document.createElement("video");
+	Object.defineProperties(video, {
+		readyState: { value: 4 },
+		pause: { value: jest.fn() },
+		load: { value: jest.fn() }
+	});
+	jest.spyOn(edit.assetLoader, "loadVideoUnique").mockResolvedValueOnce(new pixi.Texture({ source: new pixi.VideoSource({ resource: video }) }));
+	return video;
 }
 
 describe("media player fallbacks", () => {
@@ -355,6 +387,70 @@ describe("media player fallbacks", () => {
 		player.update(0, 16);
 		expect(video.muted).toBe(false);
 		expect(setVolume).toHaveBeenLastCalledWith(0.35);
+	});
+
+	it("previews unresolved video volume at 1 after load and undo", async () => {
+		const edit = new Edit(createVolumeEdit(volumeTestVideo));
+		mockVideoLoad(edit);
+		try {
+			await edit.load();
+			const [[player]] = edit.getTracks() as VideoPlayer[][];
+			expect(player.getVolume()).toBe(1);
+			expect(await edit.updateClip(0, 0, { asset: { ...volumeTestVideo, volume: 0.25 } })).toMatchObject({ status: "success" });
+			expect(player.getVolume()).toBe(0.25);
+			expect(await edit.undo()).toMatchObject({ status: "success" });
+			expect(player.getVolume()).toBe(1);
+			const saved = edit.getEdit();
+			expect(saved.timeline.tracks[0].clips[0].asset).toHaveProperty("volume", "{{V}}");
+			expect(JSON.parse(JSON.stringify(saved)).timeline.tracks[0].clips[0].asset.volume).toBe("{{V}}");
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it("mutes a video when its volume merge field gains a zero default", async () => {
+		const config = createVolumeEdit(volumeTestVideo);
+		const edit = new Edit(config);
+		mockVideoLoad(edit);
+		try {
+			await edit.load();
+			const video = mockVideoLoad(edit);
+			await edit.loadEdit({ ...config, merge: [{ find: "V", replace: 0 }] });
+			expect(video.muted).toBe(true);
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it("interpolates a keyframe ramp that replaces an unresolved video volume", async () => {
+		const edit = new Edit(createVolumeEdit(volumeTestVideo));
+		mockVideoLoad(edit);
+		try {
+			await edit.load();
+			const [[player]] = edit.getTracks() as VideoPlayer[][];
+			const volume = [{ from: 0, to: 1, start: 0, length: 4, interpolation: "linear" as const }];
+			expect(await edit.updateClip(0, 0, { asset: { ...volumeTestVideo, volume } })).toMatchObject({ status: "success" });
+			edit.playbackTime = sec(1);
+			expect(player.getVolume()).toBe(0.25);
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it("loads plain audio with an unresolved volume without a clip warning", async () => {
+		const src = "https://example.com/audio.wav";
+		const edit = new Edit(createVolumeEdit({ type: "audio", src }));
+		jest.spyOn(edit.assetLoader, "load").mockResolvedValueOnce(new Howl({ src, preload: false }));
+		const loadFailed = jest.fn();
+		edit.getInternalEvents().on(EditEvent.ClipLoadFailed, loadFailed);
+		try {
+			await edit.load();
+			expect(loadFailed).not.toHaveBeenCalled();
+			const [[player]] = edit.getTracks() as AudioPlayer[][];
+			expect(player.getVolume()).toBe(1);
+		} finally {
+			edit.dispose();
+		}
 	});
 
 	it.each([1, 1.5])("prepares trimmed frames before display and after rewind at speed %s", async speed => {
