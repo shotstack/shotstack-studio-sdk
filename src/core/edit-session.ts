@@ -38,7 +38,7 @@ import { parseFontFamily } from "@core/fonts/font-config";
 import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } from "@core/generation/generation-status";
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumasForContent } from "@core/luma-pairing";
-import { MergeFieldService, type SerializedMergeField } from "@core/merge";
+import { fromSerialized, MergeFieldService, toSerialized, type SerializedMergeField } from "@core/merge";
 import { parseEditTemplate, safeParseClipTemplate, safeParseEditTemplate, safeParseTemplate } from "@core/merge/enum-merge-fields";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
@@ -62,7 +62,6 @@ import {
 	type Edit as EditConfig,
 	type ResolvedClip,
 	type ResolvedEdit,
-	type Soundtrack,
 	type Track
 } from "@schemas";
 import { matchTimelineFont } from "@shotstack/shotstack-canvas";
@@ -166,6 +165,7 @@ export class Edit {
 	private isBatchingEvents: boolean = false;
 	private isExporting: boolean = false;
 	private lastResolved: ResolvedEdit | null = null;
+	private soundtrackId: string | null = null;
 
 	/**
 	 * Clip removal reaches the generator the way it reaches the reconciler: from resolved state,
@@ -337,7 +337,15 @@ export class Edit {
 
 		// 11. Load soundtrack if present
 		if (parsedEdit.timeline.soundtrack) {
-			await this.loadSoundtrack(parsedEdit.timeline.soundtrack);
+			this.soundtrackId ??= generateUuid();
+			const clip = this.getSoundtrackClip(this.getResolvedEdit());
+			if (clip && !this.getPlayerByClipId(clip.id)) {
+				const player = this.createPlayerFromAssetType(clip);
+				player.layer = this.tracks.length + 1;
+				player.clipId = clip.id;
+				this.registerPlayerByClipId(clip.id, player);
+				await this.addPlayer(this.tracks.length, player);
+			}
 			if (!isCurrent()) return;
 		}
 
@@ -520,9 +528,14 @@ export class Edit {
 		}
 	}
 
-	private async loadSoundtrack(soundtrack: Soundtrack): Promise<void> {
-		const clip: ResolvedClip = {
-			id: generateUuid(),
+	/** @internal The soundtrack is played on a separate track outside the editable tracks. */
+	public getSoundtrackClip(resolved: ResolvedEdit): ResolvedClip | null {
+		const { soundtrack, tracks } = resolved.timeline;
+		if (!this.soundtrackId || !soundtrack) return null;
+
+		const duration = tracks.reduce((end, track) => track.clips.reduce((max, clip) => Math.max(max, clip.start + clip.length), end), 0);
+		return {
+			id: this.soundtrackId,
 			asset: {
 				type: "audio",
 				src: soundtrack.src,
@@ -531,12 +544,8 @@ export class Edit {
 			},
 			fit: "crop",
 			start: sec(0),
-			length: sec(this.totalDuration)
+			length: sec(duration)
 		};
-
-		const player = this.createPlayerFromAssetType(clip);
-		player.layer = this.tracks.length + 1;
-		await this.addPlayer(this.tracks.length, player);
 	}
 	/**
 	 * Serialise the current edit to plain JSON.
@@ -1446,7 +1455,12 @@ export class Edit {
 	}
 
 	private validateTrack(track: Track): void {
-		const result = safeParseTemplate(TrackSchema, track, token => this.resolveMergeFields(token), "clips.");
+		const result = safeParseTemplate(
+			TrackSchema,
+			track,
+			token => this.resolveMergeFields(token),
+			path => path.startsWith("clips.")
+		);
 		if (!result.success) throw result.error;
 	}
 
@@ -1925,7 +1939,8 @@ export class Edit {
 		}
 
 		// Merge fields changed = structural (affects asset resolution)
-		if (JSON.stringify(this.document.getMergeFields() ?? []) !== JSON.stringify(newEdit.merge ?? [])) {
+		const newMerge = (newEdit.merge ?? []).map(field => toSerialized(fromSerialized(field)));
+		if (JSON.stringify(this.mergeFieldService.toSerializedArray()) !== JSON.stringify(newMerge)) {
 			return true;
 		}
 
@@ -2389,6 +2404,7 @@ export class Edit {
 		}
 
 		this.tracks = [];
+		this.soundtrackId = null;
 		this.playerByClipId.clear();
 		this.clipsToDispose.clear();
 		this.clipErrors.clear();

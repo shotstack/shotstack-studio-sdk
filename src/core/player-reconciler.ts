@@ -9,11 +9,12 @@
  */
 
 import type { Player } from "@canvas/players/player";
-import type { ResolvedClip, ResolvedEdit } from "@schemas";
+import type { ResolvedClip, ResolvedEdit, ResolvedTrack } from "@schemas";
 
 import type { Edit } from "./edit-session";
 import { EditEvent, InternalEvent } from "./events/edit-events";
 import { isPendingAiAsset } from "./shared/ai-asset-utils";
+import { mediaSrc } from "./timing/resolver";
 import type { Seconds } from "./timing/types";
 
 export interface ReconcileResult {
@@ -97,6 +98,9 @@ export class PlayerReconciler {
 		this.isReconciling = true;
 
 		try {
+			const soundtrack = this.edit.getSoundtrackClip(resolved);
+			const { tracks } = resolved.timeline;
+			const playbackTracks = soundtrack ? [...tracks, { clips: [soundtrack] }] : tracks;
 			const pendingLoads: Promise<void>[] = [];
 			const result: ReconcileResult = {
 				created: [],
@@ -108,8 +112,8 @@ export class PlayerReconciler {
 			const resolvedClipIds = new Set<string>();
 
 			// Pass 1 & 2: Create new Players, update existing
-			for (let trackIndex = 0; trackIndex < resolved.timeline.tracks.length; trackIndex += 1) {
-				const track = resolved.timeline.tracks[trackIndex];
+			for (let trackIndex = 0; trackIndex < playbackTracks.length; trackIndex += 1) {
+				const track = playbackTracks[trackIndex];
 
 				for (let clipIndex = 0; clipIndex < track.clips.length; clipIndex += 1) {
 					const clip = track.clips[clipIndex];
@@ -121,10 +125,10 @@ export class PlayerReconciler {
 
 						if (existingPlayer) {
 							// Update existing Player
-							const updateResult = this.updatePlayer(existingPlayer, clip, trackIndex);
+							const sourceChanged = clip === soundtrack && mediaSrc(existingPlayer.clipConfiguration.asset) !== mediaSrc(clip.asset);
+							const updateResult = sourceChanged ? "recreate" : this.updatePlayer(existingPlayer, clip, trackIndex);
 
 							if (updateResult === "recreate") {
-								// Asset type changed - dispose old and create new
 								this.disposePlayer(clipId);
 								pendingLoads.push(this.createPlayer(clip, clipId, trackIndex, clipIndex));
 								result.disposed.push(clipId);
@@ -151,12 +155,12 @@ export class PlayerReconciler {
 			// Rebuild tracks array ordering to match resolved order
 			// This handles both new/deleted players AND position changes within tracks
 			if (result.created.length > 0 || result.disposed.length > 0 || result.updated.length > 0) {
-				this.rebuildTracksOrdering(resolved);
+				this.rebuildTracksOrdering(playbackTracks);
 			}
 
 			// Sync track containers AFTER players are disposed and tracks rebuilt
 			// This ensures empty tracks are correctly identified for removal
-			this.syncTrackContainers(resolved.timeline.tracks.length);
+			this.syncTrackContainers(playbackTracks.length);
 			// Disposal recalculates the duration before replacement players exist; recalculate once they do.
 			this.edit.updateTotalDuration();
 
@@ -458,7 +462,7 @@ export class PlayerReconciler {
 	/**
 	 * Rebuild the tracks array ordering to match resolved order.
 	 */
-	private rebuildTracksOrdering(resolved: ResolvedEdit): void {
+	private rebuildTracksOrdering(playbackTracks: ResolvedTrack[]): void {
 		// Clear existing tracks
 		const tracks = this.edit.getTracks();
 		for (let i = 0; i < tracks.length; i += 1) {
@@ -466,12 +470,12 @@ export class PlayerReconciler {
 		}
 
 		// Rebuild from resolved order
-		for (let trackIndex = 0; trackIndex < resolved.timeline.tracks.length; trackIndex += 1) {
+		for (let trackIndex = 0; trackIndex < playbackTracks.length; trackIndex += 1) {
 			while (tracks.length <= trackIndex) {
 				tracks.push([]);
 			}
 
-			for (const clip of resolved.timeline.tracks[trackIndex].clips) {
+			for (const clip of playbackTracks[trackIndex].clips) {
 				const clipId = (clip as ResolvedClip & { id?: string }).id;
 				if (clipId) {
 					const player = this.edit.getPlayerByClipId(clipId);
