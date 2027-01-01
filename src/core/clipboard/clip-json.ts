@@ -2,6 +2,7 @@
  * Clip JSON parse + serialise for OS-clipboard interop.
  */
 
+import { safeParseTemplate } from "@core/merge/enum-merge-fields";
 import { ClipSchema, TrackSchema, type Clip, type Track } from "@schemas";
 
 function tryJson(text: string): unknown {
@@ -49,7 +50,7 @@ function parseObjectJson(text: string): Record<string, unknown> | null {
 export function tryParseClipJson(text: string): Clip | null {
 	const obj = parseObjectJson(text);
 	if (!obj) return null;
-	const result = ClipSchema.safeParse(obj);
+	const result = safeParseTemplate(ClipSchema, obj);
 	return result.success ? (result.data as Clip) : null;
 }
 
@@ -65,7 +66,7 @@ export function tryParseTracksJson(text: string): Track[] | null {
 
 	const tracks: Track[] = [];
 	for (const item of candidates) {
-		const result = TrackSchema.safeParse(item);
+		const result = safeParseTemplate(TrackSchema, item);
 		if (!result.success) return null;
 		tracks.push(result.data as Track);
 	}

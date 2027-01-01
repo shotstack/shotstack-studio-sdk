@@ -39,7 +39,7 @@ import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } fro
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumasForContent } from "@core/luma-pairing";
 import { MergeFieldService, type SerializedMergeField } from "@core/merge";
-import { cloneClipWithEnumMergeFields, parseEditTemplate, safeParseClipTemplate, safeParseEditTemplate } from "@core/merge/enum-merge-fields";
+import { parseEditTemplate, safeParseClipTemplate, safeParseEditTemplate, safeParseTemplate } from "@core/merge/enum-merge-fields";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
@@ -961,6 +961,7 @@ export class Edit {
 
 		let minStart = Infinity;
 		for (const track of tracks) {
+			this.validateTrack(track);
 			for (const clip of track.clips) {
 				const s = typeof clip.start === "number" ? clip.start : 0;
 				if (s < minStart) minStart = s;
@@ -1438,15 +1439,19 @@ export class Edit {
 	 * @internal Copy the clip at `(trackIdx, clipIdx)` to straight after its end, leaving the clipboard alone. Its luma matte isn't copied.
 	 */
 	public duplicateClip(trackIdx: number, clipIdx: number): Promise<void> {
-		const clip = this.getResolvedClip(trackIdx, clipIdx);
+		const clip = this.getTemplateClip(trackIdx, clipIdx);
 		if (!clip) return Promise.resolve();
 
-		const source = cloneClipWithEnumMergeFields(clip, this.getDocumentClip(trackIdx, clipIdx));
-		return pasteClipAt(this, trackIdx, source, sec(clip.start + clip.length));
+		return pasteClipAt(this, trackIdx, clip, sec(clip.start + clip.length));
+	}
+
+	private validateTrack(track: Track): void {
+		const result = safeParseTemplate(TrackSchema, track, token => this.resolveMergeFields(token), "clips.");
+		if (!result.success) throw result.error;
 	}
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
-		TrackSchema.parse(track);
+		this.validateTrack(track);
 		await this.preflightAssetUrls(extractTrackUrls(track));
 
 		// Single atomic command — track + all its clips in one undo step.
@@ -1638,6 +1643,7 @@ export class Edit {
 		});
 
 		// Add to history without executing
+		command.reconcileBindings(this.document, clipId);
 		this.addCommandToHistory(command);
 	}
 
@@ -2606,7 +2612,7 @@ export class Edit {
 		if (!resolvedClip) return;
 		if (Array.isArray(resolvedClip.offset?.x) || Array.isArray(resolvedClip.offset?.y)) return;
 
-		const initialConfig = cloneClipWithEnumMergeFields(resolvedClip, this.getDocumentClip(trackIndex, clipIndex));
+		const initialConfig = structuredClone(this.getDocumentClip(trackIndex, clipIndex) ?? resolvedClip) as ResolvedClip;
 
 		const newOffset = player.calculateMoveOffset(deltaX, deltaY);
 
@@ -2953,47 +2959,24 @@ export class Edit {
 
 	// ─── Template Edit Access (via document bindings) ──────────────────────────
 
-	/* @internal Get the exportable clip (with merge field placeholders restored) */
-	protected getTemplateClip(trackIndex: number, clipIndex: number): ResolvedClip | null {
-		const player = this.getPlayerClip(trackIndex, clipIndex);
-		if (!player) return null;
-
-		const clip = player.getExportableClip();
-		if (!clip) return null;
-
-		// Restore merge field placeholders from document bindings
-		const { clipId } = player;
-		if (clipId && this.document) {
-			const bindings = this.document.getClipBindings(clipId);
-			if (bindings) {
-				for (const [path, { placeholder }] of bindings) {
-					setNestedValue(clip as Record<string, unknown>, path, placeholder);
-				}
-			}
-		}
-
-		return clip as ResolvedClip;
+	/** @internal Preserve template values, using resolved timing for paste placement. */
+	public getTemplateClip(trackIndex: number, clipIndex: number): ResolvedClip | null {
+		const resolved = this.getResolvedClip(trackIndex, clipIndex);
+		if (!resolved) return null;
+		const clip = this.getTemplateClipById(resolved.id);
+		return clip ? { ...clip, start: resolved.start, length: resolved.length } : null;
 	}
 
-	/**
-	 * Get the exportable clip by its stable ID (with merge field placeholders restored).
-	 * @internal
-	 */
 	protected getTemplateClipById(clipId: string): ResolvedClip | null {
-		const player = this.getPlayerByClipId(clipId);
-		if (!player) return null;
+		const clip = structuredClone(this.getDocumentClipById(clipId)) as ResolvedClip | null;
+		if (!clip) return null;
 
-		const clip = player.getExportableClip();
-		if (!clip || !this.document) return null;
-
+		// Inline text editors can store resolved content alongside a binding.
 		const bindings = this.document.getClipBindings(clipId);
 		if (bindings) {
-			for (const [path, { placeholder }] of bindings) {
-				setNestedValue(clip as Record<string, unknown>, path, placeholder);
-			}
+			for (const [path, { placeholder }] of bindings) setNestedValue(clip, path, placeholder);
 		}
-
-		return clip as ResolvedClip;
+		return clip;
 	}
 
 	/**

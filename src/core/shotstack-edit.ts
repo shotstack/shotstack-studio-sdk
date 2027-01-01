@@ -4,7 +4,7 @@ import { Edit } from "./edit-session";
 import { EditEvent } from "./events/edit-events";
 import { parseFontFamily } from "./fonts/font-config";
 import type { MergeFieldService } from "./merge";
-import { clipEnumMergeFields, safeParseClipTemplate } from "./merge/enum-merge-fields";
+import { resolveMergeFieldsInClip } from "./resolver";
 import { ClipSchema, type Clip, type RichTextAsset, type TextAsset } from "./schemas";
 import { escapeHtml, getNestedValue, setNestedValue } from "./shared/utils";
 
@@ -97,14 +97,10 @@ export class ShotstackEdit extends Edit {
 	 * Apply a merge field to a clip property.
 	 */
 	public applyMergeField(clipId: string, propertyPath: string, fieldName: string, value: string, originalValue?: string): Promise<CommandResult> {
-		const resolvedClip = this.getResolvedClipById(clipId);
-		const currentValue = resolvedClip ? getNestedValue(resolvedClip, propertyPath) : null;
-		const previousValue = originalValue ?? (currentValue != null ? String(currentValue) : "");
-
-		// Check if there's already a merge field on this property
-		const templateClip = this.getTemplateClipById(clipId);
-		const templateValue = templateClip ? getNestedValue(templateClip, propertyPath) : null;
-		const previousFieldName = typeof templateValue === "string" ? this.mergeFieldService.extractFieldName(templateValue) : null;
+		const currentValue = getNestedValue(this.getDocumentClipById(clipId), propertyPath);
+		const binding = this.getDocument()?.getClipBinding(clipId, propertyPath);
+		const previousFieldName = binding ? this.mergeFieldService.extractFieldName(binding.placeholder) : null;
+		const previousValue = originalValue ?? binding?.resolvedValue ?? String(currentValue ?? "");
 
 		const command = new SetMergeFieldCommand(clipId, propertyPath, fieldName, previousFieldName, previousValue, value);
 		return this.executeCommand(command);
@@ -148,8 +144,8 @@ export class ShotstackEdit extends Edit {
 			this.mergeFieldService.register({ ...field, defaultValue: newValue }, { silent: true });
 
 			// Update document bindings with new resolved values
-			for (const [, player] of this.getPlayerMap()) {
-				this.updateMergeFieldBindings(player, fieldName, newValue);
+			for (const [clipId] of this.getPlayerMap()) {
+				this.updateMergeFieldBindings(clipId, fieldName);
 			}
 
 			// Document-first: resolve() triggers reconciler which updates players
@@ -196,47 +192,22 @@ export class ShotstackEdit extends Edit {
 	 * against ClipSchema — the same Zod schema used at load time.
 	 */
 	public validateMergeFieldValue(fieldName: string, value: string): string | null {
-		const document = this.getDocument();
-		if (!document) return null;
-
 		const field = this.mergeFieldService.get(fieldName);
-		if (!field) return null;
-
-		// Temporarily swap the field value for resolution
-		const savedValue = field.defaultValue;
-		this.mergeFieldService.register({ ...field, defaultValue: value }, { silent: true });
-
+		this.mergeFieldService.register({ name: fieldName, defaultValue: value }, { silent: true });
 		try {
-			for (const clipId of document.getClipIdsWithBindings()) {
-				const bindings = document.getClipBindings(clipId);
-				if (bindings && this.clipUsesField(bindings, fieldName)) {
-					const lookup = document.getClipById(clipId);
-					if (lookup) {
-						// Build a validation clip by resolving bindings directly.
-						// Each binding has a placeholder (e.g. "{{ START }}") — resolve it
-						// using the merge field service (which has the candidate value swapped in)
-						// and set the raw string on the clip. ClipSchema's z.preprocess handles
-						// type coercion (string → number, etc.) during safeParse.
-						const clipForValidation = structuredClone(lookup.clip) as Record<string, unknown>;
-						const enumPaths = new Set(clipEnumMergeFields(clipForValidation).map(({ path }) => path));
-						for (const [path, binding] of bindings) {
-							if (!enumPaths.has(path)) {
-								const resolved = this.mergeFieldService.resolve(binding.placeholder);
-								setNestedValue(clipForValidation, path, resolved);
-							}
-						}
-
-						delete clipForValidation["id"];
-						const result = safeParseClipTemplate(clipForValidation, token => this.mergeFieldService.resolve(token));
-						if (!result.success) {
-							return result.error.issues[0]?.message ?? "Invalid value";
-						}
+			// Added and hot-loaded clips can have placeholders before they have bindings.
+			for (const track of this.getEdit().timeline.tracks) {
+				for (const clip of track.clips) {
+					if (this.getMergeFieldUsage(clip, fieldName).used) {
+						const result = ClipSchema.safeParse(resolveMergeFieldsInClip(clip, this.mergeFieldService));
+						if (!result.success) return result.error.issues[0]?.message ?? "Invalid value";
 					}
 				}
 			}
 			return null;
 		} finally {
-			this.mergeFieldService.register({ ...field, defaultValue: savedValue }, { silent: true });
+			if (field) this.mergeFieldService.register(field, { silent: true });
+			else this.mergeFieldService.remove(fieldName, { silent: true });
 		}
 	}
 
@@ -302,6 +273,7 @@ export class ShotstackEdit extends Edit {
 		// remove() emits mergefield:changed on success; this handles the case where
 		// the field was already removed from the registry by restoreMergeFieldInClip
 		const removedFromRegistry = this.mergeFieldService.remove(fieldName);
+		this.getDocument()?.setMergeFields(this.mergeFieldService.toSerializedArray());
 		if (!removedFromRegistry) {
 			this.getInternalEvents().emit(EditEvent.MergeFieldChanged, { fields: this.mergeFieldService.getAll() });
 		}
@@ -465,56 +437,18 @@ export class ShotstackEdit extends Edit {
 
 	// ─── Private Helpers ───────────────────────────────────────────────────────
 
-	/**
-	 * Helper: Update merge field bindings and document clip data for a player.
-	 * Must update both bindings and clip data because the resolver reads clip data directly.
-	 */
-	private updateMergeFieldBindings(player: ReturnType<typeof this.getPlayerClip>, fieldName: string, _newValue: string): void {
-		if (!player) return;
-
-		const { clipId } = player;
-		if (!clipId) return;
-
+	private updateMergeFieldBindings(clipId: string, fieldName: string): void {
 		const document = this.getDocument();
-		if (!document) return;
+		const bindings = document?.getClipBindings(clipId);
+		if (!document || !bindings) return;
 
-		// Read bindings from document (source of truth)
-		const bindings = document.getClipBindings(clipId);
-		if (!bindings) return;
-
-		// Get document clip by ID (stable lookup)
-		const clipLookup = document.getClipById(clipId);
-		const enumFields = clipEnumMergeFields(clipLookup?.clip);
-
-		for (const [path, binding] of bindings) {
-			// Check if this binding's placeholder contains this field
-			const extractedField = this.mergeFieldService.extractFieldName(binding.placeholder);
-			if (extractedField === fieldName) {
-				// Recompute the resolved value from the placeholder with the new field value
-				const newResolvedValue = this.mergeFieldService.resolve(binding.placeholder);
-				const updatedBinding = {
-					placeholder: binding.placeholder,
-					resolvedValue: newResolvedValue
-				};
-
-				// Update document binding
-				document.setClipBinding(clipId, path, updatedBinding);
-
-				// Also update document clip data (resolver reads clip data, not bindings).
-				// Use numeric-first coercion (matching the resolver strategy) because the
-				// document clip may still hold a string placeholder like "{{ OPACITY }}".
-				// EXCEPT for text/html content, which must stay a string — a numeric
-				// value like "3" bedrooms would otherwise become the number 3 and a
-				// rich-text/text/html asset can't render a non-string, so the clip
-				// silently stops updating.
-				if (clipLookup && !enumFields.some(field => field.path === path)) {
-					const leaf = path.split(".").pop() ?? "";
-					const isTextContent = leaf === "text" || leaf === "html";
-					const trimmed = typeof newResolvedValue === "string" ? newResolvedValue.trim() : "";
-					const num = trimmed.length > 0 ? Number(newResolvedValue) : NaN;
-					const typedValue = !isTextContent && Number.isFinite(num) ? num : newResolvedValue;
-					setNestedValue(clipLookup.clip as Record<string, unknown>, path, typedValue);
-				}
+		const clip = this.getDocumentClipById(clipId);
+		for (const [path, { placeholder, resolvedValue }] of bindings) {
+			if (this.mergeFieldService.extractFieldName(placeholder) === fieldName) {
+				const value = this.mergeFieldService.resolve(placeholder);
+				document.setClipBinding(clipId, path, { placeholder, resolvedValue: value });
+				// Inline editors may have stored resolved text. The resolver reads placeholders directly.
+				if (clip && getNestedValue(clip, path) === resolvedValue) setNestedValue(clip, path, placeholder);
 			}
 		}
 	}

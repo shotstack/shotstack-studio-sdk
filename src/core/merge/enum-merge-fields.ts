@@ -1,6 +1,6 @@
 import { EventEmitter } from "@core/events/event-emitter";
 import { getNestedValue, setNestedValue } from "@core/shared/utils";
-import { ClipSchema, EditSchema, type Clip, type ResolvedClip } from "@schemas";
+import { ClipSchema, EditSchema } from "@schemas";
 import type { z } from "zod";
 
 import { MERGE_FIELD_TEST_PATTERN, MergeFieldService } from "./merge-field-service";
@@ -27,20 +27,17 @@ export function clipEnumMergeFields(clip: unknown): { path: string; token: strin
 	return result.success ? [] : enumMergeFields(clip, result.error.issues);
 }
 
-export function cloneClipWithEnumMergeFields(clip: ResolvedClip, documentClip: Clip | null): ResolvedClip {
-	const copy = structuredClone(clip);
-	for (const { path, token } of clipEnumMergeFields(documentClip)) {
-		setNestedValue(copy, path, token);
-	}
-	return copy;
-}
-
 export function resolveEnumMergeField(token: string, resolve: (token: string) => string): string | undefined {
 	const value = resolve(token);
 	return value === token || value === "" ? undefined : value;
 }
 
-function safeParseTemplate<T>(schema: z.ZodType<T>, input: unknown, resolve: (token: string) => string, prefix = ""): z.ZodSafeParseResult<T> {
+export function safeParseTemplate<T>(
+	schema: z.ZodType<T>,
+	input: unknown,
+	resolve: (token: string) => string = token => token,
+	prefix = ""
+): z.ZodSafeParseResult<T> {
 	const result = schema.safeParse(input);
 	if (result.success) return result;
 
@@ -51,7 +48,12 @@ function safeParseTemplate<T>(schema: z.ZodType<T>, input: unknown, resolve: (to
 	for (const { path, token } of fields) {
 		setNestedValue(copy, path, resolveEnumMergeField(token, resolve));
 	}
-	return schema.safeParse(copy);
+	const parsed = schema.safeParse(copy);
+	// Clipboard callers need the parsed data with the original placeholders.
+	if (parsed.success) {
+		for (const { path, token } of fields) setNestedValue(parsed.data, path, token);
+	}
+	return parsed;
 }
 
 export function safeParseEditTemplate(input: unknown) {

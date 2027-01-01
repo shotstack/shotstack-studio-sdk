@@ -206,7 +206,7 @@ function halves(clip: Clip, resolved: ResolvedClip, cut: Seconds, startTrim: Sta
 	if (trim !== null) secondAsset = { ...secondAsset, trim };
 
 	const fadeKey = FADE_KEY[type];
-	const fade = fadeKey ? (clip.asset as Fields)[fadeKey] : undefined;
+	const fade = fadeKey ? (resolved.asset as Fields)[fadeKey] : undefined;
 	if (fade === "fadeInFadeOut") {
 		firstAsset = { ...firstAsset, [fadeKey]: "fadeIn" };
 		secondAsset = { ...secondAsset, [fadeKey]: "fadeOut" };

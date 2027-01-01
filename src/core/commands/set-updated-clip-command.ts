@@ -1,4 +1,4 @@
-import type { MergeFieldBinding } from "@core/edit-document";
+import type { EditDocument, MergeFieldBinding } from "@core/edit-document";
 import { EditEvent } from "@core/events/edit-events";
 import { stripInternalProperties } from "@core/shared/clip-utils";
 import { getNestedValue } from "@core/shared/utils";
@@ -40,6 +40,22 @@ export class SetUpdatedClipCommand implements EditCommand {
 		this.bindingPathMoves = options?.bindingPathMoves ?? {};
 	}
 
+	/** Live commits enter history without executing, but must detach changed fields immediately. */
+	reconcileBindings(doc: EditDocument, clipId: string): void {
+		this.clipId = clipId;
+		this.storedInitialBindings = new Map(doc.getClipBindings(clipId));
+		const final = this.storedFinalConfig ?? this.finalClipConfig;
+		for (const [path, { placeholder, resolvedValue }] of this.storedInitialBindings) {
+			const value = getNestedValue(final, path);
+			if (value !== placeholder && value !== resolvedValue) doc.removeClipBinding(clipId, path);
+		}
+		for (const [from, to] of Object.entries(this.bindingPathMoves)) {
+			const binding = this.storedInitialBindings.get(from);
+			doc.removeClipBinding(clipId, from);
+			if (binding) doc.setClipBinding(clipId, to, binding);
+		}
+	}
+
 	async execute(context?: CommandContext): Promise<CommandResult> {
 		if (!context) throw new Error("SetUpdatedClipCommand.execute: context is required");
 
@@ -68,15 +84,6 @@ export class SetUpdatedClipCommand implements EditCommand {
 		);
 		this.previousDocClip = docClip ? structuredClone(docClip) : null;
 
-		// Save bindings before modification (for undo) - read from document (source of truth)
-		const docBindings = this.clipId ? context.getClipBindings(this.clipId) : undefined;
-		this.storedInitialBindings = docBindings ? new Map(docBindings) : new Map();
-		const movedBindings = new Map<string, MergeFieldBinding>();
-		for (const [from, to] of Object.entries(this.bindingPathMoves)) {
-			const binding = docBindings?.get(from);
-			if (binding) movedBindings.set(to, binding);
-		}
-
 		// Use provided indices or calculate from player
 		const trackIndex = this.trackIndex >= 0 ? this.trackIndex : player.layer - 1;
 		const clipIndex = this.clipIndex >= 0 ? this.clipIndex : (context.getTracks()[trackIndex]?.indexOf(player) ?? -1);
@@ -87,21 +94,8 @@ export class SetUpdatedClipCommand implements EditCommand {
 			doc.replaceClipProperties(trackIndex, clipIndex, configToApply as unknown as Partial<Clip>);
 		}
 
-		// Reconciler handles player updates
+		if (this.clipId) this.reconcileBindings(doc, this.clipId);
 		context.resolve();
-
-		// Detect broken bindings - if value changed from resolvedValue, remove the binding
-		const resolvedPlayer = context.getClipAt(trackIndex, clipIndex);
-		for (const [path, { resolvedValue }] of this.storedInitialBindings) {
-			const currentValue = resolvedPlayer ? getNestedValue(resolvedPlayer.clipConfiguration, path) : undefined;
-			if (currentValue !== resolvedValue && this.clipId) {
-				context.removeClipBinding(this.clipId, path);
-			}
-		}
-		if (this.clipId) {
-			for (const from of Object.keys(this.bindingPathMoves)) context.removeClipBinding(this.clipId, from);
-			for (const [to, binding] of movedBindings) context.setClipBinding(this.clipId, to, binding);
-		}
 
 		// Check if asset src changed (fallback to constructor params for redo case)
 		const initialConfig = this.storedInitialConfig ?? this.initialClipConfig;

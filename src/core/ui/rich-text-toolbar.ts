@@ -370,7 +370,7 @@ export class RichTextToolbar extends BaseToolbar {
 					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 					if (!clipId) return;
 
-					const asset = this.getCurrentAsset();
+					const asset = this.getAssetForUpdate();
 					if (!asset) return;
 
 					const updatedAsset = {
@@ -540,7 +540,7 @@ export class RichTextToolbar extends BaseToolbar {
 					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 					if (!clipId) return;
 
-					const asset = this.getCurrentAsset();
+					const asset = this.getAssetForUpdate();
 					if (!asset) return;
 
 					const updatedAsset = {
@@ -573,7 +573,7 @@ export class RichTextToolbar extends BaseToolbar {
 					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 					if (!clipId) return;
 
-					const asset = this.getCurrentAsset();
+					const asset = this.getAssetForUpdate();
 					if (!asset) return;
 
 					const updatedAsset = deepMerge(asset, this.strokeUpdate(asset, strokeValue));
@@ -592,7 +592,7 @@ export class RichTextToolbar extends BaseToolbar {
 					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 					if (!clipId) return;
 
-					const asset = this.getCurrentAsset();
+					const asset = this.getAssetForUpdate();
 					if (!asset) return;
 
 					const updatedAsset = { ...asset, padding };
@@ -621,7 +621,7 @@ export class RichTextToolbar extends BaseToolbar {
 					const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 					if (!clipId) return;
 
-					const asset = this.getCurrentAsset();
+					const asset = this.getAssetForUpdate();
 					if (!asset) return;
 
 					const updatedAsset = { ...asset, shadow: shadowValue };
@@ -714,7 +714,7 @@ export class RichTextToolbar extends BaseToolbar {
 						const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 						if (!clipId) return;
 
-						const asset = this.getCurrentAsset();
+						const asset = this.getAssetForUpdate();
 						if (!asset) return;
 
 						if (enabled) {
@@ -966,6 +966,10 @@ export class RichTextToolbar extends BaseToolbar {
 
 	protected createFontColorPicker(): FontColorPicker {
 		return new FontColorPicker();
+	}
+
+	protected override getAssetForUpdate(): RichTextAsset | undefined {
+		return super.getAssetForUpdate() as RichTextAsset | undefined;
 	}
 
 	protected getCurrentAsset(): RichTextAsset | null {
@@ -1432,7 +1436,7 @@ export class RichTextToolbar extends BaseToolbar {
 		const clipId = this.edit.getClipId(this.selectedTrackIdx, this.selectedClipIdx);
 		if (!clipId) return;
 
-		const asset = this.getCurrentAsset();
+		const asset = this.getAssetForUpdate();
 		if (!asset) return;
 
 		const currentAnimation = asset.animation || { preset: "fadeIn" as const };
@@ -1542,7 +1546,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private updateBorderProperty(updates: Partial<{ width: number; color: string; opacity: number; radius: number }>): void {
-		const asset = this.getCurrentAsset();
+		const asset = this.getAssetForUpdate();
 		if (!asset) return;
 
 		const currentBorder = asset.border || { width: 0, color: "#000000", opacity: 1, radius: 0 };
@@ -1551,7 +1555,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private updateShadowProperty(updates: Partial<{ offsetX: number; offsetY: number; blur: number; color: string; opacity: number }>): void {
-		const asset = this.getCurrentAsset();
+		const asset = this.getAssetForUpdate();
 		if (!asset) return;
 
 		const currentShadow = asset.shadow || { offsetX: 0, offsetY: 0, blur: 0, color: "#000000", opacity: 0.5 };
@@ -1560,7 +1564,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private updateAnimationProperty(updates: Partial<{ preset: string; duration: number; style: string; direction: string }>): void {
-		const asset = this.getCurrentAsset();
+		const asset = this.getAssetForUpdate();
 		if (!asset) return;
 
 		const currentAnimation = asset.animation || { preset: "fadeIn" as const };
@@ -1588,7 +1592,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private updateBackgroundProperty(updates: Partial<{ color?: string; opacity: number }>): void {
-		const asset = this.getCurrentAsset();
+		const asset = this.getAssetForUpdate();
 		if (!asset) return;
 
 		const currentBackground = asset.background || { color: "#FFFFFF", opacity: 1, borderRadius: 0 };
@@ -1609,7 +1613,7 @@ export class RichTextToolbar extends BaseToolbar {
 	}
 
 	private updatePaddingProperty(updates: Partial<{ top: number; right: number; bottom: number; left: number }>): void {
-		const asset = this.getCurrentAsset();
+		const asset = this.getAssetForUpdate();
 		if (!asset) return;
 
 		// Get current padding (handle both number and object formats)
@@ -1664,7 +1668,7 @@ export class RichTextToolbar extends BaseToolbar {
 		background?: string;
 		gradient?: { type: "linear" | "radial"; angle: number; stops: Array<{ offset: number; color: string }> };
 	}): void {
-		const asset = this.getCurrentAsset();
+		const asset = this.getAssetForUpdate();
 		if (!asset) return;
 
 		const currentFont = asset.font || {};

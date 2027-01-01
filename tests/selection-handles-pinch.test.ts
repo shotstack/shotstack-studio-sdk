@@ -148,6 +148,29 @@ describe("SelectionHandles two-finger pinch on the selected clip", () => {
 		expect(history()).toBe(entries);
 	});
 
+	it.each(["pinch", "rotation handle"])("preserves skew tokens across a %s and undo", async gesture => {
+		const skew = { x: [{ from: "{{ FROM }}", to: 1, easing: "{{ EASE }}" }] };
+		await load({ transform: { skew } });
+		// eslint-disable-next-line @typescript-eslint/dot-notation -- Set a preview default without replacing the selected player.
+		edit["mergeFieldService"].register({ name: "FROM", defaultValue: "0" });
+		edit.resolve();
+		if (gesture === "pinch") {
+			touch(200, 150);
+			const pinch = secondFinger();
+			pinch?.move(fingers(100), fingers(150, 30));
+			pinch?.end();
+		} else {
+			touch(-24, -24);
+			harness.drag(60, -60);
+			harness.lift(60, -60);
+		}
+		expect(player.getRotation()).not.toBe(0);
+		expect(edit.getDocumentClip(0, 0)?.transform?.skew).toEqual(skew);
+		await edit.undo();
+		expect(player.getRotation()).toBe(0);
+		expect(edit.getDocumentClip(0, 0)?.transform?.skew).toEqual(skew);
+	});
+
 	it("adds a twist, less the 5° dead zone, to the rotation, and one undo puts back both the size and the angle", async () => {
 		await load();
 		const entries = history();

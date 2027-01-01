@@ -31,7 +31,6 @@ import {
 	DEFAULT_ROTATION_SNAP_THRESHOLD,
 	visualToLogical
 } from "@core/interaction/snap-system";
-import { cloneClipWithEnumMergeFields } from "@core/merge/enum-merge-fields";
 import { isKeyframedValue } from "@core/shared/clip-utils";
 import { updateSvgViewBox, isSimpleRectSvg } from "@core/shared/svg-utils";
 import { Pointer } from "@inputs/pointer";
@@ -478,7 +477,7 @@ export class SelectionHandles implements CanvasOverlayRegistration {
 
 	private snapshotForHistory(player: Player): ResolvedClip {
 		const { clipConfiguration } = player;
-		return cloneClipWithEnumMergeFields(clipConfiguration, this.edit.getDocumentClipById(clipConfiguration.id));
+		return structuredClone(this.edit.getDocumentClipById(clipConfiguration.id) ?? clipConfiguration) as ResolvedClip;
 	}
 
 	// ─── Pointer Event Handlers ──────────────────────────────────────────────────

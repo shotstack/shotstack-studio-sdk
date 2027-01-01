@@ -76,14 +76,14 @@ interface ClipLocation {
  */
 const STRING_ONLY_KEYS = new Set(["text", "src", "prompt"]);
 
-function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldService): InternalClip {
+export function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldService): InternalClip {
 	let hasWholeToken = false;
 	function processValue(value: unknown, key?: string): unknown {
 		if (typeof value === "string" && mergeFields.isMergeFieldTemplate(value)) {
-			hasWholeToken ||= WHOLE_MERGE_FIELD.test(value);
 			if (key && STRING_ONLY_KEYS.has(key)) {
 				return mergeFields.resolve(value);
 			}
+			hasWholeToken ||= WHOLE_MERGE_FIELD.test(value);
 			const num = mergeFields.resolveToNumber(value);
 			return num !== null ? num : mergeFields.resolve(value);
 		}
