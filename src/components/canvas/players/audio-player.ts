@@ -8,7 +8,7 @@ import { duckedVolumeFor, scanDucking } from "@shotstack/shotstack-canvas/duck";
 import * as howler from "howler";
 import * as pixi from "pixi.js";
 
-import { Player, PlayerType } from "./player";
+import { keyframeValueOrDefault, Player, PlayerType } from "./player";
 
 export class AudioPlayer extends Player {
 	private audioResource: howler.Howl | null;
@@ -226,8 +226,11 @@ export class AudioPlayer extends Player {
 			return duckedVolumeFor(clip, scanDucking(resolved).aliases, this.edit.getDuckLevels().levelsFor(clip.id));
 		}
 
-		if (!effect || effect === "none" || Array.isArray(volume)) {
-			return volume ?? 1;
+		// Let the curve builder report invalid tween lists.
+		if (Array.isArray(volume)) return volume;
+
+		if (!effect || effect === "none") {
+			return keyframeValueOrDefault(volume, baseVolume);
 		}
 
 		const clipLength = this.getLength();
