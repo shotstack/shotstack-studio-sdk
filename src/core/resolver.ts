@@ -16,7 +16,7 @@
  */
 
 import type { EditDocument } from "./edit-document";
-import { clipEnumMergeFields, resolveEnumMergeField, WHOLE_MERGE_FIELD } from "./merge/enum-merge-fields";
+import { clipEnumMergeFields, resolveEnumMergeField, safeParseSoundtrackPreview, WHOLE_MERGE_FIELD } from "./merge/enum-merge-fields";
 import type { MergeFieldService } from "./merge/merge-field-service";
 import type { Clip, ResolvedClip, ResolvedEdit, ResolvedTrack } from "./schemas";
 import { generateUuid, setNestedValue } from "./shared/utils";
@@ -521,11 +521,16 @@ export function resolve(document: EditDocument, context: ResolveContext): Resolv
 		})
 	}));
 
+	const rawSoundtrack = document.getSoundtrack();
+	const preview = rawSoundtrack && safeParseSoundtrackPreview(rawSoundtrack, context.mergeFields);
+	const soundtrack = preview?.success && preview.data.src ? { ...preview.data, src: preview.data.src } : undefined;
+
 	return {
 		timeline: {
 			background: document.getBackground(),
 			tracks,
-			fonts: document.getFonts()
+			fonts: document.getFonts(),
+			...(soundtrack && { soundtrack })
 		},
 		output: document.getOutput()
 	};

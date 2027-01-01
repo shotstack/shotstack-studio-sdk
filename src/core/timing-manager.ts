@@ -124,7 +124,7 @@ export class TimingManager {
 		}
 
 		// Calculate timeline end and cache it
-		const timelineEnd = calculateTimelineEnd(tracks);
+		const timelineEnd = calculateTimelineEnd(tracks, this.edit.getSoundtrackPlayer());
 		this.cachedTimelineEnd = timelineEnd;
 
 		// Resolve "end" clips now that we have the final timeline end
@@ -181,7 +181,7 @@ export class TimingManager {
 		// Propagate alias changes (clips referencing other clips via alias)
 		this.propagateAliasChanges();
 
-		const newTimelineEnd = calculateTimelineEnd(tracks);
+		const newTimelineEnd = calculateTimelineEnd(tracks, this.edit.getSoundtrackPlayer());
 		if (newTimelineEnd !== this.cachedTimelineEnd) {
 			this.cachedTimelineEnd = newTimelineEnd;
 

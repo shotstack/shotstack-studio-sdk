@@ -1,11 +1,20 @@
 import { EventEmitter } from "@core/events/event-emitter";
 import { getNestedValue, setNestedValue } from "@core/shared/utils";
 import { ClipSchema, EditSchema } from "@schemas";
-import type { z } from "zod";
+import { audioAssetSchema, soundtrackSchema } from "@shotstack/schemas/zod";
+import { z } from "zod";
 
 import { MERGE_FIELD_TEST_PATTERN, MergeFieldService } from "./merge-field-service";
 
 export const WHOLE_MERGE_FIELD = new RegExp(`^${MERGE_FIELD_TEST_PATTERN.source}$`, MERGE_FIELD_TEST_PATTERN.flags);
+
+const soundtrackPreviewSchema = soundtrackSchema.extend({
+	src: soundtrackSchema.shape.src.optional(),
+	volume: soundtrackSchema.shape.volume.pipe(z.number().optional())
+});
+const linkedVolumeSoundtrackSchema = soundtrackPreviewSchema.extend({
+	volume: audioAssetSchema.shape.volume.pipe(z.number()).optional()
+});
 
 function enumMergeFields(input: unknown, issues: z.core.$ZodIssue[], parent: PropertyKey[] = []): { path: string; token: string }[] {
 	return issues.flatMap(issue => {
@@ -32,16 +41,29 @@ export function resolveEnumMergeField(token: string, resolve: (token: string) =>
 	return value === token || value === "" ? undefined : value;
 }
 
+export function safeParseSoundtrackPreview(soundtrack: z.output<typeof soundtrackSchema>, mergeFields: MergeFieldService) {
+	const { src, effect, volume } = soundtrack;
+	const resolve = (value: string) => mergeFields.resolve(value);
+	const resolvedSrc = resolve(src);
+	const hasVolumeToken = typeof volume === "string" && WHOLE_MERGE_FIELD.test(volume);
+	const schema = hasVolumeToken ? linkedVolumeSoundtrackSchema : soundtrackPreviewSchema;
+	return schema.safeParse({
+		src: mergeFields.isMergeFieldTemplate(src) && (!resolvedSrc.trim() || mergeFields.isMergeFieldTemplate(resolvedSrc)) ? undefined : resolvedSrc,
+		effect: effect && WHOLE_MERGE_FIELD.test(effect) ? resolveEnumMergeField(effect, resolve) : effect,
+		volume: hasVolumeToken ? resolveEnumMergeField(volume, resolve)?.trim() || undefined : volume
+	});
+}
+
 export function safeParseTemplate<T>(
 	schema: z.ZodType<T>,
 	input: unknown,
 	resolve: (token: string) => string = token => token,
-	prefix = ""
+	acceptsEnumField: (path: string) => boolean = () => true
 ): z.ZodSafeParseResult<T> {
 	const result = schema.safeParse(input);
 	if (result.success) return result;
 
-	const fields = enumMergeFields(input, result.error.issues).filter(({ path }) => path.startsWith(prefix));
+	const fields = enumMergeFields(input, result.error.issues).filter(({ path }) => acceptsEnumField(path));
 	if (fields.length === 0) return result;
 
 	const copy = structuredClone(input);
@@ -58,19 +80,28 @@ export function safeParseTemplate<T>(
 
 export function safeParseEditTemplate(input: unknown) {
 	let mergeFields: MergeFieldService | undefined;
-	return safeParseTemplate(
+	const getMergeFields = () => {
+		if (!mergeFields) {
+			mergeFields = new MergeFieldService(new EventEmitter());
+			const merge = EditSchema.shape.merge.safeParse(getNestedValue(input, "merge"));
+			if (merge.success) mergeFields.loadFromSerialized(merge.data ?? []);
+		}
+		return mergeFields;
+	};
+	const result = safeParseTemplate(
 		EditSchema,
 		input,
-		token => {
-			if (!mergeFields) {
-				mergeFields = new MergeFieldService(new EventEmitter());
-				const merge = EditSchema.shape.merge.safeParse(getNestedValue(input, "merge"));
-				if (merge.success) mergeFields.loadFromSerialized(merge.data ?? []);
-			}
-			return mergeFields.resolve(token);
-		},
-		"timeline.tracks."
+		token => getMergeFields().resolve(token),
+		path => path.startsWith("timeline.tracks.") || path === "timeline.soundtrack.effect"
 	);
+	if (!result.success || !result.data.timeline.soundtrack) return result;
+
+	const preview = safeParseSoundtrackPreview(result.data.timeline.soundtrack, getMergeFields());
+	if (preview.success) return result;
+	return {
+		success: false as const,
+		error: new z.ZodRealError(preview.error.issues.map(issue => ({ ...issue, path: ["timeline", "soundtrack", ...issue.path] })))
+	};
 }
 
 export function parseEditTemplate(input: unknown) {

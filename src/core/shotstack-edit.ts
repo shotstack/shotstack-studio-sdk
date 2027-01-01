@@ -4,6 +4,7 @@ import { Edit } from "./edit-session";
 import { EditEvent } from "./events/edit-events";
 import { parseFontFamily } from "./fonts/font-config";
 import type { MergeFieldService } from "./merge";
+import { safeParseSoundtrackPreview } from "./merge/enum-merge-fields";
 import { resolveMergeFieldsInClip } from "./resolver";
 import { ClipSchema, type Clip, type RichTextAsset, type TextAsset } from "./schemas";
 import { escapeHtml, getNestedValue, setNestedValue } from "./shared/utils";
@@ -195,6 +196,12 @@ export class ShotstackEdit extends Edit {
 		const field = this.mergeFieldService.get(fieldName);
 		this.mergeFieldService.register({ name: fieldName, defaultValue: value }, { silent: true });
 		try {
+			const soundtrack = this.getDocument()?.getSoundtrack();
+			if (soundtrack && this.getMergeFieldUsage(soundtrack, fieldName).used) {
+				const result = safeParseSoundtrackPreview(soundtrack, this.mergeFieldService);
+				if (!result.success) return result.error.issues[0]?.message ?? "Invalid value";
+			}
+
 			// Added and hot-loaded clips can have placeholders before they have bindings.
 			for (const track of this.getEdit().timeline.tracks) {
 				for (const clip of track.clips) {
