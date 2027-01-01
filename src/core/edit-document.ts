@@ -12,7 +12,7 @@ import type { Size } from "@layouts/geometry";
 
 import { resolveGoogleFontUrl } from "./fonts/font-config";
 import type { Clip, Track, Edit, Soundtrack } from "./schemas";
-import { generateUuid, setNestedValue } from "./shared/utils";
+import { generateUuid, getNestedValue, setNestedValue } from "./shared/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -633,8 +633,8 @@ export class EditDocument {
 				if (clipId) {
 					const bindings = this.clipBindings.get(clipId);
 					if (bindings) {
-						for (const [path, { placeholder }] of bindings) {
-							setNestedValue(clip, path, placeholder);
+						for (const [path, { placeholder, resolvedValue }] of bindings) {
+							if (getNestedValue(clip, path) === resolvedValue) setNestedValue(clip, path, placeholder);
 						}
 					}
 				}

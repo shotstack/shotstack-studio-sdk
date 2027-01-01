@@ -74,7 +74,7 @@ interface ClipLocation {
  * - Tries numeric conversion first (for timing, scale, offset, etc.)
  * - Falls back to string resolution (for text content)
  */
-const STRING_ONLY_KEYS = new Set(["text", "src", "prompt"]);
+const STRING_ONLY_KEYS = new Set(["text", "html", "src", "prompt"]);
 
 export function resolveMergeFieldsInClip(clip: InternalClip, mergeFields: MergeFieldService): InternalClip {
 	let hasWholeToken = false;

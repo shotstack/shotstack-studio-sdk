@@ -27,6 +27,7 @@
 
 import { DuckLevelService } from "@core/audio/duck-levels";
 import * as clipboard from "@core/clipboard/system-clipboard";
+import { ResizeClipCommand } from "@core/commands/resize-clip-command";
 import { Edit } from "@core/edit-session";
 import { sec } from "@core/timing/types";
 import { MediaToolbar } from "@core/ui/media-toolbar";
@@ -326,8 +327,8 @@ function getEditState(edit: Edit): {
 // Clip type that allows "auto" values and simplified assets for testing
 type TestClip = {
 	asset: { type: string; [key: string]: unknown };
-	start: number | "auto";
-	length: number | "auto" | "end";
+	start: number | string;
+	length: number | string;
 	fit?: string;
 	[key: string]: unknown;
 };
@@ -542,6 +543,54 @@ describe("clip enum merge fields", () => {
 		});
 
 		/* eslint-enable @typescript-eslint/dot-notation */
+
+		it.each([
+			["scale", "move", 6, "{{ L }}"],
+			["scale", "timing", 6, 2],
+			["scale", "resize", "{{ S }}", 2],
+			["nudge", "move", 6, "{{ L }}"],
+			["load", "move", 6, "{{ L }}"]
+		] as const)("saves %s followed by %s and restores both timing tokens on undo", async (first, action, start, length) => {
+			const timing = { start: "{{ S }}", length: "{{ L }}" };
+			const id = await load({ asset: video, ...timing }, [
+				{ find: "S", replace: "1" },
+				{ find: "L", replace: 4 }
+			]);
+			if (first === "scale") await edit.updateClip(0, 0, { scale: 0.9 });
+			if (first === "nudge") {
+				edit.selectClip(0, 0);
+				edit.moveSelectedClip(1, 0);
+			}
+			expect(edit.getResolvedClip(0, 0)).toMatchObject({ start: 1, length: 4 });
+			expect(saved()).toMatchObject(timing);
+
+			if (action === "move") await edit.moveClipById(id, 0, sec(6));
+			else if (action === "resize") await edit.executeEditCommand(new ResizeClipCommand(0, 0, sec(2)));
+			else edit.updateClipTiming(0, 0, { start: sec(6), length: sec(2) });
+
+			expect(saved()).toMatchObject({ start, length });
+			await edit.undo();
+			expect(saved()).toMatchObject(timing);
+			await edit.redo();
+			expect(saved()).toMatchObject({ start, length });
+		});
+
+		it("keeps the image token when a host previews a different picture on the canvas", async () => {
+			const asset = { type: "image", src: "{{ IMAGE_1 }}" };
+			const merge = [{ find: "IMAGE_1", replace: "https://example.com/default.jpg" }];
+			await load({ asset }, merge);
+			Object.assign(edit.getPlayerClip(0, 0)!.clipConfiguration.asset, { src: "https://example.com/preview.jpg" });
+			expect(edit.getEdit().merge).toEqual(merge);
+			expect(saved().asset).toMatchObject(asset);
+		});
+
+		it("accepts numeric input for an HTML variable and previews it as text", async () => {
+			await load({ asset: { type: "html", html: token } }, [{ find: "OPTION", replace: "Hello" }]);
+			const error = edit.validateMergeFieldValue("OPTION", "3");
+			edit.updateMergeFieldValueLive("OPTION", "3");
+			expect({ error, asset: edit.getPlayerClip(0, 0)?.clipConfiguration.asset }).toMatchObject({ error: null, asset: { html: "3" } });
+			expect(saved().asset).toMatchObject({ html: token });
+		});
 
 		it("copies original tokens to both clipboards and duplicates despite a different live source", async () => {
 			const clip = { asset: { type: "image", src: "{{ IMAGE_1 }}" }, effect: token, filter: "{{ COLOR }}" };
