@@ -34,6 +34,7 @@ describe("SelectionHandles hit zones", () => {
 			events: new EventEmitter(),
 			getInternalEvents: () => internal,
 			getCanvasZoom: () => zoom,
+			getDocumentClipById: () => null,
 			getViewportContainer: () => ({}),
 			getSelectedClipInfo: () => null,
 			isInExportMode: () => exporting

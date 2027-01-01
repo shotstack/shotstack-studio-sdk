@@ -28,7 +28,7 @@
 import { DuckLevelService } from "@core/audio/duck-levels";
 import { Edit } from "@core/edit-session";
 import { InternalEvent } from "@core/events/edit-events";
-import { MEDIA_LOAD_DEADLINE_MS } from "@core/shared/utils";
+import { getNestedValue, MEDIA_LOAD_DEADLINE_MS } from "@core/shared/utils";
 import { ShotstackEdit } from "@core/shotstack-edit";
 import { PlayerType } from "@canvas/players/player";
 import type { EventEmitter } from "@core/events/event-emitter";
@@ -194,6 +194,8 @@ const createMockPlayer = (edit: Edit, config: ResolvedClip, type: PlayerType) =>
 		getStart: () => resolvedTiming.start,
 		getLength: () => resolvedTiming.length,
 		getEnd: () => resolvedTiming.start + resolvedTiming.length,
+		getStartTrim: () => null,
+		calculateMoveOffset: () => ({ x: 0.1, y: 0 }),
 		getSize: () => ({ width: 1920, height: 1080 }),
 		getSourceDuration: () => null,
 		// Read timing intent from document (matches real Player behavior)
@@ -372,6 +374,163 @@ describe("Edit options", () => {
 	it("rejects an unknown option or value when the edit is created", () => {
 		expect(() => new Edit(config, { html5Prerender: "lazy" } as never)).toThrow();
 		expect(() => new Edit(config, { html5PreRender: "on-play" } as never)).toThrow();
+	});
+});
+
+describe("clip enum merge fields", () => {
+	const token = "{{ OPTION }}";
+	const video = { type: "video", src: "https://example.com/video.mp4" };
+	const audio = { type: "audio", src: "https://example.com/audio.wav" };
+	const config = (clip: Partial<TestClip>) => createMinimalEdit([{ clips: [{ ...MINIMAL_CLIP, length: 4, ...clip }] }]);
+
+	it.each<[string, Partial<TestClip>, string]>([
+		["clip effect", { effect: token }, "effect"],
+		["filter", { filter: token }, "filter"],
+		["entry transition", { transition: { in: token } }, "transition.in"],
+		["exit transition", { transition: { out: token } }, "transition.out"],
+		["video volume effect", { asset: { ...video, volumeEffect: token } }, "asset.volumeEffect"],
+		["audio effect", { asset: { ...audio, effect: token } }, "asset.effect"],
+		["text-to-speech effect", { asset: { type: "text-to-speech", text: "Hello", voice: "voice", effect: token } }, "asset.effect"],
+		["fit", { fit: token }, "fit"],
+		["position", { position: token }, "position"],
+		["blend mode", { blendMode: token }, "blendMode"],
+		["tween easing", { opacity: [{ from: 0, to: 1, easing: token }] }, "opacity.0.easing"],
+		["tween interpolation", { opacity: [{ from: 0, to: 1, interpolation: token }] }, "opacity.0.interpolation"]
+	])("loads an unresolved %s as unset in preview", async (_name, clip, path) => {
+		const edit = new Edit(config(clip));
+		try {
+			await edit.load();
+			const player = edit.getPlayerClip(0, 0);
+			expect(player).not.toBeNull();
+			expect(getNestedValue(player?.clipConfiguration, path)).toBeUndefined();
+			expect(edit.getEdit().timeline.tracks[0].clips[0]).toMatchObject(clip);
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it("keeps mixed clip enum tokens in the document and saved JSON through split, duplicate and undo", async () => {
+		const edit = new ShotstackEdit(createMinimalEdit());
+		const fields = { effect: "{{ MOTION }}", filter: "{{ COLOR }}", asset: { ...video, volumeEffect: "{{ VOLUME_EFFECT }}" } };
+		const transition = { in: "{{ ENTER }}", out: "{{ EXIT }}" };
+		const raw = () => edit.getEdit().timeline.tracks.flatMap(track => track.clips);
+		try {
+			await edit.load();
+			await edit.loadEdit(config({ ...fields, transition }));
+			expect(edit.getDocumentClip(0, 0)).toMatchObject({ ...fields, transition });
+			expect(edit.getResolvedClip(0, 0)).toMatchObject({ effect: undefined, filter: undefined, asset: { volumeEffect: undefined } });
+
+			await edit.duplicateClip(0, 0);
+			expect(raw()).toMatchObject([
+				{ ...fields, transition },
+				{ ...fields, transition }
+			]);
+			await edit.undo();
+			expect(raw()).toMatchObject([{ ...fields, transition }]);
+
+			await edit.splitClip(0, 0, 2);
+			expect(JSON.parse(JSON.stringify(raw()))).toMatchObject([
+				{ ...fields, transition: { in: transition.in } },
+				{ ...fields, transition: { out: transition.out } }
+			]);
+			await edit.undo();
+			expect(JSON.parse(JSON.stringify(edit.getEdit())).timeline.tracks[0].clips).toMatchObject([{ ...fields, transition }]);
+
+			edit.mergeFields.register({ name: "VOLUME_EFFECT", defaultValue: "fadeInFadeOut" });
+			edit.refreshMergeFields();
+			await edit.splitClip(0, 0, 2);
+			expect(raw()).toMatchObject([fields, fields]);
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it("applies a default added in the editor and keeps the tokens through serialization and duplication", async () => {
+		const clip = { effect: token, filter: "{{ COLOR }}", opacity: [{ from: 0, to: 1, easing: "{{ EASING }}" }] };
+		const edit = new ShotstackEdit({ ...config(clip), merge: [{ find: "COLOR", replace: "" }] });
+		try {
+			await edit.load();
+			edit.mergeFields.register({ name: "OPTION", defaultValue: "zoomIn" });
+			edit.mergeFields.register({ name: "EASING", defaultValue: "easeOut" });
+			edit.refreshMergeFields();
+			expect(edit.getPlayerClip(0, 0)?.clipConfiguration).toMatchObject({ effect: "zoomIn", opacity: [{ easing: "easeOut" }] });
+			expect(edit.validateMergeFieldValue("OPTION", "zoomOut")).toBeNull();
+			expect(edit.validateMergeFieldValue("OPTION", "zoomIm")).toMatch(/Invalid option/);
+			edit.updateMergeFieldValueLive("OPTION", "zoomOut");
+			expect(edit.getPlayerClip(0, 0)?.clipConfiguration.effect).toBe("zoomOut");
+			await edit.duplicateClip(0, 0);
+			const saved = JSON.parse(JSON.stringify(edit.getEdit()));
+			expect(saved.timeline.tracks[0].clips).toMatchObject([clip, clip]);
+			await expect(edit.loadEdit(saved)).resolves.toBeUndefined();
+			expect(edit.getResolvedClip(0, 1)).toMatchObject({ effect: "zoomOut", opacity: [{ easing: "easeOut" }] });
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it("keeps the token when the duplicate needs a new track", async () => {
+		const effect = token;
+		const edit = new Edit(
+			createMinimalEdit([
+				{
+					clips: [
+						{ ...MINIMAL_CLIP, effect },
+						{ ...MINIMAL_CLIP, start: 1 }
+					]
+				}
+			])
+		);
+		try {
+			await edit.load();
+			await edit.duplicateClip(0, 0);
+			expect(edit.getEdit().timeline.tracks[0].clips).toMatchObject([{ effect, start: 1 }]);
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it("preserves a token when hot-loading into an existing player and undoing a clip edit", async () => {
+		const edit = new Edit(config({ effect: "zoomIn" }));
+		try {
+			await edit.load();
+			const player = edit.getPlayerClip(0, 0);
+			await edit.loadEdit(config({ effect: token }));
+			expect(edit.getPlayerClip(0, 0)).toBe(player);
+			expect(player?.clipConfiguration.effect).toBeUndefined();
+			await edit.updateClip(0, 0, { scale: 0.5 });
+			await edit.undo();
+			expect(edit.getDocumentClip(0, 0)).toMatchObject({ effect: token });
+			expect(edit.getEdit().timeline.tracks[0].clips[0].effect).toBe(token);
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it("preserves the token when moving a clip with the keyboard and undoing the move", async () => {
+		const edit = new Edit(config({ effect: token }));
+		try {
+			await edit.load();
+			edit.selectClip(0, 0);
+			edit.moveSelectedClip(1, 0);
+			expect(edit.getDocumentClip(0, 0)).toMatchObject({ effect: token, offset: { x: 0.1, y: 0 } });
+			await edit.undo();
+			expect(edit.getDocumentClip(0, 0)).toMatchObject({ effect: token });
+			expect(edit.getDocumentClip(0, 0)?.offset).toBeUndefined();
+		} finally {
+			edit.dispose();
+		}
+	});
+
+	it.each(["zoomIm", "zoom{{ OPTION }}", "{{ OPTION }}{{ OTHER }}"])("still reports invalid effect %s", effect => {
+		expect(() => new Edit(config({ effect, filter: "{{ COLOR }}" }))).toThrow(/Invalid option: expected one of.*zoomIn/);
+	});
+
+	it("still rejects an invalid enum default, a missing discriminator and invalid non-enum data", () => {
+		expect(() => new Edit({ ...config({ effect: token }), merge: [{ find: "OPTION", replace: "zoomIm" }] })).toThrow(/Invalid option/);
+		expect(() => new Edit(config({ asset: { type: token } }))).toThrow(/No matching discriminator|Invalid input/);
+		expect(() => new Edit(config({ asset: { type: "shape", shape: token } }))).toThrow(/Invalid option/);
+		expect(() => new Edit(config({ effect: token, offset: token }))).toThrow(/expected object/i);
+		expect(() => new Edit(config({ asset: { type: "audio", effect: token } }))).toThrow(/requires either/);
 	});
 });
 

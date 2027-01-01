@@ -2,8 +2,9 @@ import { remintPastedClipIdentity } from "@core/clipboard/remint-pasted-alias";
 import { AddTrackCommand } from "@core/commands/add-track-command";
 import { documentAliasNames, pruneMissingDuckReferences } from "@core/commands/alias-reference-utils";
 import type { Edit } from "@core/edit-session";
+import { safeParseClipTemplate } from "@core/merge/enum-merge-fields";
 import type { Seconds } from "@core/timing/types";
-import { ClipSchema, type Clip, type ResolvedClip, type Track } from "@schemas";
+import type { Clip, ResolvedClip, Track } from "@schemas";
 import { resolvePastePlacement } from "@timeline/interaction/interaction-calculations";
 
 /**
@@ -25,7 +26,8 @@ export async function insertClipWithOverlapPolicy(edit: Edit, preferredTrackIdx:
 	});
 
 	if (action.type === "insert-track") {
-		ClipSchema.parse(clip);
+		const validated = safeParseClipTemplate(clip, token => edit.resolveMergeFields(token));
+		if (!validated.success) throw validated.error;
 		await edit.executeEditCommand(new AddTrackCommand(action.insertionIndex, { clips: [clip] } as Track));
 		return;
 	}

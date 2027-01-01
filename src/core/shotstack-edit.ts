@@ -4,6 +4,7 @@ import { Edit } from "./edit-session";
 import { EditEvent } from "./events/edit-events";
 import { parseFontFamily } from "./fonts/font-config";
 import type { MergeFieldService } from "./merge";
+import { clipEnumMergeFields, safeParseClipTemplate } from "./merge/enum-merge-fields";
 import { ClipSchema, type Clip, type RichTextAsset, type TextAsset } from "./schemas";
 import { escapeHtml, getNestedValue, setNestedValue } from "./shared/utils";
 
@@ -217,13 +218,16 @@ export class ShotstackEdit extends Edit {
 						// and set the raw string on the clip. ClipSchema's z.preprocess handles
 						// type coercion (string → number, etc.) during safeParse.
 						const clipForValidation = structuredClone(lookup.clip) as Record<string, unknown>;
+						const enumPaths = new Set(clipEnumMergeFields(clipForValidation).map(({ path }) => path));
 						for (const [path, binding] of bindings) {
-							const resolved = this.mergeFieldService.resolve(binding.placeholder);
-							setNestedValue(clipForValidation, path, resolved);
+							if (!enumPaths.has(path)) {
+								const resolved = this.mergeFieldService.resolve(binding.placeholder);
+								setNestedValue(clipForValidation, path, resolved);
+							}
 						}
 
 						delete clipForValidation["id"];
-						const result = ClipSchema.safeParse(clipForValidation);
+						const result = safeParseClipTemplate(clipForValidation, token => this.mergeFieldService.resolve(token));
 						if (!result.success) {
 							return result.error.issues[0]?.message ?? "Invalid value";
 						}
@@ -480,6 +484,7 @@ export class ShotstackEdit extends Edit {
 
 		// Get document clip by ID (stable lookup)
 		const clipLookup = document.getClipById(clipId);
+		const enumFields = clipEnumMergeFields(clipLookup?.clip);
 
 		for (const [path, binding] of bindings) {
 			// Check if this binding's placeholder contains this field
@@ -502,7 +507,7 @@ export class ShotstackEdit extends Edit {
 				// value like "3" bedrooms would otherwise become the number 3 and a
 				// rich-text/text/html asset can't render a non-string, so the clip
 				// silently stops updating.
-				if (clipLookup) {
+				if (clipLookup && !enumFields.some(field => field.path === path)) {
 					const leaf = path.split(".").pop() ?? "";
 					const isTextContent = leaf === "text" || leaf === "html";
 					const trimmed = typeof newResolvedValue === "string" ? newResolvedValue.trim() : "";

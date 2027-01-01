@@ -39,6 +39,7 @@ import type { GenerationConfig, GenerationStatus, GenerationStatusProvider } fro
 import { LumaMaskController } from "@core/luma-mask-controller";
 import { findContentForLuma, findLumasForContent } from "@core/luma-pairing";
 import { MergeFieldService, type SerializedMergeField } from "@core/merge";
+import { cloneClipWithEnumMergeFields, parseEditTemplate, safeParseClipTemplate, safeParseEditTemplate } from "@core/merge/enum-merge-fields";
 import { calculateSizeFromPreset, OutputSettingsManager } from "@core/output-settings-manager";
 import { captureProgressOf, countPendingCaptures, type PendingCaptures } from "@core/pending-captures";
 import { SelectionManager } from "@core/selection-manager";
@@ -53,8 +54,6 @@ import type { Size } from "@layouts/geometry";
 import { AssetLoader } from "@loaders/asset-loader";
 import { FontLoadParser, type LoadedFontFace } from "@loaders/font-load-parser";
 import {
-	ClipSchema,
-	EditSchema,
 	HexColorSchema,
 	ResolvedClipSchema,
 	TrackSchema,
@@ -219,7 +218,7 @@ export class Edit {
 	 */
 	constructor(template: EditConfig, options: EditOptions = {}) {
 		// Validate template eagerly so invalid configs fail at construction time
-		EditSchema.parse(template);
+		parseEditTemplate(template);
 		this.html5Prerender = EditOptionsSchema.parse(options).html5Prerender ?? "on-load";
 
 		this.tracks = [];
@@ -288,7 +287,7 @@ export class Edit {
 		const bindingsPerClip = this.detectMergeFieldBindings(serializedMergeFields);
 
 		// 3. Parse raw edit
-		const parsedEdit = EditSchema.parse(rawEdit) as EditConfig;
+		const parsedEdit = parseEditTemplate(rawEdit) as EditConfig;
 
 		// 4. Load fonts
 		await Promise.all((parsedEdit.timeline.fonts ?? []).map(font => this.loadFont(font.src)));
@@ -462,7 +461,7 @@ export class Edit {
 	 */
 	public async loadEdit(edit: EditConfig): Promise<void> {
 		// Validate the incoming config before any mutations
-		EditSchema.parse(edit);
+		parseEditTemplate(edit);
 
 		// Stop playback before mutating — prevents audio bleed from old players
 		this.pause();
@@ -630,7 +629,8 @@ export class Edit {
 			...initialConfig,
 			asset: migration?.asset ?? { ...initialConfig.asset, src: url }
 		} as ResolvedClip;
-		ResolvedClipSchema.parse(finalConfig);
+		const validated = safeParseClipTemplate(finalConfig, token => this.resolveMergeFields(token), ResolvedClipSchema);
+		if (!validated.success) throw validated.error;
 		const command = new SetUpdatedClipCommand(initialConfig, finalConfig, {
 			trackIndex: found.trackIndex,
 			clipIndex: found.clipIndex,
@@ -740,7 +740,7 @@ export class Edit {
 	 * @internal
 	 */
 	public validateEdit(edit: unknown): { valid: boolean; errors: Array<{ path: string; message: string }> } {
-		const result = EditSchema.safeParse(edit);
+		const result = safeParseEditTemplate(edit);
 		if (result.success) return { valid: true, errors: [] };
 		return {
 			valid: false,
@@ -897,7 +897,8 @@ export class Edit {
 	}
 
 	public async addClip(trackIdx: number, clip: Clip): Promise<CommandResult> {
-		ClipSchema.parse(clip);
+		const validated = safeParseClipTemplate(clip, token => this.resolveMergeFields(token));
+		if (!validated.success) throw validated.error;
 		await this.preflightAssetUrls(extractClipUrls(clip));
 		// Cast to ResolvedClip - the Player and timing resolver handle "auto"/"end" at runtime
 		const command = new AddClipCommand(trackIdx, clip as unknown as ResolvedClip);
@@ -1440,7 +1441,8 @@ export class Edit {
 		const clip = this.getResolvedClip(trackIdx, clipIdx);
 		if (!clip) return Promise.resolve();
 
-		return pasteClipAt(this, trackIdx, clip, sec(clip.start + clip.length));
+		const source = cloneClipWithEnumMergeFields(clip, this.getDocumentClip(trackIdx, clipIdx));
+		return pasteClipAt(this, trackIdx, source, sec(clip.start + clip.length));
 	}
 
 	public async addTrack(trackIdx: number, track: Track): Promise<CommandResult> {
@@ -1624,7 +1626,7 @@ export class Edit {
 		// so this is the gate that catches corrupt data from drag/slider interactions.
 		// Skip invalid commits (e.g. media asset with empty src) instead of throwing —
 		// resize/fit gestures must not surface unhandled ZodErrors to the host app.
-		const parsed = ResolvedClipSchema.safeParse(finalConfig);
+		const parsed = safeParseClipTemplate(finalConfig, token => this.resolveMergeFields(token), ResolvedClipSchema);
 		if (!parsed.success) {
 			console.warn(`commitClipUpdate: skipping invalid clip ${clipId}`, parsed.error);
 			return;
@@ -1691,7 +1693,8 @@ export class Edit {
 		const mergedConfig = deepMerge(currentConfig, updates as unknown as Partial<ResolvedClip>) as ResolvedClip;
 
 		// Validate the merged clip before applying
-		ResolvedClipSchema.parse(mergedConfig);
+		const validated = safeParseClipTemplate(mergedConfig, token => this.resolveMergeFields(token), ResolvedClipSchema);
+		if (!validated.success) throw validated.error;
 
 		const command = new SetUpdatedClipCommand(initialConfig, mergedConfig, {
 			trackIndex: trackIdx,
@@ -1862,7 +1865,7 @@ export class Edit {
 
 		if (Array.isArray(obj)) {
 			for (let i = 0; i < obj.length; i += 1) {
-				const path = basePath ? `${basePath}[${i}]` : `[${i}]`;
+				const path = basePath ? `${basePath}.${i}` : String(i);
 				const childBindings = this.detectBindingsInObject(obj[i], path, fieldValues);
 				for (const [p, b] of childBindings) {
 					bindings.set(p, b);
@@ -2603,7 +2606,7 @@ export class Edit {
 		if (!resolvedClip) return;
 		if (Array.isArray(resolvedClip.offset?.x) || Array.isArray(resolvedClip.offset?.y)) return;
 
-		const initialConfig = structuredClone(resolvedClip);
+		const initialConfig = cloneClipWithEnumMergeFields(resolvedClip, this.getDocumentClip(trackIndex, clipIndex));
 
 		const newOffset = player.calculateMoveOffset(deltaX, deltaY);
 
